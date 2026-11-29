@@ -12,8 +12,6 @@ cloud).
 
 ## Books
 
-- Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
-  the app).
 - Dashboard: the Overview layout (its period, cards, watchlist and hidden cards) and the Finish
   setting up checklist.
 - Spreadsheet import (`/settings/import`) and a stock count's Import counts.
@@ -28,9 +26,6 @@ Nothing known missing.
   off for the search across companies (the open one is switched in the app).
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
-- Letters and costing: Make quote, Cost sheet and the quote made from a
-  costing; the rate card (fill from salaries, save, add a job title) and the default overhead and
-  margin.
 
 ## Settings and the suite
 

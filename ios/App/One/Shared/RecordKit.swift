@@ -55,9 +55,11 @@ struct CompanyFormat {
   let display: Format.CurrencyDisplay
 
   @MainActor
-  init(company: JSONValue?) {
+  init(company: JSONValue?, language: Language? = nil) {
     currency = company?.text("currency") ?? "KWD"
-    locale = Localization.formatLocale(companyLocale: company?.text("locale"))
+    locale =
+      language.map { FormatLocale.interface($0, companyLocale: company?.text("locale")) }
+      ?? Localization.formatLocale(companyLocale: company?.text("locale"))
     dateFormat = Format.DateFormat(company?.text("dateFormat") ?? "dd/MM/yyyy")
     display = Format.CurrencyDisplay(rawValue: company?.str("currencyDisplay") ?? "") ?? .local
   }

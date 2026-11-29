@@ -1433,6 +1433,14 @@ struct AcAuditorPack: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var chosen: String?
+  /// The pack's language (`ReportLanguageToggle`): English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  @State private var busy = false
+
+  /// `PRINTED`: the statements Print financial statements prints.
+  private static let printed: [AcStatementId] = [
+    .balanceSheet, .profitAndLoss, .changesInEquity, .cashFlow, .assetSchedule,
+  ]
 
   private static let files: [(name: String, label: String)] = [
     ("statement-of-financial-position.csv", "Statement of financial position"),
@@ -1464,6 +1472,13 @@ struct AcAuditorPack: View {
             selection: Binding(get: { chosen ?? year.to }, set: { chosen = $0 }),
             options: years.map { SelectOption($0.to, AcFiscal.label($0.from, $0.to)) })
         }
+        Segmented(
+          selection: $language,
+          options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
+          small: true
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(t("Report language")))
       }
       VStack(alignment: .leading, spacing: 16) {
         HStack(alignment: .top, spacing: 12) {
@@ -1494,8 +1509,53 @@ struct AcAuditorPack: View {
             fileRow(Self.files[index].label, Self.files[index].name)
           }
         }
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(t("Download auditor pack"), icon: .folderDown, loading: busy) { download(year, label: label) }
+          PrintPageButton(
+            title: t("Print financial statements"), variant: .outline, size: .md, page: .report, path: "/print/report",
+            name: "financial-statements-\(year.to.prefix(4))",
+            extra: { [language] in
+              .object(["models": .array(statements(year).map(\.webModel)), "language": .string(language)])
+            })
+        }
+        HStack(spacing: 8) {
+          IconView(.circleCheck, size: 14)
+          Text(t("File names stay in English; the contents follow the report language."))
+        }
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
       }
       .padding(20)
+    }
+  }
+
+  /// The statements as printed: the year with last year's figures, accounts not shown.
+  private func statements(_ year: AcRange) -> [AcReportModel] {
+    let one = model.one
+    return Self.printed.map { id in
+      AcReportModels.build(
+        id, books: one.acBooks, assets: one.records(.assets), runs: one.records(.depreciationRuns), range: year,
+        asOf: year.to, compare: id != .assetSchedule, detail: false)
+    }
+  }
+
+  /// `download`: the pack's files in one ZIP, shared from the iPhone.
+  private func download(_ year: AcRange, label: String) {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    let one = model.one
+    let files = AcAuditorPackFiles.build(one, year: year, language: language)
+    let slug = FileNames.slug(one.company?.str("name") ?? "")
+    let name = "auditor-pack-\(slug.isEmpty ? "company" : slug)-\(year.to.prefix(4)).zip"
+    do {
+      let url = try AppFiles.write(
+        AcAuditorPackFiles.zip(files), name: FileNames.downloadName(name), type: "application/zip",
+        key: "auditor-pack-\(year.to)-\(language)")
+      Presenter.share(url, text: "") { _ in }
+      model.confirm(t("Auditor pack for {year} downloaded", ["year": label]))
+    } catch {
+      model.toast = Toast(kind: .error, message: t("Could not make the auditor pack."))
     }
   }
 

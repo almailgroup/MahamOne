@@ -56,24 +56,30 @@ body { background: #fff !important; }
 .report-print tr { break-inside: avoid; }
 .report-print thead { display: table-header-group; }`;
 
-function ReportBody({ model }: { model: ReportModel }) {
+function ReportBody({ models }: { models: ReportModel[] }) {
   const { ready } = useReportText();
   if (!ready) return <div role="status" />;
   return (
     <div className="report-print bg-white">
-      <ReportDocument model={model} mode="print" />
+      {models.map((model, i) => (
+        <ReportDocument key={`${model.file}-${i}`} model={model} mode="print" />
+      ))}
     </div>
   );
 }
 
-/** A report printed as the web prints it (`print(<ReportDocument mode="print" />)`). */
+/**
+ * A report printed as the web prints it (`print(<ReportDocument mode="print" />)`),
+ * or several, a page each (the auditor pack's Print financial statements).
+ */
 function ReportPrintPage() {
-  const input = extra as { model: ReportModel; language: ReportLanguage } | null;
+  const input = extra as { model?: ReportModel; models?: ReportModel[]; language: ReportLanguage } | null;
   if (!input) return null;
+  const models = input.models ?? (input.model ? [input.model] : []);
   return (
     <ReportLanguageProvider initial={input.language}>
       <style>{REPORT_CSS}</style>
-      <ReportBody model={input.model} />
+      <ReportBody models={models} />
     </ReportLanguageProvider>
   );
 }

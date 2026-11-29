@@ -70,6 +70,22 @@ public enum Csv {
 /// Names of the files the app saves (src/lib/file-names.ts): ASCII only, so
 /// they save the same everywhere.
 public enum FileNames {
+  /// `fileSlug(text)`: lower case, dashes, English letters and digits.
+  public static func slug(_ text: String) -> String {
+    var out = ""
+    var dash = false
+    for scalar in text.lowercased().unicodeScalars {
+      if (scalar >= "a" && scalar <= "z") || (scalar >= "0" && scalar <= "9") {
+        if dash && !out.isEmpty { out.append("-") }
+        dash = false
+        out.unicodeScalars.append(scalar)
+      } else {
+        dash = true
+      }
+    }
+    return out
+  }
+
   /// `asciiPart(text)`.
   static func asciiPart(_ text: String) -> String {
     var out = ""
