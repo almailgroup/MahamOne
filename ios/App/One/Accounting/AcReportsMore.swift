@@ -860,6 +860,16 @@ struct AcInventoryReport: View {
       Text(t("Quantity of each stock item by warehouse, at the end of {date}.", ["date": format.date(asAt)]))
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+      WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+        let headers = [t("SKU"), t("Item")] + houses.map { localName($0) } + [t("Total"), t("Value")]
+        let rows: [[CsvValue]] = items.map { item in
+          let level = levels[item.rid]
+          return [.text(item.str("sku")), .text(localName(item))]
+            + houses.map { CsvValue.number(level?.byWarehouse[$0.rid] ?? 0) }
+            + [.number(level?.quantity ?? 0), .number(level?.value ?? 0)]
+        }
+        CsvExport.share(CsvExport(name: "stock-on-hand-\(asAt)", headers: headers, rows: rows))
+      }
     } rows: {
       ForEach(items.map(Rec.init)) { record in
         let level = levels[record.id]
@@ -914,6 +924,19 @@ struct AcInventoryReport: View {
       Text(t("Stock valued at weighted average cost (IAS 2), at the end of {date}.", ["date": format.date(asAt)]))
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+      WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+        let rows: [[CsvValue]] = items.map { item in
+          let level = levels[item.rid]
+          return [
+            .text(item.str("sku")), .text(localName(item)), .number(level?.quantity ?? 0),
+            .number(level?.unitCost ?? 0), .number(level?.value ?? 0),
+          ]
+        }
+        CsvExport.share(
+          CsvExport(
+            name: "stock-valuation-\(asAt)",
+            headers: [t("SKU"), t("Item"), t("Quantity"), t("Average cost"), t("Value")], rows: rows))
+      }
     } rows: {
       if items.isEmpty {
         AcCardText(t("No stock on that date."), centered: true)
@@ -1094,13 +1117,33 @@ struct AcInventoryReport: View {
     let low = tracked.filter { (levels[$0.rid]?.quantity ?? 0) <= ($0.number("reorderLevel") ?? 0) }
     let groups = lowGroups(low)
     Card {
-      Text(
-        t(
-          "Stock items at or below their reorder level. The suggested order brings them to twice the reorder level."
+      VStack(alignment: .leading, spacing: 12) {
+        Text(
+          t(
+            "Stock items at or below their reorder level. The suggested order brings them to twice the reorder level."
+          )
         )
-      )
-      .font(.web(14))
-      .foregroundStyle(palette.slate(500))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
+        if !low.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            let rows: [[CsvValue]] = low.map { item in
+              let onHand = levels[item.rid]?.quantity ?? 0
+              let vendor = item.text("preferredVendorId").map { vendorName($0) } ?? ""
+              return [
+                .text(item.str("sku")), .text(localName(item)), .number(onHand),
+                item.number("reorderLevel").map(CsvValue.number) ?? .text(""), .number(suggested(item, onHand)),
+                .text(vendor),
+              ]
+            }
+            CsvExport.share(
+              CsvExport(
+                name: CsvExport.dated("low-stock"),
+                headers: [t("SKU"), t("Item"), t("On hand"), t("Reorder level"), t("Suggested order"), t("Vendor")],
+                rows: rows))
+          }
+        }
+      }
       .padding(16)
     }
     if low.isEmpty {
