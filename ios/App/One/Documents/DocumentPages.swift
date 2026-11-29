@@ -451,7 +451,10 @@ struct DocumentPage: View {
       }
     } actions: {
       if let doc {
-        DcPdfButtons(type: type, doc: doc)
+        // Bills and vendor credits are the vendor's documents: the app prints no PDF of them (`isPrintable`).
+        if type != .bill && type != .vendorCredit {
+          DcPdfButtons(type: type, doc: doc)
+        }
         DcSendButtons(type: type, doc: doc, state: sendState)
         PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
         DcDocumentActions(type: type, doc: doc, state: actionState)
