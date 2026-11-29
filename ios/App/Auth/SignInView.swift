@@ -96,6 +96,14 @@ struct SignInView: View {
     .sheet(isPresented: $showingReset) {
       PasswordResetSheet(email: email)
     }
+    .onAppear {
+      // Signed out to use the address an invitation was sent to.
+      if let invited = model.pendingSignInEmail {
+        email = invited
+        password = ""
+        model.pendingSignInEmail = nil
+      }
+    }
   }
 
   private func signIn() {

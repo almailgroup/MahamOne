@@ -19,7 +19,7 @@ enum SwSettings {
   @ViewBuilder
   static func section(_ path: String) -> some View {
     switch path {
-    case "company": SwCompanyEditor(change: SwProfileChange.tidy) { SwProfileFields(draft: $0) }
+    case "company": SwCompanyEditor(changeFromSaved: SwProfileChange.tidy) { SwProfileFields(draft: $0) }
     case "compliance":
       VStack(alignment: .leading, spacing: 24) {
         SwComplianceSettings()
@@ -53,7 +53,8 @@ enum SwSettings {
 /// the web's words), then `saveCompany`. It follows the company while
 /// nothing is changed.
 struct SwCompanyEditor<Fields: View>: View {
-  let change: (JSONValue) throws -> JSONValue
+  /// The draft as it is saved, from the draft and the company as it is saved now.
+  let change: (JSONValue, JSONValue?) throws -> JSONValue
   let fields: (Binding<JSONValue>) -> Fields
   @Environment(AppModel.self) private var model
   @State private var draft: JSONValue = .null
@@ -64,7 +65,15 @@ struct SwCompanyEditor<Fields: View>: View {
     change: @escaping (JSONValue) throws -> JSONValue = { $0 },
     @ViewBuilder fields: @escaping (Binding<JSONValue>) -> Fields
   ) {
-    self.change = change
+    self.change = { draft, _ in try change(draft) }
+    self.fields = fields
+  }
+
+  init(
+    changeFromSaved: @escaping (JSONValue, JSONValue?) throws -> JSONValue,
+    @ViewBuilder fields: @escaping (Binding<JSONValue>) -> Fields
+  ) {
+    self.change = changeFromSaved
     self.fields = fields
   }
 
@@ -97,10 +106,14 @@ struct SwCompanyEditor<Fields: View>: View {
   private func save() {
     let edited = draft
     let change = self.change
+    let saved = model.one.company
     saving = true
     Task {
       let ok = await SwSave.run(model, done: t("Settings saved")) { ctx in
-        let next = try change(edited)
+        let next = try change(edited, saved)
+        if SwBranding.tooLarge(next, saved: saved) {
+          throw WriteFailure("The logo, stamp and signature are too large to keep together. Use smaller pictures.")
+        }
         SwCompany.save(ctx, next)
       }
       saving = false
@@ -109,6 +122,29 @@ struct SwCompanyEditor<Fields: View>: View {
         draft = saved
       }
     }
+  }
+}
+
+/// `brandingTooLarge(next, saved)`: new pictures (logo, stamp, signature)
+/// that would make the company record heavier than the cloud keeps; only
+/// pictures that make it heavier are refused.
+enum SwBranding {
+  /// `MAX_COMPANY_BYTES`: the cloud refuses a record over 3 MB; this leaves room for the rest.
+  static let maxBytes = 2_621_440
+
+  private static func pictures(_ company: JSONValue?) -> [JSONValue] {
+    ["logo", "stamp", "signature", "signatureOriginal"].map { company?["branding"]?[$0] ?? .null }
+  }
+
+  /// `recordBytes`: the record as it is synced (JSON, UTF-8).
+  private static func bytes(_ company: JSONValue?) -> Int {
+    (try? company?.data())?.count ?? 0
+  }
+
+  static func tooLarge(_ next: JSONValue, saved: JSONValue?) -> Bool {
+    if pictures(next) == pictures(saved) { return false }
+    let size = bytes(next)
+    return size > maxBytes && size > bytes(saved)
   }
 }
 
@@ -144,7 +180,7 @@ enum SwProfileChange {
   /// The profile as `CompanySettings` saves it: a name needed, a Kuwaiti
   /// phone written the Kuwaiti way (as it is on leaving the field), then
   /// `withTidyProfile` with the types known here.
-  static func tidy(_ draft: JSONValue) throws -> JSONValue {
+  static func tidy(_ draft: JSONValue, saved: JSONValue?) throws -> JSONValue {
     if SwText.trim(draft["name"]?.string).isEmpty { throw WriteFailure("Enter the name of your business.") }
     var company = draft
     let phone = draft["phone"]?.string ?? ""
@@ -153,7 +189,9 @@ enum SwProfileChange {
     {
       company.set("phone", .string(normalized))
     }
-    return SwCompany.withTidyProfile(company, known: SwCompany.typeOptions([draft]))
+    // A new type named like a known one becomes that one: known from the
+    // saved company and the built-in types, never the draft's own new type.
+    return SwCompany.withTidyProfile(company, known: SwCompany.typeOptions(saved.map { [$0] } ?? []))
   }
 
   static func inKuwait(_ company: JSONValue) -> Bool {
@@ -817,10 +855,23 @@ private struct SwCompanyTypeField: View {
   @State private var adding = false
   @State private var name = ""
   @State private var nameAr = ""
+  /// The type this field set last: another (Reset, a save) closes "New type…".
+  @State private var setHere: JSONValue?
 
   private static let new = "__new__"
 
   var body: some View {
+    Group { content }
+      .onChange(of: draft["companyType"]) { _, now in
+        if adding && now != setHere {
+          adding = false
+          name = ""
+          nameAr = ""
+        }
+      }
+  }
+
+  @ViewBuilder private var content: some View {
     let current = SwCompany.normalizeType(draft["companyType"])
     let options = SwCompany.typeOptions(adding ? [] : [draft])
     Field(
@@ -859,7 +910,9 @@ private struct SwCompanyTypeField: View {
   private func choose(_ id: String, _ options: [JSONValue]) {
     if id == Self.new {
       adding = true
-      draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
+      let type = SwCompany.newType(name: name, nameAr: nameAr)
+      setHere = type
+      draft.set("companyType", type)
       return
     }
     adding = false
@@ -869,6 +922,8 @@ private struct SwCompanyTypeField: View {
   private func typed(name: String, nameAr: String) {
     self.name = name
     self.nameAr = nameAr
-    draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
+    let type = SwCompany.newType(name: name, nameAr: nameAr)
+    setHere = type
+    draft.set("companyType", type)
   }
 }

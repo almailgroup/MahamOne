@@ -49,6 +49,8 @@ final class AppModel {
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.
   var pendingLink: DeepLink?
+  /// The address to sign in with next (an invitation sent to another address).
+  var pendingSignInEmail: String?
   var toast: Toast?
   /// The file being fetched to open (`openFile`).
   var openingFile: String?

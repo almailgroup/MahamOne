@@ -117,6 +117,15 @@ struct AIAssistantHost: ViewModifier {
     let access = AIAssistant.accessKey(known: suite.roleKnown, role: suite.role, limits: model.one.myLimits)
     let available = AIAssistant.available(model)
     content
+      // ⌘J opens it too, as Ctrl J or ⌘J does on the web (a keyboard on an iPad or iPhone).
+      .background {
+        if available {
+          Button(t("Ask AI")) { ai.open() }
+            .keyboardShortcut("j", modifiers: .command)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+      }
       .sheet(isPresented: $ai.isOpen) {
         AIAssistantPanel(path: router.currentPath)
           .environment(model)

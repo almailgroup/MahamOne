@@ -114,6 +114,12 @@ struct SwJoinCard: View {
       Field(t("Invitation link")) {
         TextInput(text: $link, placeholder: "https://", keyboard: .URL, submitLabel: .go) { check() }
           .environment(\.layoutDirection, .leftToRight)
+          // Another link: the invitation shown is no longer the one to accept.
+          .onChange(of: link) { _, _ in
+            token = nil
+            details = nil
+            error = ""
+          }
       }
       if let details { invitation(details) }
       if !error.isEmpty {
@@ -175,8 +181,17 @@ struct SwJoinCard: View {
       }
     }
     if details.status != "pending" || !details.emailMatches {
-      HStack {
-        Spacer(minLength: 0)
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        if details.status == "pending" && !details.emailMatches {
+          // `invite.tsx`: sign in again with the address it was sent to.
+          WebButton(t("Sign out and use the invited address"), variant: .outline) {
+            let invited = details.email
+            Task {
+              model.pendingSignInEmail = invited
+              await model.signOut()
+            }
+          }
+        }
         WebButton(t("Done"), variant: .outline) { reset() }
       }
     }
