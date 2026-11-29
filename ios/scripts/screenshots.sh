@@ -81,6 +81,8 @@ CASES=(
   "invoice-pdf-light-en|Download PDF~70|An invoice's PDF, made on the iPhone by the web's renderer|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
   "invoice-pdf-light-ar|تنزيل PDF~70|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
   "payslips-light-en|Payslips~70|Payslips printed by the web's print page, on the iPhone|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
+  "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
+  "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
