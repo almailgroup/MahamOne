@@ -863,7 +863,8 @@ struct PwTemplateEditor: View {
   }
 
   private func save() async {
-    guard let input = draft?.json ?? (creating ? template : nil) else { return }
+    let fresh: JSONValue? = creating ? template : nil
+    guard let input = draft?.json ?? fresh else { return }
     busy = "save"
     defer { busy = nil }
     let link = model.one.pwLink

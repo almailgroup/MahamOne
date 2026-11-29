@@ -48,7 +48,7 @@ struct TopBar: View {
       WebButton(icon: .search, label: t("Search"), variant: .ghost, action: onSearch)
       LanguageSwitch()
       if suite.showsUpdatesBell {
-        WebButton(icon: .bell, label: t("Updates"), variant: .ghost) { router.go(.notifications) }
+        UpdatesBell()
       }
       AppSwitcherButton()
     }
@@ -118,5 +118,40 @@ enum ShellCompany {
   static func initials(_ name: String) -> String {
     name.split(whereSeparator: \.isWhitespace).prefix(2).compactMap { $0.first.map { String($0).uppercased() } }
       .joined()
+  }
+}
+
+/// The Updates bell (`NotificationBell`): the team's changes not read yet
+/// counted on it, asked again every two minutes while it is on screen.
+private struct UpdatesBell: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let unread = model.changes.unread(model.one)
+    WebButton(
+      icon: .bell, label: unread > 0 ? tp(unread, "Updates: {count} unread", "Updates: {count} unread") : t("Updates"),
+      variant: .ghost
+    ) { router.go(.notifications) }
+    .overlay(alignment: .topTrailing) {
+      if unread > 0 {
+        Text(verbatim: unread > 99 ? "99+" : String(unread))
+          .font(.web(10, .semibold, tabular: true))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 4)
+          .frame(minWidth: 16, minHeight: 16)
+          .background(palette.primary(600), in: Capsule())
+          .offset(x: -4, y: 6)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
+    }
+    .task(id: model.one.companyId) {
+      while !Task.isCancelled {
+        await model.changes.refresh(model.one)
+        try? await Task.sleep(for: ChangeFeedStore.recheck)
+      }
+    }
   }
 }

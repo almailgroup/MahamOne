@@ -41,6 +41,8 @@ final class AppModel {
   let business: BusinessStore
   /// Every record of the company on screen, kept in step with the cloud.
   let one: OneData
+  /// The team's changes not read yet (the Updates bell).
+  let changes = ChangeFeedStore()
 
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.

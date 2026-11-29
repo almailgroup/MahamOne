@@ -306,6 +306,15 @@ final class OneData {
   /// The cloud's functions for Settings → Team, as the signed-in person.
   var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
 
+  /// The company's link as the sync engine last read it (role, approver, features).
+  var syncState: SyncState? {
+    _ = revision
+    return mirror?.state
+  }
+
+  /// Who is signed in, for the feed of the team's changes.
+  var userId: String? { author?.id }
+
   /// The Supabase client, for the Edge Functions (Settings → Email alerts).
   var database: DatabaseClient? { services?.db }
 
