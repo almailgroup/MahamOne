@@ -213,6 +213,30 @@ public final class SupabaseCloudAPI: CloudAPI {
     return rows.map { PulledRow(tbl: $0.tbl, id: $0.id, data: $0.data, rev: $0.rev, deleted: false) }
   }
 
+  /// One table's records the caller may read in a company, as the cloud has
+  /// them now (a plain select of `public.records` under its row-level
+  /// security): another company's employees for the search across companies.
+  public func records(company: String, table: String, limit: Int = 1000) async throws -> [JSONValue] {
+    var out: [JSONValue] = []
+    var since: Int64 = 0
+    while true {
+      let rows: [PagedRow]
+      do {
+        rows = try await db.select(
+          "records", schema: .maham,
+          [
+            .select("tbl,id,data,rev"), .eq("company_id", company), .eq("tbl", table), Query("rev", "gt.\(since)"),
+            .order("rev"), .limit(limit),
+          ])
+      } catch {
+        throw CloudError.from(error)
+      }
+      out += rows.map(\.data)
+      guard rows.count == limit, let last = rows.last?.rev else { return out }
+      since = last
+    }
+  }
+
   public func patchCompany(company: String, ops: [CompanyOp]) async throws -> CompanyPatchResult? {
     guard
       let answer = try await optionalCall(

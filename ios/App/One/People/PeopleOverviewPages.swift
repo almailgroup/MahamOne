@@ -454,61 +454,182 @@ private struct PeAllCompaniesView: View {
   @State private var category = ""
   @State private var department = ""
   @State private var shownCount = 50
+  /// The other companies where the person sees employees, as the cloud has them.
+  @State private var others: [PeGroupCompany] = []
+  @State private var loading = true
+  @State private var switching = false
+
+  /// The open company, and the others switched on for the search (`included`).
+  private var included: [PeGroupCompany] {
+    var list: [PeGroupCompany] = []
+    if let company = model.one.company, model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true {
+      list.append(PeGroupCompany(id: company.rid, record: company, on: true, employees: model.one.peEmployees))
+    }
+    return list + others.filter(\.on)
+  }
 
   var body: some View {
-    let employees = model.one.peEmployees
-    let current = employees.filter(\.isCurrent).count
-    let departments = Array(Set(employees.map(\.department).filter { !$0.isEmpty })).sorted {
+    let companies = included
+    let employees = companies.flatMap { group in group.employees.map { (company: group, employee: $0) } }
+    let current = employees.filter(\.employee.isCurrent).count
+    let departments = Array(Set(employees.map(\.employee.department).filter { !$0.isEmpty })).sorted {
       $0.localizedCompare($1) == .orderedAscending
     }
     let shown = filtered(employees)
-    let company = model.one.company.map { localName($0) } ?? ShellCompany.name(model.business)
-    WebPage(refresh: { [model] in await model.one.sync() }) {
+    WebPage(refresh: { [model] in
+      await model.one.sync()
+    }) {
       PageHeader(
         t("All companies"),
-        description: tp(1, "Employees of {count} company on this device", "Employees of {count} companies on this device"))
-      ListCard {
-        Segmented(
-          selection: $view,
-          options: [
-            SegmentOption("current", t("Current employees"), count: current),
-            SegmentOption("left", t("Left"), count: employees.count - current),
-            SegmentOption("all", t("All"), count: employees.count),
-          ])
-        TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
-        Select(selection: $category, options: categoryOptions)
-        if !departments.isEmpty {
-          Select(selection: $department, options: departmentOptions(departments))
+        description: companies.isEmpty
+          ? t("Employees of the companies on this device")
+          : tp(
+            companies.count, "Employees of {count} company on this device",
+            "Employees of {count} companies on this device")
+      ) {
+        if !shown.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown)) }
         }
-      } rows: {
-        if shown.isEmpty {
-          PeCardNote(employees.isEmpty ? t("No employees yet") : t("No employees match."), centered: true)
-        } else {
-          ForEach(shown.prefix(shownCount)) { e in
-            PeLineRow(
-              title: e.displayName, detail: [e.number, e.job].filter { !$0.isEmpty }.joined(separator: " · ")
-            ) {
-              PeAvatar(name: e.displayName, size: 40)
-            } trailing: {
-              Text(company)
-                .font(.web(14))
-                .foregroundStyle(palette.slate(600))
-                .lineLimit(1)
-              if e.status != "active" {
-                Badge(PePeople.statusLabel(e.status), tone: e.status == "left" ? .slate : .blue)
-              }
-            } action: {
-              router.push(.employee(id: e.id))
-            }
+      }
+      if loading {
+        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+      } else if companies.isEmpty {
+        Card {
+          WebEmptyState(
+            icon: .building2, title: t("No company is switched on yet"),
+            description: t("Switch on below the companies whose employees you want to find from one place."))
+        }
+      } else {
+        ListCard {
+          Segmented(
+            selection: $view,
+            options: [
+              SegmentOption("current", t("Current employees"), count: current),
+              SegmentOption("left", t("Left"), count: employees.count - current),
+              SegmentOption("all", t("All"), count: employees.count),
+            ])
+          TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
+          Select(selection: $category, options: categoryOptions)
+          if !departments.isEmpty {
+            Select(selection: $department, options: departmentOptions(departments))
           }
-          if shown.count > shownCount {
-            ListShowMore(remaining: shown.count - shownCount) { shownCount += 50 }
+        } rows: {
+          if shown.isEmpty {
+            PeCardNote(employees.isEmpty ? t("No employees yet") : t("No employees match."), centered: true)
+          } else {
+            ForEach(shown.prefix(shownCount), id: \.employee.id) { item in
+              let e = item.employee
+              PeLineRow(
+                title: e.displayName, detail: [e.number, e.job].filter { !$0.isEmpty }.joined(separator: " · ")
+              ) {
+                PeAvatar(name: e.displayName, size: 40)
+              } trailing: {
+                Text(localName(item.company.record))
+                  .font(.web(14))
+                  .foregroundStyle(palette.slate(600))
+                  .lineLimit(1)
+                if e.status != "active" {
+                  Badge(PePeople.statusLabel(e.status), tone: e.status == "left" ? .slate : .blue)
+                }
+              } action: {
+                open(e, in: item.company)
+              }
+            }
+            if shown.count > shownCount {
+              ListShowMore(remaining: shown.count - shownCount) { shownCount += 50 }
+            }
           }
         }
       }
+      switches
     }
+    .task { await load() }
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
+  }
+
+  /// `Companies searched`: the open company is switched here; the others in their own Settings.
+  private var switches: some View {
+    Card {
+      CardHeader(
+        t("Companies searched"),
+        description: t(
+          "For everyone in each company who sees employees: switch on the companies whose employees can be found here and in search."
+        ))
+      CardBody {
+        if let company = model.one.company {
+          Switch(
+            localName(company),
+            isOn: Binding(
+              get: { model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true },
+              set: { on in
+                switching = true
+                Task {
+                  await SwSave.run(model, done: t("Settings saved")) { ctx in PwSettings.setGroupSearch(ctx, on) }
+                  switching = false
+                }
+              })
+          )
+          .disabled(switching || !PwKinds.can(PwKinds.peopleSettings))
+        }
+        ForEach(others) { group in
+          Switch(
+            localName(group.record), description: t("Switched on or off in that company’s own settings."),
+            isOn: .constant(group.on)
+          )
+          .disabled(true)
+        }
+      }
+    }
+  }
+
+  /// The other companies where the person sees employees: their record, their
+  /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is shown).
+  private func load() async {
+    defer { loading = false }
+    guard let api = model.one.teamAPI else { return }
+    var found: [PeGroupCompany] = []
+    for company in model.business.companies where company.id != model.one.companyId && company.role.seesPeople {
+      guard let settings = try? await api.records(company: company.id, table: "peopleSettings") else { continue }
+      let on = settings.contains { $0["groupSearch"]?.bool == true }
+      let record = (try? await api.records(company: company.id, table: "companies"))?.first
+        ?? .object(["id": .string(company.id), "name": .string(company.name)])
+      var employees: [PeEmployee] = []
+      if on, let rows = try? await api.records(company: company.id, table: "employees") {
+        employees = rows.map(PeEmployee.init)
+      }
+      found.append(PeGroupCompany(id: company.id, record: record, on: on, employees: employees))
+    }
+    others = found
+  }
+
+  /// Opens the employee in their company (`openInCompany`).
+  private func open(_ employee: PeEmployee, in company: PeGroupCompany) {
+    if company.id != model.one.companyId, let listed = model.business.companies.first(where: { $0.id == company.id }) {
+      model.business.select(listed)
+    }
+    router.push(.employee(id: employee.id))
+  }
+
+  /// `employeesCsv`: no pay, IBAN or Civil ID.
+  private func csv(_ shown: [(company: PeGroupCompany, employee: PeEmployee)]) -> CsvExport {
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let headers = [
+      t("Company"), t("Company type"), t("Number"), t("Name (English)"), t("Name (Arabic)"), t("Nationality"),
+      t("Category"), t("Job title"), t("Department"), t("Hire date"), t("Phone"), t("Email"), t("Status"),
+    ]
+    let rows: [[CsvValue]] = shown.map { item in
+      let e = item.employee
+      let type = SwCompany.normalizeType(item.company.record["companyType"])
+      let typeName = type.map { localName($0["name"]?.string ?? "", $0["nameAr"]?.string) } ?? ""
+      return [
+        .text(localName(item.company.record)), .text(typeName), .text(e.number), .text(e.name),
+        .text(e.nameAr ?? ""), .text(Geo.countryName(e.nationality, locale: language)),
+        .text(PePeople.categoryLabel(e)), .text(localName(e.jobTitle, e.jobTitleAr)), .text(e.department),
+        .text(e.hireDate ?? ""), .text(e.phone), .text(e.email), .text(PePeople.statusLabel(e.status)),
+      ]
+    }
+    return CsvExport(name: "employees-all-companies-\(PeDates.today)", headers: headers, rows: rows)
   }
 
   private var categoryOptions: [SelectOption<String>] {
@@ -526,9 +647,12 @@ private struct PeAllCompaniesView: View {
   }
 
   /// `findEmployees`: the view, category and department chosen, and every word typed.
-  private func filtered(_ employees: [PeEmployee]) -> [PeEmployee] {
+  private func filtered(_ employees: [(company: PeGroupCompany, employee: PeEmployee)]) -> [(
+    company: PeGroupCompany, employee: PeEmployee
+  )] {
     let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-    return employees.filter { e in
+    return employees.filter { item in
+      let e = item.employee
       if !department.isEmpty && e.department != department { return false }
       if !category.isEmpty && !PePeople.inCategory(e, category) { return false }
       if view == "current" && !e.isCurrent { return false }
@@ -543,6 +667,14 @@ private struct PeAllCompaniesView: View {
         return !typed.isEmpty && numbers.contains { $0.contains(typed) }
       }
     }
-    .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+    .sorted { $0.employee.displayName.localizedCompare($1.employee.displayName) == .orderedAscending }
   }
+}
+
+/// A company of the search across companies, with its employees once it is switched on.
+struct PeGroupCompany: Identifiable {
+  let id: String
+  let record: JSONValue
+  let on: Bool
+  let employees: [PeEmployee]
 }

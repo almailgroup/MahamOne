@@ -24,8 +24,8 @@ Nothing known missing.
 
 ## Maham People
 
-- Employees: Search all companies and the companies searched; photos for many
-  employees and documents for many; the export of every company's employees.
+- Employees: photos for many employees and documents for many; switching another company on or
+  off for the search across companies (the open one is switched in the app).
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
 - Letters and costing: New template,
