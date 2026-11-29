@@ -415,6 +415,11 @@ struct AcReceivablesReport: View {
         )
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(statementsCsv(rows, range: range))
+          }
+        }
       }
     }
     ListCard {
@@ -428,6 +433,25 @@ struct AcReceivablesReport: View {
         }
       }
     }
+  }
+
+  /// The statements' `exportCsv`: amounts written with the currency's decimals.
+  private func statementsCsv(_ rows: [(client: JSONValue, statement: AcStatement)], range: AcRange) -> CsvExport {
+    let headers = [
+      t("Client"), t("Number"), t("Currency"), t("Opening balance"), t("Debits"), t("Credits"), t("Closing balance"),
+      t("Overdue"), t("Retention held"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let s = row.statement
+      let amount = { (minor: Int) -> CsvValue in
+        .text(String(format: "%.\(s.precision)f", Double(minor) / pow(10, Double(s.precision))))
+      }
+      return [
+        .text(row.client.str("name")), .text(row.client.str("number")), .text(s.currency), amount(s.opening),
+        amount(s.debits), amount(s.credits), amount(s.closing), amount(s.overdue), amount(s.retentionHeld),
+      ]
+    }
+    return CsvExport(name: "Statements \(range.from) to \(range.to)", headers: headers, rows: lines)
   }
 
   private var customFrom: Binding<String> {
@@ -491,10 +515,17 @@ struct AcReceivablesReport: View {
     let format = model.one.format
     let rows = exposureRows(format)
     Card {
-      Text(t("What each client owes, plus cheques they gave that have not cleared yet."))
-        .font(.web(14))
-        .foregroundStyle(palette.slate(500))
-        .padding(16)
+      VStack(alignment: .leading, spacing: 12) {
+        Text(t("What each client owes, plus cheques they gave that have not cleared yet."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(exposureCsv(rows))
+          }
+        }
+      }
+      .padding(16)
     }
     ListCard {
       if rows.isEmpty {
@@ -507,6 +538,26 @@ struct AcReceivablesReport: View {
         }
       }
     }
+  }
+
+  /// The exposure's `exportCsv`.
+  private func exposureCsv(_ rows: [(client: JSONValue, position: AcExposure, returned: Int)]) -> CsvExport {
+    let headers = [
+      t("Client"), t("Credit limit"), t("Balance due"), t("Cheques not yet cleared"), t("Exposure"), t("Available"),
+      t("Overdue"), t("Returned cheques"), t("On credit hold"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let p = row.position
+      let amount = { (minor: Int) -> CsvValue in
+        .text(String(format: "%.\(p.precision)f", Double(minor) / pow(10, Double(p.precision))))
+      }
+      return [
+        .text(row.client.str("name")), p.limit.map(amount) ?? .text(""), amount(p.balance), amount(p.uncleared),
+        amount(p.exposure), p.available.map(amount) ?? .text(""), amount(p.overdue), .number(Double(row.returned)),
+        .text(row.client.flag("creditHold") ? t("Yes") : ""),
+      ]
+    }
+    return CsvExport(name: "Customer exposure \(AcDate.today)", headers: headers, rows: lines)
   }
 
   private func exposureRows(_ format: CompanyFormat) -> [(client: JSONValue, position: AcExposure, returned: Int)] {
@@ -609,6 +660,11 @@ struct AcReceivablesReport: View {
           selection: $side,
           options: [SegmentOption("customer", t("Held by clients")), SegmentOption("vendor", t("Held from vendors"))],
           small: true)
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(retentionsCsv(rows))
+          }
+        }
       }
     }
     ForEach(Self.bands.indices, id: \.self) { index in
@@ -663,6 +719,27 @@ struct AcReceivablesReport: View {
       }
     }
     return out
+  }
+
+  /// The retentions' `exportCsv`.
+  private func retentionsCsv(_ rows: [(client: JSONValue, doc: JSONValue, held: Double, age: Int, status: String)])
+    -> CsvExport
+  {
+    let headers = [
+      side == "vendor" ? t("Vendor") : t("Client"), t("Document"), t("Date"), t("Days"), t("Kind"), t("Currency"),
+      t("Retention"), t("Released"), t("Still held"), t("Status"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let kind = row.doc.text("retentionKind") ?? row.client.text("retentionKind")
+      let retention = row.doc.obj("totals")?.num("retention") ?? 0
+      return [
+        .text(row.client.str("name")), .text(row.doc.str("number")), .text(row.doc.str("issueDate")),
+        .number(Double(row.age)), .text(t(AcRetentions.kindLabel(kind))), .text(row.doc.str("currency")),
+        .number(retention), .number(retention - row.held), .number(row.held),
+        .text(t(AcRetentions.statusMeta(row.status).label)),
+      ]
+    }
+    return CsvExport(name: "Retentions \(AcDate.today)", headers: headers, rows: lines)
   }
 
   private func retentionRow(
