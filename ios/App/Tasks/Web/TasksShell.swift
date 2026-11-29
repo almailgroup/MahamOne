@@ -160,6 +160,8 @@ struct TasksShell: View {
   @State private var drawerOpen = false
   @State private var inboxOpen = false
   @State private var searchOpen = false
+  /// The account still has an admin's one-time password: one of their own first.
+  @State private var mustChoosePassword = false
   /// Maham AI, and its conversation (kept while the panel is closed).
   @State private var assistantOpen = false
   @State private var assistant = TasksAssistantChat()
@@ -260,6 +262,13 @@ struct TasksShell: View {
     }
     // Tasks changed by teammates and new notifications, as they happen.
     .modifier(TasksLiveUpdates(router: router))
+    .task(id: model.tasks.me?.id) {
+      guard model.tasks.me != nil, let auth = model.services?.auth else { return }
+      mustChoosePassword = (try? await auth.mustChangePassword()) ?? false
+    }
+    .fullScreenCover(isPresented: $mustChoosePassword) {
+      TasksSetPasswordCover { mustChoosePassword = false }.environment(model)
+    }
     // Back in the app: changes kept offline go now.
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await model.tasks.flushOutbox() } }

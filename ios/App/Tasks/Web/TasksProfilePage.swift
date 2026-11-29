@@ -8,6 +8,16 @@ import SwiftUI
 struct TasksProfilePage: View {
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @Environment(\.openURL) private var openURL
+
+  /// Maham Tasks' Telegram bot from the app's settings (`TasksTelegramBot`),
+  /// when one is set: letters, digits and _ only, as Telegram's names are.
+  static var telegramBot: String? {
+    let given = (Bundle.main.object(forInfoDictionaryKey: "TasksTelegramBot") as? String) ?? ""
+    let name = given.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
+    guard name.count >= 5, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) else { return nil }
+    return name
+  }
   @State private var name = ""
   @State private var savingName = false
   @State private var current = ""
@@ -296,13 +306,19 @@ struct TasksProfilePage: View {
           WebButton(tt("remind.connectTelegram"), variant: .outline, size: .sm) { Task { await linkTelegram() } }
         }
         if let telegramCode {
+          let bot = Self.telegramBot
           VStack(alignment: .leading, spacing: 6) {
-            Text(tt("remind.openBot", ["bot": tt("remind.yourBot")])).font(.web(13)).foregroundStyle(palette.slate(700))
+            Text(tt("remind.openBot", ["bot": bot.map { "@" + $0 } ?? tt("remind.yourBot")]))
+              .font(.web(13)).foregroundStyle(palette.slate(700))
+            // reminder-settings.tsx: the bot opened with the code, or "/start <code>" to send it.
+            if let bot, let link = URL(string: "https://t.me/\(bot)?start=\(telegramCode)") {
+              WebButton("@" + bot, icon: .send, size: .sm) { openURL(link) }
+            }
             HStack(spacing: 8) {
-              Text(telegramCode).font(.system(size: 18, weight: .semibold, design: .monospaced))
+              Text("/start \(telegramCode)").font(.system(size: 16, weight: .semibold, design: .monospaced))
                 .foregroundStyle(palette.slate(900)).textSelection(.enabled)
               WebButton(tt("remind.copyCode"), icon: .copy, variant: .outline, size: .sm) {
-                UIPasteboard.general.string = telegramCode
+                UIPasteboard.general.string = "/start \(telegramCode)"
                 model.confirm(tt("remind.copied"))
               }
             }

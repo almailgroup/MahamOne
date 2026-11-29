@@ -297,6 +297,19 @@ public actor AuthService {
 
   /// Starts adding an authenticator app (`mfa.enroll`): its key and the
   /// `otpauth://` address for the QR code. Unfinished attempts go first.
+  /// Whether the account still has the one-time password an admin gave it
+  /// (`user_metadata.must_change_password`): the Maham Tasks website asks
+  /// for one of the person's own before anything else.
+  public func mustChangePassword() async throws -> Bool {
+    struct User: Decodable {
+      struct Metadata: Decodable { let must_change_password: Bool? }
+      let user_metadata: Metadata?
+    }
+    let session = try await validSession()
+    let user: User = try await authJSON(path: "user", method: "GET", body: nil as String?, token: session.accessToken)
+    return user.user_metadata?.must_change_password == true
+  }
+
   public func startTwoStep(name: String) async throws -> TOTPEnrollment {
     let session = try await validSession()
     let user: AuthUser = try await authJSON(path: "user", method: "GET", body: nil as String?, token: session.accessToken)
