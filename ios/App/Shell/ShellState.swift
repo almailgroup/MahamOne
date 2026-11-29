@@ -86,8 +86,6 @@ final class SuiteState {
   var roleKnown = false
   var layout: SuiteLayout = .classic
   var flags = NavFlags()
-  /// The owner and approvers who turned on "Changes by your team" see the bell.
-  var showsUpdatesBell = false
 
   private let defaults: UserDefaults
 

@@ -514,6 +514,8 @@ private struct SwChangeAlerts: View {
       saved = next
       reset(to: next)
       model.confirm(next.enabled ? t("Changes by your team are on") : t("Changes by your team are off"))
+      // The bell shows or goes at once.
+      await model.changes.refresh(model.one)
     } catch {
       model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
     }

@@ -187,6 +187,8 @@ final class AppModel {
 
   func signOut() async {
     let userId = session?.user.id
+    // The AI conversation, with the answer being written, goes wherever the app is.
+    ai.signedOut()
     await services?.auth.signOut()
     services?.cache.clear()
     tasks.reset()

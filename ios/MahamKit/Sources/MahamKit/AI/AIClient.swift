@@ -164,7 +164,10 @@ public struct AIClient: Sendable {
   private func post(_ path: String, _ body: JSONValue, token: AITokens, streaming: Bool) async throws -> Answered {
     if Task.isCancelled { throw AIError(.aborted) }
     if !online() { throw AIError(.offline) }
-    guard var bearer = await Self.token(token.current), !bearer.isEmpty else { throw AIError(.signedOut) }
+    let first = await Self.token(token.current)
+    // Stopped while the token was had: stopped, not signed out.
+    if Task.isCancelled { throw AIError(.aborted) }
+    guard var bearer = first, !bearer.isEmpty else { throw AIError(.signedOut) }
     let json: Data
     do {
       json = try body.data()
@@ -199,7 +202,9 @@ public struct AIClient: Sendable {
         throw failure(error)
       }
       attempt += 1
-      guard let fresh = await Self.token(token.refresh), !fresh.isEmpty else {
+      let refreshed = await Self.token(token.refresh)
+      if Task.isCancelled { throw AIError(.aborted) }
+      guard let fresh = refreshed, !fresh.isEmpty else {
         throw AIError(.unauthorized, status: 401)
       }
       bearer = fresh

@@ -31,6 +31,12 @@ final class ChangeFeedStore {
     return status?.unread ?? 0
   }
 
+  /// The bell shows (`NotificationBell`): the person gets the feed and turned the changes on.
+  func shows(_ one: OneData) -> Bool {
+    guard let access = access(one), access.key == key else { return false }
+    return status?.enabled == true
+  }
+
   /// `refreshChangeStatus(access)`: offline or refused, the last answer stays.
   func refresh(_ one: OneData) async {
     guard let access = access(one) else {
