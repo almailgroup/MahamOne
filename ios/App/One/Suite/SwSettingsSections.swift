@@ -12,7 +12,7 @@ enum SwSettings {
   /// The sections changed here; the others show their values.
   static let native: Set<String> = [
     "company", "compliance", "documents", "numbering", "emails", "labels", "taxes", "accounting", "ai", "payments",
-    "items",
+    "items", "approvals",
   ]
 
   /// The section's own editor, when it has one.
@@ -34,6 +34,7 @@ enum SwSettings {
     case "ai": SwAiSettings()
     case "payments": SwCompanyEditor(change: SwPaymentChange.checked) { SwPaymentFields(draft: $0) }
     case "items": SwItemSettings()
+    case "approvals": SwApprovalSettings()
     default: EmptyView()
     }
   }
