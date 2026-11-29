@@ -221,3 +221,73 @@ enum TasksExport {
     }
   }
 }
+
+/// Quick capture at the foot of a board's list (quick-add-task.tsx): a title
+/// and Return makes the task in that status and keeps the box open for the
+/// next; the form for one that needs more than a title is a tap away.
+struct TasksQuickAdd: View {
+  let projectId: String?
+  let status: TaskStatus
+  /// "Add task to {column}".
+  let label: String
+  let onAdded: () -> Void
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var open = false
+  @State private var title = ""
+  @State private var saving = false
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    if open {
+      HStack(spacing: 6) {
+        TextInput(text: $title, placeholder: tt("quick.placeholder"), submitLabel: .done) {
+          Task { await add() }
+        }
+        .focused($focused)
+        WebButton(icon: .expand, label: tt("palette.newTask"), variant: .ghost, size: .iconSmall) {
+          open = false
+          router.create(in: projectId, status: status)
+        }
+        WebButton(icon: .x, label: tt("common.cancel"), variant: .ghost, size: .iconSmall) {
+          title = ""
+          open = false
+        }
+      }
+      .onAppear { focused = true }
+    } else {
+      Button {
+        Haptics.play(.open)
+        open = true
+      } label: {
+        HStack(spacing: 6) {
+          IconView(.plus, size: 14)
+          Text(label)
+        }
+        .font(.web(13, .medium))
+        .foregroundStyle(palette.slate(600))
+        .frame(minHeight: 44)
+        .padding(.horizontal, 8)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+    }
+  }
+
+  private func add() async {
+    let text = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !saving else { return }
+    saving = true
+    defer { saving = false }
+    do {
+      _ = try await model.tasks.create(TaskDraft(title: text, status: status, projectId: projectId))
+      title = ""
+      focused = true
+      Haptics.play(.success)
+      onAdded()
+    } catch {
+      model.show(error)
+    }
+  }
+}

@@ -1105,23 +1105,14 @@ struct TasksListPage: View {
                 dropTarget = nil
               }
             }
-            // The column's "+" (`kanban.addTo`): a new task with this status.
+            // The column's quick add (`QuickAddTask`): a title and Return, in
+            // this status; its expand button opens the whole form.
             if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
-              Button {
-                Haptics.play(.open)
-                router.create(in: projectId, status: status)
-              } label: {
-                HStack(spacing: 6) {
-                  IconView(.plus, size: 14)
-                  Text(tt("kanban.addTo", ["column": label]))
-                }
-                .font(.web(13, .medium))
-                .foregroundStyle(palette.slate(600))
-                .frame(minHeight: 44)
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
+              TasksQuickAdd(
+                projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
+              ) {
+                Task { await load() }
               }
-              .buttonStyle(.plain)
             }
           }
         }
