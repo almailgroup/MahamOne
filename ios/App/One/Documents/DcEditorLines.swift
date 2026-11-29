@@ -17,6 +17,64 @@ struct DcLineContext {
   let categories: [ComboOption]
   let defaultAccount: String?
   let language: String
+  /// Every line of the document, so lines of the same item count together in the stock hint.
+  var lines: [JSONValue] = []
+  /// The company's stock (`useInventory`), for the stock hint under a stock item's line.
+  var stock: DcStock?
+}
+
+/// What the stock hint reads (`InventoryData`): stock items, warehouses
+/// (the default first), movements and levels.
+struct DcStock {
+  let stockItems: [String: JSONValue]
+  let warehouses: [JSONValue]
+  let defaultWarehouse: JSONValue?
+  let movements: [JSONValue]
+  let levels: [String: InvStockLevel]
+  /// Lines may use sub-warehouses (`!warehouseAccess.offered || warehouseAccess.manages`).
+  let subWarehouses: Bool
+
+  @MainActor
+  init(_ model: AppModel) {
+    let one = model.one
+    let companyId = one.company?.rid ?? ""
+    let products = one.records(.products).filter { $0.str("companyId") == companyId }
+    var items: [String: JSONValue] = [:]
+    for product in products where IwSources.isStockItem(product) { items[product.rid] = product }
+    stockItems = items
+    warehouses = one.records(.warehouses).filter { $0.str("companyId") == companyId }.sorted { a, b in
+      let defaults = (a.flag("isDefault") ? 1 : 0, b.flag("isDefault") ? 1 : 0)
+      if defaults.0 != defaults.1 { return defaults.0 > defaults.1 }
+      let archived = (a.flag("archived") ? 1 : 0, b.flag("archived") ? 1 : 0)
+      if archived.0 != archived.1 { return archived.0 < archived.1 }
+      return localName(a).localizedCompare(localName(b)) == .orderedAscending
+    }
+    defaultWarehouse = warehouses.first { $0.flag("isDefault") && !$0.flag("archived") }
+    movements = one.records(.stockMovements).filter { $0.str("companyId") == companyId }
+    levels = InvStock.levels(movements, precision: Money.precision(one.company?.str("currency") ?? "KWD"))
+    let link = IwSave.link(model)
+    subWarehouses = !IwStockIssues.issuesOffered(link) || IwStockIssues.managesWarehouses(link)
+  }
+
+  /// `lineWarehouse(inventory, line)`: its own when it still exists, else the default one.
+  func warehouse(of line: JSONValue) -> String? {
+    let own = warehouses.first { $0.rid == line.str("warehouseId") && !$0.flag("archived") }
+    return own?.rid ?? defaultWarehouse?.rid
+  }
+
+  /// `availableFor`: what is in the warehouse plus what this line had already taken out.
+  func available(_ line: JSONValue, warehouse: String?) -> Double {
+    let level = levels[line.str("productId")]
+    var own = Decimal(0)
+    for m in movements
+    where m.str("lineId") == line.rid && m.str("productId") == line.str("productId")
+      && m.text("warehouseId") == warehouse
+      && (m.str("sourceType") == "invoice" || m.str("sourceType") == "vendor_credit")
+    {
+      own += Money.dec(m.num("quantity"))
+    }
+    return Money.toNumber(Money.dec(InvStock.onHand(level, warehouse: warehouse)) - own)
+  }
 }
 
 struct DcLinesCard: View {
@@ -97,7 +155,7 @@ struct DcLinesCard: View {
       showArabic: type.isPurchase ? type == .purchaseOrder : (arabicDocument || anyArabic),
       currency: doc.text("currency") ?? company?.str("currency") ?? "KWD",
       categories: type.isPurchase ? DcOptions.categories(one, keep: items.map { $0.str("accountId") }) : [],
-      defaultAccount: expense?.rid, language: language)
+      defaultAccount: expense?.rid, language: language, lines: items, stock: DcStock(model))
   }
 
   private func setItems(_ items: [JSONValue]) {
@@ -212,6 +270,7 @@ struct DcLineCard: View {
           selection: productBinding, options: context.products, placeholder: t("Products & services"),
           searchPlaceholder: t("Item name or search products…"))
       }
+      stockHint(use: context.type == .credit ? "receive" : "sell")
       if context.showArabic {
         DcTextField(text: $line.dcString("nameAr"), placeholder: t("Name in Arabic (optional)"))
       }
@@ -265,12 +324,69 @@ struct DcLineCard: View {
       if context.showArabic {
         DcTextField(text: $line.dcString("nameAr"), placeholder: t("Name in Arabic (optional)"))
       }
+      stockHint(use: context.type == .bill ? "receive" : "sell")
       HStack(alignment: .top, spacing: 8) {
         miniField(t("Qty")) { DcAmountField(value: quantityBinding) }
         miniField(t("Price")) { DcAmountField(value: priceBinding) }
       }
       miniField(t("Tax")) { DcTaxPicker(taxes: $line.dcTaxes, rates: context.taxRates) }
       amountRow
+    }
+  }
+
+  /// `StockLineHint`: stock on hand under a stock item's line, the warehouse it
+  /// uses ("from" when selling, "into" when receiving), and a warning when short.
+  @ViewBuilder
+  private func stockHint(use: String) -> some View {
+    if let stock = context.stock, stock.stockItems[line.str("productId")] != nil {
+      let product = stock.stockItems[line.str("productId")]
+      let warehouse = stock.warehouse(of: line)
+      let choices = stock.warehouses.filter {
+        !$0.flag("archived") && (stock.subWarehouses || $0.text("parentId") == nil || $0.rid == warehouse)
+      }
+      let available = stock.available(line, warehouse: warehouse)
+      let requested = context.lines
+        .filter {
+          $0.str("kind") == "item" && $0.str("productId") == line.str("productId") && stock.warehouse(of: $0) == warehouse
+        }
+        .reduce(Decimal(0)) { $0 + Money.dec($1.num("quantity")) }
+      let short = use == "sell" && Money.toNumber(requested) > available
+      let unit = product?.str("unit") ?? ""
+      let quantity = model.one.format.quantity(available) + (unit.isEmpty ? "" : " \(unit)")
+      FlowLayout(spacing: 8, lineSpacing: 4) {
+        HStack(spacing: 4) {
+          IconView(short ? .triangleAlert : .boxes, size: 14)
+          Text(short ? t("Only {quantity} in stock", ["quantity": quantity]) : t("{quantity} in stock", ["quantity": quantity]))
+        }
+        .font(.web(12, short ? .medium : .regular))
+        .foregroundStyle(short ? palette[.amber(700)] : palette.slate(500))
+        if choices.count > 1 {
+          HStack(spacing: 4) {
+            Text(use == "sell" ? t("from") : t("into")).font(.web(12)).foregroundStyle(palette.slate(500))
+            Menu {
+              Picker(t("Warehouse"), selection: Binding(
+                get: { warehouse ?? "" },
+                set: { chosen in
+                  line.set("warehouseId", chosen == stock.defaultWarehouse?.rid ? .null : .string(chosen))
+                })
+              ) {
+                ForEach(choices.map(Rec.init)) { record in
+                  Text(localName(record.raw)).tag(record.raw.rid)
+                }
+              }
+            } label: {
+              HStack(spacing: 2) {
+                Text(choices.first { $0.rid == warehouse }.map { localName($0) } ?? "")
+                  .font(.web(12, .medium))
+                  .foregroundStyle(palette.slate(700))
+                IconView(.chevronDown, size: 12).foregroundStyle(palette.slate(500))
+              }
+              .frame(minHeight: 32)
+            }
+            .accessibilityLabel(Text(t("Warehouse")))
+          }
+        }
+      }
     }
   }
 

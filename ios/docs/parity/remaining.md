@@ -12,7 +12,6 @@ cloud).
 
 ## Books
 
-- Documents: the warehouse a line takes stock from or into, with the stock hint.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
   the app).
 - Dashboard: the Overview layout (its period, cards, watchlist and hidden cards) and the Finish
