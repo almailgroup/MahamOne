@@ -35,6 +35,8 @@ struct CtListPage<Row: View, Footer: View>: View {
   var emptyTitle: String
   var emptyDescription: String?
   var noMatch: String
+  /// The list's CSV (`exportCsv`), of the records shown; nil for none.
+  var export: (([Rec]) -> CsvExport)?
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -49,6 +51,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
+    export: (([Rec]) -> CsvExport)? = nil,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
     self.title = title
@@ -64,6 +67,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     self.emptyTitle = emptyTitle
     self.emptyDescription = emptyDescription
     self.noMatch = noMatch
+    self.export = export
     self.row = row
     self.footer = footer
     _selection = State(initialValue: initial)
@@ -72,6 +76,12 @@ struct CtListPage<Row: View, Footer: View>: View {
   var body: some View {
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(title, description: description) {
+        if let export, !records.isEmpty {
+          let visible = filtered
+          if !visible.isEmpty {
+            WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(visible)) }
+          }
+        }
         newButton
       }
       content

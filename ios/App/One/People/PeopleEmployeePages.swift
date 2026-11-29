@@ -50,6 +50,9 @@ private struct PeEmployeesView: View {
     let departmentChoices = departmentOptions(employees, people.departments)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Employees"), description: t("Your staff, their papers and end-of-service estimates.")) {
+        if !shown.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
+        }
         if PwKinds.can(PwKinds.employee) {
           WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
         }
@@ -144,6 +147,25 @@ private struct PeEmployeesView: View {
     var options = [SelectOption("", t("All departments"))]
     for item in labelled { options.append(SelectOption(item.name, item.label)) }
     return options
+  }
+
+  /// `exportCsv`: the staff shown, with their pay.
+  private func csv(_ employees: [PeEmployee], today: String) -> CsvExport {
+    let one = model.one
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let headers = [
+      t("Number"), t("Name (English)"), t("Name (Arabic)"), t("Nationality"), t("Category"), t("Civil ID number"),
+      t("Job title"), t("Department"), t("Hire date"), t("Basic salary"), t("Monthly pay"), t("IBAN"), t("Status"),
+    ]
+    let rows: [[CsvValue]] = employees.map { e in
+      [
+        .text(e.number), .text(e.name), .text(e.nameAr ?? ""), .text(Geo.countryName(e.nationality, locale: language)),
+        .text(PePeople.categoryLabel(e)), .text(e.civilId), .text(e.jobTitle), .text(e.department),
+        .text(e.hireDate ?? ""), .number(e.basicSalary), .number(PePeople.monthlyPay(e, one.pePrecision)),
+        .text(e.iban), .text(PePeople.statusLabel(e.status)),
+      ]
+    }
+    return CsvExport(name: "employees-\(today)", headers: headers, rows: rows)
   }
 
   private func filtered(

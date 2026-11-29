@@ -401,7 +401,8 @@ enum Presenter {
 
   /// The share sheet with the file (and the message); `done(true)` when it went somewhere.
   static func share(_ url: URL, text: String, done: @escaping (Bool) -> Void) {
-    let controller = UIActivityViewController(activityItems: [url, text], applicationActivities: nil)
+    let items: [Any] = text.isEmpty ? [url] : [url, text]
+    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
     controller.completionWithItemsHandler = { _, completed, _, _ in done(completed) }
     if let popover = controller.popoverPresentationController, let view = top?.view {
       popover.sourceView = view

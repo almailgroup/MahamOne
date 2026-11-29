@@ -65,7 +65,8 @@ struct CtPaymentListPage: View {
       searchText: { CtPaymentListPage.searchText($0.raw, one: one, numbers: numbers) },
       newLabel: recordLabel, onNew: record,
       emptyIcon: .creditCard, emptyTitle: t("No payments yet"), emptyDescription: copy.empty,
-      noMatch: t("No payments match.")
+      noMatch: t("No payments match."),
+      export: { visible in csv(visible.map(\.raw), numbers: numbers) }
     ) { record in
       CtPaymentRow(payment: record.raw, format: format, direction: direction, numbers: numbers)
     } footer: { visible in
@@ -93,6 +94,36 @@ struct CtPaymentListPage: View {
         if da != db { return da > db }
         return ctNumeric(a.str("number"), b.str("number")) == .orderedDescending
       }
+  }
+
+  /// `exportCsv`: the payments shown, with the documents each was applied to.
+  private func csv(_ payments: [JSONValue], numbers: [String: String]) -> CsvExport {
+    let one = model.one
+    let copy = CtPaymentCopy(direction: direction)
+    let headers = [
+      t("Number"), t("Date"), copy.party, t("Method"), t("Reference"), t("Cheque number"), t("Status"),
+      t("Currency"), t("Amount"), t("Applied to"), t("Unapplied"),
+    ]
+    let rows: [[CsvValue]] = payments.map { payment in
+      let client = one.record(.clients, payment.str("clientId"))
+      let cheque = payment.obj("cheque")
+      let status: String
+      if let cheque {
+        status = t(StatusMeta.cheque(cheque.str("status"), outgoing: direction == .made).label)
+      } else {
+        status = payment.flag("voided") ? t("Voided") : ""
+      }
+      let invoices = payment.list("documentIds").compactMap { $0.string.flatMap { numbers[$0] } }
+        .filter { !$0.isEmpty }
+      return [
+        .text(payment.str("number")), .text(payment.str("date")), .text(client.map { localName($0) } ?? ""),
+        .text(CtPayments.methodLabel(payment.str("method"))), .text(payment.str("reference")),
+        .text(cheque?.str("number") ?? ""), .text(status), .text(payment.str("currency")),
+        .number(payment.num("amount")), .text(invoices.joined(separator: " ")),
+        .number(payment.flag("voided") ? 0 : CtPayments.unapplied(payment)),
+      ]
+    }
+    return CsvExport(name: CsvExport.dated(direction.rawValue), headers: headers, rows: rows)
   }
 
   /// Document numbers by id, for the "applied to" line and the search.

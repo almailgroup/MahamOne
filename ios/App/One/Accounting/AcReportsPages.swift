@@ -198,6 +198,9 @@ struct AcStatementReport: View {
         if id.comparable { Switch(t("Compare with last year"), isOn: $compare) }
         if id.detailed { Switch(t("Show accounts"), isOn: $detail) }
         statusBadge(report)
+        WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+          CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
+        }
       }
       AcProblemsNotice(problems: books.problems)
       AcReportDocumentView(report: report, linkRange: linkRange(range, asOf, books))
@@ -206,6 +209,25 @@ struct AcStatementReport: View {
       }
       Color.clear.frame(height: 16)
     }
+  }
+
+  /// `modelToCsv`: the report's rows, amounts as plain numbers in dinars.
+  private func csv(_ report: AcReportModel, stamp: String) -> CsvExport {
+    let format = model.one.format
+    let precision = Money.precision(format.currency)
+    let scale = pow(10, Double(precision))
+    let hasCode = report.rows.contains { !($0.record?.code ?? "").isEmpty }
+    let headers = (hasCode ? [t("Code")] : []) + [t("Description")]
+      + report.columns.map { AcReportText.heading($0, format: format) }
+    let rows: [[CsvValue]] = report.rows.map { row in
+      let code: [CsvValue] = hasCode ? [.text(row.record?.code ?? "")] : []
+      let values: [CsvValue] = report.columns.indices.map { index in
+        guard index < row.values.count, let value = row.values[index] else { return .empty }
+        return .number(Double(value) / scale)
+      }
+      return code + [.text(AcReportText.label(row, format: format))] + values
+    }
+    return CsvExport(name: "\(report.file)-\(stamp)", headers: headers, rows: rows)
   }
 
   private func linkRange(_ range: AcRange, _ asOf: String, _ books: AcBooks) -> AcRange {

@@ -145,3 +145,27 @@ struct AttachmentRow: View {
     return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
   }
 }
+
+/// A list or report as the web exports it (`downloadCsv(name, headers, rows)`):
+/// shared from the iPhone (save to Files, Mail, …) instead of downloaded.
+struct CsvExport {
+  /// The file's name, without ".csv" if wanted (made safe like the web's).
+  let name: String
+  let headers: [String]
+  let rows: [[CsvValue]]
+
+  /// `${base}-${today()}`, as most of the web's exports are named.
+  static func dated(_ base: String) -> String { "\(base)-\(ISODates.today())" }
+
+  @MainActor
+  static func share(_ export: CsvExport) {
+    let name = FileNames.downloadName(export.name.hasSuffix(".csv") ? export.name : "\(export.name).csv")
+    let data = Csv.fileData(headers: export.headers, rows: export.rows)
+    do {
+      let url = try AppFiles.write(data, name: name, type: "text/csv", key: "export-\(UUID().uuidString)")
+      Presenter.share(url, text: "") { _ in }
+    } catch {
+      AppModel.shared.toast = Toast(kind: .error, message: t("Something went wrong."))
+    }
+  }
+}

@@ -99,7 +99,8 @@ struct CtExpensesPage: View {
       newLabel: writable ? t("Record expense") : nil, onNew: record,
       emptyIcon: .wallet, emptyTitle: t("No expenses yet"),
       emptyDescription: t("Snap a receipt and record what you spent; it goes straight into your books."),
-      noMatch: t("No expenses match.")
+      noMatch: t("No expenses match."),
+      export: { visible in csv(visible.map(\.raw)) }
     ) { record in
       CtExpenseRow(expense: record.raw, format: format) {
         openId = record.id
@@ -135,6 +136,31 @@ struct CtExpensesPage: View {
 
   /// Expenses can be recorded and changed here.
   private var writable: Bool { PmUI.expenses && PmUI.edits(model) }
+
+  /// `exportCsv`: the expenses shown.
+  private func csv(_ expenses: [JSONValue]) -> CsvExport {
+    let one = model.one
+    let bank = one.records(.accounts).first { $0.str("role") == "bank" }
+    let headers = [
+      t("Number"), t("Date"), t("Description"), t("Category"), t("Vendor"), t("Paid from"), t("Reference"),
+      t("Currency"), t("Amount"), t("Tax included"),
+    ]
+    let rows: [[CsvValue]] = expenses.map { expense in
+      let vendor = expense.text("vendorId").flatMap { one.record(.clients, $0) }
+      let vendorName = vendor.map { localName($0) } ?? ""
+      let paidFrom = expense.text("paidFromAccountId").flatMap { one.record(.accounts, $0) } ?? bank
+      let paidName = paidFrom.map { localName($0) } ?? ""
+      let currency = expense.str("currency")
+      return [
+        .text(expense.str("number")), .text(expense.str("date")), .text(expense.str("description")),
+        .text(CtExpenseInfo.category(expense, one: one)), .text(vendorName.isEmpty ? expense.str("payee") : vendorName),
+        .text(paidName.isEmpty ? "—" : paidName), .text(expense.str("reference")), .text(currency),
+        .number(expense.num("amount")),
+        .number(CtExpenseInfo.includedTax(expense.num("amount"), taxes: expense.list("taxes"), currency: currency)),
+      ]
+    }
+    return CsvExport(name: CsvExport.dated("expenses"), headers: headers, rows: rows)
+  }
 
   /// The open expense's receipts, to open.
   private var receipts: [JSONValue] {

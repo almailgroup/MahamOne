@@ -127,10 +127,40 @@ struct CtContactListPage: View {
       matches: { record, chip in record.raw.flag("archived") == (chip == "archived") },
       searchPlaceholder: copy.search, searchText: { CtContactListPage.searchText($0.raw) },
       newLabel: DcWrite.contacts && DcWrite.edits(model) ? copy.newLabel : nil, onNew: { router.push(.newContact(kind)) },
-      emptyIcon: copy.icon, emptyTitle: copy.emptyTitle, emptyDescription: copy.empty, noMatch: copy.noMatch
+      emptyIcon: copy.icon, emptyTitle: copy.emptyTitle, emptyDescription: copy.empty, noMatch: copy.noMatch,
+      export: { visible in csv(visible.map(\.raw), stats: self.stats(format: format), format: format) }
     ) { record in
       CtContactRow(contact: record.raw, kind: kind, stats: stats[record.id] ?? CtContactStats(), format: format)
     }
+  }
+
+  /// `exportCsv`: the contacts shown, with what they were invoiced (or billed) and still owe.
+  private func csv(_ contacts: [JSONValue], stats: [String: CtContactStats], format: CompanyFormat) -> CsvExport {
+    let vendor = kind == .vendor
+    let headers = [
+      t("Number"), t("Name"), t("Arabic name"), t("Contact person"), t("Email"), t("Phone"), t("Address"), t("City"),
+      t("Postal code"), t("Country"), t("Tax ID"), t("Currency"), t("Credit limit"),
+      vendor ? t("Billed") : t("Invoiced"), vendor ? t("You owe") : t("Outstanding"),
+    ]
+    let rows: [[CsvValue]] = contacts.map { client in
+      let people = client.list("contacts")
+      let contact = people.first { $0.flag("primary") } ?? people.first
+      let address = client.obj("address")
+      let lines = [address?.str("line1") ?? "", address?.str("line2") ?? ""].filter { !$0.isEmpty }
+      let entry = stats[client.rid] ?? CtContactStats()
+      let email = contact?.str("email") ?? ""
+      let phone = client.str("phone")
+      return [
+        .text(client.str("number")), .text(client.str("name")), .text(client.str("nameAr")),
+        .text(contact?.str("name") ?? ""), .text(email.isEmpty ? client.str("email") : email),
+        .text(phone.isEmpty ? (contact?.str("phone") ?? "") : phone), .text(lines.joined(separator: ", ")),
+        .text(address?.str("city") ?? ""), .text(address?.str("postalCode") ?? ""),
+        .text(address?.str("country") ?? ""), .text(client.str("taxId")),
+        .text(client.text("currency") ?? format.currency),
+        client.number("creditLimit").map(CsvValue.number) ?? .empty, .number(entry.invoiced), .number(entry.balance),
+      ]
+    }
+    return CsvExport(name: CsvExport.dated(vendor ? "vendors" : "clients"), headers: headers, rows: rows)
   }
 
   /// This kind's contacts, by name.
