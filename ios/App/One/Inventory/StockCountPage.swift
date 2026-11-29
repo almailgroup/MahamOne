@@ -29,7 +29,14 @@ struct InvStockCountPage: View {
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(
         t("Stock count"), description: t("Count what is on the shelves, then post the differences as one adjustment."),
-        breadcrumb: t("Inventory"), onBreadcrumb: { backToInventory() })
+        breadcrumb: t("Inventory"), onBreadcrumb: { backToInventory() }
+      ) {
+        if !items.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline) {
+            CsvExport.share(sheet(items, warehouse: warehouse))
+          }
+        }
+      }
       if items.isEmpty {
         emptyCard(one)
       } else {
@@ -209,6 +216,20 @@ struct InvStockCountPage: View {
       options.append(SelectOption(warehouse.rid == defaultId ? "" : warehouse.rid, localName(warehouse)))
     }
     return options
+  }
+
+  /// `exportSheet` (`countSheetRows`): each item on record, with what was counted so far.
+  private func sheet(_ items: [JSONValue], warehouse: String) -> CsvExport {
+    let levels = InvInventoryCache.levels(model.one, asAt: date)
+    let rows: [[CsvValue]] = items.map { item in
+      let counted = IwCountDraft.parse(counts[item.rid] ?? "")
+      return [
+        .text(item.str("sku")), .text(item.str("name")), .text(item.str("unit")),
+        .number(onRecord(levels[item.rid], warehouse: warehouse)), counted.map(CsvValue.number) ?? .text(""),
+      ]
+    }
+    return CsvExport(
+      name: "stock-count-\(date)", headers: [t("SKU"), t("Item"), t("Unit"), t("On record"), t("Counted")], rows: rows)
   }
 
   /// `levels.get(id)?.byWarehouse.get(warehouse) ?? 0`: on record in the
