@@ -20,6 +20,8 @@ struct CtChequesPage: View {
   @State private var tab = "received"
   @State private var filter = "open"
   @State private var heldOnly = "held"
+  /// Cheques waiting for an approver's confirmation, on their own (`?filter=pending`).
+  @State private var pending = false
   @State private var query = ""
   @State private var shown = 50
   @State private var securityActions = PmSecurityState()
@@ -53,7 +55,10 @@ struct CtChequesPage: View {
         register(tab == "issued" ? issued : received, outgoing: tab == "issued")
       }
     }
-    .onChange(of: tab) { _, _ in shown = 50 }
+    .onChange(of: tab) { _, _ in
+      shown = 50
+      pending = false
+    }
     .onChange(of: filter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
     .modifier(PmSecurityDialogs(state: securityActions))
@@ -142,16 +147,19 @@ struct CtChequesPage: View {
               )
           ) {
             newAction
+            waitingLink(outgoing ? "issued" : "received")
           }
         }
       }
     } else {
       let rows = self.rows(list, today: today)
       ListCard {
-        Segmented(selection: $filter, options: filters(outgoing: outgoing), small: true)
+        Segmented(selection: filterChoice, options: filters(outgoing: outgoing) + waitingOption(outgoing ? "issued" : "received"), small: true)
         TextInput(text: $query, placeholder: t("Search cheques…"), leadingIcon: .search)
       } rows: {
-        if rows.isEmpty {
+        if pending {
+          waitingList(outgoing ? "issued" : "received")
+        } else if rows.isEmpty {
           CtEmptyText(t("No cheques match."), centered: true)
         } else {
           ForEach(rows.prefix(shown).map(Rec.init)) { record in
@@ -171,6 +179,62 @@ struct CtChequesPage: View {
               .environment(\.layoutDirection, .leftToRight)
           }
         }
+      }
+    }
+  }
+
+  // MARK: Waiting for confirmation
+
+  /// The company's cheque requests waiting for an approver, on this tab (`onRegisterTab`).
+  private func waiting(_ tab: String) -> [JSONValue] {
+    model.one.records(.approvals)
+      .filter { $0.str("status") == "pending" && CtChequeRequests.onTab($0, tab) }
+      .sorted { $0.str("requestedAt") < $1.str("requestedAt") }
+  }
+
+  /// Shown once the owner's rules ask for cheques to be confirmed, or while some wait.
+  private func showsWaiting(_ tab: String) -> Bool {
+    let rules = DcApprovals.rulesInEffect(model.one.company, model.one.writeLink)?["cheques"]
+    let on = ["issued", "received", "securityOut"].contains { rules?[$0]?.bool == true }
+    return on || !waiting(tab).isEmpty
+  }
+
+  private func waitingOption(_ tab: String) -> [SegmentOption<String>] {
+    showsWaiting(tab) ? [SegmentOption("pending", t("Waiting for confirmation"), count: waiting(tab).count)] : []
+  }
+
+  /// The filter, with "Waiting for confirmation" as one of its choices.
+  private var filterChoice: Binding<String> {
+    Binding(
+      get: { pending ? "pending" : filter },
+      set: { value in
+        if value == "pending" {
+          pending = true
+        } else {
+          pending = false
+          filter = value
+        }
+      })
+  }
+
+  @ViewBuilder private func waitingLink(_ tab: String) -> some View {
+    let count = waiting(tab).count
+    if count > 0 {
+      WebButton("\(t("Waiting for confirmation")) (\(count))", variant: .outline, size: .sm) { pending = true }
+    }
+  }
+
+  /// `WaitingList`: each request as Approvals shows it, oldest first.
+  @ViewBuilder private func waitingList(_ tab: String) -> some View {
+    let requests = waiting(tab)
+    if requests.isEmpty {
+      CtEmptyText(t("Nothing is waiting for confirmation."), centered: true)
+    } else {
+      ForEach(requests.map(Rec.init)) { record in
+        SuRequestCard(request: record.raw)
+          .padding(.horizontal, 20)
+          .padding(.vertical, 16)
+          .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
       }
     }
   }
@@ -282,18 +346,33 @@ struct CtChequesPage: View {
             icon: .shieldCheck, title: t("No security cheques"),
             description: t(
               "Keep guarantee cheques here, such as rent deposits. They stay off the books, and only become a payment if you cash them."
-            ))
+            )
+          ) {
+            waitingLink("security")
+          }
         }
       }
     } else {
       let rows = securityRows(security)
       ListCard {
         Segmented(
-          selection: $heldOnly, options: [SegmentOption("held", t("Held")), SegmentOption("all", t("All"))],
+          selection: Binding(
+            get: { pending ? "pending" : heldOnly },
+            set: { value in
+              if value == "pending" {
+                pending = true
+              } else {
+                pending = false
+                heldOnly = value
+              }
+            }),
+          options: [SegmentOption("held", t("Held")), SegmentOption("all", t("All"))] + waitingOption("security"),
           small: true)
         TextInput(text: $query, placeholder: t("Search cheques…"), leadingIcon: .search)
       } rows: {
-        if rows.isEmpty {
+        if pending {
+          waitingList("security")
+        } else if rows.isEmpty {
           CtEmptyText(t("No cheques match."), centered: true)
         } else {
           ForEach(rows.map(Rec.init)) { record in
@@ -406,5 +485,25 @@ struct CtSecurityChequeRow: View {
       parts.append(t("Cashed on {date}", ["date": format.date(date)]))
     }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// Which register tab a cheque request shows on (`onRegisterTab`, src/features/approvals/cheque-changes.ts).
+enum CtChequeRequests {
+  /// `chequeSummary(request).direction`: of the payment proposed, the cheque replacing or cashed, or the one before.
+  static func direction(_ request: JSONValue) -> String {
+    let out: (JSONValue?) -> String = { $0?["direction"] == .string("out") ? "out" : "in" }
+    if let proposal = PmConfirm.proposedPayment(request) { return out(proposal) }
+    let kind = request.str("kind")
+    if kind == "cheque_replace" || kind == "security_cheque_cash" { return out(request["after"]) }
+    return out(request["before"])
+  }
+
+  static func onTab(_ request: JSONValue, _ tab: String) -> Bool {
+    guard PmConfirm.isChequeRequest(request) else { return false }
+    if tab == "security" { return request.str("subjectTbl") == "securityCheques" }
+    // Cashing a security cheque records a payment: it shows with those too.
+    if request.str("subjectTbl") != "payments" && request.str("kind") != "security_cheque_cash" { return false }
+    return direction(request) == (tab == "issued" ? "out" : "in")
   }
 }
