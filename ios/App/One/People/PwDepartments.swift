@@ -321,11 +321,11 @@ struct PwDepartmentsSheet: View {
       guard !name.isEmpty, PePeople.findDepartment(list, name) == nil else { continue }
       forms[PePeople.departmentKey(name), default: [:]][name, default: 0] += 1
     }
-    return forms.values.map { spellings in
+    let found: [(name: String, count: Int)] = forms.values.map { spellings -> (name: String, count: Int) in
       let best = spellings.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }[0]
-      return (best.key, spellings.values.reduce(0, +))
+      return (name: best.key, count: spellings.values.reduce(0, +))
     }
-    .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+    return found.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
   }
 }
 
