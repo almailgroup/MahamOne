@@ -101,6 +101,17 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --disable-pip-version-check pyjwt cryptography
           "$RUNNER_TEMP/venv/bin/python" ios/scripts/check_asc_key.py
 
+      # Each run signs on a fresh Mac, where Xcode makes a new development
+      # certificate whose private key leaves with the machine. Apple allows a
+      # few at a time, so the ones earlier runs made (named after GitHub's
+      # Macs, "Mac-<digits>") are revoked first; nothing else is touched.
+      - name: Revoke the development certificates earlier runs made
+        if: inputs.upload
+        env:
+          REVOKE: 'true'
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" ios/scripts/asc_certificates.py
+
       - name: Generate the Xcode project
         working-directory: ios
         run: |
