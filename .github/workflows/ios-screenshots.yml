@@ -65,7 +65,9 @@ jobs:
           UDID: ${{ steps.sim.outputs.udid }}
         run: |
           set +e
+          # Every file's errors in one run, not only the first failing batch's.
           xcodebuild build \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
             -project MahamOne.xcodeproj \
             -scheme MahamOne \
             -configuration Debug \

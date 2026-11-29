@@ -159,13 +159,14 @@ extension CtListPage where Footer == EmptyView {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
+    export: (([Rec]) -> CsvExport)? = nil,
     @ViewBuilder row: @escaping (Rec) -> Row
   ) {
     self.init(
       title: title, description: description, records: records, filter: filter, initial: initial,
       matches: matches, searchPlaceholder: searchPlaceholder, searchText: searchText, newLabel: newLabel,
       onNew: onNew, emptyIcon: emptyIcon, emptyTitle: emptyTitle, emptyDescription: emptyDescription,
-      noMatch: noMatch, row: row, footer: { _ in EmptyView() })
+      noMatch: noMatch, export: export, row: row, footer: { _ in EmptyView() })
   }
 }
 
