@@ -15,7 +15,6 @@ cloud).
 - Documents: the live preview while editing; a line's
   condition and serial number; the warehouse a line takes stock from or into, with the stock
   hint.
-- Recurring: the template of the invoices a schedule makes; the next invoice's preview.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
   the app); statements of account in one PDF and their language.
 - Templates: changing each type's design and the settings on every document; Preview with my
