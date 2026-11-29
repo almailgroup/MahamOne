@@ -268,6 +268,9 @@ struct CtPaymentPage: View {
           router.push(.contact(copy.contactKind, id: clientId))
         }
       }
+      if let payment, payment.str("method") != "credit_note" {
+        CtVoucherButtons(input: CtVoucher.payment(payment, one: model.one))
+      }
       if let payment {
         PmPaymentActions(payment: payment, state: cheques)
       }
@@ -447,5 +450,63 @@ struct CtPaymentBody: View {
   private func opening(_ route: Route?) -> (() -> Void)? {
     guard let route else { return nil }
     return { router.push(route) }
+  }
+}
+
+/// The web's vouchers (`src/apps/books/pages/payments/voucher.tsx`): what they are made from.
+@MainActor
+enum CtVoucher {
+  /// A payment's voucher: its party and the documents it paid.
+  static func payment(_ payment: JSONValue, one: OneData) -> JSONValue {
+    let docs = payment.list("documentIds").compactMap { $0.string.flatMap { one.record(.documents, $0) } }
+    return .object([
+      "kind": "payment", "source": payment, "company": one.company ?? .null,
+      "party": payment.text("clientId").flatMap { one.record(.clients, $0) } ?? .null, "documents": .array(docs),
+    ])
+  }
+
+  /// An expense's voucher: the vendor, where the money came from (the bank when none is named) and the category.
+  static func expense(_ expense: JSONValue, one: OneData) -> JSONValue {
+    let paidFrom =
+      expense.text("paidFromAccountId").flatMap { one.record(.accounts, $0) }
+      ?? one.records(.accounts).first { $0.str("role") == "bank" }
+    return .object([
+      "kind": "expense", "source": expense, "company": one.company ?? .null,
+      "party": expense.text("vendorId").flatMap { one.record(.clients, $0) } ?? .null,
+      "paidFrom": paidFrom ?? .null,
+      "category": one.record(.accounts, expense.str("accountId")) ?? .null,
+    ])
+  }
+}
+
+/// Voucher (the PDF in the iPhone's viewer) and Print.
+struct CtVoucherButtons: View {
+  let input: JSONValue
+  @Environment(AppModel.self) private var model
+  @State private var busy: String?
+
+  var body: some View {
+    WebButton(t("Voucher"), icon: .fileText, variant: .outline, size: .sm, loading: busy == "pdf") {
+      run("pdf") { FileViewer.show($0) }
+    }
+    WebButton(icon: .printer, label: t("Print"), variant: .outline, size: .iconSmall, loading: busy == "print") {
+      run("print") { DcPdf.print($0) }
+    }
+  }
+
+  private func run(_ key: String, _ then: @escaping @MainActor (URL) -> Void) {
+    guard busy == nil else { return }
+    busy = key
+    let model = self.model
+    let input = self.input
+    Task { @MainActor in
+      defer { busy = nil }
+      do {
+        let made = try await PDFRenderer.shared.voucher(input)
+        then(try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "voucher"))
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
+      }
+    }
   }
 }

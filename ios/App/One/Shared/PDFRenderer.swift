@@ -31,6 +31,13 @@ final class PDFRenderer {
     return try await run("document", input)
   }
 
+  /// A payment's receipt or payment voucher (`kind` "payment": `source`,
+  /// `party`, `documents` it paid), or an expense's payment voucher (`kind`
+  /// "expense": `source`, `party`, `paidFrom`, `category`), as the web prints it.
+  func voucher(_ input: JSONValue) async throws -> Made {
+    try await run("voucher", input)
+  }
+
   /// A contact's statement as the web makes it: its PDF, its file name and
   /// the WhatsApp message sent with it (`language`: "ar-en", "ar" or "en";
   /// nil for the contact's own).

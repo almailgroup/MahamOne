@@ -118,6 +118,9 @@ struct CtExpensesPage: View {
         AttachmentEditor(ownerId: openId, editable: writable)
       }
     } footer: {
+      if let open {
+        CtVoucherButtons(input: CtVoucher.expense(open, one: model.one))
+      }
       if writable, let open {
         WebButton(t("Edit"), icon: .pencil, variant: .outline) {
           showing = false

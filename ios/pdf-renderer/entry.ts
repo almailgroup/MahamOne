@@ -20,6 +20,8 @@ import {
   emailValues,
 } from '@/apps/books/features/documents/send-values';
 import { buildStatement, type StatementSide } from '@/lib/statements';
+import { buildVoucherModel, type VoucherInput } from '@/pdf/voucher/model';
+import { renderVoucherPdf } from '@/pdf/voucher/render';
 import { buildStatementModel } from '@/pdf/statement/model';
 import { renderStatementPdf } from '@/pdf/statement/render';
 import type { StatementLanguage } from '@/pdf/statement/words';
@@ -151,6 +153,20 @@ async function renderStatement(input: StatementArgs) {
   };
 }
 
+/**
+ * A payment's receipt or payment voucher, or an expense's payment voucher
+ * (src/apps/books/pages/payments/voucher.tsx): its PDF and file name.
+ */
+async function renderVoucher(input: VoucherInput) {
+  const model = buildVoucherModel(input);
+  const blob = await renderVoucherPdf(model);
+  return {
+    base64: await base64(blob),
+    // `pdfFileName(model.documentTitle, model.partyName)`.
+    name: fileName([model.documentTitle, model.partyName], 'pdf', 'document'),
+  };
+}
+
 /** Called by the app with the input as JSON: `{ ok, base64, name }` or `{ ok: false, error }`. */
 async function run(
   kind: string,
@@ -167,6 +183,7 @@ async function run(
     const input = JSON.parse(json) as unknown;
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
     if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
+    if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
     if (kind === 'document') {
       const document = input as DocumentInput;
       // `pdfFileName(title, client name)` (src/pdf/client.ts).
