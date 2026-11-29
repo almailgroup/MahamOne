@@ -45,7 +45,7 @@ Nothing known missing.
   and links, transfer ownership, delete or leave the company), Approvals rules, Companies,
   Links, Email alerts.
 - Fields missing where the app can edit: the company type; a signature drawn on the screen, or
-  in blue ink; the weekend and public holidays; the receipt and voucher settings; the Books
+  in blue ink; the weekend and public holidays; the Books
   dashboard layout, levy rates and VAT returns in Accounting; your full name; Test the connection
   for the AI assistant; Back up all companies.
 - Updates: Unread and Important, Mark all as read, and the unread count; papers and deadlines in

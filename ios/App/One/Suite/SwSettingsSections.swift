@@ -356,6 +356,7 @@ private struct SwDocumentsFields: View {
       area("creditTerms", t("Credit note terms"))
       Field(t("Footer")) { TextInput(text: swText($draft, "defaults", "footer")) }
     }
+    SwVoucherFields(draft: $draft)
   }
 
   private func area(_ key: String, _ label: String) -> some View {
