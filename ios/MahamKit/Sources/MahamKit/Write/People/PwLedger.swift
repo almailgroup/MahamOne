@@ -128,6 +128,14 @@ enum PwLedger {
     return account ?? (specs[key].flatMap { findSystemAccount(accounts, $0, template) })
   }
 
+  /// The account a pay run's other deductions (fines and recoveries) go to unless it names one
+  /// (`payrollAccount(accounts, settings, 'otherDeductions', template)`).
+  public static func otherDeductionsDefault(_ accounts: [JSONValue], settings: JSONValue, company: JSONValue)
+    -> JSONValue?
+  {
+    payrollAccount(accounts, settings, .otherDeductions, accounting(company).pwStr("template"))
+  }
+
   /// `freeAccountCode`.
   static func freeCode(_ accounts: [JSONValue], _ wanted: String) -> String {
     let taken = Set(accounts.map { $0.pwStr("code") })

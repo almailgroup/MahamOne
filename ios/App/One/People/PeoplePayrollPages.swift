@@ -299,6 +299,9 @@ private struct PePayRunBody: View {
       }
       if run.status == "draft" {
         PeOpeningsCard(run: run)
+        if totals.otherDeductions > 0 {
+          PwDeductionAccountCard(run: run.raw, amount: totals.otherDeductions)
+        }
       }
       if !flagged.isEmpty {
         PeWarningsCard {
