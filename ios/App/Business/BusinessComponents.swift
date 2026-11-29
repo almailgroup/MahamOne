@@ -305,26 +305,15 @@ struct BusinessContactActions: View {
   }
 }
 
-/// The record on mahamone.com, where it can be changed.
+/// Was "Open in Maham One" (the record on the website). The app opens
+/// nothing of the website: every record is changed in the app itself, so
+/// this shows nothing.
 struct OpenInMahamOneButton: View {
   let url: URL?
-  @Environment(\.openURL) private var openURL
 
   init(url: URL?) {
     self.url = url
   }
 
-  var body: some View {
-    if let url {
-      Button {
-        openURL(url.absoluteURL)
-      } label: {
-        Label("Open in Maham One", systemImage: "arrow.up.forward.app")
-          .font(.body.weight(.semibold))
-          .frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.glassProminent)
-      .controlSize(.large)
-    }
-  }
+  var body: some View { EmptyView() }
 }

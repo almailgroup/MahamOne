@@ -359,6 +359,9 @@ struct AcReceivablesReport: View {
   @State private var period = "last-month"
   @State private var custom = AcDate.presetRange("last-month", AcDate.today)
   @State private var side = "customer"
+  /// The statements' language (`statementLanguageFor({ language: null }, company.language)`).
+  @State private var language: String?
+  @State private var downloading = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -415,9 +418,22 @@ struct AcReceivablesReport: View {
         )
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+        Select(
+          selection: Binding(get: { statementLanguage }, set: { language = $0 }),
+          options: [
+            SelectOption("ar-en", t("Arabic and English")), SelectOption("ar", t("Arabic")),
+            SelectOption("en", t("English")),
+          ]
+        )
+        .accessibilityLabel(Text(t("Statement language")))
         if !rows.isEmpty {
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(statementsCsv(rows, range: range))
+          FlowLayout(spacing: 8) {
+            WebButton(t("Download all as one PDF"), icon: .download, size: .sm, loading: downloading) {
+              Task { await downloadAll(rows, range: range) }
+            }
+            WebButton(t("Export CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+              CsvExport.share(statementsCsv(rows, range: range))
+            }
           }
         }
       }
@@ -432,6 +448,38 @@ struct AcReceivablesReport: View {
           statementRow(rows[index].client, rows[index].statement, format: format)
         }
       }
+    }
+  }
+
+  private var statementLanguage: String {
+    if let language { return language }
+    let pick = model.one.company?.str("language") ?? ""
+    return ["ar", "en", "ar-en"].contains(pick) ? pick : "ar-en"
+  }
+
+  /// `downloadAll`: every statement shown, in one PDF, made by the web's own code.
+  private func downloadAll(_ rows: [(client: JSONValue, statement: AcStatement)], range: AcRange) async {
+    guard !downloading else { return }
+    downloading = true
+    defer { downloading = false }
+    let records = grouped()
+    let format = model.one.format
+    let items: [JSONValue] = rows.map { row in
+      .object([
+        "client": row.client, "documents": .array(records.documents[row.client.rid] ?? []),
+        "payments": .array(records.payments[row.client.rid] ?? []),
+        "currency": .string(row.client.text("currency") ?? format.currency),
+      ])
+    }
+    do {
+      let made = try await PDFRenderer.shared.statements(
+        side: "customer", items: items, from: range.from, to: range.to, language: statementLanguage,
+        company: model.one.company ?? .null)
+      let url = try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statements")
+      FileViewer.show(url)
+      model.toast = Toast(kind: .success, message: tp(rows.count, "{count} statement ready", "{count} statements ready"))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
     }
   }
 
@@ -818,7 +866,15 @@ struct AcInventoryReport: View {
             title: t("No stock items yet"),
             description: t(
               "Mark the goods you keep as stock items. Bills bring them in, invoices take them out, and the cost of sales follows."
-            ))
+            )
+          ) {
+            if IwGate.items && IwGate.edits(model) {
+              WebButton(t("New stock item")) {
+                IwIntent.newItem(kind: "stock")
+                router.push(.newProduct)
+              }
+            }
+          }
         }
       } else {
         switch report {
@@ -1184,7 +1240,19 @@ struct AcInventoryReport: View {
     } else {
       ForEach(groups.indices, id: \.self) { index in
         ListCard {
-          Text(vendorName(groups[index].vendor)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+          HStack(spacing: 8) {
+            Text(vendorName(groups[index].vendor)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+            Spacer(minLength: 0)
+            if DcWrite.documents && DcWrite.edits(model) {
+              WebButton(t("Create purchase order"), icon: .shoppingCart, variant: .outline, size: .sm) {
+                let group = groups[index]
+                NewIntent.start(
+                  vendor: group.vendor.isEmpty ? nil : group.vendor,
+                  items: group.items.map { ($0.rid, suggested($0, levels[$0.rid]?.quantity ?? 0)) })
+                router.push(.newPurchaseDocument(.purchaseOrder))
+              }
+            }
+          }
         } rows: {
           ForEach(groups[index].items.map(Rec.init)) { record in
             let onHand = levels[record.id]?.quantity ?? 0
@@ -1365,6 +1433,14 @@ struct AcAuditorPack: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var chosen: String?
+  /// The pack's language (`ReportLanguageToggle`): English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  @State private var busy = false
+
+  /// `PRINTED`: the statements Print financial statements prints.
+  private static let printed: [AcStatementId] = [
+    .balanceSheet, .profitAndLoss, .changesInEquity, .cashFlow, .assetSchedule,
+  ]
 
   private static let files: [(name: String, label: String)] = [
     ("statement-of-financial-position.csv", "Statement of financial position"),
@@ -1396,6 +1472,13 @@ struct AcAuditorPack: View {
             selection: Binding(get: { chosen ?? year.to }, set: { chosen = $0 }),
             options: years.map { SelectOption($0.to, AcFiscal.label($0.from, $0.to)) })
         }
+        Segmented(
+          selection: $language,
+          options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
+          small: true
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(t("Report language")))
       }
       VStack(alignment: .leading, spacing: 16) {
         HStack(alignment: .top, spacing: 12) {
@@ -1426,8 +1509,53 @@ struct AcAuditorPack: View {
             fileRow(Self.files[index].label, Self.files[index].name)
           }
         }
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(t("Download auditor pack"), icon: .folderDown, loading: busy) { download(year, label: label) }
+          PrintPageButton(
+            title: t("Print financial statements"), variant: .outline, size: .md, page: .report, path: "/print/report",
+            name: "financial-statements-\(year.to.prefix(4))",
+            extra: { [language] in
+              .object(["models": .array(statements(year).map(\.webModel)), "language": .string(language)])
+            })
+        }
+        HStack(spacing: 8) {
+          IconView(.circleCheck, size: 14)
+          Text(t("File names stay in English; the contents follow the report language."))
+        }
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
       }
       .padding(20)
+    }
+  }
+
+  /// The statements as printed: the year with last year's figures, accounts not shown.
+  private func statements(_ year: AcRange) -> [AcReportModel] {
+    let one = model.one
+    return Self.printed.map { id in
+      AcReportModels.build(
+        id, books: one.acBooks, assets: one.records(.assets), runs: one.records(.depreciationRuns), range: year,
+        asOf: year.to, compare: id != .assetSchedule, detail: false)
+    }
+  }
+
+  /// `download`: the pack's files in one ZIP, shared from the iPhone.
+  private func download(_ year: AcRange, label: String) {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    let one = model.one
+    let files = AcAuditorPackFiles.build(one, year: year, language: language)
+    let slug = FileNames.slug(one.company?.str("name") ?? "")
+    let name = "auditor-pack-\(slug.isEmpty ? "company" : slug)-\(year.to.prefix(4)).zip"
+    do {
+      let url = try AppFiles.write(
+        AcAuditorPackFiles.zip(files), name: FileNames.downloadName(name), type: "application/zip",
+        key: "auditor-pack-\(year.to)-\(language)")
+      Presenter.share(url, text: "") { _ in }
+      model.confirm(t("Auditor pack for {year} downloaded", ["year": label]))
+    } catch {
+      model.toast = Toast(kind: .error, message: t("Could not make the auditor pack."))
     }
   }
 

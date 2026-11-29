@@ -561,6 +561,13 @@ struct DcDocumentActions: View {
           runner.opened(created, edit: true)
         }
       }
+      // `/inventory/landed-costs/new?bill=`: the bill's costs spread over the stock it brought in.
+      if IwGate.landedCosts && IwGate.edits(runner.model) {
+        DropdownItem(t("Allocate landed costs"), icon: .shipWheel) {
+          IwIntent.landedCost(bill: doc.rid)
+          runner.router.push(.newLandedCost)
+        }
+      }
     }
     DropdownItem(t("Duplicate"), icon: .copy) {
       runner.run("duplicate") {

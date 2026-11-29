@@ -1,0 +1,234 @@
+import MahamKit
+import SwiftUI
+
+// Settings → Companies (src/pages/settings/companies.tsx): the companies on
+// this account, switched to or added, and those the person owns (and so is
+// Super Admin of) with their teams and the requests waiting for approval.
+
+struct SwCompaniesSection: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var owned: [OwnedCompany]?
+
+  var body: some View {
+    let current = model.business.company?.id
+    VStack(alignment: .leading, spacing: 24) {
+      SwSettingsCard(
+        t("Companies"), description: t("Run several businesses or brands, each with its own clients, numbering and branding.")
+      ) {
+        WebButton(t("Add company"), icon: .plus, size: .sm) { router.push(.setup) }
+        VStack(spacing: 0) {
+          ForEach(Array(model.business.companies.enumerated()), id: \.element.id) { index, company in
+            if index > 0 { Divider().overlay(palette.slate(100)) }
+            HStack(spacing: 12) {
+              VStack(alignment: .leading, spacing: 2) {
+                FlowLayout(spacing: 6, lineSpacing: 4) {
+                  Text(company.name).font(.web(16, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                  if company.id == current { Badge(t("Current company"), tone: .blue) }
+                }
+                Text(t(company.role.title)).font(.web(12)).foregroundStyle(palette.slate(500))
+              }
+              Spacer(minLength: 0)
+              if company.id != current {
+                WebButton(t("Switch"), variant: .outline, size: .sm) {
+                  model.business.select(company)
+                  router.push(.home)
+                }
+              }
+            }
+            .padding(.vertical, 12)
+          }
+        }
+      }
+      SwJoinCard()
+      if let owned, !owned.isEmpty { ownedCard(owned) }
+    }
+    .task { await load() }
+  }
+
+  private func load() async {
+    guard model.session != nil, let api = model.one.teamAPI else { return }
+    // Offline: the list shows again next time.
+    owned = (try? await api.ownedCompanies()) ?? nil
+  }
+
+  private func ownedCard(_ owned: [OwnedCompany]) -> some View {
+    let here = Set(model.business.companies.map(\.id))
+    return SwSettingsCard(
+      t("Companies you own"),
+      description: t(
+        "You are the Super Admin of these companies in the cloud: you decide who does what in each, in Settings → Team.")
+    ) {
+      VStack(spacing: 0) {
+        ForEach(Array(owned.enumerated()), id: \.element.id) { index, company in
+          if index > 0 { Divider().overlay(palette.slate(100)) }
+          HStack(spacing: 12) {
+            IconView(.crown, size: 20).foregroundStyle(palette[.violet(600)])
+            VStack(alignment: .leading, spacing: 2) {
+              Text(company.name).font(.web(16, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+              Text(
+                tp(company.members, "{count} member", "{count} members")
+                  + (company.pendingApprovals > 0
+                    ? " · "
+                      + tp(
+                        company.pendingApprovals, "{count} request waiting for approval",
+                        "{count} requests waiting for approval") : "")
+              )
+              .font(.web(12))
+              .foregroundStyle(palette.slate(500))
+            }
+            Spacer(minLength: 0)
+            if here.contains(company.id), let listed = model.business.companies.first(where: { $0.id == company.id }) {
+              WebButton(t("Open its team"), variant: .outline, size: .sm) {
+                model.business.select(listed)
+                router.push(.settings(section: "team"))
+              }
+            } else {
+              Text(t("Not on this device")).font(.web(12)).foregroundStyle(palette.slate(500))
+            }
+          }
+          .padding(.vertical, 12)
+        }
+      }
+    }
+  }
+}
+
+/// Joining with an invitation link (src/pages/account/invite.tsx): the link
+/// pasted here, what it invites to, and Accept, in the app.
+private struct SwJoinCard: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var link = ""
+  @State private var token: String?
+  @State private var details: InviteDetails?
+  @State private var error = ""
+  @State private var busy = false
+
+  var body: some View {
+    SwSettingsCard(
+      t("Join a company"), description: t("Paste the invitation link you were sent, to join its company here.")
+    ) {
+      Field(t("Invitation link")) {
+        TextInput(text: $link, placeholder: "https://", keyboard: .URL, submitLabel: .go) { check() }
+          .environment(\.layoutDirection, .leftToRight)
+      }
+      if let details { invitation(details) }
+      if !error.isEmpty {
+        Text(error).font(.web(14)).foregroundStyle(palette[.red(700)])
+      }
+      if details == nil {
+        HStack {
+          Spacer(minLength: 0)
+          WebButton(t("Open the invitation"), loading: busy) { check() }
+            .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func invitation(_ details: InviteDetails) -> some View {
+    let role = t(details.role.title)
+    Text(
+      details.invitedByName.isEmpty
+        ? t("You are invited to join {company} as {role}.", ["company": details.companyName, "role": role])
+        : t(
+          "{person} invited you to join {company} as {role}.",
+          ["person": details.invitedByName, "company": details.companyName, "role": role])
+    )
+    .font(.web(14))
+    .foregroundStyle(palette.slate(700))
+    if details.status != "pending" {
+      Text(
+        details.status == "expired"
+          ? t("This invitation has expired. Ask for a new one.")
+          : details.status == "revoked"
+            ? t("This invitation was cancelled. Ask for a new one.") : t("This invitation has already been used.")
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.red(700)])
+    } else if !details.emailMatches {
+      Text(
+        t(
+          "It was sent to {email}, and you are signed in as {me}.",
+          ["email": details.email, "me": model.session?.user.email ?? ""])
+      )
+      .font(.web(14))
+      .foregroundStyle(palette.slate(600))
+    } else {
+      HStack(alignment: .top, spacing: 8) {
+        IconView(.shieldCheck, size: 16).foregroundStyle(palette.primary(600))
+        Text("\(role) – \(t(SwRoles.description(details.role)))")
+          .font(.web(14))
+          .foregroundStyle(palette.slate(700))
+      }
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8))
+      HStack(spacing: 8) {
+        Spacer(minLength: 0)
+        WebButton(t("Cancel"), variant: .outline) { reset() }
+        WebButton(t("Accept and download"), loading: busy) { accept() }
+      }
+    }
+    if details.status != "pending" || !details.emailMatches {
+      HStack {
+        Spacer(minLength: 0)
+        WebButton(t("Done"), variant: .outline) { reset() }
+      }
+    }
+  }
+
+  private func reset() {
+    link = ""
+    token = nil
+    details = nil
+    error = ""
+  }
+
+  private func check() {
+    error = ""
+    guard let found = InviteLinks.token(in: link) else {
+      error = t("This invitation link is not valid.")
+      return
+    }
+    guard let api = model.one.teamAPI, !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        guard let read = try await api.inviteDetails(token: found) else {
+          error = t("This invitation link is not valid.")
+          return
+        }
+        token = found
+        details = read
+      } catch {
+        self.error = SwTeamWords.message(error)
+      }
+    }
+  }
+
+  private func accept() {
+    guard let api = model.one.teamAPI, let token, !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        let joined = try await api.acceptInvite(token: token)
+        await model.business.refresh()
+        if let company = model.business.companies.first(where: { $0.id == joined.companyId }) {
+          model.business.select(company)
+        }
+        model.confirm(t("You joined {company}.", ["company": joined.companyName]))
+        reset()
+        router.push(.home)
+      } catch {
+        self.error = SwTeamWords.message(error)
+      }
+    }
+  }
+}

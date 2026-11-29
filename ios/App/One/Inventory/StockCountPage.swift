@@ -1,5 +1,6 @@
 import MahamKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// `/inventory/count` (`src/apps/books/pages/inventory/count.tsx`): each
 /// stock item in use with the quantity on record in the warehouse chosen at
@@ -18,6 +19,7 @@ struct InvStockCountPage: View {
   @State private var counts: [String: String] = [:]
   @State private var loadedKey = ""
   @State private var posting = false
+  @State private var importingCounts = false
 
   var body: some View {
     let one = model.one
@@ -39,6 +41,7 @@ struct InvStockCountPage: View {
           PrintPageButton(
             title: t("Print sheet"), size: .md, page: .countSheet,
             path: "/inventory/count/print?warehouse=\(warehouse)&date=\(date)", name: "Stock count \(date)")
+          WebButton(t("Import counts"), icon: .upload, variant: .outline) { importingCounts = true }
         }
       }
       if items.isEmpty {
@@ -52,6 +55,13 @@ struct InvStockCountPage: View {
             .padding(.top, 12)
         }
       }
+    }
+    .fileImporter(
+      isPresented: $importingCounts,
+      allowedContentTypes: [.commaSeparatedText, .plainText, .spreadsheet] + [UTType(filenameExtension: "xlsx")].compactMap { $0 },
+      allowsMultipleSelection: false
+    ) { picked in
+      if case .success(let urls) = picked, let url = urls.first { importCounts(url, items: items) }
     }
     .onChange(of: query) { _, _ in shown = 50 }
     .onChange(of: key, initial: true) { _, next in load(next) }
@@ -220,6 +230,40 @@ struct InvStockCountPage: View {
       options.append(SelectOption(warehouse.rid == defaultId ? "" : warehouse.rid, localName(warehouse)))
     }
     return options
+  }
+
+  /// `importSheet`: counted quantities read from a CSV or Excel count sheet, matched by SKU or name.
+  private func importCounts(_ url: URL, items: [JSONValue]) {
+    let access = url.startAccessingSecurityScopedResource()
+    defer { if access { url.stopAccessingSecurityScopedResource() } }
+    let rows: [[String]]
+    do {
+      guard let data = try? Data(contentsOf: url) else { throw WriteFailure("Could not read the file.") }
+      // CSV, or the first sheet of an Excel workbook.
+      rows = try ImportFile.read(data, name: url.lastPathComponent)
+    } catch {
+      let failure = error as? WriteFailure
+      model.toast = Toast(kind: .error, message: failure.map { t($0.message, $0.vars) } ?? t("Could not read the file."))
+      return
+    }
+    let result = IwCountSheet.read(
+      rows,
+      items: items.map {
+        IwCountSheet.Item(id: $0.rid, sku: $0.str("sku"), name: $0.str("name"), nameAr: $0.text("nameAr"))
+      })
+    if result.counted.isEmpty {
+      model.toast = Toast(kind: .error, message: t("No counted quantities were found in this file."))
+      return
+    }
+    var next = counts
+    for (id, quantity) in result.counted { next[id] = Money.jsString(quantity) }
+    counts = next
+    var message = tp(result.counted.count, "{count} count read from the file", "{count} counts read from the file")
+    let skipped = result.unmatched + result.invalid
+    if !skipped.isEmpty {
+      message += ". " + t("Not found or not a number: {items}", ["items": skipped.prefix(5).joined(separator: ", ")])
+    }
+    model.toast = Toast(kind: .success, message: message)
   }
 
   /// `exportSheet` (`countSheetRows`): each item on record, with what was counted so far.

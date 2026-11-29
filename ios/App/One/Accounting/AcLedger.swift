@@ -59,6 +59,15 @@ struct AcLabel: Sendable {
     }
     return t(text, shown)
   }
+
+  /// In a report's language (`lineDescription(line, text.t)`).
+  func translated(in lang: AcReportLang) -> String {
+    var shown = vars
+    for term in terms {
+      if let value = shown[term], !value.isEmpty { shown[term] = lang.t(value) }
+    }
+    return lang.t(text, shown)
+  }
 }
 
 /// A line's description and the label it was made from.

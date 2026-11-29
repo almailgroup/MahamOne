@@ -109,7 +109,7 @@ struct PwPayRunActions: View {
   private func payslipsButton(_ run: JSONValue) -> some View {
     PrintPageButton(
       title: t("Payslips"), page: .payslips, path: "/payroll/runs/\(run.rid)/payslips",
-      name: "Payslips \(run.str("period"))")
+      name: "Payslips \(run.str("period"))", paperSizes: true)
   }
 
   /// "Salary file": the bank's salary transfer file.
@@ -123,7 +123,7 @@ struct PwPayRunActions: View {
   private func registerButton(_ run: JSONValue) -> some View {
     PrintPageButton(
       title: t("Register by department"), icon: .layoutList, page: .payrollSummary,
-      path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))")
+      path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))", paperSizes: true)
   }
 
   @ViewBuilder
@@ -546,5 +546,49 @@ private struct PwAskApproval: View {
         { ctx in try PwApprovals.request(ctx, runId: id, note: typed, byName: name, link: link, text: text) }) != nil
     else { return }
     onDone()
+  }
+}
+
+/// "Other deductions go to": the account a draft pay run's fines and recoveries are posted to.
+struct PwDeductionAccountCard: View {
+  let run: JSONValue
+  let amount: Double
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    let one = model.one
+    let accounts = one.records(.accounts)
+    let fallback = one.company.flatMap { company in
+      PwLedger.otherDeductionsDefault(accounts, settings: one.pePayrollSettings.raw ?? .object([:]), company: company)
+    }
+    let label = { (account: JSONValue) in
+      [account.str("code"), localName(account.str("name"), account.text("nameAr"))].joined(separator: " ")
+    }
+    let options =
+      [SelectOption("", fallback.map(label) ?? t("Default account"))]
+      + accounts.filter { !$0.flag("archived") && $0.rid != fallback?.rid }
+      .sorted { $0.str("code").compare($1.str("code"), options: .numeric) == .orderedAscending }
+      .map { SelectOption($0.rid, label($0)) }
+    Card {
+      CardBody {
+        Field(
+          t("Other deductions go to"),
+          hint: t("Fines and recoveries of {amount} this month.", ["amount": one.format.money(amount)])
+        ) {
+          Select(
+            selection: Binding(
+              get: { run.text("deductionAccountId") ?? "" },
+              set: { value in Task { await save(value) } }),
+            options: options)
+        }
+        .disabled(!PwKinds.can(PwKinds.payRun))
+      }
+    }
+  }
+
+  private func save(_ value: String) async {
+    let id = run.rid
+    let chosen: String? = value.isEmpty ? nil : value
+    await PwSave.run(model, { ctx in try PwPayRuns.updateRun(ctx, id: id, deductionAccountId: .some(chosen)) })
   }
 }

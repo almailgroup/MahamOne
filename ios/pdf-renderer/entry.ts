@@ -62,6 +62,13 @@ import { applyPreset, presetOf, STATEMENT_PRESETS, type StatementPreset } from '
 import { readStatementFile } from '@/apps/books/features/banking/read-statement';
 import type { StatementFormat } from '@/db/types';
 import { currencyPrecision, toMinor } from '@/lib/money';
+import { sampleClient, sampleCompany, sampleDocument } from '@/pdf/sample';
+import { isAddressEmpty } from '@/lib/geo';
+import { loadLanguage, type Language } from '@/i18n';
+import { priceCosting, type CostingBasis } from '@/lib/hr/costing';
+import { buildCostingSheet } from '@/pdf/costing-model';
+import { renderCostingPdf } from '@/pdf/costing';
+import type { StaffingCosting } from '@/db/types';
 
 interface DocumentInput {
   doc: RenderableDocument & { templateId?: string | null };
@@ -99,6 +106,59 @@ async function renderDocument(input: DocumentInput): Promise<string> {
   const { element, fonts } = createPdfElement(model, input.templateId ?? documentTemplate(doc, company));
   registerFonts(fonts, resolveFontUrl);
   return base64(await pdf(element).toBlob());
+}
+
+interface TemplatePreviewInput {
+  company: Company;
+  type: 'invoice' | 'quote' | 'credit';
+  language: DocumentLanguage;
+  templateId: string;
+}
+
+/**
+ * `PreviewDialog` (src/apps/books/pages/templates.tsx): a template with the
+ * company's own details (sample ones where it has none) and sample items.
+ */
+async function renderTemplatePreview(input: TemplatePreviewInput): Promise<string> {
+  const company = input.company;
+  const sample = sampleCompany();
+  const c: Company = {
+    ...company,
+    nameAr: company.nameAr || (company.name ? '' : sample.nameAr),
+    address: isAddressEmpty(company.address) ? sample.address : company.address,
+    email: company.email || sample.email,
+    phone: company.phone || sample.phone,
+    payment:
+      company.payment?.bankDetails || company.payment?.paymentLink ? company.payment : sample.payment,
+  };
+  const client = sampleClient(c.id);
+  // A quote shows the company's introduction, as new quotes get it.
+  const intro = input.type === 'quote' ? (c.defaults?.quoteIntro ?? '') : '';
+  const doc = sampleDocument(c, client, input.type, { currency: c.currency, intro }, input.language);
+  return renderDocument({ doc, company: c, client, templateId: input.templateId, language: input.language });
+}
+
+interface CostSheetInput {
+  costing: StaffingCosting;
+  basis: CostingBasis;
+  company: { name: string; nameAr?: string; currency: string; logo: string | null };
+  customer: string;
+  printedOn: string;
+  language: Language;
+}
+
+/** The cost sheet of a manpower costing (`costSheet` in the costing editor). */
+async function renderCostSheet(input: CostSheetInput): Promise<string> {
+  await loadLanguage(input.language);
+  const priced = priceCosting(input.costing, input.basis);
+  const model = buildCostingSheet({
+    costing: input.costing,
+    priced,
+    company: input.company,
+    customer: input.customer,
+    printedOn: input.printedOn,
+  });
+  return base64(await renderCostingPdf(model));
 }
 
 interface SendInput {
@@ -183,6 +243,35 @@ async function renderStatement(input: StatementArgs) {
     name: `${statementFileName(client, statement)}.pdf`,
     message: statementMessage(statement, company, client, language),
   };
+}
+
+interface StatementsArgs {
+  side: StatementSide;
+  from: string;
+  to: string;
+  language: StatementLanguage;
+  printedOn: string;
+  company: Company;
+  /** Each client's documents and payments, in the report's order. */
+  items: { client: Client; documents: InvoiceDocument[]; payments: Payment[]; currency: string }[];
+}
+
+/**
+ * Statements of account for every customer with a balance, in one PDF
+ * (src/apps/books/pages/reports/receivables.tsx, `downloadAll`).
+ */
+async function renderStatements(input: StatementsArgs) {
+  const { side, from, to, language, printedOn, company } = input;
+  const models = input.items
+    .map(({ client, documents, payments, currency }) => ({
+      client,
+      statement: buildStatement({ side, documents, payments, from, to, currency }),
+    }))
+    .filter((r) => r.statement.closing !== 0)
+    .map((r) => buildStatementModel(r.statement, company, r.client, { language, printedOn }));
+  if (models.length === 0) throw new Error('No statements to print.');
+  const blob = await renderStatementPdf(models);
+  return { base64: await base64(blob), name: `Statements ${from} to ${to}.pdf` };
 }
 
 /**
@@ -360,8 +449,25 @@ async function run(
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
     if (kind === 'salaryFile') return { ok: true, salaryFile: salaryFile(input as SalaryFileArgs) };
     if (kind === 'statement') return { ok: true, statement: await statement(input as StatementArgsIn) };
-    if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
+    if (kind === 'contactStatement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
+    if (kind === 'statements') return { ok: true, ...(await renderStatements(input as StatementsArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
+    if (kind === 'costSheet') {
+      const sheet = input as CostSheetInput;
+      return {
+        ok: true,
+        base64: await renderCostSheet(sheet),
+        name: fileName([`Cost sheet ${sheet.costing.name}`], 'pdf', 'cost-sheet'),
+      };
+    }
+    if (kind === 'templatePreview') {
+      const preview = input as TemplatePreviewInput;
+      return {
+        ok: true,
+        base64: await renderTemplatePreview(preview),
+        name: fileName([preview.templateId, 'preview'], 'pdf', 'preview'),
+      };
+    }
     if (kind === 'document') {
       const document = input as DocumentInput;
       // `pdfFileName(title, client name)` (src/pdf/client.ts).

@@ -282,6 +282,9 @@ private struct AwMatchDialog: ViewModifier {
   @State private var recipe = "transfer"
   @State private var otherMoney = ""
   @State private var otherAccount: String?
+  @State private var documentId = ""
+  @State private var category: String?
+  @State private var taxes: [JSONValue] = []
   @State private var busy = false
   @State private var error: String?
 
@@ -301,7 +304,19 @@ private struct AwMatchDialog: ViewModifier {
         otherMoney = (card ? cardAccount?.rid : nil) ?? money.first?.rid ?? ""
         let transfer = text.range(
           of: "transfer|repayment|top.?up|tfr|تحويل|سداد", options: [.regularExpression, .caseInsensitive]) != nil
-        recipe = !money.isEmpty && transfer ? "transfer" : "account"
+        let into = line.num("amount") > 0
+        let docs = openDocs(line)
+        let exact = docs.first { sameAmount($0, line) }
+        recipe = exact != nil ? "document" : !money.isEmpty && transfer ? "transfer" : into ? "account" : "expense"
+        documentId = exact?.rid ?? docs.first?.rid ?? ""
+        let fee = text.range(
+          of: "\\bfees?\\b|charges?|commission|interest|رسوم|عمولة|فوائد|فائدة",
+          options: [.regularExpression, .caseInsensitive]) != nil
+        let accounts = model.one.records(.accounts)
+        category =
+          (fee ? accounts.first { $0.str("role") == "bank_fees" }?.rid : nil)
+          ?? accounts.first { $0.str("role") == "expense" }?.rid
+        taxes = []
         otherAccount = nil
         busy = false
         error = nil
@@ -342,19 +357,101 @@ private struct AwMatchDialog: ViewModifier {
       .font(.web(12, .medium))
       .foregroundStyle(palette.slate(500))
     if AwWrite.recording {
-      Segmented(
-        selection: $recipe, options: [SegmentOption("transfer", t("Transfer")), SegmentOption("account", t("Other"))])
+      Segmented(selection: $recipe, options: recipes(line))
       recipeFields(line)
       WebButton(t("Record and match"), loading: busy) { record(line) }
-        .disabled(recipe == "transfer" ? otherMoney.isEmpty : (otherAccount ?? "").isEmpty)
+        .disabled(cannotRecord)
     }
     AwFormError(text: error)
+  }
+
+  /// Money in: an invoice's payment, a transfer or another account; money out: an expense first, then a bill's payment.
+  private func recipes(_ line: JSONValue) -> [SegmentOption<String>] {
+    let into = line.num("amount") > 0
+    let payments = PmUI.payments
+    var options: [SegmentOption<String>] = []
+    if into {
+      if payments { options.append(SegmentOption("document", t("Invoice payment"))) }
+    } else {
+      if PmUI.expenses { options.append(SegmentOption("expense", t("Expense"))) }
+      if payments { options.append(SegmentOption("document", t("Bill payment"))) }
+    }
+    options.append(SegmentOption("transfer", t("Transfer")))
+    options.append(SegmentOption("account", t("Other")))
+    return options
+  }
+
+  private var cannotRecord: Bool {
+    switch recipe {
+    case "document": documentId.isEmpty
+    case "expense": (category ?? "").isEmpty
+    case "transfer": otherMoney.isEmpty
+    default: (otherAccount ?? "").isEmpty
+    }
+  }
+
+  /// The open invoices (money in) or bills (money out) in the company's currency, the same amount
+  /// first, then the oldest.
+  private func openDocs(_ line: JSONValue) -> [JSONValue] {
+    let one = model.one
+    let currency = one.company?.str("currency") ?? ""
+    let into = line.num("amount") > 0
+    return one.records(.documents).filter {
+      $0.str("companyId") == one.companyId ?? "" && $0.str("type") == (into ? "invoice" : "bill")
+        && ($0.str("status") == "sent" || $0.str("status") == "partial") && $0.str("currency") == currency
+    }.sorted { a, b in
+      let sa = sameAmount(a, line)
+      let sb = sameAmount(b, line)
+      if sa != sb { return sa }
+      return a.str("issueDate") < b.str("issueDate")
+    }
+  }
+
+  /// `sameAmount(balance, amount, currency)`, in the currency's minor units.
+  private func sameAmount(_ doc: JSONValue, _ line: JSONValue) -> Bool {
+    let places = Money.precision(doc.str("currency"))
+    return Money.toMinor(Money.dec(doc.obj("totals")?.num("balance") ?? 0), places)
+      == Money.toMinor(Money.dec(abs(line.num("amount"))), places)
   }
 
   @ViewBuilder
   private func recipeFields(_ line: JSONValue) -> some View {
     let into = line.num("amount") > 0
-    if recipe == "transfer" {
+    if recipe == "document" {
+      let docs = openDocs(line)
+      let format = model.one.format
+      if docs.isEmpty {
+        AwHint(
+          into
+            ? t("No open invoices in {currency}.", ["currency": model.one.company?.str("currency") ?? ""])
+            : t("No open bills in {currency}.", ["currency": model.one.company?.str("currency") ?? ""]))
+      } else {
+        Field(into ? t("Invoice") : t("Bill")) {
+          Select(
+            selection: $documentId,
+            options: docs.map { doc in
+              let vars = [
+                "number": doc.str("number"), "name": model.one.contactName(doc.text("clientId")).isEmpty ? "—" : model.one.contactName(doc.text("clientId")),
+                "amount": format.money(doc.obj("totals")?.num("balance") ?? 0, doc.text("currency")),
+              ]
+              return SelectOption(
+                doc.rid,
+                sameAmount(doc, line)
+                  ? t("{number} · {name} · balance {amount} · same amount", vars) : t("{number} · {name} · balance {amount}", vars))
+            })
+        }
+      }
+    } else if recipe == "expense" {
+      let one = model.one
+      Field(t("Category")) {
+        Combobox(
+          selection: $category, options: DcOptions.categories(one, keep: [category ?? ""]),
+          placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"))
+      }
+      Field(t("Tax included")) {
+        DcTaxPicker(taxes: $taxes, rates: DcOptions.taxRates(one), placeholder: t("None"))
+      }
+    } else if recipe == "transfer" {
       let money = moneyAccounts(line)
       if money.isEmpty {
         AwHint(t("No other bank or cash account."))
@@ -439,14 +536,28 @@ private struct AwMatchDialog: ViewModifier {
 
   private func record(_ line: JSONValue) {
     let id = line.rid
+    let kind = recipe
     let action: AwCreateAction =
       recipe == "transfer" ? .transfer(otherAccountId: otherMoney) : .account(accountId: otherAccount ?? "")
-    let done = recipe == "transfer" ? t("Transfer recorded and matched") : t("Recorded and matched")
+    let paid: PmCreateAction =
+      recipe == "document"
+      ? .document(documentId: documentId) : .expense(accountId: category ?? "", taxes: .array(taxes), vendorId: nil)
+    let done =
+      switch recipe {
+      case "document": t("Payment recorded and matched")
+      case "expense": t("Expense recorded and matched")
+      case "transfer": t("Transfer recorded and matched")
+      default: t("Recorded and matched")
+      }
+    let link = model.one.writeLink
     busy = true
     error = nil
     Task {
-      let saved = await AwSave.run(model, failed: { error = $0 }) { ctx, tr in
-        try AwBanking.createFromLine(ctx, id: id, action: action, tr: tr)
+      let saved = await AwSave.run(model, failed: { error = $0 }) { ctx, tr -> JSONValue in
+        if kind == "document" || kind == "expense" {
+          return try PmBanking.createFromLine(ctx, id: id, action: paid, link: link, tr: tr)
+        }
+        return try AwBanking.createFromLine(ctx, id: id, action: action, tr: tr)
       }
       busy = false
       guard saved != nil else { return }

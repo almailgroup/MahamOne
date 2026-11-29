@@ -240,6 +240,13 @@ private struct PePayRunView: View {
         PePayLineDetail(line: line, rules: run.rules, format: format, precision: p)
       }
     } footer: {
+      // A pay run past its draft prints the employee's own payslip (line-dialog.tsx).
+      if let line = openLine, let run, run.status != "draft" {
+        PrintPageButton(
+          title: t("Payslip"), size: .md, page: .payslips,
+          path: "/payroll/runs/\(run.id)/payslips?employee=\(line.employeeId)",
+          name: "Payslip \(run.period) \(line.displayName)", paperSizes: true)
+      }
       WebButton(t("Close"), variant: .outline) { showingLine = false }
     }
   }
@@ -276,6 +283,7 @@ private struct PePayRunBody: View {
       Badge(status: PePayroll.runStatus(run.status))
         .padding(.top, -16)
       PwPayRunActions(runId: run.id)
+      PwPayrollApprovalStrip(run: run.raw)
       VStack(spacing: 12) {
         PePair {
           PeStat(label: t("Gross pay"), value: format.money(totals.gross), small: true)
@@ -292,6 +300,9 @@ private struct PePayRunBody: View {
       }
       if run.status == "draft" {
         PeOpeningsCard(run: run)
+        if totals.otherDeductions > 0 {
+          PwDeductionAccountCard(run: run.raw, amount: totals.otherDeductions)
+        }
       }
       if !flagged.isEmpty {
         PeWarningsCard {

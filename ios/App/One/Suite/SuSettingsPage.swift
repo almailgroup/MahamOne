@@ -180,6 +180,10 @@ private struct SuSettingsSectionView: View {
         SuAppearanceSettings()
       case "cloud":
         SuCloudSettings()
+      case "team" where model.one.company != nil:
+        SwTeamSection()
+      case "companies":
+        SwCompaniesSection()
       case "data" where model.one.company != nil:
         SuBackupSection()
         ForEach(values.cards(path)) { card in
@@ -690,6 +694,7 @@ private struct SuAccountSettings: View {
         }
       }
     }
+    SwFullNameCard()
     SwPasswordCard()
     Card {
       CardHeader(t("Sign out"), description: t("Sign out on this device. Your other devices stay signed in.")) {

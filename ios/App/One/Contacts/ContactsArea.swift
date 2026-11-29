@@ -24,6 +24,10 @@ enum ContactsArea {
       AnyView(CtChequesPage())
     case .chequeLayouts:
       AnyView(CtChequeLayoutsPage())
+    case .chequePrint(let id):
+      AnyView(PmChequePrintPage(id: id))
+    case .chequeTestPrint(let bank):
+      AnyView(PmChequeTestPrintPage(bank: bank))
     case .expenses:
       AnyView(CtExpensesPage())
     default:

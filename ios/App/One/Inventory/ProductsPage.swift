@@ -9,12 +9,15 @@ import SwiftUI
 struct InvProductsPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
   @State private var scope = "active"
   @State private var kindFilter = "all"
   @State private var query = ""
   @State private var shown = 50
   @State private var opened: String?
   @State private var showing = false
+  @State private var selected: Set<String> = []
+  @State private var printing = false
 
   var body: some View {
     let one = model.one
@@ -27,11 +30,28 @@ struct InvProductsPage: View {
       ) {
         if !inventory.products.isEmpty {
           let visible = filtered(inventory)
+          DropdownMenu(alignment: .end, name: t("Print")) {
+            HStack(spacing: 6) {
+              if printing { ProgressView().controlSize(.small) } else { IconView(.printer, size: 16) }
+              Text(t("Print"))
+            }
+            .foregroundStyle(palette.slate(700))
+            .padding(.horizontal, 12)
+          } items: {
+            DropdownItem(t("Product list"), icon: .printer) { printList("items", visible) }
+            DropdownItem(t("Price list"), icon: .printer) { printList("prices", visible) }
+            DropdownItem(t("Print labels"), icon: .qrCode) { router.push(.itemLabels(ids: [])) }
+          }
+          .disabled(printing)
           if !visible.isEmpty {
             WebButton(t("Export CSV"), icon: .download, variant: .outline) {
               CsvExport.share(csv(visible, inventory: inventory))
             }
           }
+        }
+        WebButton(t("Import"), icon: .upload, variant: .outline) {
+          SwImportRequest.kind = .products
+          router.push(.settings(section: "import"))
         }
         if IwGate.items && IwGate.edits(model) {
           WebButton(t("New item"), icon: .plus, haptic: .press) { newItem("service") }
@@ -70,6 +90,10 @@ struct InvProductsPage: View {
             FlowLayout(spacing: 8, lineSpacing: 8) {
               WebButton(t("New item"), icon: .plus) { newItem("service") }
               WebButton(t("New stock item"), icon: .boxes, variant: .outline) { newItem("stock") }
+              WebButton(t("Import from a spreadsheet"), icon: .upload, variant: .outline) {
+                SwImportRequest.kind = .products
+                router.push(.settings(section: "import"))
+              }
             }
           }
         }
@@ -80,25 +104,77 @@ struct InvProductsPage: View {
   private func listCard(_ inventory: InvInventory, format: CompanyFormat) -> some View {
     let visible = filtered(inventory)
     let shared = InvProducts.sharedSkus(model.one.company, inventory.products)
+    // Only the items still shown count as picked, as on the web.
+    let picked = visible.map(\.rid).filter { selected.contains($0) }
     return ListCard {
       Segmented(selection: $scope, options: viewOptions(inventory))
       Select(selection: $kindFilter, options: kindOptions(inventory, format: format))
       TextInput(text: $query, placeholder: t("Search…"), leadingIcon: .search)
     } rows: {
+      if !picked.isEmpty {
+        selectionBar(picked)
+      }
       if visible.isEmpty {
         InvNothingMatches()
       } else {
         ForEach(visible.prefix(shown).map(Rec.init)) { record in
-          InvProductRow(
-            product: record.raw, inventory: inventory, format: format, sameSku: shared.contains(record.id)
-          ) {
-            opened = record.id
-            showing = true
+          HStack(spacing: 0) {
+            InvSelectBox(
+              checked: selected.contains(record.id), name: InvText.name(record.raw)
+            ) { toggle(record.id) }
+            InvProductRow(
+              product: record.raw, inventory: inventory, format: format, sameSku: shared.contains(record.id)
+            ) {
+              opened = record.id
+              showing = true
+            }
           }
         }
         if visible.count > shown {
           ListShowMore(remaining: visible.count - shown) { shown += 50 }
         }
+      }
+    }
+  }
+
+  // MARK: Selection and printing
+
+  /// "{count} selected", with Print labels and Clear selection.
+  private func selectionBar(_ picked: [String]) -> some View {
+    HStack(spacing: 8) {
+      Text(tp(picked.count, "{count} selected", "{count} selected"))
+        .font(.web(14, .medium))
+        .foregroundStyle(palette.slate(700))
+        .frame(maxWidth: .infinity, alignment: .leading)
+      WebButton(t("Print labels"), icon: .qrCode, size: .sm) { router.push(.itemLabels(ids: picked)) }
+      WebButton(t("Clear selection"), icon: .x, variant: .ghost, size: .sm) { selected = [] }
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+    .background(palette.primary(50).opacity(0.6))
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(t("Selected items")))
+  }
+
+  private func toggle(_ id: String) {
+    if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+  }
+
+  /// `printList`: the items shown as the web prints them (`ItemListPrint`), the product list or the price list.
+  private func printList(_ kind: String, _ items: [JSONValue]) {
+    guard !printing else { return }
+    printing = true
+    Task { @MainActor in
+      defer { printing = false }
+      do {
+        let name = kind == "items" ? t("Product list") : t("Price list")
+        let url = try await PrintRenderer.shared.pdf(
+          model, page: .itemList, path: "/print/items", name: FileNames.fileName([name], "pdf", fallback: "print"),
+          key: "print-items-\(kind)",
+          extra: .object(["kind": .string(kind), "ids": .array(items.map { .string($0.rid) })]))
+        FileViewer.show(url)
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
     }
   }
@@ -279,6 +355,35 @@ struct InvProductRow: View {
       parts.append(t("{quantity} on hand", ["quantity": quantity]))
     }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// A row's checkbox, 44pt square around the web's 16pt box.
+private struct InvSelectBox: View {
+  let checked: Bool
+  let name: String
+  let toggle: () -> Void
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+    Button {
+      Haptics.play(.selection)
+      toggle()
+    } label: {
+      ZStack {
+        shape.fill(checked ? palette.primarySolid : palette.surface)
+        shape.strokeBorder(checked ? palette.primarySolid : palette.slate(300), lineWidth: 1)
+        if checked { IconView(.check, size: 12).foregroundStyle(Color.white) }
+      }
+      .frame(width: 16, height: 16)
+      .frame(width: 44, height: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .padding(.leading, 4)
+    .accessibilityLabel(Text(t("Select {name}", ["name": name])))
+    .accessibilityAddTraits(checked ? .isSelected : [])
   }
 }
 

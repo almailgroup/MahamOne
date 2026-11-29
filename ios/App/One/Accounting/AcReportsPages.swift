@@ -179,6 +179,8 @@ struct AcStatementReport: View {
   @State private var asOfCustom = AcDate.today
   @State private var compare = true
   @State private var detail = false
+  /// The language the report prints in (`ReportLanguageToggle`): English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
 
   var body: some View {
     let one = model.one
@@ -198,21 +200,26 @@ struct AcStatementReport: View {
         if id.comparable { Switch(t("Compare with last year"), isOn: $compare) }
         if id.detailed { Switch(t("Show accounts"), isOn: $detail) }
         statusBadge(report)
+        Segmented(
+          selection: $language,
+          options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
+          small: true
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(t("Report language")))
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
         }
-        // `print(<ReportDocument model={model} mode="print" />)`, in the app's language.
+        // `print(<ReportDocument model={model} mode="print" />)`, in the report's language.
         PrintPageButton(
           title: t("Print"), page: .report, path: "/print/report",
           name: "\(report.file)-\(id.asOf ? asOf : "\(range.from)_\(range.to)")",
-          extra: {
-            .object([
-              "model": report.webModel, "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"),
-            ])
+          extra: { [language] in
+            .object(["model": report.webModel, "language": .string(language)])
           })
       }
       AcProblemsNotice(problems: books.problems)
-      AcReportDocumentView(report: report, linkRange: linkRange(range, asOf, books))
+      AcReportDocumentView(report: report, linkRange: linkRange(range, asOf, books), language: language)
       if id == .assetSchedule, report.rows.count <= 1 {
         AcAssetScheduleEmpty()
       }
@@ -220,22 +227,12 @@ struct AcStatementReport: View {
     }
   }
 
-  /// `modelToCsv`: the report's rows, amounts as plain numbers in dinars.
+  /// `modelToCsv`: the report's rows in the report's language (English and
+  /// Arabic side by side in both), amounts as plain numbers in dinars.
   private func csv(_ report: AcReportModel, stamp: String) -> CsvExport {
-    let format = model.one.format
-    let precision = Money.precision(format.currency)
-    let scale = pow(10, Double(precision))
-    let hasCode = report.rows.contains { !($0.record?.code ?? "").isEmpty }
-    let headers = (hasCode ? [t("Code")] : []) + [t("Description")]
-      + report.columns.map { AcReportText.heading($0, format: format) }
-    let rows: [[CsvValue]] = report.rows.map { row in
-      let code: [CsvValue] = hasCode ? [.text(row.record?.code ?? "")] : []
-      let values: [CsvValue] = report.columns.indices.map { index in
-        guard index < row.values.count, let value = row.values[index] else { return .empty }
-        return .number(Double(value) / scale)
-      }
-      return code + [.text(AcReportText.label(row, format: format))] + values
-    }
+    let (primary, secondary) = AcReportLang.pair(language, company: model.one.company)
+    let (headers, rows) = AcReportCsv.table(
+      report, primary: primary, secondary: secondary, precision: Money.precision(primary.format.currency))
     return CsvExport(name: "\(report.file)-\(stamp)", headers: headers, rows: rows)
   }
 
@@ -345,6 +342,8 @@ struct AcProblemsNotice: View {
 struct AcReportDocumentView: View {
   let report: AcReportModel
   let linkRange: AcRange?
+  /// "en", "ar" or "both" (`ReportLanguageToggle`); nil: the interface language.
+  var language: String? = nil
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -354,30 +353,50 @@ struct AcReportDocumentView: View {
 
   var body: some View {
     let format = model.one.format
+    let texts: (primary: AcReportLang, secondary: AcReportLang?) =
+      language.map { AcReportLang.pair($0, company: model.one.company) } ?? (AcReportLang(interface: format), nil)
     VStack(alignment: .leading, spacing: 0) {
-      header(format)
+      header(texts.primary, texts.secondary)
       if wide {
         ScrollView(.horizontal, showsIndicators: true) {
-          table(format).frame(width: 200 + CGFloat(report.columns.count) * (valueWidth + 8) + 32)
+          table(texts.primary, texts.secondary).frame(
+            width: 200 + CGFloat(report.columns.count) * (valueWidth + 8) + 32)
         }
       } else {
-        table(format)
+        table(texts.primary, texts.secondary)
       }
     }
+    // In the bilingual layout English is first; Arabic alone reads right to left.
+    .environment(\.layoutDirection, texts.secondary == nil && texts.primary.isArabic ? .rightToLeft : .leftToRight)
   }
 
-  private func header(_ format: CompanyFormat) -> some View {
+  private func header(_ primary: AcReportLang, _ secondary: AcReportLang?) -> some View {
     let company = model.one.company
+    let texts = [primary] + (secondary.map { [$0] } ?? [])
+    let companyName = { (lang: AcReportLang) in
+      company.map { lang.isArabic ? ($0.text("nameAr") ?? $0.str("name")) : $0.str("name") } ?? ""
+    }
     return VStack(spacing: 2) {
-      if let company {
-        Text(localName(company)).font(.web(14)).foregroundStyle(palette.slate(500))
+      ForEach(texts.indices, id: \.self) { index in
+        let lang = texts[index]
+        VStack(spacing: 2) {
+          if company != nil, index == 0 || companyName(lang) != companyName(primary) {
+            Text(companyName(lang)).font(.web(14)).foregroundStyle(palette.slate(500))
+          }
+          Text(lang.t(report.title)).font(.web(20, .semibold)).foregroundStyle(palette.slate(900))
+          Text(AcReportText.subtitle(report.subtitle, format: lang.format, in: lang))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(600))
+        }
+        .environment(\.layoutDirection, lang.isArabic ? .rightToLeft : .leftToRight)
       }
-      Text(t(report.title)).font(.web(20, .semibold)).foregroundStyle(palette.slate(900))
-      Text(AcReportText.subtitle(report.subtitle, format: format)).font(.web(14)).foregroundStyle(palette.slate(600))
-      Text(t("Amounts in {currency}", ["currency": AcReportText.currencyName(format.currency)]))
-        .font(.web(12))
-        .foregroundStyle(palette.slate(500))
-        .padding(.top, 4)
+      Text(
+        texts.map { $0.t("Amounts in {currency}", ["currency": AcReportText.currencyName(primary.format.currency, in: $0)]) }
+          .joined(separator: " · ")
+      )
+      .font(.web(12))
+      .foregroundStyle(palette.slate(500))
+      .padding(.top, 4)
     }
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
@@ -386,14 +405,21 @@ struct AcReportDocumentView: View {
     .padding(.bottom, 16)
   }
 
-  private func table(_ format: CompanyFormat) -> some View {
+  private func table(_ primary: AcReportLang, _ secondary: AcReportLang?) -> some View {
     VStack(spacing: 0) {
       HStack(alignment: .bottom, spacing: 8) {
         Spacer(minLength: 0)
         ForEach(report.columns.indices, id: \.self) { index in
-          Text(AcReportText.heading(report.columns[index], format: format))
-            .multilineTextAlignment(.trailing)
-            .frame(width: valueWidth, alignment: .trailing)
+          let column = report.columns[index]
+          VStack(alignment: .trailing, spacing: 0) {
+            Text(AcReportText.heading(column, format: primary.format, in: primary))
+            if let secondary, case .label = column {
+              Text(AcReportText.heading(column, format: secondary.format, in: secondary))
+                .environment(\.layoutDirection, .rightToLeft)
+            }
+          }
+          .multilineTextAlignment(.trailing)
+          .frame(width: valueWidth, alignment: .trailing)
         }
       }
       .font(.web(12, .medium))
@@ -403,7 +429,9 @@ struct AcReportDocumentView: View {
       .overlay(alignment: .top) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
       .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
       ForEach(report.rows) { row in
-        AcReportRowView(row: row, report: report, format: format, valueWidth: valueWidth, action: action(row))
+        AcReportRowView(
+          row: row, report: report, format: primary.format, valueWidth: valueWidth, action: action(row),
+          primary: primary, secondary: secondary)
       }
     }
   }
@@ -422,6 +450,9 @@ struct AcReportRowView: View {
   let format: CompanyFormat
   let valueWidth: CGFloat
   let action: (() -> Void)?
+  var primary: AcReportLang? = nil
+  /// The Arabic of the bilingual layout, under the English.
+  var secondary: AcReportLang? = nil
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -469,16 +500,28 @@ struct AcReportRowView: View {
 
   @ViewBuilder
   private var label: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      labelLine(primary)
+      if let secondary {
+        labelLine(secondary, code: false)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .environment(\.layoutDirection, .rightToLeft)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func labelLine(_ lang: AcReportLang?, code showsCode: Bool = true) -> some View {
     if row.kind == .heading {
-      Text(AcReportText.label(row, format: format).uppercased())
+      Text(AcReportText.label(row, format: format, in: lang).uppercased())
         .font(.web(12, .semibold))
         .tracking(0.3)
     } else {
       HStack(alignment: .firstTextBaseline, spacing: 6) {
-        if let code = row.record?.code, !code.isEmpty {
+        if showsCode, let code = row.record?.code, !code.isEmpty {
           Text(code).font(.web(row.kind == .detail ? 13 : 14, tabular: true)).foregroundStyle(palette.slate(500))
         }
-        Text(AcReportText.label(row, format: format))
+        Text(AcReportText.label(row, format: format, in: lang))
           .font(.web(row.kind == .detail ? 13 : 14, weight))
           .multilineTextAlignment(.leading)
       }
@@ -531,47 +574,93 @@ struct AcReportRowView: View {
   }
 }
 
-/// A report's words in the interface language (`rowLabel`, `columnHeading`, `subtitleText`).
-@MainActor
-enum AcReportText {
-  static func label(_ row: AcReportRow, format: CompanyFormat) -> String {
-    if let record = row.record, row.label == nil { return name(record) }
-    guard let label = row.label else { return "" }
-    var vars = row.vars
-    for (key, value) in vars where ISODates.isISODate(value) { vars[key] = format.date(value) }
-    if let record = row.record, vars["name"] != nil { vars["name"] = name(record) }
-    return t(label, vars)
+/// The words and formats of one report language (`ReportText`): reports are
+/// read, printed and exported in English, Arabic or both, whatever language
+/// the rest of the app is in.
+struct AcReportLang {
+  let language: Language
+  let format: CompanyFormat
+  private let translator: I18n.Translator
+
+  @MainActor
+  init(_ language: Language, company: JSONValue?) {
+    self.language = language
+    format = CompanyFormat(company: company, language: language)
+    translator = Localization.translator(for: language)
   }
 
-  static func name(_ record: AcRecordName) -> String {
-    if LanguageStore.shared.isArabic, let arabic = record.nameAr, !arabic.trimmingCharacters(in: .whitespaces).isEmpty {
-      return arabic
+  /// The interface language's, with the formats given.
+  @MainActor
+  init(interface format: CompanyFormat) {
+    language = LanguageStore.shared.isArabic ? .ar : .en
+    self.format = format
+    translator = Localization.translator
+  }
+
+  /// `useReportText`: the primary words (English in the bilingual layout) and the Arabic beside them.
+  @MainActor
+  static func pair(_ choice: String, company: JSONValue?) -> (primary: AcReportLang, secondary: AcReportLang?) {
+    (AcReportLang(choice == "ar" ? .ar : .en, company: company), choice == "both" ? AcReportLang(.ar, company: company) : nil)
+  }
+
+  var isArabic: Bool { language == .ar }
+
+  func t(_ key: String, _ vars: [String: String] = [:]) -> String { translator.t(key, vars) }
+
+  /// `isolate(date)`: a date kept in one piece inside Arabic text.
+  func date(_ value: String) -> String {
+    let text = format.date(value)
+    return isArabic && !text.isEmpty ? "\u{2068}\(text)\u{2069}" : text
+  }
+}
+
+/// A report's words in a report language (`rowLabel`, `columnHeading`, `subtitleText`).
+@MainActor
+enum AcReportText {
+  static func label(_ row: AcReportRow, format: CompanyFormat, in lang: AcReportLang? = nil) -> String {
+    let lang = lang ?? AcReportLang(interface: format)
+    if let record = row.record, row.label == nil { return name(record, in: lang) }
+    guard let label = row.label else { return "" }
+    var vars = row.vars
+    for (key, value) in vars where ISODates.isISODate(value) { vars[key] = lang.date(value) }
+    if let record = row.record, vars["name"] != nil { vars["name"] = name(record, in: lang) }
+    return lang.t(label, vars)
+  }
+
+  static func name(_ record: AcRecordName, in lang: AcReportLang? = nil) -> String {
+    let arabic = lang.map(\.isArabic) ?? LanguageStore.shared.isArabic
+    if arabic, let nameAr = record.nameAr, !nameAr.trimmingCharacters(in: .whitespaces).isEmpty {
+      return nameAr
     }
     return record.name
   }
 
-  static func heading(_ column: AcReportColumn, format: CompanyFormat) -> String {
+  static func heading(_ column: AcReportColumn, format: CompanyFormat, in lang: AcReportLang? = nil) -> String {
+    let lang = lang ?? AcReportLang(interface: format)
     switch column {
-    case .date(let date): format.date(date)
+    case .date(let date): return lang.date(date)
     case .period(let range, let year):
-      year ? AcFiscal.label(range.from, range.to) : "\(format.date(range.from)) – \(format.date(range.to))"
-    case .label(let label): t(label)
+      return year ? AcFiscal.label(range.from, range.to) : "\(lang.date(range.from)) – \(lang.date(range.to))"
+    case .label(let label): return lang.t(label)
     }
   }
 
-  static func subtitle(_ subtitle: AcReportSubtitle, format: CompanyFormat) -> String {
+  static func subtitle(_ subtitle: AcReportSubtitle, format: CompanyFormat, in lang: AcReportLang? = nil) -> String {
+    let lang = lang ?? AcReportLang(interface: format)
     switch subtitle {
-    case .asOf(let date): t("As at {date}", ["date": format.date(date)])
+    case .asOf(let date): return lang.t("As at {date}", ["date": lang.date(date)])
     case .period(let range, let year):
-      year
-        ? t("For the year ended {date}", ["date": format.date(range.to)])
-        : t("For the period from {from} to {to}", ["from": format.date(range.from), "to": format.date(range.to)])
+      return year
+        ? lang.t("For the year ended {date}", ["date": lang.date(range.to)])
+        : lang.t(
+          "For the period from {from} to {to}", ["from": lang.date(range.from), "to": lang.date(range.to)])
     }
   }
 
-  /// "Kuwaiti Dinar" in the interface language (`Intl.DisplayNames`).
-  static func currencyName(_ code: String) -> String {
-    let locale = Locale(identifier: LanguageStore.shared.isArabic ? "ar" : "en")
+  /// "Kuwaiti Dinar" in the report language (`Intl.DisplayNames`).
+  static func currencyName(_ code: String, in lang: AcReportLang? = nil) -> String {
+    let arabic = lang.map(\.isArabic) ?? LanguageStore.shared.isArabic
+    let locale = Locale(identifier: arabic ? "ar" : "en")
     return locale.localizedString(forCurrencyCode: code) ?? code
   }
 }

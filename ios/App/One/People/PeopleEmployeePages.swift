@@ -28,6 +28,11 @@ private struct PeEmployeesView: View {
   @State private var driversOnly = false
   @State private var query = ""
   @State private var shownCount = 50
+  /// Employees ticked for a department (`selected`); nil while not choosing.
+  @State private var selecting: Set<String>?
+  @State private var assigning = false
+  /// "Add documents" or "Add photos", open.
+  @State private var bulk: PwBulkKind?
 
   var body: some View {
     let one = model.one
@@ -51,13 +56,25 @@ private struct PeEmployeesView: View {
     let departmentChoices = departmentOptions(employees, people.departments)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Employees"), description: t("Your staff, their papers and end-of-service estimates.")) {
+        PwDepartmentsButton()
         if !shown.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
+        }
+        if !employees.isEmpty {
+          WebButton(t("Import"), icon: .fileUp, variant: .outline) {
+            SwImportRequest.kind = .employees
+            router.push(.settings(section: "import"))
+          }
+        }
+        if !employees.isEmpty && PwKinds.can(PwKinds.bulkFiles) {
+          WebButton(t("Add documents"), icon: .filePlus2, variant: .outline) { bulk = .documents }
+          WebButton(t("Add photos"), icon: .imagePlus, variant: .outline) { bulk = .photos }
         }
         if PwKinds.can(PwKinds.employee) {
           WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
         }
       }
+      .sheet(item: $bulk) { kind in PwBulkFilesSheet(kind: kind) }
       if employees.isEmpty {
         Card {
           WebEmptyState(
@@ -65,8 +82,14 @@ private struct PeEmployeesView: View {
             description: t(
               "Add your staff to track Civil IDs, residencies and work permits, and to estimate end-of-service pay.")
           ) {
-            if PwKinds.can(PwKinds.employee) {
-              WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+              if PwKinds.can(PwKinds.employee) {
+                WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
+              }
+              WebButton(t("Import from a spreadsheet"), icon: .fileUp, variant: .outline) {
+                SwImportRequest.kind = .employees
+                router.push(.settings(section: "import"))
+              }
             }
           }
         }
@@ -105,6 +128,9 @@ private struct PeEmployeesView: View {
               }
             }
             TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
+            if PwKinds.can(PwKinds.employee) && !shown.isEmpty {
+              selectionBar(shown)
+            }
           } rows: {
             if shown.isEmpty {
               PeCardNote(t("No employees match."), centered: true)
@@ -112,11 +138,20 @@ private struct PeEmployeesView: View {
               ForEach(shown.prefix(shownCount)) { e in
                 let detail = [e.number, e.job].filter { !$0.isEmpty }.joined(separator: " · ")
                 PeLineRow(title: e.displayName, detail: detail) {
-                  PeAvatar(name: e.displayName, size: 44)
+                  if let selecting {
+                    PeTickBox(on: selecting.contains(e.id))
+                  } else {
+                    PeAvatar(name: e.displayName, size: 44)
+                  }
                 } trailing: {
                   PeDocumentCell(employee: e, worst: worst[e.id], licence: licences[e.id]?.gap)
                 } action: {
-                  router.push(.employee(id: e.id))
+                  if var picked = selecting {
+                    if picked.contains(e.id) { picked.remove(e.id) } else { picked.insert(e.id) }
+                    selecting = picked
+                  } else {
+                    router.push(.employee(id: e.id))
+                  }
                 }
               }
               if shown.count > shownCount {
@@ -129,6 +164,34 @@ private struct PeEmployeesView: View {
     }
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
+    .sheet(isPresented: $assigning) {
+      PwAssignDepartmentSheet(
+        employeeIds: Array(selecting ?? []), list: model.one.pePeopleSettings.departments,
+        inUse: Array(Set(model.one.peEmployees.map(\.department).filter { !$0.isEmpty })).sorted()
+      ) { done in
+        assigning = false
+        if done { selecting = nil }
+      }
+      .presentationDetents([.medium, .large])
+    }
+  }
+
+  /// Select, then a department for those ticked (`AssignDepartmentDialog`).
+  @ViewBuilder
+  private func selectionBar(_ shown: [PeEmployee]) -> some View {
+    if let picked = selecting {
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        Text(tp(picked.count, "{count} selected", "{count} selected"))
+          .font(.web(14, .medium))
+          .foregroundStyle(palette.slate(700))
+        WebButton(t("Select all"), variant: .ghost, size: .sm) { selecting = Set(shown.map(\.id)) }
+        WebButton(t("Department"), icon: .building2, size: .sm) { assigning = true }
+          .disabled(picked.isEmpty)
+        WebButton(t("Cancel"), variant: .outline, size: .sm) { selecting = nil }
+      }
+    } else {
+      WebButton(t("Select"), icon: .listChecks, variant: .outline, size: .sm) { selecting = [] }
+    }
   }
 
   private var categoryOptions: [SelectOption<String>] {
@@ -423,9 +486,14 @@ private struct PeEmployeeHeader: View {
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
       }
-      if PwKinds.can(PwKinds.employee) {
-        WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
-          router.push(.editEmployee(id: employee.id))
+      HStack(spacing: 8) {
+        if PwKinds.can(PwKinds.employee) {
+          WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
+            router.push(.editEmployee(id: employee.id))
+          }
+        }
+        if PwKinds.can(PwKinds.employeeDelete) {
+          PwEmployeeMoreMenu(employee: employee)
         }
       }
     }
@@ -458,7 +526,13 @@ private struct PeEmployeeOverview: View {
 private struct PeDocumentsCard: View {
   let employee: PeEmployee
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  @State private var renewing: SwRenewing?
+  @State private var editing: SwDocDraft?
+
+  /// Who changes papers here: as the register lets them.
+  private var canEdit: Bool { SwAccess(model).edits && SwComplianceGate.documents }
 
   var body: some View {
     let one = model.one
@@ -479,6 +553,16 @@ private struct PeDocumentsCard: View {
         description: employee.isCurrent
           ? t("Reminders appear in Compliance before each expiry date.")
           : t("Not tracked any more: this employee has left."))
+      if canEdit {
+        HStack {
+          WebButton(t("Add document"), icon: .plus, variant: .outline, size: .sm) {
+            add(licenceMissing ? "driving_licence" : "health_insurance")
+          }
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+      }
       if entries.isEmpty && !licenceMissing {
         PeCardNote(t("No documents yet. Add the Civil ID, passport and residency on the employee’s form."), centered: true)
       } else {
@@ -486,7 +570,12 @@ private struct PeDocumentsCard: View {
           if licenceMissing {
             PeLineRow(
               title: t("Driving licence missing"), detail: t("Drives for work, but no driving licence is on file."),
-              trailing: { Badge(t("Missing"), tone: .red) })
+              trailing: {
+                Badge(t("Missing"), tone: .red)
+                if canEdit {
+                  WebButton(t("Add licence"), icon: .plus, variant: .outline, size: .xs) { add("driving_licence") }
+                }
+              })
           }
           ForEach(entries) { entry in
             PeLineRow(
@@ -498,9 +587,46 @@ private struct PeDocumentsCard: View {
                   PeExpiryBadge(info: PeCompliance.expiry(entry.expiryDate, entry.reminderDays, on: today))
                 }
               })
+            if canEdit {
+              HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if employee.isCurrent {
+                  WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .xs) { renew(entry) }
+                }
+                WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .xs) { edit(entry, records: records) }
+                  .accessibilityLabel(Text(t("Edit {document}", ["document": entry.displayTitle])))
+              }
+              .padding(.horizontal, 16)
+              .padding(.bottom, 8)
+            }
           }
         }
       }
+    }
+    .swRenewDialog($renewing, model: model)
+    .swDocumentDialog($editing, model: model)
+  }
+
+  /// A new paper for the employee (`add(type)`).
+  private func add(_ type: String) {
+    guard let companyId = model.one.companyId else { return }
+    editing = SwDocDraft.new(
+      companyId: companyId,
+      ["ownerType": "employee", "employeeId": .string(employee.id), "type": .string(type)])
+  }
+
+  /// The register's line for this paper, renewed with its fee (`RenewDialog`).
+  private func renew(_ entry: PeRegisterEntry) {
+    guard let line = SuRegister(model.one).entries.first(where: { $0.key == entry.key }) else { return }
+    renewing = SwRenewing(entry: line, owner: employee.displayName)
+  }
+
+  /// A stored paper in its form; one on the employee's own file on the employee's form.
+  private func edit(_ entry: PeRegisterEntry, records: [JSONValue]) {
+    if let id = entry.recordId, let record = records.first(where: { $0.rid == id }) {
+      editing = SwDocDraft(record, isNew: false)
+    } else {
+      router.push(.editEmployee(id: employee.id))
     }
   }
 
@@ -706,10 +832,10 @@ struct PeFigureLine: View {
 /// The personnel file: copies of the contract, work permit and Civil ID (art. 80).
 private struct PePersonnelFileCard: View {
   let employee: PeEmployee
+  @State private var tagging: Rec?
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    let format = model.one.format
     let files = model.one.records(.attachments)
       .filter { $0.str("ownerId") == employee.id && $0.rid != employee.photoId }
       .sorted { $0.str("createdAt") > $1.str("createdAt") }
@@ -720,11 +846,54 @@ private struct PePersonnelFileCard: View {
       if files.isEmpty && !PwKinds.can(PwKinds.employee) {
         PeCardNote(t("No files yet."))
       } else {
-        AttachmentEditor(
-          ownerId: employee.id, emptyText: files.isEmpty ? t("No files yet.") : nil,
-          editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [])
+        editor(empty: files.isEmpty)
       }
     }
+    .sheet(item: $tagging) { file in
+      PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
+        .presentationDetents([.medium, .large])
+    }
+  }
+
+  private func editor(empty: Bool) -> AttachmentEditor {
+    let format: CompanyFormat = model.one.format
+    let papers: [SuEntry] = self.papers
+    let letters: [String: String] = letterNumbers
+    let describe: @MainActor (JSONValue) -> String = { file in
+      PwCopyTags.label(file, papers, format: format, letters: letters)
+    }
+    var onTag: (@MainActor (JSONValue) -> Void)?
+    if SwAccess.can(.attachments, .renewals) {
+      let tag: Binding<Rec?> = $tagging
+      onTag = { file in tag.wrappedValue = Rec(file) }
+    }
+    var excluding: Set<String> = []
+    if let photo = employee.photoId { excluding.insert(photo) }
+    return AttachmentEditor(
+      ownerId: employee.id, emptyText: empty ? t("No files yet.") : nil, editable: PwKinds.can(PwKinds.employee),
+      excluding: excluding, describe: describe, onTag: onTag)
+  }
+
+  /// The employee's letters' numbers, for their signed copies.
+  private var letterNumbers: [String: String] {
+    var out: [String: String] = [:]
+    for letter in model.one.records(.employeeLetters) where letter.str("employeeId") == employee.id {
+      out[letter.rid] = letter.str("number")
+    }
+    return out
+  }
+
+  /// The employee's papers a file may be a copy of (#18).
+  private var papers: [SuEntry] {
+    let one = model.one
+    let settings = one.record(.peopleSettings, one.companyId ?? "") ?? one.records(.peopleSettings).first
+    let days = SuCompliance.normalizeReminderDays(settings?["reminderDays"])
+    let byType = SuCompliance.reminderDaysByType(settings?["reminderDaysByType"])
+    let records = one.records(.complianceDocuments).filter {
+      $0.str("employeeId") == employee.id && !$0.flag("archived")
+    }
+    return SuCompliance.employeeEntries(employee.raw, days: days, byType: byType)
+      + records.map { SuCompliance.recordEntry($0, days: days, byType: byType) }
   }
 }
 
@@ -984,6 +1153,9 @@ private struct PeLeaveTab: View {
                 )
                 .font(.web(14, .medium, tabular: true))
                 .foregroundStyle(palette.slate(900))
+                if settings.leaveReasonsOn && !reason.archived && employee.isCurrent {
+                  PwRecordLeaveButton(employeeId: employee.id, reason: reason)
+                }
               }
             })
           }
@@ -1346,11 +1518,20 @@ private struct PeEmployeeLettersTab: View {
           )
         ) {
           if PwKinds.can(PwKinds.letters) {
-            WebButton(t("New letter"), icon: .filePlus2, haptic: .press) { router.push(.newLetter) }
+            WebButton(t("New letter"), icon: .filePlus2, haptic: .press) {
+              NewIntent.start(employee: employee.id)
+              router.push(.newLetter)
+            }
           }
         }
       }
     } else {
+      if PwKinds.can(PwKinds.letters) {
+        WebButton(t("New letter"), icon: .filePlus2, size: .sm) {
+          NewIntent.start(employee: employee.id)
+          router.push(.newLetter)
+        }
+      }
       PeLetterList(letters: letters, showEmployee: false, title: t("Letters"))
     }
   }
@@ -1364,6 +1545,14 @@ private struct PeIssuedItemsTab: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
+  /// `/inventory/issues/new?employee=`.
+  private var issueButton: some View {
+    WebButton(t("Issue items"), icon: .shirt, variant: .outline, size: .sm) {
+      NewIntent.start(employee: employee.id)
+      router.push(.newStockIssue)
+    }
+  }
+
   var body: some View {
     let one = model.one
     let format = one.format
@@ -1373,14 +1562,19 @@ private struct PeIssuedItemsTab: View {
         a.str("date") != b.str("date") ? a.str("date") > b.str("date") : a.str("createdAt") > b.str("createdAt")
       }
     let held = heldItems(issues)
+    let issuing = IwGate.issues && IwGate.edits(model)
     if issues.isEmpty {
       Card {
         WebEmptyState(
           icon: .shirt, title: t("No items issued yet"),
-          description: t("Uniforms and other items issued to this employee show here."))
+          description: t("Uniforms and other items issued to this employee show here.")
+        ) {
+          if issuing { issueButton }
+        }
       }
     } else {
       VStack(alignment: .leading, spacing: 24) {
+        if issuing { issueButton }
         Card {
           CardHeader(t("Items held"), description: t("Everything issued to them and confirmed, item by item."))
           if held.isEmpty {
@@ -1750,10 +1944,19 @@ private struct PePostedSettlement: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
-      PrintPageButton(
-        title: t("Settlement sheet"), page: .settlement, path: "/payroll/settlements/\(settlement.id)/print",
-        name: "Final settlement \(employee.displayName)"
-      )
+      FlowLayout(spacing: 8) {
+        PrintPageButton(
+          title: t("Settlement sheet"), page: .settlement, path: "/payroll/settlements/\(settlement.id)/print",
+          name: "Final settlement \(employee.displayName)", paperSizes: true
+        )
+        // `/employees/:id?tab=letters&letter=experience_certificate`: a new letter of that kind for them.
+        if PwLetterAccess.canDraft(model.one) {
+          WebButton(t("Experience certificate"), icon: .mails, variant: .outline, size: .sm) {
+            NewIntent.start(employee: employee.id, letterKind: "experience_certificate")
+            router.push(.newLetter)
+          }
+        }
+      }
       .padding(.top, 8)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1793,7 +1996,7 @@ private struct PePostedSettlement: View {
 }
 
 /// The employee's photo (`EmployeePhotoEditor`): tap to change it, take one or remove it.
-private struct PePhotoEditor: View {
+struct PePhotoEditor: View {
   let employee: PeEmployee
   @Environment(AppModel.self) private var model
   @State private var picking = false
@@ -1920,5 +2123,23 @@ extension UIImage {
     return UIGraphicsImageRenderer(size: pixels, format: format).image { _ in
       draw(in: CGRect(origin: .zero, size: pixels))
     }.cgImage
+  }
+}
+
+/// A box ticked or not, where a row's picture was.
+struct PeTickBox: View {
+  let on: Bool
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 4, style: .continuous).fill(on ? palette.primarySolid : palette.surface)
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .strokeBorder(on ? palette.primarySolid : palette.slate(300), lineWidth: 1)
+      if on { IconView(.check, size: 14).foregroundStyle(Color.white) }
+    }
+    .frame(width: 20, height: 20)
+    .frame(width: 44, height: 44)
+    .accessibilityAddTraits(on ? .isSelected : [])
   }
 }

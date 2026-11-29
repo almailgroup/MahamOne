@@ -300,6 +300,36 @@ final class OneData {
     return try await SupabaseCloudAPI(db: services.db).getRecord(company: companyId, table: table, id: id)?.data
   }
 
+  /// Changes made here that the cloud hasn't confirmed yet (`unsentChanges(companyId)`).
+  var unsentCount: Int { mirror?.outbox.count ?? 0 }
+
+  /// The cloud's functions for Settings → Team, as the signed-in person.
+  var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
+
+  /// The company's link as the sync engine last read it (role, approver, features).
+  var syncState: SyncState? {
+    _ = revision
+    return mirror?.state
+  }
+
+  /// Who is signed in, for the feed of the team's changes.
+  var userId: String? { author?.id }
+  /// Their name, as changes they make are signed.
+  var userName: String? { author?.name }
+
+  /// The company's never-send values on this iPhone (Civil IDs, IBANs,
+  /// salaries…), hidden in what is typed to the AI assistant.
+  var aiKnownValues: [AIKnownValue] { mirror.map { AIKnownValues.values(in: $0) } ?? [] }
+
+  /// The Supabase client, for the Edge Functions (Settings → Email alerts).
+  var database: DatabaseClient? { services?.db }
+
+  /// The owner's limits on the signed-in person, app by app ("books": "none").
+  var myLimits: [String: String] { mirror?.state.permissions ?? [:] }
+
+  /// The company's files in the cloud (deleting the company removes them first).
+  var storageFiles: StorageFiles? { services.map { StorageFiles(db: $0.db) } }
+
   /// `manager.syncNow(companyId)`: the errors are the sync status's.
   func syncNow() async {
     guard let engine else { return }

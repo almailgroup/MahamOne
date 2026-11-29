@@ -615,6 +615,63 @@ public enum PwLetters {
     return texts
   }
 
+  /// `LETTER_FIELDS`: the fields a template may use, by group (the editor's chips): key, English label, group.
+  public static let fields: [(key: String, label: String, group: String)] = [
+    ("employee.name", "Employee name", "employee"), ("employee.title", "Mr. or Ms.", "employee"),
+    ("employee.number", "Employee number", "employee"), ("employee.jobTitle", "Job title", "employee"),
+    ("employee.department", "Department", "employee"), ("employee.nationality", "Nationality", "employee"),
+    ("employee.hireDate", "Hire date", "employee"), ("employee.leavingDate", "Leaving date", "employee"),
+    ("service.length", "Length of service", "service"), ("service.end", "Service until", "service"),
+    ("salary.basic", "Basic salary", "salary"), ("salary.allowances", "Allowances", "salary"),
+    ("salary.total", "Total monthly salary", "salary"), ("salary.totalWords", "Total salary in words", "salary"),
+    ("letter.number", "Letter number", "letter"), ("letter.date", "Letter date", "letter"),
+    ("letter.addressee", "Addressed to", "letter"), ("letter.purpose", "Purpose or reason", "letter"),
+    ("company.name", "Company name", "company"), ("employee.civilId", "Civil ID number", "private"),
+    ("employee.passportNumber", "Passport number", "private"), ("employee.bank", "Bank", "private"),
+    ("employee.iban", "IBAN", "private"), ("employee.accountNumber", "Account or salary card number", "private"),
+  ]
+
+  /// `LETTER_FIELD_GROUPS`, in order.
+  public static let fieldGroups: [(key: String, label: String)] = [
+    ("employee", "Employee"), ("service", "Service"), ("salary", "Salary"), ("letter", "Letter"),
+    ("company", "Company"), ("private", "Private details"),
+  ]
+
+  /// `unknownFields(text)`: fields the app doesn't know, printed as written.
+  public static func unknownFields(_ text: String) -> [String] {
+    let known = Set(fields.map(\.key))
+    return fieldsIn(text).filter { !known.contains($0) }
+  }
+
+  /// `PREVIEW_EMPLOYEE`: an invented employee, to preview a template with.
+  static let previewEmployee: JSONValue = .object([
+    "name": "Sample Employee", "nameAr": "موظف للمعاينة", "number": "EMP-000", "gender": .null,
+    "jobTitle": "Accountant", "jobTitleAr": "محاسب", "department": "Finance", "nationality": "KW",
+    "hireDate": "2022-03-01", "leavingDate": .null, "status": "active", "basicSalary": 850,
+    "allowances": [
+      ["id": "preview", "name": "Housing", "nameAr": "سكن", "amount": 150, "countsForEos": true]
+    ],
+    "civilId": "000000000000", "passportNumber": "P0000000", "bank": "", "iban": "", "accountNumber": "",
+  ])
+
+  /// The template editor's preview (`preview`): its subject and text in one
+  /// language, filled with the invented employee and the next letter number.
+  public static func templatePreview(
+    _ template: JSONValue, company: JSONValue, language: String, privateFields: Bool, today: String
+  ) -> (subject: String, body: String) {
+    let rule = NumberingRule(
+      WebJS.present(company["numbering"]?["letter"]) ?? Numbering.defaultRules()["letter"]?.raw ?? .null)
+    let c = Context(
+      employee: previewEmployee, company: company, departments: [], privateFields: privateFields,
+      number: Numbering.previewNumber(rule, today), date: today, addressee: "", purpose: "…")
+    let values = values(c, language)
+    let english = language == "en"
+    return (
+      fill(english ? template.pwStr("subjectEn") : template.pwStr("subjectAr"), values),
+      fill(english ? template.pwStr("bodyEn") : template.pwStr("bodyAr"), values)
+    )
+  }
+
   /// The texts of a draft as it would be printed now (`letterTexts`), for the page.
   public static func preview(_ ctx: WriteContext, letterId: String, link: PwLink?) -> (subject: String, body: String)? {
     guard let letter = ctx.get("employeeLetters", letterId) else { return nil }

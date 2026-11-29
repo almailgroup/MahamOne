@@ -76,9 +76,16 @@ struct SuDesign {
 
 /// `/templates`: the design of each type of document and the gallery.
 struct SuTemplatesPage: View {
+  /// The type the page opens on (`?type=`), when another page opens it.
+  @MainActor static var opening: String?
   @Environment(AppModel.self) private var model
-  @State private var type = "invoice"
+  @State private var type = SuTemplatesPage.takeOpening()
   @State private var language = ""
+
+  @MainActor private static func takeOpening() -> String {
+    defer { opening = nil }
+    return opening ?? "invoice"
+  }
 
   var body: some View {
     let role = SuRole(model)
@@ -104,10 +111,17 @@ struct SuTemplatesPage: View {
               SegmentOption("invoice", t("Invoices")), SegmentOption("quote", t("Quotes")),
               SegmentOption("credit", t("Credit notes")),
             ])
-          SuDesignCard(design: SuDesign(company: company, type: type))
           SwSameAsInvoicesSwitch(type: type)
+          if SwTemplates.editable(model) {
+            // Changed here and saved together, as the web's page does.
+            SwCompanyEditor { draft in SwTemplateDesignFields(draft: draft, type: type) }
+          } else {
+            SuDesignCard(design: SuDesign(company: company, type: type))
+          }
         }
-        SuEveryDocumentCard(company: company)
+        if !SwTemplates.editable(model) {
+          SuEveryDocumentCard(company: company)
+        }
         SuGallery(design: SuDesign(company: company, type: type), language: languageBinding(company))
       }
     }
@@ -307,18 +321,42 @@ private struct SuTemplateCard: View {
   let active: Bool
   let language: String
   var type = "invoice"
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @State private var preview: SuTemplatePreview?
+  @State private var making = false
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
     Card {
-      thumbnail
-        .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      Button { Task { await showPreview() } } label: {
+        thumbnail
+          .overlay {
+            if making { ProgressView().controlSize(.large) }
+          }
+          .overlay(alignment: .bottomTrailing) {
+            HStack(spacing: 6) {
+              IconView(.eye, size: 14)
+              Text(t("Preview with my details"))
+            }
+            .font(.web(12, .medium))
+            .foregroundStyle(palette.slate(900))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(palette.surface, in: Capsule())
+            .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+            .padding(12)
+          }
+      }
+      .buttonStyle(.plain)
+      .disabled(making)
+      .accessibilityLabel(Text(t("Preview the {name} template", ["name": t(template.name)])))
+      .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
       VStack(alignment: .leading, spacing: 4) {
         HStack(spacing: 8) {
           Text(t(template.name)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
           Spacer(minLength: 0)
-          if !active {
+          if !active && !SuDesign(company: model.one.company, type: type).sameAsInvoices {
             SwUseTemplateButton(template: template, type: type)
           }
           if active {
@@ -350,6 +388,25 @@ private struct SuTemplateCard: View {
     }
     .overlay {
       if active { shape.strokeBorder(palette.primary(500), lineWidth: 2) }
+    }
+    .sheet(item: $preview) { shown in
+      SuTemplatePreviewSheet(preview: shown, template: template, type: type, active: active) { preview = nil }
+    }
+  }
+
+  /// The design with the company's details and sample items, made on this iPhone.
+  private func showPreview() async {
+    guard !making, let company = model.one.company else { return }
+    making = true
+    defer { making = false }
+    do {
+      let made = try await PDFRenderer.shared.templatePreview(
+        company: company, type: type, language: language, templateId: template.id)
+      let url = try AppFiles.write(
+        made.data, name: made.name, type: "application/pdf", key: "template-\(template.id)-\(type)-\(language)")
+      preview = SuTemplatePreview(url: url, key: "\(template.id)|\(type)|\(language)|\(made.data.count)")
+    } catch {
+      model.toast = Toast(kind: .error, message: (error as? LocalizedError)?.errorDescription ?? t("Could not create the PDF."))
     }
   }
 

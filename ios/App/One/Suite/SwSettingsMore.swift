@@ -362,3 +362,95 @@ private struct SwTaxRateRow: View {
     }
   }
 }
+
+// MARK: People's compliance settings
+
+/// The reminders, statutory deadlines and end-of-service settings, and the
+/// drivers' licence check (`ComplianceSettingsDialog`'s People settings,
+/// `savePeopleSettings`). Staff and viewers never have People's settings.
+struct SwPeopleComplianceSettings: View {
+  @Environment(AppModel.self) private var model
+  @State private var days = ""
+  @State private var auditMonths = 0.0
+  @State private var pifssDay = 0.0
+  @State private var divisor = 0.0
+  @State private var target = 0.0
+  @State private var licences = false
+  @State private var loadedFrom: JSONValue??
+  @State private var saving = false
+
+  var body: some View {
+    let settings = model.one.pePeopleSettings
+    if Roles.canSeePeople(model.business.company?.role) && PwKinds.can(PwKinds.peopleSettings) {
+      SwSettingsCard(t("Compliance settings")) {
+        Field(
+          t("Remind me (days before expiry)"), hint: t("For example 60, 30, 7. Documents can have their own.")
+        ) {
+          TextInput(text: $days, keyboard: .numbersAndPunctuation).environment(\.layoutDirection, .leftToRight)
+        }
+        Field(t("Audited statements due"), hint: t("Months after the year end. Check with your auditor.")) {
+          SwNumberField(value: $auditMonths, blankZero: false)
+        }
+        Field(t("PIFSS payment day"), hint: t("Day of the following month. Check with PIFSS.")) {
+          SwNumberField(value: $pifssDay, blankZero: false)
+        }
+        Field(
+          t("Working days in a month"),
+          hint: t("Turns a monthly wage into a daily wage for end of service (usually 26).")
+        ) {
+          SwNumberField(value: $divisor, blankZero: false)
+        }
+        Field(t("Kuwaiti staff target (%)"), hint: t("The Kuwaitization share set for your sector."), optional: true) {
+          SwNumberField(value: $target, blankZero: true)
+        }
+        Switch(
+          t("Check drivers’ licences"),
+          description: t(
+            "Employees who drive for work, by their job title or as set on their page, are flagged when they hold no valid driving licence."
+          ), isOn: $licences)
+        HStack(spacing: 8) {
+          Spacer(minLength: 0)
+          WebButton(t("Reset"), variant: .outline) { load(settings.raw) }
+          WebButton(t("Save"), loading: saving) { Task { await save(settings.raw) } }
+        }
+      }
+      .onChange(of: settings.raw, initial: true) { _, latest in
+        if loadedFrom == nil { load(latest) }
+      }
+    }
+  }
+
+  private func load(_ raw: JSONValue?) {
+    let settings = PePeopleSettings(raw: raw)
+    days = settings.reminderDays.map(String.init).joined(separator: ", ")
+    auditMonths = raw?.number("auditFilingMonths") ?? 3
+    pifssDay = Double(settings.pifssDueDay)
+    divisor = settings.eosDailyDivisor
+    target = settings.kuwaitizationTarget ?? 0
+    licences = settings.drivingLicences
+    loadedFrom = .some(raw)
+  }
+
+  private func save(_ raw: JSONValue?) async {
+    guard let companyId = model.one.companyId else { return }
+    saving = true
+    defer { saving = false }
+    // `normalizeReminderDays(normalizeDigits(days).split(/[^\d]+/).map(Number).filter(n => n > 0))`.
+    let numbers = Money.normalizeDigits(days).split { !$0.isNumber }.compactMap { Int($0) }.filter { $0 > 0 }
+    let reminderDays = PeCompliance.normalizeReminderDays(.array(numbers.map { .number(Double($0)) }))
+    var input = raw ?? .object(["companyId": .string(companyId)])
+    input.set("companyId", .string(companyId))
+    input.set("reminderDays", .array(reminderDays.map { .number(Double($0)) }))
+    input.set("auditFilingMonths", .number(auditMonths))
+    input.set("pifssDueDay", .number(pifssDay))
+    input.set("eosDailyDivisor", .number(divisor))
+    input.set("kuwaitizationTarget", target > 0 ? .number(target) : .null)
+    input.set("drivingLicences", .bool(licences))
+    let given = input
+    if await PwSave.run(model, success: t("Settings saved"), { ctx in try PwSettings.savePeopleSettings(ctx, given) })
+      != nil
+    {
+      loadedFrom = nil
+    }
+  }
+}

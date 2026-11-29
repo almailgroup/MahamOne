@@ -49,6 +49,36 @@ enum SuBackup {
     return data
   }
 
+  /// Another company's records by table, as the cloud has them now (every
+  /// company is kept in the cloud; this iPhone keeps only the one open).
+  static func cloudData(_ api: SupabaseCloudAPI, companyId: String) async throws -> [String: [JSONValue]] {
+    var latest: [String: (rev: Int64, row: PulledRow)] = [:]
+    var since: Int64 = 0
+    while true {
+      let rows = try await api.pullRecords(company: companyId, since: since, limit: 1000)
+      for row in rows {
+        let key = "\(row.tbl)/\(row.id)"
+        if let seen = latest[key], seen.rev >= row.rev { continue }
+        latest[key] = (row.rev, row)
+      }
+      guard let last = rows.map(\.rev).max(), rows.count == 1000, last > since else { break }
+      since = last
+    }
+    var data: [String: [JSONValue]] = Dictionary(uniqueKeysWithValues: tables.map { ($0, []) })
+    for (_, entry) in latest.sorted(by: { $0.key < $1.key }) where !entry.row.deleted {
+      guard let record = entry.row.data, data[entry.row.tbl] != nil else { continue }
+      data[entry.row.tbl, default: []].append(record)
+    }
+    return data
+  }
+
+  /// Several companies' records in one backup (`exportBackup()` of every company).
+  static func merged(_ parts: [[String: [JSONValue]]]) -> [String: [JSONValue]] {
+    var data: [String: [JSONValue]] = [:]
+    for table in tables { data[table] = parts.flatMap { $0[table] ?? [] } }
+    return data
+  }
+
   /// `filesWithoutContent(backup)`: files kept in the cloud, with no content here.
   static func inCloud(_ data: [String: [JSONValue]]) -> [JSONValue] {
     (data["attachments"] ?? []).filter { ($0.text("dataUrl") ?? "").isEmpty }
@@ -118,6 +148,10 @@ struct SuBackupSection: View {
   @State private var asking: (count: Int, bytes: Int)?
   @State private var progress: (done: Int, total: Int)?
   @State private var last = SuBackup.lastBackup
+  /// Every company of the account, or the one open.
+  @State private var all = false
+  /// What the backup holds, read once per backup.
+  @State private var gathered: [String: [JSONValue]]?
 
   var body: some View {
     let format = model.one.format
@@ -128,8 +162,17 @@ struct SuBackupSection: View {
         description: last.map { t("Last backup: {date}", ["date": format.dateTime($0)]) }
           ?? t("No backup made yet from this iPhone."))
       CardBody {
-        WebButton(t("Back up {name}", ["name": name]), icon: .download, loading: busy) {
-          Task { await start() }
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(t("Back up {name}", ["name": name]), icon: .download, loading: busy && !all) {
+            all = false
+            Task { await start() }
+          }
+          if model.business.companies.count > 1 {
+            WebButton(t("Back up all companies"), icon: .download, variant: .outline, loading: busy && all) {
+              all = true
+              Task { await start() }
+            }
+          }
         }
         if let progress {
           Text(
@@ -165,8 +208,30 @@ struct SuBackupSection: View {
     }
   }
 
+  /// The records of the open company, and with `all` those of the others from the cloud.
+  private func gather() async -> [String: [JSONValue]]? {
+    let own = SuBackup.data(model.one)
+    guard all else { return own }
+    guard let api = model.one.teamAPI else { return own }
+    var parts = [own]
+    for company in model.business.companies where company.id != model.one.companyId {
+      do {
+        parts.append(try await SuBackup.cloudData(api, companyId: company.id))
+      } catch {
+        model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
+        return nil
+      }
+    }
+    return SuBackup.merged(parts)
+  }
+
   private func start() async {
-    let files = SuBackup.inCloud(SuBackup.data(model.one))
+    busy = true
+    let data = await gather()
+    busy = false
+    guard let data else { return }
+    gathered = data
+    let files = SuBackup.inCloud(data)
     if files.isEmpty {
       await make(include: false)
     } else {
@@ -180,7 +245,7 @@ struct SuBackupSection: View {
       busy = false
       progress = nil
     }
-    var data = SuBackup.data(model.one)
+    var data = gathered ?? SuBackup.data(model.one)
     if include {
       let failed = await SuBackup.addCloudFiles(model, &data) { done, total in progress = (done, total) }
       if failed > 0 {
@@ -193,15 +258,15 @@ struct SuBackupSection: View {
       let exportedAt = Defaults.nowStamp(Date())
       let content = try SuBackup.file(data, exportedAt: exportedAt)
       if content.count > SuBackup.maxSize {
-        model.toast = Toast(
-          kind: .error,
-          message: t(
-            "The backup would be about {size}, too large for one file.",
-            ["size": ByteCountFormatter.string(fromByteCount: Int64(content.count), countStyle: .file)]))
+        let size = t(
+          "The backup would be about {size}, too large for one file.",
+          ["size": ByteCountFormatter.string(fromByteCount: Int64(content.count), countStyle: .file)])
+        model.toast = Toast(kind: .error, message: all ? size + " " + t("Back up one company at a time instead.") : size)
         return
       }
       let url = try AppFiles.write(
-        content, name: SuBackup.fileName(model.one.company), type: "application/json", key: "backup-\(exportedAt)")
+        content, name: SuBackup.fileName(all ? nil : model.one.company), type: "application/json",
+        key: "backup-\(exportedAt)")
       Presenter.share(url, text: "") { shared in
         guard shared else { return }
         SuBackup.lastBackup = exportedAt

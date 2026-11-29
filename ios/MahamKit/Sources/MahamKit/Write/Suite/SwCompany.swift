@@ -82,6 +82,25 @@ public enum SwCompany {
     return .object(fields)
   }
 
+  /// `withTypeDesign(company, type, patch)`: a type's template, colour or layout (`patch` holds only
+  /// what changes); invoices' are the company's own.
+  public static func withTypeDesign(_ company: JSONValue, type: String, _ patch: [String: JSONValue]) -> JSONValue {
+    var fields = SwField.fields(company)
+    var branding = WebJS.spread(fields["branding"])
+    if type == "invoice" {
+      for (key, value) in patch { branding[key] = value }
+      fields["branding"] = .object(branding)
+      return .object(fields)
+    }
+    var byType = WebJS.spread(branding["byType"])
+    var own = WebJS.object(byType[type]) ?? companyDesign(branding)
+    for (key, value) in patch { own[key] = value }
+    byType[type] = .object(own)
+    branding["byType"] = .object(byType)
+    fields["branding"] = .object(branding)
+    return .object(fields)
+  }
+
   /// `companyDesign(branding)`: a type's own design, starting as a copy of the company's.
   static func companyDesign(_ branding: [String: JSONValue]) -> [String: JSONValue] {
     [
@@ -134,6 +153,14 @@ public enum SwCompany {
   }
 
   /// `normalizeCompanyType(type)`: names trimmed, or nil when it has no name.
+  /// `newCompanyType(name, nameAr)`: its id follows from the name, so typed
+  /// the same on two devices it is one type.
+  public static func newType(name: String, nameAr: String) -> JSONValue {
+    let key = SwText.normalizeSearch(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? nameAr.trimmingCharacters(in: .whitespacesAndNewlines) : name.trimmingCharacters(in: .whitespacesAndNewlines))
+    return .object(["id": .string(stableId("company-type:\(key)")), "name": .string(name), "nameAr": .string(nameAr)])
+  }
+
   public static func normalizeType(_ type: JSONValue?) -> JSONValue? {
     guard case .some(.object(let fields)) = type else { return nil }
     let nameAr = tidyName(fields["nameAr"])

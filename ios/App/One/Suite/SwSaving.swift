@@ -122,11 +122,13 @@ struct SwNumberField: View {
   @Binding var value: Double
   var blankZero = true
   var placeholder = ""
+  /// `.numbersAndPunctuation` where the number may be below zero (the decimal pad has no minus).
+  var keyboard: UIKeyboardType = .decimalPad
   @State private var text = ""
   @State private var shown: Double?
 
   var body: some View {
-    TextInput(text: $text, placeholder: placeholder, keyboard: .decimalPad)
+    TextInput(text: $text, placeholder: placeholder, keyboard: keyboard)
       .onAppear { sync() }
       .onChange(of: value) { _, _ in
         if shown != value { sync() }

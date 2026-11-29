@@ -31,6 +31,8 @@ import { setCreditHold } from '@/db/credit';
 import { requestApproval } from '@/db/approvals';
 import { saveItem } from '@/db/inventory';
 import { setCounterReserver } from '@/lib/numbering';
+import { releaseRetention, removeCertificate, saveCertificate, undoRetentionRelease } from '@/db/retention';
+import { addAttachment } from '@/db/purchases';
 
 const NOW = '2026-11-28T09:00:00.000Z';
 const USER = { userId: 'u-owner', userName: 'Sample Owner' };
@@ -1418,6 +1420,174 @@ it('documents', async () => {
       doc = await saved(w, 'invoice', { status: 'sent', items: [line({ id: 'l1', name: 'Desk', unitPrice: 80 })] });
       input.subject = await db.documents.get(doc.id);
     }, () => requestApproval({ kind: 'invoice_void', subject: input.subject, reason: input.reason }));
+  }
+
+  // ------------------------------------------------------------------ retentions
+
+  /** An issued invoice of 1,000 for the client, who has 5% held back (50). */
+  const retained = async (edit?: (company: Any) => void, patch: Any = {}) => {
+    w = await kuwait(edit, { retentionPercent: 5, retentionKind: 'contract' });
+    doc = await saved(w, 'invoice', {
+      status: 'sent',
+      issueDate: '2026-11-01',
+      items: [line({ id: 'l1', name: 'Fit-out works', unitPrice: 1000 })],
+      ...patch,
+    });
+  };
+
+  {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-27', amount: 20, basis: 'certificate', reference: ' CC-2026-114 ' };
+    await run('part of an invoice’s retention released on a clearance certificate', input, async () => {
+      await retained();
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-27', amount: 30.5, basis: 'handover', reference: 'Keys handed over' };
+    await run('a bill’s retention released to the vendor at handover', input, async () => {
+      w = await generic();
+      await db.clients.update(w.vendorId, { retentionPercent: 10, retentionKind: 'contract' } as Any);
+      doc = await saved(w, 'bill', { status: 'sent', issueDate: '2026-11-01', vendorReference: 'FS-1003', items: [line({ id: 'l1', name: 'Beams', quantity: 10, unitPrice: 45.5 })] }, w.vendorId);
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-28', amount: 25, basis: 'handover', reference: '' };
+    await run('a dollar invoice’s retention released in two parts adds up to what it posted', input, async () => {
+      await retained(undefined, { currency: 'USD', exchangeRate: 0.3071 });
+      await releaseRetention(doc.id, { date: '2026-11-20', amount: 25, basis: 'handover', reference: '' });
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  for (const [name, patch] of [
+    ['more than the retention still held is refused', { amount: 50.001 }],
+    ['a certificate release needs its number', { basis: 'certificate', reference: '  ' }],
+    ['a release before the invoice date is refused', { date: '2026-10-31' }],
+    ['a release with no amount is refused', { amount: 0 }],
+  ] as const) {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-27', amount: 10, basis: 'handover', reference: 'Done', ...patch };
+    await run(name, input, async () => {
+      await retained();
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-27', amount: 10, basis: 'handover', reference: '' };
+    await run('a release in a locked period is refused', input, async () => {
+      await retained();
+      const stored: Any = await db.companies.get(w.companyId);
+      await db.companies.put({ ...stored, accounting: { ...(stored.accounting ?? {}), lockDate: '2026-11-27' } });
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  {
+    const input: Any = { action: 'releaseRetention', date: '2026-11-27', amount: 10, basis: 'handover', reference: '' };
+    await run('a draft invoice releases no retention', input, async () => {
+      await retained(undefined, { status: 'draft' });
+      input.id = doc.id;
+    }, () => releaseRetention(input.id, input));
+  }
+
+  {
+    const input: Any = { action: 'undoRetentionRelease' };
+    await run('a release undone by a reversing entry', input, async () => {
+      await retained();
+      const next = await releaseRetention(doc.id, { date: '2026-11-27', amount: 20, basis: 'handover', reference: '' });
+      input.id = doc.id;
+      input.releaseId = next.retentionReleases![0].id;
+    }, () => undoRetentionRelease(input.id, input.releaseId));
+  }
+
+  {
+    const input: Any = { action: 'undoRetentionRelease' };
+    await run('a release in a period locked since is undone today', input, async () => {
+      await retained();
+      const next = await releaseRetention(doc.id, { date: '2026-11-20', amount: 20, basis: 'handover', reference: '' });
+      const stored: Any = await db.companies.get(w.companyId);
+      await db.companies.put({ ...stored, accounting: { ...(stored.accounting ?? {}), lockDate: '2026-11-25' } });
+      input.id = doc.id;
+      input.releaseId = next.retentionReleases![0].id;
+    }, () => undoRetentionRelease(input.id, input.releaseId));
+  }
+
+  {
+    const input: Any = { action: 'undoRetentionRelease' };
+    await run('a release that was paid can’t be undone', input, async () => {
+      await retained();
+      const next = await releaseRetention(doc.id, { date: '2026-11-21', amount: 50, basis: 'handover', reference: '' });
+      await payment(w, 'PAY-0001', [{ documentId: doc.id, amount: next.totals.total }]);
+      input.id = doc.id;
+      input.releaseId = next.retentionReleases![0].id;
+    }, () => undoRetentionRelease(input.id, input.releaseId));
+  }
+
+  {
+    const input: Any = { action: 'undoRetentionRelease', releaseId: 'missing' };
+    await run('a release already undone', input, async () => {
+      await retained();
+      input.id = doc.id;
+    }, () => undoRetentionRelease(input.id, input.releaseId));
+  }
+
+  {
+    const input: Any = {
+      action: 'saveCertificate',
+      certificate: { id: 'cert-2', number: ' MOSAL-7781 ', issueDate: '2026-11-10', expiryDate: '2027-11-09', notes: ' Ministry of Social Affairs ' },
+      file: { name: 'certificate.pdf', type: 'application/pdf', dataUrl: 'data:application/pdf;base64,AAAA' },
+    };
+    await run('a clearance certificate added, with its scan, newest first', input, async () => {
+      w = await kuwait(undefined, {
+        retentionPercent: 5,
+        clearanceCertificates: [{ id: 'cert-1', number: 'MOSAL-1200', issueDate: '2026-01-15', expiryDate: null, notes: '' }],
+      });
+      input.clientId = w.clientId;
+    }, () => saveCertificate(input.clientId, input.certificate, input.file));
+  }
+
+  {
+    const input: Any = {
+      action: 'saveCertificate',
+      certificate: { id: 'cert-1', number: 'MOSAL-1200', issueDate: '2026-01-15', expiryDate: '2026-12-31', notes: 'Renewed' },
+      file: { name: 'renewed.jpg', type: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,BBBB' },
+    };
+    await run('a clearance certificate changed, its scan replaced', input, async () => {
+      w = await kuwait(undefined, {
+        clearanceCertificates: [{ id: 'cert-1', number: 'MOSAL-1200', issueDate: '2026-01-15', expiryDate: null, notes: '' }],
+      });
+      await addAttachment(w.companyId, 'cert-1', { name: 'old.jpg', type: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,CCCC' });
+      input.clientId = w.clientId;
+    }, () => saveCertificate(input.clientId, input.certificate, input.file));
+  }
+
+  for (const [name, certificate] of [
+    ['a clearance certificate needs its number', { id: 'cert-3', number: '  ', issueDate: '2026-11-10', expiryDate: null, notes: '' }],
+    ['a clearance certificate can’t expire before it is issued', { id: 'cert-3', number: 'X-1', issueDate: '2026-11-10', expiryDate: '2026-11-09', notes: '' }],
+    ['a clearance certificate needs its issue date', { id: 'cert-3', number: 'X-1', issueDate: '', expiryDate: null, notes: '' }],
+  ] as const) {
+    const input: Any = { action: 'saveCertificate', certificate };
+    await run(name, input, async () => {
+      w = await kuwait();
+      input.clientId = w.clientId;
+    }, () => saveCertificate(input.clientId, input.certificate));
+  }
+
+  {
+    const input: Any = { action: 'removeCertificate', certificateId: 'cert-1' };
+    await run('a clearance certificate removed with its scan', input, async () => {
+      w = await kuwait(undefined, {
+        clearanceCertificates: [
+          { id: 'cert-2', number: 'MOSAL-7781', issueDate: '2026-11-10', expiryDate: null, notes: '' },
+          { id: 'cert-1', number: 'MOSAL-1200', issueDate: '2026-01-15', expiryDate: null, notes: '' },
+        ],
+      });
+      await addAttachment(w.companyId, 'cert-1', { name: 'old.jpg', type: 'image/jpeg', dataUrl: 'data:image/jpeg;base64,CCCC' });
+      input.clientId = w.clientId;
+    }, () => removeCertificate(input.clientId, input.certificateId));
   }
 
   writeFixtures('documents', out);

@@ -22,6 +22,12 @@ final class PrintRenderer {
   /// What each print page reads (the web's `db` tables and hooks).
   enum Page {
     case letters, payslips, payrollSummary, settlement, cheque, chequeRegister, countSheet, labels
+    /// The items list printed (`ItemListPrint`): the product list or the price list.
+    case itemList
+    /// A cheque layout's test print (`/cheques/test-print`).
+    case chequeTest
+    /// A cheque layout as it is edited, before it is saved (the layouts page's preview).
+    case chequeLayout
     /// A report the app worked out, handed over as the web's `ReportModel`.
     case report
 
@@ -33,20 +39,26 @@ final class PrintRenderer {
       case .settlement: [.finalSettlements, .employees]
       case .cheque: [.payments, .clients, .chequeLayouts]
       case .chequeRegister: [.payments, .clients, .securityCheques]
-      case .countSheet, .labels: [.products, .warehouses, .stockMovements]
-      case .report: []
+      case .countSheet, .labels, .itemList: [.products, .warehouses, .stockMovements]
+      case .chequeTest: [.chequeLayouts]
+      case .report, .chequeLayout: []
       }
     }
   }
 
   /// The page at `path` (the web's route, with its query), printed to a PDF
   /// file named `name`, from the company's records the page reads.
-  func pdf(_ model: AppModel, page: Page, path: String, name: String, key: String, extra: JSONValue? = nil)
-    async throws -> URL
-  {
+  /// `overrides` replaces a table the page reads with rows of the app's own
+  /// (what this device keeps in the web's `meta`, a record as it would be
+  /// printed); nothing of it is saved.
+  func pdf(
+    _ model: AppModel, page: Page, path: String, name: String, key: String, extra: JSONValue? = nil,
+    overrides: [String: [JSONValue]] = [:]
+  ) async throws -> URL {
     let one = model.one
     var tables: [String: JSONValue] = ["companies": .array(one.company.map { [$0] } ?? [])]
     for kind in page.tables { tables[kind.rawValue] = .array(one.records(kind)) }
+    for (table, rows) in overrides { tables[table] = .array(rows) }
     // The person's link, as the web's pages read it (`db.syncState`): their role and what they may see.
     if let link = one.pwLink, let companyId = one.companyId {
       var state: [String: JSONValue] = [
@@ -89,6 +101,19 @@ final class PrintRenderer {
       fileName = name.replacingOccurrences(of: ".pdf", with: " [\(printed.pages) p].pdf")
     #endif
     return try AppFiles.write(printed.data, name: fileName, type: "application/pdf", key: key)
+  }
+
+  /// What a function of the bundle answers (`mahamPrint.<name>(argument)`), about the records the last
+  /// `pdf` handed over: the cheque print page's notes and the text a print records (`chequeInfo`).
+  func answer(_ name: String, _ argument: String) async throws -> JSONValue {
+    let view = try await ready()
+    let data = try await RendererDiagnostics.within(30, view, "Could not create the PDF.") { () async throws -> Data in
+      let result = try await view.callAsyncJavaScript(
+        "return JSON.stringify(await globalThis.mahamPrint[name](argument))",
+        arguments: ["name": name, "argument": argument], in: nil, contentWorld: .page)
+      return Data(((result as? String) ?? "null").utf8)
+    }
+    return try JSONValue.parse(data)
   }
 
   /// The page laid out with its print styles at the paper's printable width,
@@ -153,16 +178,12 @@ final class PrintRenderer {
     return (data as Data, cuts.count)
   }
 
-  /// The app's window, where the renderer's web view sits.
-  private static func window() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-  }
-
   /// The web view with the print pages loaded (once; kept for the next print).
   private func ready() async throws -> WKWebView {
-    if let webView { return webView }
+    if let webView {
+      await RendererWindow.host(webView)
+      return webView
+    }
     if let loading { return try await loading.value }
     let files = self.files
     let task = Task { @MainActor () throws -> WKWebView in
@@ -180,7 +201,7 @@ final class PrintRenderer {
       view.alpha = 1
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
-      Self.window()?.insertSubview(view, at: 0)
+      await RendererWindow.host(view)
       guard let url = URL(string: "\(Self.scheme)://renderer/index.html") else {
         throw WriteFailure("Could not create the PDF.")
       }
@@ -214,24 +235,39 @@ struct PrintPageButton: View {
   var printed: (@MainActor () async -> Void)?
   /// What the page prints that the app worked out (a report's model).
   var extra: (@MainActor () -> JSONValue)?
+  /// The paper asked for first, A4 or A5 (the payroll pages' `?size=`).
+  var paperSizes = false
   @Environment(AppModel.self) private var model
   @State private var busy = false
+  @State private var choosing = false
 
   var body: some View {
     WebButton(title, icon: icon, variant: variant, size: size, loading: busy) {
       guard !busy else { return }
-      busy = true
-      Task { @MainActor in
-        defer { busy = false }
-        do {
-          let file = FileNames.fileName([name], "pdf", fallback: "print")
-          let url = try await PrintRenderer.shared.pdf(
-            model, page: page, path: path, name: file, key: "print-\(path)", extra: extra?())
-          FileViewer.show(url)
-          await printed?()
-        } catch {
-          model.toast = Toast(kind: .error, message: DcPdf.message(error))
-        }
+      if paperSizes { choosing = true } else { make(path) }
+    }
+    .confirmationDialog(t("Paper size"), isPresented: $choosing, titleVisibility: .visible) {
+      Button("A4") { make(sized("A4")) }
+      Button("A5") { make(sized("A5")) }
+    }
+  }
+
+  private func sized(_ paper: String) -> String {
+    path + (path.contains("?") ? "&" : "?") + "size=\(paper)"
+  }
+
+  private func make(_ path: String) {
+    busy = true
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let file = FileNames.fileName([name], "pdf", fallback: "print")
+        let url = try await PrintRenderer.shared.pdf(
+          model, page: page, path: path, name: file, key: "print-\(path)", extra: extra?())
+        FileViewer.show(url)
+        await printed?()
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
     }
   }

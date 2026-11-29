@@ -133,6 +133,59 @@ public struct StorageFiles: AttachmentUploader, Sendable {
     }
     return answer.data
   }
+
+  /// `listFiles(companyId)`: every file kept for the company, 1000 at a time.
+  public func list(companyId: String) async throws -> [String] {
+    var found: [String] = []
+    var offset = 0
+    while true {
+      let body: JSONValue = .object([
+        "prefix": .string(companyId), "limit": .number(1000), "offset": .number(Double(offset)),
+        "sortBy": .object(["column": .string("name"), "order": .string("asc")]),
+      ])
+      let answer: (status: Int, data: Data)
+      do {
+        answer = try await db.storage(
+          method: "POST", path: "object/list/\(CloudFiles.bucket)", body: try body.data(),
+          headers: ["Content-Type": "application/json"])
+      } catch {
+        throw CloudError.from(error)
+      }
+      guard (200..<300).contains(answer.status) else {
+        throw CloudFiles.error(status: answer.status, message: CloudFiles.message(answer.data))
+      }
+      let rows = (try? JSONValue.parse(answer.data))?.array ?? []
+      for row in rows {
+        // Folders come back without an id.
+        guard let id = row["id"], id != .null, let name = row["name"]?.string else { continue }
+        _ = id
+        found.append("\(companyId)/\(name)")
+      }
+      if rows.count < 1000 { return found }
+      offset += 1000
+    }
+  }
+
+  /// `removeFiles(paths)`, 100 at a time.
+  public func remove(_ paths: [String]) async throws {
+    var start = 0
+    while start < paths.count {
+      let batch = Array(paths[start..<min(start + 100, paths.count)])
+      let body: JSONValue = .object(["prefixes": .array(batch.map(JSONValue.string))])
+      let answer: (status: Int, data: Data)
+      do {
+        answer = try await db.storage(
+          method: "DELETE", path: "object/\(CloudFiles.bucket)", body: try body.data(),
+          headers: ["Content-Type": "application/json"])
+      } catch {
+        throw CloudError.from(error)
+      }
+      guard (200..<300).contains(answer.status) else {
+        throw CloudFiles.error(status: answer.status, message: CloudFiles.message(answer.data))
+      }
+      start += 100
+    }
+  }
 }
 
 /// SHA-256 (FIPS 180-4), in Swift so that it runs wherever MahamKit does.

@@ -29,6 +29,13 @@ public enum PwCosting {
     return canSee(link) && link.mayWrite("staffingCostings")
   }
 
+  /// `canMakeCostingQuote(link)`: makes costings and may write quotes (no view-only limit on them).
+  public static func canMakeQuote(_ link: PwLink?) -> Bool {
+    guard let link else { return true }
+    let quote: JSONValue = ["type": "quote"]
+    return canEdit(link) && link.mayWrite("documents", quote)
+  }
+
   private static func assertMayEdit(_ link: PwLink?) throws {
     if !canEdit(link) { throw pwFail("Only the owner, an admin or an accountant makes manpower costings.") }
     if !available(link) {
@@ -188,6 +195,17 @@ public enum PwCosting {
       gcc: payroll.pwList("gcc"), minimumWage: payroll.pwNum("minimumWage"), eosDivisor: people.pwNum("eosDailyDivisor"),
       eosForInsured: payroll.pwTruthy("eosForInsured"),
       annualLeaveDays: PwLeave.annualDaysOn(ctx.today, WebJS.present(payroll["leavePolicy"])))
+  }
+
+  /// The company's `CostingBasis` as the web's renderer takes it (the cost sheet).
+  public static func basisJSON(_ ctx: WriteContext) -> JSONValue {
+    let b = basis(ctx)
+    return .object([
+      "precision": .number(Double(b.precision)), "dailyDivisor": .number(b.dailyDivisor),
+      "rateBase": .string(b.rateBase == "basic" ? "basic" : "wage"), "pifss": b.pifss ?? .null, "gcc": .array(b.gcc),
+      "minimumWage": .number(b.minimumWage), "eosDivisor": .number(b.eosDivisor), "eosForInsured": .bool(b.eosForInsured),
+      "annualLeaveDays": .number(b.annualLeaveDays),
+    ])
   }
 
   /// `sellPriceFor(cost, marginPercent, precision)`.
@@ -356,6 +374,99 @@ public enum PwCosting {
       vars: ["name": .text(costing.pwStr("name"))],
       refs: ActivityRefs(clientId: costing.pwText("clientId"), confidential: true))
     return costing
+  }
+
+  // MARK: The quote
+
+  /// `postDescription(post, language)`: the hours and days a post covers, in the quote's language.
+  static func postDescription(_ post: JSONValue, _ language: String) -> String {
+    let hours = WebJS.string(post["hoursPerDay"])
+    let days = WebJS.string(post["daysPerMonth"])
+    let english = "\(hours) hours a day, \(days) days a month, per person a month"
+    let arabic = "ساعات العمل في اليوم: \(hours)، أيام العمل في الشهر: \(days)، السعر للفرد في الشهر"
+    if language == "ar" { return arabic }
+    if language == "ar-en" { return "\(arabic)\n\(english)" }
+    return english
+  }
+
+  /// `quoteLines(posts, taxes, language)`: one line a post with its job title, hours and days,
+  /// headcount and sell price; nothing else of the costing.
+  static func quoteLines(_ posts: [JSONValue], taxes: [JSONValue], language: String, id: () -> String) -> [JSONValue] {
+    posts.map { post in
+      var fields: [(String, JSONValue)] = [
+        ("id", .string(id())), ("kind", "item"), ("productId", .null), ("name", post["jobTitle"] ?? ""),
+      ]
+      if WebJS.truthy(post["jobTitleAr"]) { fields.append(("nameAr", post["jobTitleAr"] ?? "")) }
+      fields += [
+        ("description", .string(postDescription(post, language))), ("quantity", post["headcount"] ?? .null),
+        ("unit", ""), ("unitPrice", post["sellPrice"] ?? .null), ("discount", 0), ("discountType", "percent"),
+        ("taxes", .array(taxes)),
+      ]
+      return .object(Dictionary(fields, uniquingKeysWith: { _, last in last }))
+    }
+  }
+
+  /// The checks `createQuoteFromCosting` makes before anything is written.
+  public static func quoteProblem(_ ctx: WriteContext, id: String, link: PwLink?, canWriteQuotes: Bool) -> String? {
+    guard let stored = ctx.get("staffingCostings", id) else { return "Costing not found" }
+    if !canEdit(link) { return "Only the owner, an admin or an accountant makes manpower costings." }
+    if !available(link) {
+      return "The cloud needs the latest database script first. Ask the owner of the company to run it."
+    }
+    if !canWriteQuotes || !canMakeQuote(link) {
+      return
+        "The owner has made quotes view only for you (in Maham Books, and Maham Sales when it has its own app), so no quote can be made from the costing. Ask the owner if you need to change it."
+    }
+    if !WebJS.truthy(stored["clientId"]) { return "Choose the customer of the costing first." }
+    if stored.pwList("posts").isEmpty { return "Add a post to the costing first." }
+    guard let client = ctx.get("clients", stored.pwStr("clientId")), client.pwStr("companyId") == stored.pwStr("companyId")
+    else { return "Choose the customer of the costing first." }
+    _ = client
+    if stored.pwList("posts").contains(where: { WebJS.trim($0.pwStr("jobTitle")).isEmpty }) {
+      return "Give each post a job title."
+    }
+    return nil
+  }
+
+  /// `createQuoteFromCosting(id)`: a draft quote for the costing's customer
+  /// with sell prices only, then the costing as priced for it, marked quoted.
+  public static func makeQuote(
+    _ ctx: WriteContext, id: String, link: PwLink?, canWriteQuotes: Bool, reserved: ReservedCounter?,
+    documentLink: DcLink?
+  ) throws -> JSONValue {
+    if let problem = quoteProblem(ctx, id: id, link: link, canWriteQuotes: canWriteQuotes) { throw pwFail(problem) }
+    guard let stored = ctx.get("staffingCostings", id), let company = ctx.get("companies", stored.pwStr("companyId")),
+      let client = ctx.get("clients", stored.pwStr("clientId"))
+    else { throw pwFail("Company not found") }
+    let costing = priced(stored, basis(ctx))
+    let draft = DcDocuments.draftDocument(ctx, company: company, type: "quote", client: client)
+    let language = client.pwText("language") ?? company.pwText("language") ?? "en"
+    let taxes = draft.pwList("items").first?.pwList("taxes") ?? []
+    let lines = quoteLines(costing.pwList("posts"), taxes: taxes, language: language) { ctx.shortId() }
+    let quote = try DcDocuments.saveDocument(
+      ctx,
+      draft.pwMerging([
+        "currency": company["currency"] ?? .null, "pricesIncludeTax": false, "items": .array(lines),
+        "costingId": .string(costing.pwId),
+      ]), reserved: reserved, link: documentLink)
+    let current = ctx.get("staffingCostings", costing.pwId) ?? costing
+    ctx.put(
+      "staffingCostings",
+      current.pwMerging([
+        "posts": costing["posts"] ?? .array([]), "overheadPercent": costing["overheadPercent"] ?? .null,
+        "marginPercent": costing["marginPercent"] ?? .null, "quoteId": .string(quote.pwId),
+        "status": .string(current.pwStr("status") == "draft" ? "quoted" : current.pwStr("status")),
+        "updatedAt": .string(ctx.stamp),
+      ]))
+    let number = quote.pwStr("number")
+    PwLog.add(
+      ctx, "costing", costing.pwId, "quoted",
+      number.isEmpty ? "A quote made from manpower costing {name}" : "Quote {number} made from manpower costing {name}",
+      vars: number.isEmpty
+        ? ["name": .text(costing.pwStr("name"))]
+        : ["number": .text(number), "name": .text(costing.pwStr("name"))],
+      refs: ActivityRefs(clientId: costing.pwText("clientId"), confidential: true))
+    return quote
   }
 
   /// `setCostingStatus(id, status)`.

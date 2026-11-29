@@ -55,6 +55,8 @@ enum PwLetterIssue {
 
 /// `/people/letters?new=1`: a letter made from a template, for an employee.
 struct PwLetterFormPage: View {
+  /// A draft letter opened to change (the letter dialog's fields, editable while it is a draft).
+  @MainActor static var editing: String?
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var draft: PwDraft?
@@ -164,9 +166,21 @@ struct PwLetterFormPage: View {
   private func start() {
     guard !started else { return }
     started = true
+    if let id = Self.editing {
+      Self.editing = nil
+      if let stored = model.one.record(.employeeLetters, id), stored.str("status") == "draft" {
+        draft = PwDraft(stored)
+        savedId = id
+        changed = false
+        return
+      }
+    }
+    // `?employee=`: opened from an employee's Letters, with them filled in.
+    let employee = NewIntent.takeEmployee().flatMap { model.one.record(.employees, $0) != nil ? $0 : nil } ?? ""
+    let kind = NewIntent.takeLetterKind()
     let usable = PwLetterAccess.templates(model.one).filter { !$0.flag("archived") }
-    guard let first = usable.first else { return }
-    draft = PwDraft(PwLetters.draftFromTemplate(first, employeeId: "", language: first.str("language")))
+    guard let first = usable.first(where: { kind != nil && $0.str("kind") == kind }) ?? usable.first else { return }
+    draft = PwDraft(PwLetters.draftFromTemplate(first, employeeId: employee, language: first.str("language")))
   }
 
   private func refreshPreview() async {
@@ -541,6 +555,7 @@ struct PwLetterFooter: View {
   @Binding var busy: Bool
   let onClose: () -> Void
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
 
   var body: some View {
     switch stage {
@@ -570,6 +585,11 @@ struct PwLetterFooter: View {
     }
     if status == "draft" && PwLetterAccess.pending(one, letter.rid) == nil && PwLetterAccess.canDraft(one) {
       WebButton(t("Delete draft"), icon: .trash2, variant: .ghost) { stage = .delete }
+      WebButton(t("Edit"), icon: .pencil, variant: .outline) {
+        PwLetterFormPage.editing = letter.rid
+        onClose()
+        router.push(.newLetter)
+      }
       if PwLetterAccess.canIssue(one) {
         WebButton(t("Issue letter"), icon: .fileSignature) { if ready() { stage = .issue } }
       } else if PwLetterAccess.asks(one) {
@@ -696,10 +716,19 @@ struct PwLettersSwitchRow: View {
 /// restored, or its wording put back to the app's.
 struct PwTemplateEditor: View {
   let template: JSONValue
+  /// A template made here and not saved yet (`creating`): Save adds it.
+  var creating = false
+  /// After a new template is saved.
+  var onCreated: (() -> Void)?
   @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
   @State private var draft: PwDraft?
   @State private var busy: String?
   @State private var confirmingRestore = false
+  /// Where a field chip puts its field: the Arabic or the English text.
+  @State private var target = "ar"
+  /// The language the preview shows for a template in both.
+  @State private var previewIn = "ar"
 
   var body: some View {
     let value = Binding<PwDraft>(get: { draft ?? PwDraft(template) }, set: { draft = $0 })
@@ -710,11 +739,53 @@ struct PwTemplateEditor: View {
       }
       PwTemplateMain(value: value)
       PeCard(t("Wording")) {
+        Text(
+          t(
+            "Click a field to put it where the cursor is. Fields are filled from the employee’s record when the letter is issued."
+          )
+        )
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
+        Segmented(
+          selection: $target, options: [SegmentOption("ar", t("Arabic")), SegmentOption("en", t("English"))],
+          small: true)
+        ForEach(PwLetters.fieldGroups.filter { group in group.key != "private" || PwLetters.canIssue(model.one.pwLink) }, id: \.key) { group in
+          VStack(alignment: .leading, spacing: 6) {
+            Text(t(group.label)).font(.web(12, .medium)).foregroundStyle(palette.slate(500))
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+              ForEach(PwLetters.fields.filter { $0.group == group.key }, id: \.key) { field in
+                Button {
+                  Haptics.play(.selection)
+                  insert(field.key, into: value)
+                } label: {
+                  Text(t(field.label))
+                    .font(.web(12))
+                    .foregroundStyle(palette.slate(700))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(palette.slate(50), in: Capsule())
+                    .overlay(Capsule().stroke(palette.slate(200), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(Text(verbatim: "{\(field.key)}"))
+              }
+            }
+          }
+        }
         PwWordingFields(
           label: t("Arabic"), rightToLeft: true, subject: value.text("subjectAr"), text: value.text("bodyAr"))
         PwWordingFields(
           label: t("English"), rightToLeft: false, subject: value.text("subjectEn"), text: value.text("bodyEn"))
+        let unknown = PwLetters.unknownFields(
+          ["subjectAr", "bodyAr", "subjectEn", "bodyEn"].map { value.wrappedValue.text($0) }.joined(separator: "\n"))
+        if !unknown.isEmpty {
+          PeNote(
+            t(
+              "These fields aren’t known and print as written: {fields}",
+              ["fields": unknown.map { "{\($0)}" }.joined(separator: ", ")]), tone: .amber)
+        }
       }
+      preview(value.wrappedValue)
       PwTemplateSignature(value: value)
       PwTemplateTriggers(value: value)
       if PwLetters.canIssue(model.one.pwLink) {
@@ -735,26 +806,65 @@ struct PwTemplateEditor: View {
     ) { Task { await restore() } }
   }
 
+  /// A field put in the chosen language's text, after what is written (`insert(key)`).
+  private func insert(_ key: String, into value: Binding<PwDraft>) {
+    let field = target == "en" ? "bodyEn" : "bodyAr"
+    let text = value.wrappedValue.text(field)
+    let gap = text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? "" : " "
+    value.wrappedValue.fields[field] = .string(text + gap + "{\(key)}")
+  }
+
+  /// `Preview`: the wording filled with an invented employee, in one language.
+  private func preview(_ draft: PwDraft) -> some View {
+    let language = draft.text("language").isEmpty ? "ar" : draft.text("language")
+    let shown = language == "ar-en" ? previewIn : (language == "en" ? "en" : "ar")
+    let company = model.one.company ?? .null
+    let texts = PwLetters.templatePreview(
+      draft.json, company: company, language: shown,
+      privateFields: draft.flag("privateFields") && PwLetters.canIssue(model.one.pwLink), today: ISODates.today())
+    return PeCard(t("Preview")) {
+      Text(t("With an invented employee.")).font(.web(14)).foregroundStyle(palette.slate(500))
+      if language == "ar-en" {
+        Segmented(
+          selection: $previewIn, options: [SegmentOption("ar", t("Arabic")), SegmentOption("en", t("English"))],
+          small: true)
+      }
+      VStack(alignment: .leading, spacing: 10) {
+        Text(texts.subject).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+        Text(texts.body).font(.web(14)).foregroundStyle(palette.slate(800))
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      .frame(maxWidth: .infinity, alignment: shown == "ar" ? .trailing : .leading)
+      .environment(\.layoutDirection, shown == "ar" ? .rightToLeft : .leftToRight)
+      .padding(16)
+      .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+      .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(200), lineWidth: 1))
+    }
+  }
+
   private var buttons: some View {
     FlowLayout(spacing: 8) {
-      WebButton(
-        template.flag("archived") ? t("Restore") : t("Archive"),
-        icon: template.flag("archived") ? .archiveRestore : .archive, variant: .outline, size: .sm,
-        loading: busy == "archive"
-      ) { Task { await archive() } }
-      .disabled(draft != nil)
-      if PwLetters.defaultTemplateKind(template.rid) != nil {
+      if !creating {
+        WebButton(
+          template.flag("archived") ? t("Restore") : t("Archive"),
+          icon: template.flag("archived") ? .archiveRestore : .archive, variant: .outline, size: .sm,
+          loading: busy == "archive"
+        ) { Task { await archive() } }
+        .disabled(draft != nil)
+      }
+      if !creating && PwLetters.defaultTemplateKind(template.rid) != nil {
         WebButton(t("Restore default"), icon: .rotateCcw, variant: .outline, size: .sm, loading: busy == "restore") {
           confirmingRestore = true
         }
       }
       WebButton(t("Save template"), size: .sm, loading: busy == "save") { Task { await save() } }
-        .disabled(draft == nil)
+        .disabled(draft == nil && !creating)
     }
   }
 
   private func save() async {
-    guard let input = draft?.json else { return }
+    let fresh: JSONValue? = creating ? template : nil
+    guard let input = draft?.json ?? fresh else { return }
     busy = "save"
     defer { busy = nil }
     let link = model.one.pwLink
@@ -763,6 +873,7 @@ struct PwTemplateEditor: View {
         != nil
     else { return }
     draft = nil
+    if creating { onCreated?() }
   }
 
   private func archive() async {

@@ -147,6 +147,20 @@ private struct OneShell: View {
         }
       }
 
+      // Ask AI, above the tab bar on the end side; out of the way while typing.
+      if chrome.showsTabBar {
+        VStack(spacing: 0) {
+          Spacer(minLength: 0)
+          HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            AskAIButton()
+          }
+          .padding(.trailing, 16)
+          .padding(.bottom, ShellMetrics.bottomRoom + 12)
+        }
+        .zIndex(1.5)
+      }
+
       if chrome.showsTabBar {
         VStack(spacing: 0) {
           Spacer(minLength: 0)
@@ -176,6 +190,7 @@ private struct OneShell: View {
       }
     }
     .animation(WebMotion.fade, value: searchOpen)
+    .modifier(AIAssistantHost())
     // Leaving the page, or the keyboard coming up, folds the menu away.
     .onChange(of: router.currentPath) { _, _ in createOpen = false }
     .onChange(of: chrome.showsTabBar) { _, shows in

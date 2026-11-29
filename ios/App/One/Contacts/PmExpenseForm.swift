@@ -15,9 +15,12 @@ enum PmExpenseSaving {
     guard let companyId = one.companyId else { return nil }
     let currency = one.company?["currency"] ?? "KWD"
     let expense = PmUI.accounts(one).first { $0.str("role") == "expense" }?.rid ?? ""
+    // `?vendor=`: opened from a vendor, with the vendor filled in.
+    let vendor = NewIntent.take().client.flatMap { $0.isEmpty ? nil : JSONValue.string($0) } ?? .null
     do {
       return try await one.write { ctx in
-        PmExpenses.createExpense(ctx, companyId: companyId, [("currency", currency), ("accountId", .string(expense))])
+        PmExpenses.createExpense(
+          ctx, companyId: companyId, [("currency", currency), ("accountId", .string(expense)), ("vendorId", vendor)])
       }
     } catch {
       PmUI.fail(model, error)
@@ -202,6 +205,8 @@ struct PmExpenseSheet: View {
 struct PmExpenseFields: View {
   @Binding var draft: JSONValue
   @Environment(AppModel.self) private var model
+  /// "New vendor" from the picker (`ContactPicker`'s create).
+  @State private var newContact: DcNewContact?
 
   var body: some View {
     let one = model.one
@@ -237,7 +242,9 @@ struct PmExpenseFields: View {
       Field(t("Vendor"), optional: true) {
         Combobox(
           selection: vendorBinding, options: PmUI.parties(one, out: true, chosen: draft.str("vendorId")),
-          placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"))
+          placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"),
+          createLabel: DcWrite.contacts ? t("New vendor") : nil,
+          onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil)
       }
       if draft.text("vendorId") == nil {
         Field(t("Paid to"), optional: true) {
@@ -253,6 +260,13 @@ struct PmExpenseFields: View {
       Field(t("Notes"), optional: true) {
         DcTextArea(text: $draft.dcString("notes"), lines: 2)
       }
+    }
+    .sheet(item: $newContact) { request in
+      DcContactSheet(kind: request.kind, name: request.name) { saved in
+        vendorBinding.wrappedValue = saved.rid
+      }
+      .environment(model)
+      .webTheme()
     }
   }
 

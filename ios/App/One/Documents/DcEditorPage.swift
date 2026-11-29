@@ -153,8 +153,17 @@ struct DcEditorPage: View {
     } else {
       guard let company = one.company else { return }
       let kind = type
+      // `?client=`: opened from a contact, with the contact filled in.
+      let client = NewIntent.take().client.flatMap { one.record(.clients, $0) }
+      // The low stock report's order: its items, with the suggested quantities.
+      let ordered = NewIntent.takeItems().compactMap { item in
+        one.record(.products, item.productId).map { (product: $0, quantity: item.quantity) }
+      }
       do {
-        let draft = try await one.write { ctx in DcEditorPage.newDraft(ctx, company: company, type: kind) }
+        let draft = try await one.write { ctx in
+          let draft = DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
+          return kind.isPurchase && !ordered.isEmpty ? DcEditorPage.ordering(ctx, draft, ordered) : draft
+        }
         doc = draft
         original = draft
       } catch {
@@ -167,14 +176,43 @@ struct DcEditorPage: View {
   }
 
   /// `draftDocument`, with the bill editor's expense account on each line.
-  nonisolated static func newDraft(_ ctx: WriteContext, company: JSONValue, type: DocType) -> JSONValue {
-    let draft = DcDocuments.draftDocument(ctx, company: company, type: type.rawValue, client: nil)
+  nonisolated static func newDraft(_ ctx: WriteContext, company: JSONValue, type: DocType, client: JSONValue? = nil)
+    -> JSONValue
+  {
+    let draft = DcDocuments.draftDocument(ctx, company: company, type: type.rawValue, client: client)
     guard type.isPurchase else { return draft }
     let companyId = company.rid
     let expense = ctx.all("accounts") { $0.str("companyId") == companyId && $0.str("role") == "expense" }.first
     guard let expense else { return draft }
     let items = draft.list("items").map { DcDocuments.applying($0, [("accountId", .string(expense.rid))]) }
     return DcDocuments.applying(draft, [("items", .array(items))])
+  }
+
+  /// A new purchase with a line for each item ordered, as the bill editor picks an item
+  /// (its names, unit, code and cost price) with the quantity asked for.
+  nonisolated static func ordering(
+    _ ctx: WriteContext, _ draft: JSONValue, _ ordered: [(product: JSONValue, quantity: Double)]
+  ) -> JSONValue {
+    let blank = draft.list("items").first ?? DcDocuments.newLine(id: "")
+    let lines: [JSONValue] = ordered.map { item in
+      let product = item.product
+      let sku = product.str("sku").trimmingCharacters(in: .whitespacesAndNewlines)
+      let cost = product.num("costPrice")
+      return DcDocuments.applying(
+        blank,
+        [
+          ("id", .string(ctx.shortId())),
+          ("productId", .string(product.rid)),
+          ("name", product["name"]),
+          ("nameAr", .string(product.str("nameAr"))),
+          ("unit", product["unit"]),
+          ("unitId", product["unitId"]),
+          ("sku", sku.isEmpty ? Optional<JSONValue>.none : JSONValue.string(sku)),
+          ("unitPrice", cost != 0 ? JSONValue.number(cost) : blank["unitPrice"]),
+          ("quantity", .number(item.quantity)),
+        ])
+    }
+    return DcDocuments.applying(draft, [("items", .array(lines))])
   }
 
   /// The number a new document would get (`suggestNumber`), shown until it has one.
@@ -351,6 +389,16 @@ struct DcEditorPage: View {
       model.confirm(DcWrite.savedText(type, number: issued.str("number")))
       original = self.doc
       finish(issued)
+      // "Save and download PDF": the document's page, with its PDF.
+      if intent == "download" {
+        do {
+          let url = try await DcPdf.make(model, type: type, doc: issued)
+          FileViewer.show(url)
+          if let notice = DcPdf.draftNotice(type, issued) { model.toast = Toast(kind: .success, message: notice) }
+        } catch {
+          model.toast = Toast(kind: .error, message: DcPdf.message(error))
+        }
+      }
     } catch let approval as DcApprovalRequired {
       // Kept for approvers: asked why, then sent for approval.
       if approval.kind != nil {

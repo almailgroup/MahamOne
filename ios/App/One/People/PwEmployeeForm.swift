@@ -141,7 +141,9 @@ private struct PwEmployeeSections: View {
     VStack(alignment: .leading, spacing: 24) {
       PwPersonalCard(draft: $draft, errors: errors)
       PwPapersCard(draft: $draft)
-      if draft.text("category") == "expat" || draft.text("category") == "domestic" {
+      if PwEmployeeOptions.isStateless(draft) {
+        PwReviewCard(draft: $draft)
+      } else if draft.text("category") == "expat" || draft.text("category") == "domestic" {
         PwResidencyCard(draft: $draft)
       }
       PwJobCard(draft: $draft, errors: errors)
@@ -161,7 +163,26 @@ private struct PwEmployeeSections: View {
 }
 
 private enum PwEmployeeOptions {
-  static let categories = ["kuwaiti", "gcc", "expat", "domestic"]
+  /// Stateless staff are expatriates with the flag, and no country (`isStateless`).
+  static let categories = ["kuwaiti", "gcc", "expat", "stateless", "domestic"]
+
+  static func isStateless(_ draft: PwDraft) -> Bool {
+    draft.flag("stateless") && draft.text("category") == "expat"
+      && draft.text("nationality").trimmingCharacters(in: .whitespaces).isEmpty
+  }
+
+  /// `CATEGORY_HINTS`.
+  static func categoryHint(_ category: String) -> String {
+    switch category {
+    case "kuwaiti": t("Insured with PIFSS. No residency needed.")
+    case "gcc": t("Insured with PIFSS under the GCC scheme. No residency needed.")
+    case "expat": t("Needs an Article 18 residency and a work permit.")
+    case "stateless":
+      t(
+        "Not insured with PIFSS. No residency needed: they hold a Central Agency review card. A work permit is optional.")
+    default: t("Covered by the domestic workers law (68/2015), not the Labour Law.")
+    }
+  }
   static let statuses = ["active", "on_leave", "left"]
   static let payBases = ["monthly", "daily", "hourly", "piece"]
   static let articles = ["18", "17", "19", "20", "22", "24", "other"]
@@ -190,9 +211,9 @@ private struct PwPersonalCard: View {
           Field(t("Nationality")) {
             Combobox(selection: nationality, options: PwEmployeeOptions.countries())
           }
-          Field(t("Category")) {
+          Field(t("Category"), hint: PwEmployeeOptions.categoryHint(category.wrappedValue)) {
             Select(
-              selection: $draft.text("category"),
+              selection: category,
               options: PwEmployeeOptions.categories.map { SelectOption($0, PePeople.categoryLabel($0)) })
           }
           Field(t("Date of birth"), optional: true) { DateField(value: $draft.day("birthDate")) }
@@ -211,7 +232,27 @@ private struct PwPersonalCard: View {
   private var nationality: Binding<String?> {
     Binding<String?>(
       get: { draft.text("nationality") },
-      set: { draft.fields["nationality"] = .string($0 ?? "") })
+      set: { picked in
+        draft.fields["nationality"] = .string(picked ?? "")
+        // A country chosen: no longer stateless.
+        if !(picked ?? "").isEmpty, draft.flag("stateless") { draft.fields["stateless"] = .bool(false) }
+      })
+  }
+
+  /// Stateless staff are expatriates with the flag, and no country.
+  private var category: Binding<String> {
+    Binding<String>(
+      get: { PwEmployeeOptions.isStateless(draft) ? "stateless" : draft.text("category") },
+      set: { next in
+        if next == "stateless" {
+          draft.fields["category"] = .string("expat")
+          draft.fields["stateless"] = .bool(true)
+          draft.fields["nationality"] = .string("")
+        } else {
+          draft.fields["category"] = .string(next)
+          if draft.flag("stateless") { draft.fields["stateless"] = .bool(false) }
+        }
+      })
   }
 }
 
@@ -263,6 +304,7 @@ private struct PwResidencyCard: View {
 private struct PwJobCard: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
+  @Environment(AppModel.self) private var model
 
   var body: some View {
     Card {
@@ -272,6 +314,16 @@ private struct PwJobCard: View {
           Field(t("Job title (English)"), optional: true) { TextInput(text: $draft.text("jobTitle")) }
           Field(t("Job title (Arabic)"), optional: true) { TextInput(text: $draft.text("jobTitleAr")) }
           Field(t("Department"), optional: true) { TextInput(text: $draft.text("department")) }
+          if model.one.pePeopleSettings.drivingLicences {
+            Field(t("Drives for work"), hint: drivesHint) {
+              Select(
+                selection: drives,
+                options: [
+                  SelectOption("auto", t("Automatic (from the job title)")), SelectOption("yes", t("Yes")),
+                  SelectOption("no", t("No")),
+                ])
+            }
+          }
           Field(t("Hire date")) { DateField(value: $draft.day("hireDate")) }
           Field(t("Probation ends"), optional: true) { DateField(value: $draft.day("probationEnd")) }
           Field(t("Contract")) {
@@ -416,6 +468,54 @@ private struct PwStatusCard: View {
                   + PePeople.leavingReasons.map { SelectOption($0, PePeople.leavingReasonLabel($0)) })
             }
           }
+        }
+      }
+    }
+  }
+}
+
+/// `drivingLicenceRequired`: from the job title, or set for the employee.
+extension PwJobCard {
+  var drives: Binding<String> {
+    Binding<String>(
+      get: {
+        switch draft.fields["drivingLicenceRequired"] {
+        case .bool(true)?: "yes"
+        case .bool(false)?: "no"
+        default: "auto"
+        }
+      },
+      set: { value in draft.fields["drivingLicenceRequired"] = value == "auto" ? .null : .bool(value == "yes") })
+  }
+
+  var drivesHint: String {
+    switch drives.wrappedValue {
+    case "yes": t("A valid driving licence is needed.")
+    case "no": t("No driving licence is needed, whatever the job title.")
+    default:
+      SuCompliance.isDriverTitle(.object(draft.fields))
+        ? t("A driver by the job title: a valid driving licence is needed.") : t("Not a driver by the job title.")
+    }
+  }
+}
+
+/// `Central Agency review card`: stateless staff hold one instead of a residency; the work permit is optional.
+private struct PwReviewCard: View {
+  @Binding var draft: PwDraft
+
+  var body: some View {
+    Card {
+      CardHeader(
+        t("Central Agency review card"),
+        description: t("Stateless staff hold a review card instead of a residency. The work permit is optional."))
+      CardBody {
+        VStack(alignment: .leading, spacing: 16) {
+          Field(t("Review card number"), optional: true) {
+            TextInput(text: $draft.text("centralCardNumber")).environment(\.layoutDirection, .leftToRight)
+          }
+          Field(t("Review card expiry"), optional: true) { DateField(value: $draft.day("centralCardExpiry")) }
+          Field(t("Work permit number"), optional: true) { TextInput(text: $draft.text("workPermitNumber")) }
+          Field(t("Work permit expiry"), optional: true) { DateField(value: $draft.day("workPermitExpiry")) }
         }
       }
     }

@@ -169,6 +169,30 @@ public struct DatabaseClient: Sendable {
     return (response.statusCode, data)
   }
 
+  // MARK: Edge Functions
+
+  /// A Supabase Edge Function (`/functions/v1/<name>`) called as the
+  /// signed-in person with a JSON body. Answers the status and the body;
+  /// only a refused session is thrown (after one refresh).
+  public func function(
+    _ name: String, body: Data, timeout: TimeInterval = 60, retried: Bool = false
+  ) async throws -> (status: Int, data: Data) {
+    let session = try await auth.validSession()
+    var request = URLRequest(url: auth.config.supabaseURL.appendingPathComponent("functions/v1/\(name)"))
+    request.httpMethod = "POST"
+    request.timeoutInterval = timeout
+    request.setValue(auth.config.publishableKey, forHTTPHeaderField: "apikey")
+    request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.httpBody = body
+    let (data, response) = try await transport.send(request)
+    if response.statusCode == 401 && !retried {
+      _ = try await auth.refresh()
+      return try await function(name, body: body, timeout: timeout, retried: true)
+    }
+    return (response.statusCode, data)
+  }
+
   // MARK: Wire
 
   private func send(

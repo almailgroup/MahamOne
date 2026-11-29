@@ -55,9 +55,11 @@ struct CompanyFormat {
   let display: Format.CurrencyDisplay
 
   @MainActor
-  init(company: JSONValue?) {
+  init(company: JSONValue?, language: Language? = nil) {
     currency = company?.text("currency") ?? "KWD"
-    locale = Localization.formatLocale(companyLocale: company?.text("locale"))
+    locale =
+      language.map { FormatLocale.interface($0, companyLocale: company?.text("locale")) }
+      ?? Localization.formatLocale(companyLocale: company?.text("locale"))
     dateFormat = Format.DateFormat(company?.text("dateFormat") ?? "dd/MM/yyyy")
     display = Format.CurrencyDisplay(rawValue: company?.str("currencyDisplay") ?? "") ?? .local
   }
@@ -154,6 +156,13 @@ struct ListChip: Identifiable, Hashable {
   }
 }
 
+/// A button in a list page's header besides New and Export CSV.
+struct RecordListAction {
+  let label: String
+  let icon: Icon
+  let action: () -> Void
+}
+
 /// A list page as the web's lists (`src/apps/books/pages/documents/list.tsx`
 /// and the rest), on a phone: the header (title, description, the New
 /// button), then a card with the status chips and the search box, one row
@@ -175,6 +184,8 @@ struct RecordListPage<Row: View, Footer: View>: View {
   var emptyDescription: String?
   /// The list's CSV (`exportCsv`), of the records shown; nil for none.
   var export: (([Rec]) -> CsvExport)?
+  /// Another button in the header, before Export CSV (the quotes' Quote design).
+  var extra: RecordListAction?
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -188,9 +199,10 @@ struct RecordListPage<Row: View, Footer: View>: View {
     chipFilter: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil,
-    export: (([Rec]) -> CsvExport)? = nil,
+    export: (([Rec]) -> CsvExport)? = nil, extra: RecordListAction? = nil,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
+    self.extra = extra
     self.title = title
     self.description = description
     self.records = records
@@ -212,6 +224,9 @@ struct RecordListPage<Row: View, Footer: View>: View {
     let visible = filtered
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(title, description: description) {
+        if let extra {
+          WebButton(extra.label, icon: extra.icon, variant: .outline, action: extra.action)
+        }
         if let export, !visible.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(visible)) }
         }

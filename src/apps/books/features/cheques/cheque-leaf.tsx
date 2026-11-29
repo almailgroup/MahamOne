@@ -26,7 +26,8 @@ const FONT = "'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui
 const WEIGHT = 500;
 const BOLD = 700;
 
-function canvasMeasure(): MeasureText {
+/** Measures text as the leaf prints it, with the fonts loaded now (the iPhone app's print bundle uses it too). */
+export function canvasMeasure(): MeasureText {
   let context: CanvasRenderingContext2D | null = null;
   try {
     // jsdom (unit tests) has no canvas.

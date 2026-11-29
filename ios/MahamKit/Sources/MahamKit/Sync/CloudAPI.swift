@@ -57,7 +57,7 @@ public final class SupabaseCloudAPI: CloudAPI {
     self.timeout = timeout
   }
 
-  private func call(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+  func call(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue {
     let data: Data
     do {
       data = try await db.rpcData(name, schema: .maham, body: SyncJSON.data(.object(params)), timeout: timeout)
@@ -74,7 +74,7 @@ public final class SupabaseCloudAPI: CloudAPI {
 
   /// A function added by a later migration: nil when the server doesn't have
   /// it yet (PostgREST answers PGRST202 or 404) or answers with nothing.
-  private func optionalCall(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue? {
+  func optionalCall(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue? {
     if let until = missingUntil.withLock({ $0[name] }), until > Date() { return nil }
     let data: Data
     do {
@@ -98,7 +98,12 @@ public final class SupabaseCloudAPI: CloudAPI {
     return value.nonNull
   }
 
-  private static func rows(_ value: JSONValue) -> [JSONValue] { value.array ?? [] }
+  /// The server answered lately that it doesn't have this function.
+  func isMissing(_ name: String) -> Bool {
+    missingUntil.withLock { ($0[name] ?? .distantPast) > Date() }
+  }
+
+  static func rows(_ value: JSONValue) -> [JSONValue] { value.array ?? [] }
 
   /// A bigint as PostgREST writes it (a number, or a string for very large ones).
   static func int64(_ value: JSONValue?) -> Int64? {
@@ -206,6 +211,30 @@ public final class SupabaseCloudAPI: CloudAPI {
       throw CloudError.from(error)
     }
     return rows.map { PulledRow(tbl: $0.tbl, id: $0.id, data: $0.data, rev: $0.rev, deleted: false) }
+  }
+
+  /// One table's records the caller may read in a company, as the cloud has
+  /// them now (a plain select of `public.records` under its row-level
+  /// security): another company's employees for the search across companies.
+  public func records(company: String, table: String, limit: Int = 1000) async throws -> [JSONValue] {
+    var out: [JSONValue] = []
+    var since: Int64 = 0
+    while true {
+      let rows: [PagedRow]
+      do {
+        rows = try await db.select(
+          "records", schema: .maham,
+          [
+            .select("tbl,id,data,rev"), .eq("company_id", company), .eq("tbl", table), Query("rev", "gt.\(since)"),
+            .order("rev"), .limit(limit),
+          ])
+      } catch {
+        throw CloudError.from(error)
+      }
+      out += rows.map(\.data)
+      guard rows.count == limit, let last = rows.last?.rev else { return out }
+      since = last
+    }
   }
 
   public func patchCompany(company: String, ops: [CompanyOp]) async throws -> CompanyPatchResult? {

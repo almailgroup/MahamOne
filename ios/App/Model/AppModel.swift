@@ -41,6 +41,10 @@ final class AppModel {
   let business: BusinessStore
   /// Every record of the company on screen, kept in step with the cloud.
   let one: OneData
+  /// The team's changes not read yet (the Updates bell).
+  let changes = ChangeFeedStore()
+  /// The AI assistant's conversation, on this iPhone only.
+  let ai = AIAssistantStore()
 
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.
@@ -135,6 +139,17 @@ final class AppModel {
       }
     #endif
     one.open(company, userId: userId, authorName: session?.user.authorName ?? "")
+  }
+
+  /// A company left or deleted (Settings → Team): its copy leaves this
+  /// iPhone and the next company opens (`deleteCompany(id, { force: true })`).
+  func forgetCompany(_ id: String) async {
+    if let userId = session?.user.id {
+      if one.companyId == id { one.close() }
+      try? FileManager.default.removeItem(at: OneData.directory(userId: userId, companyId: id))
+    }
+    await business.refresh()
+    openCompanyData()
   }
 
   // MARK: Signing in and out

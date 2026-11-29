@@ -410,6 +410,8 @@ struct InvItemSheet {
   let movements: [InvMovementLine]
   /// The item keeps stock (its movements are listed, or "none yet").
   let isStock: Bool
+  /// Its code, trimmed (its QR code and label, when it has one).
+  var sku = ""
 }
 
 /// The item dialog's body: its badges, its fields, the stock per warehouse
@@ -418,7 +420,10 @@ struct InvItemSheet {
 struct InvItemDetails: View {
   let sheet: InvItemSheet
   let onOpen: (Route) -> Void
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+
+  private var archived: Bool { model.one.record(.products, sheet.id)?.flag("archived") == true }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -430,6 +435,20 @@ struct InvItemDetails: View {
         }
       }
       InvItemPictures(productId: sheet.id)
+      // `/inventory/adjustments/new?item=`: an adjustment of this item.
+      if sheet.isStock, !archived, IwGate.entries, IwGate.edits(model) {
+        WebButton(t("Adjust stock"), icon: .slidersHorizontal, variant: .outline, size: .sm) {
+          IwIntent.entry(kind: "adjustment", item: sheet.id)
+          onOpen(.newStockAdjustment)
+        }
+      }
+      if !sheet.sku.isEmpty {
+        InvItemQrBox(sku: sheet.sku) {
+          WebButton(t("Print label"), icon: .printer, variant: .outline, size: .sm) {
+            onOpen(.itemLabels(ids: [sheet.id]))
+          }
+        }
+      }
       InvFactRows(facts: sheet.facts, inset: 0)
       if !sheet.warehouses.isEmpty {
         section(t("Warehouses")) {

@@ -1,6 +1,9 @@
 // Runs the web's own rules over many inputs and writes what they answer, for
 // the Swift port's parity tests (ios/MahamKit/Tests/MahamKitTests/WebFixtures.swift).
 import { writeFileSync } from 'node:fs';
+import { nextItemCodes } from '@/db/inventory';
+import { bankAccountOf, composeBankDetails, emptyBankAccount, withBankAccount } from '@/features/company/bank';
+import { ibanProblem } from '@/features/company/bank-fields';
 import { stableId } from '../../../src/lib/ids.ts';
 import {
   allocateFrom,
@@ -257,6 +260,41 @@ const out: Record<string, unknown> = {};
   for (const d of ['1990-02-28', '1950-07-15', '2077-11-17', '2026-13-01', '2026-02-30', '26-01-01', '2026-10-3'])
     hijri.push([d, formatHijri(d, 'en'), formatHijri(d, 'ar')]);
   out.hijri = hijri;
+
+  const company = (extra: Record<string, unknown>) =>
+    ({ name: 'Al Waha', payment: { bankDetails: 'Old free text', instructions: '', paymentLink: '', showQrCode: false }, ...extra }) as never;
+  const accounts = [
+    { ...emptyBankAccount(), bankCode: 'NBOK', accountName: ' Al Waha Trading ', iban: 'kw81 cbkU 0000 0000 0000 1234 5601 01' },
+    { ...emptyBankAccount(), bankCode: 'KFHO', iban: 'KW81CBKU0000000000001234560101', swift: ' kfhokwkw ' },
+    { ...emptyBankAccount(), bankName: ' A bank abroad ', accountNumber: ' 0012-3456 ', extra: ' Second account: 778 ' },
+    { ...emptyBankAccount(), bankCode: 'BBYN' },
+    emptyBankAccount(),
+  ];
+  out.bankDetails = accounts.map((a) => [a, composeBankDetails(a as never), composeBankDetails(a as never, ' 96550000000 ')]);
+  out.withBankAccount = [
+    [company({ kuwait: { wamdPhone: '96551111111' } }), accounts[0], withBankAccount(company({ kuwait: { wamdPhone: '96551111111' } }), accounts[0] as never)],
+    [company({}), accounts[2], withBankAccount(company({}), accounts[2] as never)],
+  ];
+  out.bankAccountOf = [
+    [company({}), bankAccountOf(company({}))],
+    [company({ bankAccount: { bankCode: 'NBOK', iban: 'KW00' } }), bankAccountOf(company({ bankAccount: { bankCode: 'NBOK', iban: 'KW00' } }))],
+  ];
+  const coded = (rule: unknown) => ({ numbering: { product: rule } }) as never;
+  const rule = { pattern: 'SKU-{counter}', next: 7, padding: 5, reset: 'never' };
+  out.nextItemCodes = [
+    [rule, ['SKU-00041'], 3, { counter: 40, period: '' }],
+    [rule, ['sku-00008'], 2, null],
+    [rule, [], 2, { counter: 3, period: '' }],
+  ].map(([r, taken, count, reserved]) => [
+    r,
+    taken,
+    count,
+    reserved,
+    nextItemCodes(coded(r), new Set((taken as string[]).map((t) => t.toLowerCase())), count as number, reserved as never),
+  ]);
+  out.ibanProblem = ['', 'KW81 CBKU 0000', 'KW81CBKU0000000000001234560101', 'KW82CBKU0000000000001234560101', 'GB82WEST12345698765432', 'GB00WEST12345698765432'].map(
+    (s) => [s, ibanProblem(s)],
+  );
 
   out.kuwaitProfile = [
     [{}, kuwaitProfile({})],

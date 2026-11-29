@@ -11,7 +11,8 @@ import SwiftUI
 enum SwSettings {
   /// The sections changed here; the others show their values.
   static let native: Set<String> = [
-    "company", "compliance", "documents", "numbering", "emails", "labels", "taxes", "accounting", "ai",
+    "company", "compliance", "documents", "numbering", "emails", "labels", "taxes", "accounting", "ai", "payments",
+    "items", "approvals", "alerts", "links", "import",
   ]
 
   /// The section's own editor, when it has one.
@@ -19,7 +20,11 @@ enum SwSettings {
   static func section(_ path: String) -> some View {
     switch path {
     case "company": SwCompanyEditor(change: SwProfileChange.tidy) { SwProfileFields(draft: $0) }
-    case "compliance": SwComplianceSettings()
+    case "compliance":
+      VStack(alignment: .leading, spacing: 24) {
+        SwComplianceSettings()
+        SwPeopleComplianceSettings()
+      }
     case "documents": SwCompanyEditor(change: SwDocumentsChange.trimmed) { SwDocumentsFields(draft: $0) }
     case "numbering": SwCompanyEditor { SwNumberingFields(draft: $0) }
     case "emails": SwCompanyEditor { SwEmailFields(draft: $0) }
@@ -27,6 +32,12 @@ enum SwSettings {
     case "taxes": SwTaxSettings()
     case "accounting": SwCompanyEditor { SwAccountingFields(draft: $0) }
     case "ai": SwAiSettings()
+    case "payments": SwCompanyEditor(change: SwPaymentChange.checked) { SwPaymentFields(draft: $0) }
+    case "items": SwItemSettings()
+    case "approvals": SwApprovalSettings()
+    case "alerts": SwAlertSettings()
+    case "links": SwCompanyEditor(change: SwLinkChange.checked) { SwLinkFields(draft: $0) }
+    case "import": SwImportPage()
     default: EmptyView()
     }
   }
@@ -160,6 +171,31 @@ private struct SwProfileFields: View {
         TextInput(text: swText($draft, "nameAr"))
       }
       Field(t("Legal name"), optional: true) { TextInput(text: swText($draft, "legalName")) }
+      Field(t("Legal form")) {
+        Select(selection: profile("legalForm"), options: legalForms)
+      }
+      SwCompanyTypeField(draft: $draft)
+      if KuwaitRules.kuwaitProfile(draft)["legalForm"]?.string == "other" {
+        Field(
+          t("Describe the legal form"), hint: t("Kept for your records. Taxes follow the legal form chosen above.")
+        ) {
+          TextInput(text: profile("legalFormOther"))
+        }
+      }
+      Field(t("Business activity"), hint: activityHint) {
+        Select(selection: profile("activity"), options: activities)
+      }
+      Field(
+        t("Paid-up capital ({currency})", ["currency": draft.str("currency")]),
+        hint: t("The statutory reserve stops at half of it."), optional: true
+      ) {
+        SwNumberField(value: profileNumber("capital"), blankZero: true)
+      }
+      Field(
+        t("Foreign ownership (%)"), hint: t("Share owned by shareholders from outside the GCC."), optional: true
+      ) {
+        SwNumberField(value: profileNumber("foreignOwnershipPercent", range: 0...100), blankZero: true)
+      }
     }
     SwSettingsCard(
       t("Registration"), description: t("Your CR number is printed on documents. The others are kept for your records.")
@@ -183,11 +219,84 @@ private struct SwProfileFields: View {
       Field(t("Email")) { TextInput(text: swText($draft, "email"), keyboard: .emailAddress) }
       Field(t("Website"), optional: true) { TextInput(text: swText($draft, "website"), keyboard: .URL) }
     }
-    SwSettingsCard(t("Regional settings")) {
+    SwSettingsCard(t("Address")) {
+      DcAddressFields(
+        title: nil,
+        address: Binding(get: { draft["address"] ?? .object([:]) }, set: { draft.set("address", $0) }))
+    }
+    SwBrandingFields(draft: $draft)
+    SwSettingsCard(
+      t("Regional settings"), description: t("How amounts and dates are written, your working week and public holidays.")
+    ) {
+      Field(t("Show amounts as")) {
+        Segmented(
+          selection: Binding(
+            get: { draft["currencyDisplay"]?.string ?? "local" }, set: { draft.set("currencyDisplay", .string($0)) }),
+          options: [SegmentOption("local", sample(.local)), SegmentOption("code", sample(.code))])
+      }
       Field(t("Date format")) {
         Select(selection: swText($draft, "dateFormat"), options: dateFormats)
       }
+      Field(t("Number format"), hint: t("Used in English. The Arabic interface keeps Western digits.")) {
+        Select(selection: swText($draft, "locale"), options: locales)
+      }
+      VStack(alignment: .leading, spacing: 4) {
+        Text(t("Weekend")).font(.web(14, .medium))
+        Text(t("Friday and Saturday, as in Kuwait.")).font(.web(14)).foregroundStyle(Color.secondary)
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 4) {
+        Text(t("Public holidays")).font(.web(14, .semibold))
+        Text(t("Used for due dates, leave and payroll. Change them when the official dates are announced."))
+          .font(.web(14))
+          .foregroundStyle(Color.secondary)
+      }
+      SwHolidaysEditor(draft: $draft)
     }
+  }
+
+  private var legalForms: [SelectOption<String>] {
+    let arabic = LanguageStore.shared.isArabic
+    return KuwaitRules.legalForms.map { SelectOption($0.value, arabic ? $0.labelAr : $0.label) }
+  }
+
+  private var activities: [SelectOption<String>] {
+    KuwaitRules.activities.compactMap { key in KuwaitRules.cashRules[key].map { SelectOption(key, t($0.label)) } }
+  }
+
+  private var activityHint: String {
+    let limit = KuwaitRules.cashLimit(KuwaitRules.kuwaitProfile(draft)["activity"]?.string)
+    if limit == 0 { return t("This activity may not take payments in cash.") }
+    if let limit {
+      return t(
+        "Cash payments are limited to {amount} each for this activity.",
+        ["amount": Format.money(limit, currency: "KWD", locale: FormatLocale(draft.str("locale")), display: .local)])
+    }
+    return t("Some activities have limits on cash payments.")
+  }
+
+  private var locales: [SelectOption<String>] {
+    let current = draft.str("locale")
+    let known = Geo.localeOptions.map { SelectOption($0.value, $0.label) }
+    return Geo.localeOptions.contains { $0.value == current } || current.isEmpty
+      ? known : [SelectOption(current, current)] + known
+  }
+
+  /// "KD 1,234.500" or "KWD 1,234.500", as it will look in the current language.
+  private func sample(_ display: Format.CurrencyDisplay) -> String {
+    let locale = LanguageStore.shared.isArabic ? "ar-KW" : (draft.text("locale") ?? "en-KW")
+    return Format.money(1234.5, currency: draft.str("currency"), locale: FormatLocale(locale), display: display)
+  }
+
+  /// A number of the Kuwaiti profile, kept within `range`.
+  private func profileNumber(_ key: String, range: ClosedRange<Double>? = nil) -> Binding<Double> {
+    Binding(
+      get: { KuwaitRules.kuwaitProfile(draft)[key]?.double ?? 0 },
+      set: { value in
+        var kuwait = KuwaitRules.kuwaitProfile(draft).object ?? [:]
+        kuwait[key] = .number(range.map { min($0.upperBound, max($0.lowerBound, value)) } ?? value)
+        draft.set("kuwait", .object(kuwait))
+      })
   }
 
   private static let kuwaitIds: [(key: String, label: String)] = [
@@ -264,6 +373,7 @@ private struct SwDocumentsFields: View {
       area("creditTerms", t("Credit note terms"))
       Field(t("Footer")) { TextInput(text: swText($draft, "defaults", "footer")) }
     }
+    SwVoucherFields(draft: $draft)
   }
 
   private func area(_ key: String, _ label: String) -> some View {
@@ -469,6 +579,9 @@ private struct SwAccountingFields: View {
         WebButton(t("Remove lock"), variant: .outline, size: .sm) { setSettings(["lockDate": .null]) }
       }
     }
+    SwBooksDashboardCard(draft: $draft)
+    SwLevyRatesCard(settings: settings) { setSettings($0) }
+    SwVatSettingsCard(draft: draft, settings: settings) { setSettings($0) }
   }
 
   private func monthName(_ month: Int) -> String {
@@ -494,16 +607,46 @@ private struct SwAccountingFields: View {
 
 // MARK: AI assistant
 
-/// Settings → AI assistant: the owner or an admin switches it on or off, at once.
+/// Settings → AI assistant (src/pages/settings/ai.tsx): the company's
+/// switch for Ask AI on every page, saved at once by the owner or an admin;
+/// what the assistant is sent; and a test of the connection to the service.
 private struct SwAiSettings: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
   @State private var busy = false
 
   var body: some View {
-    let on = model.one.company?["ai"]?["on"] == .bool(true)
-    SwSettingsCard(t("AI assistant")) {
-      Switch(t("Use the AI assistant"), isOn: Binding(get: { on }, set: { change($0) }))
-        .disabled(!SwAccess(model).switchesApps || !SwAccess.can(.companies) || busy)
+    let one = model.one
+    let on = one.company?["ai"]?["on"] == .bool(true)
+    let name = one.company.map { localName($0) } ?? ""
+    let link = one.syncState
+    let signedIn = link.map { $0.userId == one.userId && one.userId != nil } ?? false
+    let removed = link?.status == .removed
+    let manager = SwAccess(model).switchesApps
+    VStack(alignment: .leading, spacing: 24) {
+      SwSettingsCard(
+        t("AI assistant"),
+        description: t(
+          "Answers questions about using Maham One, on every page, for everyone in {company}.", ["company": name])
+      ) {
+        Switch(
+          t("Use the AI assistant"),
+          description: t(
+            "Everyone in {company} sees an Ask AI button at the bottom of every page (Ctrl J or ⌘J opens it too), on each device once it syncs. It explains how to do things in the app; it doesn’t do them.",
+            ["company": name]),
+          isOn: Binding(get: { on }, set: { change($0) })
+        )
+        .disabled(!manager || !signedIn || removed || !SwAccess.can(.companies) || busy)
+        if !signedIn {
+          Text(t("Sign in to use the AI assistant.")).font(.web(14)).foregroundStyle(palette.slate(600))
+        } else if !manager {
+          Text(t("Only the owner or an admin turns the AI assistant on or off."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+        }
+      }
+      SwAiWhatIsSent()
+      SwAiConnectionTest()
     }
   }
 
@@ -511,10 +654,103 @@ private struct SwAiSettings: View {
     guard let company = model.one.company else { return }
     busy = true
     Task {
-      await SwSave.run(model, done: t("Settings saved")) { ctx in
+      await SwSave.run(model, done: on ? t("AI assistant turned on") : t("AI assistant turned off")) { ctx in
         SwCompany.save(ctx, SwCompany.withAiSwitch(company, on: on))
       }
       busy = false
+    }
+  }
+}
+
+/// "What the AI assistant sees", in plain words.
+private struct SwAiWhatIsSent: View {
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    SwSettingsCard(
+      t("What the AI assistant sees"), description: t("Kept short on purpose, for this first version.")
+    ) {
+      VStack(alignment: .leading, spacing: 10) {
+        point(
+          t(
+            "Only what you type in the chat, with the name of the app and page you are on, your role and the app’s language. It doesn’t see your records, documents or what is in a form."
+          ))
+        point(
+          t(
+            "Questions go through Maham One’s own AI service to Google Gemini, under Google’s paid-tier terms: Google doesn’t use them to improve its products."
+          ))
+        point(
+          t(
+            "The conversation stays on this iPhone only while the app is open: it is gone when the app is closed or New chat is pressed, and it is never synced."
+          ))
+      }
+      Text(
+        t("Don’t paste Civil IDs, IBANs, salaries or other personal details into the chat. Describe the case instead.")
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.amber(900)])
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: 8))
+    }
+  }
+
+  private func point(_ text: String) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      IconView(.shieldCheck, size: 16).foregroundStyle(palette[.emerald(600)]).padding(.top, 2)
+      Text(text).font(.web(14)).foregroundStyle(palette.slate(700)).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+/// "Connection": GET /health of the AI service, from this iPhone.
+private struct SwAiConnectionTest: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var testing = false
+  @State private var result: (ok: Bool, text: String)?
+
+  var body: some View {
+    SwSettingsCard(t("Connection"), description: t("Checks that this device reaches the AI service.")) {
+      WebButton(t("Test the connection"), variant: .outline, loading: testing) { Task { await test() } }
+      if let result {
+        HStack(spacing: 8) {
+          IconView(result.ok ? .circleCheck : .xCircle, size: 16)
+          Text(result.text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.web(14))
+        .foregroundStyle(result.ok ? palette[.emerald(800)] : palette[.red(700)])
+      } else {
+        Text(t("Nothing is asked of the AI: this only checks the service answers."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      }
+    }
+  }
+
+  private func test() async {
+    testing = true
+    result = nil
+    defer { testing = false }
+    do {
+      let model = try await withThrowingTaskGroup(of: String?.self) { group in
+        group.addTask { [ai = self.model.ai] in try await ai.health() }
+        group.addTask {
+          try await Task.sleep(for: .seconds(15))
+          throw AIError(.network)
+        }
+        let first = try await group.next() ?? nil
+        group.cancelAll()
+        return first
+      }
+      result = (
+        true,
+        model.map { t("Connected. The AI service answers with {model}.", ["model": $0]) }
+          ?? t("Connected. The AI service answers.")
+      )
+    } catch {
+      result = (false, AIAssistant.message(error))
     }
   }
 }
@@ -570,5 +806,69 @@ struct SwAppLayoutCard: View {
       }
       busy = false
     }
+  }
+}
+
+/// `CompanyTypeField`: the line of business, a label next to the company's
+/// name: a built-in type, the one it has, or a new one named here.
+private struct SwCompanyTypeField: View {
+  @Binding var draft: JSONValue
+  @Environment(\.palette) private var palette
+  @State private var adding = false
+  @State private var name = ""
+  @State private var nameAr = ""
+
+  private static let new = "__new__"
+
+  var body: some View {
+    let current = SwCompany.normalizeType(draft["companyType"])
+    let options = SwCompany.typeOptions(adding ? [] : [draft])
+    Field(
+      t("Company type"), hint: t("Your line of business. Taxes and deadlines don’t change with it."), optional: true
+    ) {
+      Select(
+        selection: Binding(
+          get: { adding ? Self.new : (current?["id"]?.string ?? "") },
+          set: { choose($0, options) }),
+        options: [SelectOption("", t("Not set"))]
+          + options.map { SelectOption($0["id"]?.string ?? "", typeName($0)) }
+          + [SelectOption(Self.new, t("New type…"))])
+    }
+    if adding {
+      VStack(alignment: .leading, spacing: 12) {
+        Field(t("Type name in English")) {
+          TextInput(text: Binding(get: { name }, set: { typed(name: $0, nameAr: nameAr) }), placeholder: t("e.g. Facility management"))
+        }
+        Field(t("Type name in Arabic"), optional: true) {
+          TextInput(text: Binding(get: { nameAr }, set: { typed(name: name, nameAr: $0) }), placeholder: "إدارة المرافق")
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+      }
+      .padding(16)
+      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8))
+    }
+  }
+
+  /// `companyTypeName(type)`: built-in types always use their own names.
+  private func typeName(_ type: JSONValue) -> String {
+    let id = type["id"]?.string ?? ""
+    let own = SwCompany.builtInTypes.first { $0["id"]?.string == id } ?? type
+    return localName(own["name"]?.string ?? "", own["nameAr"]?.string)
+  }
+
+  private func choose(_ id: String, _ options: [JSONValue]) {
+    if id == Self.new {
+      adding = true
+      draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
+      return
+    }
+    adding = false
+    draft.set("companyType", options.first { $0["id"]?.string == id })
+  }
+
+  private func typed(name: String, nameAr: String) {
+    self.name = name
+    self.nameAr = nameAr
+    draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
   }
 }

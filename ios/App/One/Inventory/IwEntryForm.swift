@@ -171,11 +171,22 @@ struct IwEntryFormPage: View {
     return Card {
       CardHeader(t("Stock items"), description: error ?? hint)
       if items.isEmpty {
-        Text(t("No stock items yet."))
-          .font(.web(14))
-          .foregroundStyle(palette.slate(500))
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 32)
+        HStack(spacing: 4) {
+          Text(t("No stock items yet."))
+            .foregroundStyle(palette.slate(500))
+          if IwGate.items {
+            Button(t("New stock item")) {
+              IwIntent.newItem(kind: "stock")
+              router.push(.newProduct)
+            }
+            .buttonStyle(.plain)
+            .fontWeight(.medium)
+            .foregroundStyle(palette.primary(700))
+          }
+        }
+        .font(.web(14))
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
       } else {
         VStack(spacing: 0) {
           ForEach($rows) { $row in

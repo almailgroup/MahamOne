@@ -12,6 +12,8 @@ import SwiftUI
 struct PeLetterRows: View {
   let letters: [JSONValue]
   var showEmployee = true
+  /// The letters ticked to print (Letters to print); nil where nothing is picked.
+  var selected: Binding<Set<String>>?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var open: JSONValue?
@@ -28,6 +30,29 @@ struct PeLetterRows: View {
       ForEach(letters.map(Rec.init)) { record in
         let letter = record.raw
         let status = letter.str("status")
+        HStack(spacing: 0) {
+          if let selected {
+            let id = letter.rid
+            let on = selected.wrappedValue.contains(id)
+            Button {
+              Haptics.play(.selection)
+              if on { selected.wrappedValue.remove(id) } else { selected.wrappedValue.insert(id) }
+            } label: {
+              ZStack {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                  .fill(on ? palette.primarySolid : palette.surface)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                  .strokeBorder(on ? palette.primarySolid : palette.slate(300), lineWidth: 1)
+                if on { IconView(.check, size: 14).foregroundStyle(Color.white) }
+              }
+              .frame(width: 20, height: 20)
+              .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 8)
+            .accessibilityLabel(Text(t("Select {name}", ["name": letter.text("number") ?? t("Draft")])))
+            .accessibilityAddTraits(on ? .isSelected : [])
+          }
         PeLineRow(
           title: letter.text("number") ?? t("Draft"), detail: detail(letter, one: one),
           detail2: format.date(letter.text("issuedOn") ?? String(letter.str("createdAt").prefix(10))),
@@ -40,11 +65,23 @@ struct PeLetterRows: View {
             stage = .view
             showing = true
           })
+        }
       }
     }
     .webDialog(isPresented: $showing, title: dialogTitle, description: dialogDescription(one)) {
       if let letter = current(one) {
         PeLetterDetail(letter: letter, format: format)
+        // `addSignedCopy`: a scan of the signed letter, kept in the employee's personnel file.
+        if letter.str("status") == "issued" {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(t("Signed copy")).font(.web(14, .medium))
+            AttachmentEditor(
+              ownerId: letter.str("employeeId"),
+              emptyText: t("Once it is signed, keep a scan in the employee’s personnel file here."),
+              editable: PwKinds.can(PwKinds.photo),
+              copyTag: SwCopyTag(docKey: "letter:\(letter.rid)", validUntil: nil))
+          }
+        }
         PwLetterStageBody(stage: stage, number: letter.str("number"), note: $note)
       }
     } footer: {
@@ -215,6 +252,8 @@ private struct PeLettersView: View {
   /// The tab chosen; empty until one is, when the web's choice stands.
   @State private var tab = ""
   @State private var query = ""
+  /// Letters ticked on To print (`selected`).
+  @State private var selected: Set<String> = []
 
   var body: some View {
     let one = model.one
@@ -239,7 +278,12 @@ private struct PeLettersView: View {
         VStack(alignment: .leading, spacing: 24) {
           ListCard {
             Segmented(
-              selection: Binding(get: { chosen }, set: { tab = $0 }),
+              selection: Binding(
+                get: { chosen },
+                set: {
+                  selected = []
+                  tab = $0
+                }),
               options: [
                 SegmentOption("print", t("To print"), count: counts["print"]),
                 SegmentOption("drafts", t("Drafts"), count: counts["drafts"]),
@@ -247,9 +291,10 @@ private struct PeLettersView: View {
               ])
             TextInput(text: $query, placeholder: t("Search by name or number"), leadingIcon: .search)
             if chosen == "print" && !shown.isEmpty {
-              let ids = shown.map(\.rid)
+              let picked = shown.map(\.rid).filter(selected.contains)
+              let ids = picked.isEmpty ? shown.map(\.rid) : picked
               PrintPageButton(
-                title: t("Print all"), size: .md, page: .letters,
+                title: picked.isEmpty ? t("Print all") : t("Print selected"), size: .md, page: .letters,
                 path: "/people/letters/print?ids=\(ids.joined(separator: ","))", name: "Letters"
               ) {
                 // Printed: they leave Letters to print (`markLettersPrinted`).
@@ -260,7 +305,7 @@ private struct PeLettersView: View {
             if shown.isEmpty {
               PeLettersEmpty(tab: chosen)
             } else {
-              PeLetterRows(letters: shown)
+              PeLetterRows(letters: shown, selected: chosen == "print" ? $selected : nil)
             }
           }
           if canSwitch { PeLettersSwitch(on: true, canSwitch: true) }
@@ -389,6 +434,8 @@ struct PeLetterTemplatesPage: View {
 private struct PeLetterTemplatesView: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// A template being made (`templatePath('new')`), not saved yet.
+  @State private var creating: Rec?
 
   var body: some View {
     let one = model.one
@@ -400,7 +447,14 @@ private struct PeLetterTemplatesView: View {
         t("Letter templates"),
         description: t(
           "The wording of each kind of letter. Fields in braces are filled from the employee’s record; the text itself is the company’s, in Arabic and English."
-        ), breadcrumb: t("Letters"), onBreadcrumb: { router.back() })
+        ), breadcrumb: t("Letters"), onBreadcrumb: { router.back() }
+      ) {
+        if one.pePeopleSettings.letters && PwKinds.can(PwKinds.templates) && PwLetters.canDraft(one.pwLink) {
+          WebButton(t("New template"), icon: .plus) {
+            creating = Rec(PwLetters.newTemplate(companyId: one.companyId ?? "", kind: "custom"))
+          }
+        }
+      }
       if !one.pePeopleSettings.letters {
         Card {
           WebEmptyState(
@@ -413,6 +467,21 @@ private struct PeLetterTemplatesView: View {
         VStack(alignment: .leading, spacing: 24) {
           PeTemplateList(title: t("Templates"), templates: active)
           if !archived.isEmpty { PeTemplateList(title: t("Archived"), templates: archived) }
+        }
+      }
+    }
+    .sheet(item: $creating) { record in
+      NavigationStack {
+        ScrollView {
+          PwTemplateEditor(template: record.raw, creating: true) { creating = nil }
+            .padding(16)
+        }
+        .navigationTitle(t("New template"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(t("Cancel")) { creating = nil }
+          }
         }
       }
     }
@@ -605,14 +674,19 @@ private struct PeCostingsView: View {
               }
             }
           }
-          PeCard(t("Overhead and margin"), description: t("Used by new costings. Each costing can change them.")) {
-            PeFigureLine(label: t("Overhead (%)"), value: format.quantity(settings.overheadPercent))
-            PeHint(t("Added to the cost of each post."))
-            PeFigureLine(label: t("Margin (% of the sell price)"), value: format.quantity(settings.marginPercent))
-            PeHint(t("At most {max}%.", ["max": "90"]))
-            PeHint(PeCosting.marginExplained(settings.marginPercent))
+          if canEdit && PwKinds.can(PwKinds.costingSwitch) {
+            PwCostingDefaultsCard(settings: settings)
+            PwRateCardEditor(settings: settings)
+          } else {
+            PeCard(t("Overhead and margin"), description: t("Used by new costings. Each costing can change them.")) {
+              PeFigureLine(label: t("Overhead (%)"), value: format.quantity(settings.overheadPercent))
+              PeHint(t("Added to the cost of each post."))
+              PeFigureLine(label: t("Margin (% of the sell price)"), value: format.quantity(settings.marginPercent))
+              PeHint(t("At most {max}%.", ["max": "90"]))
+              PeHint(PeCosting.marginExplained(settings.marginPercent))
+            }
+            PeRateCard(settings: settings)
           }
-          PeRateCard(settings: settings)
           if canEdit { PeCostingSwitch(on: true, canEdit: true) }
         }
       }

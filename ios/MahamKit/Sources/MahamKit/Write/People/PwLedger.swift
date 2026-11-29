@@ -20,7 +20,7 @@ struct PwPosting: Equatable, Sendable {
   var description: String
 }
 
-enum PwLedger {
+public enum PwLedger {
   struct Spec: Sendable {
     let code: String
     let name: String
@@ -126,6 +126,14 @@ enum PwLedger {
     let chosen = settings["accounts"]?[key.rawValue]?.string ?? ""
     let account = chosen.isEmpty ? nil : accounts.first { $0.pwId == chosen && !$0.pwTruthy("archived") }
     return account ?? (specs[key].flatMap { findSystemAccount(accounts, $0, template) })
+  }
+
+  /// The account a pay run's other deductions (fines and recoveries) go to unless it names one
+  /// (`payrollAccount(accounts, settings, 'otherDeductions', template)`).
+  public static func otherDeductionsDefault(_ accounts: [JSONValue], settings: JSONValue, company: JSONValue)
+    -> JSONValue?
+  {
+    payrollAccount(accounts, settings, .otherDeductions, accounting(company).pwStr("template"))
   }
 
   /// `freeAccountCode`.

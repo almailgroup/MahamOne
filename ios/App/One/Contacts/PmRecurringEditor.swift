@@ -218,6 +218,7 @@ struct PmRecurringForm: View {
         Field(t("PO / reference"), optional: true) { DcTextField(text: templateText("poNumber")) }
       }
     }
+    PmNextInvoiceButton(profile: profile)
   }
 
   private func docBinding(_ doc: JSONValue) -> Binding<JSONValue> {
@@ -241,6 +242,8 @@ struct PmRecurringForm: View {
 struct PmScheduleCard: View {
   @Binding var profile: JSONValue
   @Environment(AppModel.self) private var model
+  /// "New client" from the picker (`ContactPicker`'s create).
+  @State private var newContact: DcNewContact?
 
   var body: some View {
     let one = model.one
@@ -260,7 +263,9 @@ struct PmScheduleCard: View {
         Field(t("Client")) {
           Combobox(
             selection: clientBinding, options: PmUI.parties(one, out: false, chosen: profile.str("clientId")),
-            placeholder: t("Choose a client…"), searchPlaceholder: t("Search clients…"))
+            placeholder: t("Choose a client…"), searchPlaceholder: t("Search clients…"),
+            createLabel: DcWrite.contacts ? t("New client") : nil,
+            onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .customer) } : nil)
         }
         Field(t("Frequency")) {
           Select(selection: frequencyBinding, options: frequencies)
@@ -290,6 +295,14 @@ struct PmScheduleCard: View {
             DcAmountField(value: rateBinding)
           }
         }
+        // The design of the invoices it makes (`template.templateId`).
+        Field(t("Template")) {
+          Select(
+            selection: Binding(
+              get: { profile.obj("template")?.text("templateId") ?? "" },
+              set: { setTemplate("templateId", $0.isEmpty ? .null : .string($0)) }),
+            options: [SelectOption("", t("Company default"))] + SuTemplate.all.map { SelectOption($0.id, t($0.name)) })
+        }
         Switch(
           t("Mark new invoices as sent"), description: t("Otherwise they are created as drafts for you to review and send."),
           isOn: $profile.dcBool("markSent"))
@@ -299,6 +312,13 @@ struct PmScheduleCard: View {
             isOn: activeBinding)
         }
       }
+    }
+    .sheet(item: $newContact) { request in
+      DcContactSheet(kind: request.kind, name: request.name) { saved in
+        clientBinding.wrappedValue = saved.rid
+      }
+      .environment(model)
+      .webTheme()
     }
   }
 
@@ -474,6 +494,44 @@ struct PmRecurringMenu: View {
           PmUI.fail(model, error)
         }
       }
+    }
+  }
+}
+
+/// The invoice the schedule makes next, with its placeholders filled in and printed as it
+/// will be issued (the editor's live preview, `invoiceFromProfile` numbered "Next").
+struct PmNextInvoiceButton: View {
+  let profile: JSONValue
+  @Environment(AppModel.self) private var model
+  @State private var busy = false
+
+  var body: some View {
+    WebButton(t("Preview"), icon: .eye, variant: .outline, loading: busy) { Task { await show() } }
+      .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func show() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
+    let one = model.one
+    let client = one.record(.clients, profile.str("clientId"))
+    let company = one.company
+    let date = profile.text("nextIssueDate") ?? profile.str("startDate")
+    // Month names follow the document language: the client's, else the company's.
+    let locale = PmPlaceholders.locale(
+      client?.text("language") ?? company?.text("language"), companyLocale: company?.text("locale") ?? "en-KW")
+    let input = profile
+    do {
+      var invoice = try await one.write { ctx in
+        PmRecurring.invoiceFromProfile(ctx, input, issueDate: date, locale: locale, client: client)
+      }
+      invoice.set("number", .string(t("Next")))
+      if profile.flag("markSent") { invoice.set("status", "sent") }
+      if let template = profile.obj("template")?.text("templateId") { invoice.set("templateId", .string(template)) }
+      FileViewer.show(try await DcPdf.make(model, type: .invoice, doc: invoice))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
     }
   }
 }

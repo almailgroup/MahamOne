@@ -11,14 +11,29 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { db } from '@/db/db';
 import { setCurrentCompanyId } from '@/db/records';
-import { CompanyProvider } from '@/app/company';
-import { loadLanguage, type Language } from '@/i18n';
+import { CompanyProvider, useCompany, useFormat } from '@/app/company';
+import type { Product } from '@/db/types';
+import { productKind } from '@/db/inventory';
+import { useInventory, useUnitAmount } from '@/apps/books/features/inventory/use-inventory';
+import { ItemListPrint, type ItemListKind } from '@/apps/books/pages/products/item-list-print';
+import { loadLanguage, t, type Language } from '@/i18n';
 import LetterPrintPage from '@/apps/people/pages/letters/print';
 import PayslipsPage from '@/apps/people/pages/payroll/payslips';
 import PayrollSummaryPage from '@/apps/people/pages/payroll/summary';
 import SettlementPrintPage from '@/apps/people/pages/payroll/settlement-print';
 import ChequePrintPage from '@/apps/books/pages/cheques/cheque-print';
 import ChequeRegisterPrintPage from '@/apps/books/pages/cheques/print';
+import ChequeTestPrintPage from '@/apps/books/pages/cheques/test-print';
+import {
+  canvasMeasure,
+  ChequeLeaf,
+  sampleFace,
+  useChequeFit,
+} from '@/apps/books/features/cheques/cheque-leaf';
+import { MmPageStyle } from '@/features/print/mm-page';
+import type { ChequeLayout } from '@/db/types';
+import { layoutFor } from '@/lib/cheque-layouts';
+import { chequeFace, chequePayee, fitFace, printedText, printRefusal } from '@/lib/cheque-print';
 import StockCountPrintPage from '@/apps/books/pages/inventory/count-print';
 import ItemLabelsPrintPage from '@/apps/books/pages/products/item-labels-print';
 import { ReportDocument } from '@/apps/books/features/reports/report-document';
@@ -41,26 +56,93 @@ body { background: #fff !important; }
 .report-print tr { break-inside: avoid; }
 .report-print thead { display: table-header-group; }`;
 
-function ReportBody({ model }: { model: ReportModel }) {
+function ReportBody({ models }: { models: ReportModel[] }) {
   const { ready } = useReportText();
   if (!ready) return <div role="status" />;
   return (
     <div className="report-print bg-white">
-      <ReportDocument model={model} mode="print" />
+      {models.map((model, i) => (
+        <ReportDocument key={`${model.file}-${i}`} model={model} mode="print" />
+      ))}
     </div>
   );
 }
 
-/** A report printed as the web prints it (`print(<ReportDocument mode="print" />)`). */
+/**
+ * A report printed as the web prints it (`print(<ReportDocument mode="print" />)`),
+ * or several, a page each (the auditor pack's Print financial statements).
+ */
 function ReportPrintPage() {
-  const input = extra as { model: ReportModel; language: ReportLanguage } | null;
+  const input = extra as { model?: ReportModel; models?: ReportModel[]; language: ReportLanguage } | null;
   if (!input) return null;
+  const models = input.models ?? (input.model ? [input.model] : []);
   return (
     <ReportLanguageProvider initial={input.language}>
       <style>{REPORT_CSS}</style>
-      <ReportBody model={input.model} />
+      <ReportBody models={models} />
     </ReportLanguageProvider>
   );
+}
+
+/**
+ * The items list printed as the products page prints it (`printList`): the
+ * product list or the price list, of the items the app shows, in its order.
+ */
+function ItemListPrintPage() {
+  const input = extra as { kind: ItemListKind; ids: string[] } | null;
+  const company = useCompany();
+  const fmt = useFormat();
+  const inventory = useInventory();
+  const unitAmount = useUnitAmount();
+  if (!input) return null;
+  if (!inventory) return <div role="status" />;
+  const byId = new Map(inventory.products.map((p) => [p.id, p]));
+  const products = input.ids.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+  return (
+    <>
+      <style>{REPORT_CSS}</style>
+      <div className="report-print bg-white">
+        <ItemListPrint
+          company={company}
+          kind={input.kind}
+          products={products}
+          onHand={(p) =>
+            productKind(p) === 'stock' ? (inventory.levels.get(p.id)?.quantity ?? 0) : null
+          }
+          formatPrice={unitAmount}
+          formatDate={fmt.date}
+          formatQuantity={fmt.quantity}
+        />
+      </div>
+    </>
+  );
+}
+
+/** What the app hands over to preview a cheque layout as it is edited, before it is saved. */
+interface LayoutPreviewInput {
+  layout: ChequeLayout;
+  /** The sample cheque's date (today on the iPhone). */
+  date: string;
+  crossed: boolean;
+}
+
+function LayoutPreview({ layout, date, crossed }: LayoutPreviewInput) {
+  const face = sampleFace(layout, date, crossed);
+  const fit = useChequeFit(layout, face);
+  return (
+    <>
+      <MmPageStyle width={layout.size.width} height={layout.size.height} />
+      {/* The layouts page's preview: the fields' outlines with a sample cheque, at the leaf's real size. */}
+      <ChequeLeaf layout={layout} face={face} fit={fit} guides="print" label={t('Preview')} />
+    </>
+  );
+}
+
+/** The cheque layouts page's preview (`LayoutEditor`), of the layout the app is editing. */
+function ChequeLayoutPreviewPage() {
+  const input = extra as LayoutPreviewInput | null;
+  if (!input) return null;
+  return <LayoutPreview {...input} />;
 }
 
 /** The web's routes of its print pages (apps/people/routes.tsx, apps/books/routes.tsx). */
@@ -72,9 +154,12 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/payroll/settlements/:id/print', element: <SettlementPrintPage /> },
   { path: '/payments-made/:id/cheque', element: <ChequePrintPage /> },
   { path: '/cheques/print', element: <ChequeRegisterPrintPage /> },
+  { path: '/cheques/test-print', element: <ChequeTestPrintPage /> },
   { path: '/inventory/count/print', element: <StockCountPrintPage /> },
   { path: '/products/labels', element: <ItemLabelsPrintPage /> },
   { path: '/print/report', element: <ReportPrintPage /> },
+  { path: '/print/items', element: <ItemListPrintPage /> },
+  { path: '/print/cheque-layout', element: <ChequeLayoutPreviewPage /> },
 ];
 
 interface PrintInput {
@@ -123,6 +208,28 @@ async function settled(timeout = 15000): Promise<void> {
   }
   await document.fonts.ready;
   await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
+  // What a page reads a moment later (a cheque's printer offset, text measured
+  // once its fonts are in) changes it again: wait until it holds still.
+  await quiet(start, timeout);
+}
+
+/** Until nothing on the page has changed for `ms`, or the time is up. */
+async function quiet(start: number, timeout: number, ms = 300): Promise<void> {
+  const root = document.getElementById('root');
+  if (!root) return;
+  let last = Date.now();
+  const observer = new MutationObserver(() => {
+    last = Date.now();
+  });
+  observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+  try {
+    while (Date.now() - last < ms && Date.now() - start < timeout) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally {
+    observer.disconnect();
+  }
+  await document.fonts.ready;
 }
 
 async function run(
@@ -218,13 +325,94 @@ function sheets(pageHeight: number): { y: number; height: number }[] {
   return out;
 }
 
+/** The fonts a leaf is measured with (useMeasureText). */
+async function leafFonts(): Promise<void> {
+  const load = (weight: number, family: string, text?: string) =>
+    document.fonts.load(`${weight} 16px ${family}`, text).catch(() => []);
+  await Promise.all([
+    load(500, "'Inter Variable'"),
+    load(700, "'Inter Variable'"),
+    load(500, "'IBM Plex Sans Arabic'", 'عربي'),
+    load(700, "'IBM Plex Sans Arabic'", 'عربي'),
+  ]);
+  await document.fonts.ready;
+}
+
+/**
+ * Whether the layouts page's sample cheque fits a layout being edited
+ * (`useChequeFit(draft, sampleFace(draft, today(), crossed))`): the page warns
+ * when the amount in words, in figures or the date doesn't.
+ */
+async function layoutFit(json: string): Promise<unknown> {
+  const { layout, date, crossed } = JSON.parse(json) as LayoutPreviewInput;
+  await leafFonts();
+  const fit = fitFace(sampleFace(layout, date, crossed), layout, canvasMeasure());
+  return { words: fit.words.fits, figures: fit.figures.fits, date: fit.date.fits, payee: fit.payee.fits };
+}
+
+/**
+ * What the cheque print page works out for a cheque, from the records the
+ * last `run` handed over: the layout it prints with, why it can't print
+ * (`printRefusal`), whether each field fits on the leaf as the page measures
+ * it, and the text a print records (`printedText`). The app shows the
+ * page's notes and saves the print with it.
+ */
+async function chequeInfo(paymentId: string): Promise<unknown> {
+  const payment = await db.payments.get(paymentId);
+  if (!payment?.cheque) return { found: false };
+  const refusal = printRefusal(payment);
+  const vendor = payment.clientId ? ((await db.clients.get(payment.clientId)) ?? null) : null;
+  const saved = await db.chequeLayouts.where('companyId').equals(payment.companyId).toArray();
+  const layout = layoutFor(payment.cheque.bank, saved, payment.companyId);
+  if (!layout) return { found: true, refusal, layout: null };
+  await leafFonts();
+  const face = chequeFace(
+    {
+      amount: payment.amount,
+      date: payment.cheque.date,
+      payee: chequePayee(payment.cheque, vendor, layout.wordsLanguage),
+    },
+    layout,
+    { crossed: Boolean(payment.cheque.crossed) },
+  );
+  const fit = fitFace(face, layout, canvasMeasure());
+  return {
+    found: true,
+    refusal,
+    layout: {
+      id: layout.id,
+      bank: layout.bank,
+      name: layout.name,
+      nameAr: layout.nameAr ?? null,
+      version: layout.version,
+      calibrated: layout.calibrated,
+      crossing: Boolean(layout.fields.crossing),
+    },
+    payee: face.payee,
+    fit: {
+      fits: fit.fits,
+      words: fit.words.fits,
+      payee: fit.payee.fits,
+      figures: fit.figures.fits,
+      date: fit.date.fits,
+    },
+    text: printedText(face, fit.words.lines, layout),
+  };
+}
+
 declare global {
   interface Window {
-    mahamPrint: { run: typeof run; sheets: typeof sheets; ready: boolean };
+    mahamPrint: {
+      run: typeof run;
+      sheets: typeof sheets;
+      chequeInfo: typeof chequeInfo;
+      layoutFit: typeof layoutFit;
+      ready: boolean;
+    };
   }
 }
 
-window.mahamPrint = { run, sheets, ready: true };
+window.mahamPrint = { run, sheets, chequeInfo, layoutFit, ready: true };
 // Tells the app it is ready (App/One/Shared/RendererDiagnostics.swift).
 (
   globalThis as {

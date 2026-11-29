@@ -10,6 +10,7 @@ enum InventoryArea {
   static func page(for route: Route) -> AnyView? {
     switch route {
     case .products: AnyView(InvProductsPage())
+    case .itemLabels(let ids): AnyView(InvLabelsPage(ids: ids.isEmpty ? nil : ids))
     case .inventory: AnyView(InvInventoryPage())
     case .stockEntry(let id): AnyView(InvStockEntryPage(id: id))
     case .stockIssues: AnyView(InvStockIssuesPage())

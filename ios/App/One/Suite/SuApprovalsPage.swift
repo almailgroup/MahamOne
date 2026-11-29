@@ -139,7 +139,7 @@ struct SuApprovalsPage: View {
 
 /// One request: what is asked and about what, its state, who asked and
 /// when, why, the fields it changes, and the decision.
-private struct SuRequestCard: View {
+struct SuRequestCard: View {
   let request: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -172,6 +172,24 @@ private struct SuRequestCard: View {
       }
       if !changes.isEmpty {
         SuChangesTable(changes: changes)
+      }
+      // A pay run's: its totals by department and position, and each employee's pay on this iPhone.
+      if request.str("kind") == "payroll" {
+        if let details = request["after"], details["totals"] != nil {
+          PwPayrollTotals(details: details)
+        }
+        if let run = model.one.record(.payRuns, request.str("subjectId")) {
+          if pending && run["updatedAt"] != request["after"]?["runUpdatedAt"] {
+            Text(
+              t(
+                "The pay run on this device isn’t as it was sent for approval. Let the device sync; if it still differs, the pay run changed since: reject this request, and it can be sent again."
+              )
+            )
+            .font(.web(12))
+            .foregroundStyle(palette[.amber(700)])
+          }
+          PwPayrollRunEmployees(run: run)
+        }
       }
       if pending, let doc, changedSinceAsked(doc) {
         Text(t("The document has changed since this was asked. Approving changes only what was asked for."))
@@ -210,8 +228,20 @@ private struct SuRequestCard: View {
   @ViewBuilder
   private var subject: some View {
     let number = request.str("subjectNumber")
+    let id = request.str("subjectId")
+    let one = model.one
     if let doc, let type = DocType(rawValue: doc.str("type")) {
       SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+    } else if request.str("subjectTbl") == "payRuns", one.record(.payRuns, id) != nil {
+      SuLink("\(subjectLabel) \(number)") { router.push(.payRun(id: id)) }
+    } else if request.str("subjectTbl") == "stockIssues", one.record(.stockIssues, id) != nil {
+      SuLink("\(t("Items issued")) \(number)") { router.push(.stockIssue(id: id)) }
+    } else if request.str("subjectTbl") == "payments", let payment = one.record(.payments, id) {
+      SuLink("\(subjectLabel) \(number)") {
+        router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: id))
+      }
+    } else if request.str("subjectTbl") == "securityCheques", one.record(.securityCheques, id) != nil {
+      SuLink("\(subjectLabel) \(number)") { router.push(.cheques) }
     } else if !number.isEmpty {
       Text(verbatim: "\(subjectLabel) \(number)").font(.web(14)).foregroundStyle(palette.slate(600))
     }
@@ -291,5 +321,33 @@ private struct SuChangesTable: View {
     if let text = raw.string { return ISODates.isISODate(text) ? format.date(text) : text }
     if let number = raw.double { return Money.jsString(number) }
     return t("Changed")
+  }
+}
+
+/// `DocumentApprovals`: on a document's page, its latest approval request (waiting, rejected or approved),
+/// to decide or take back there as on Approvals.
+struct SuDocumentApprovals: View {
+  let docId: String
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let latest = model.one.records(.approvals).filter { $0.str("subjectId") == docId }
+      .sorted { $0.str("requestedAt") > $1.str("requestedAt") }.first
+    if let latest, ["pending", "rejected", "approved"].contains(latest.str("status")) {
+      let pending = latest.str("status") == "pending"
+      Card {
+        CardHeader(pending ? t("Waiting for approval") : t("Approval request"))
+        CardBody {
+          SuRequestCard(request: latest)
+        }
+      }
+      .overlay {
+        if pending {
+          RoundedRectangle(cornerRadius: WebRadius.xl).stroke(palette[.amber(500)].opacity(0.4), lineWidth: 1)
+        }
+      }
+      .accessibilityLabel(Text(t("Approval request")))
+    }
   }
 }
