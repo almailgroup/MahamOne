@@ -150,7 +150,8 @@ public enum PmApprovals {
   /// salary approval is on for this company (`payrollApprovalOn`).
   @discardableResult
   public static func decideApproval(
-    _ ctx: WriteContext, id: String, decision: String, note: String = "", link: DcLink?, payrollApprovalOn: Bool = false
+    _ ctx: WriteContext, id: String, decision: String, note: String = "", link: DcLink?, payrollApprovalOn: Bool = false,
+    pwLink: PwLink? = nil
   ) throws -> Bool {
     let request = ctx.get("approvals", id)
     let turnedDown = request?["status"] == .string("approved") && decision == "rejected"
@@ -161,8 +162,9 @@ public enum PmApprovals {
     if decision == "approved" && Roles.isPayrollApproval(request) {
       try assertPayrollDecision(ctx, request, link: link, on: payrollApprovalOn)
     }
-    // Letters are issued by the People area (not on this iPhone yet).
-    if decision == "approved" && Roles.isLetterApproval(request) { throw PmChequeApprovals.cannot() }
+    if decision == "approved" && Roles.isLetterApproval(request) {
+      try PwLetters.assertRequest(ctx, request, link: pwLink)
+    }
     let now = JSONValue.string(ctx.stamp)
     ctx.put(
       "approvals",
@@ -198,8 +200,8 @@ public enum PmApprovals {
 
   /// Whether this app can carry out an approved request of this kind.
   public static func canCarryOut(_ request: JSONValue) -> Bool {
-    if Roles.isPayrollApproval(request) || Roles.isLetterApproval(request) { return false }
-    if isStockIssue(request) || PmConfirm.isChequeRequest(request) { return true }
+    if Roles.isPayrollApproval(request) { return false }
+    if Roles.isLetterApproval(request) || isStockIssue(request) || PmConfirm.isChequeRequest(request) { return true }
     guard request["subjectTbl"] == .string("documents") else { return false }
     let kind = request.dcText("kind")
     return kind == "invoice_edit" || kind == "invoice_void" || kind == "invoice_unvoid"
@@ -226,21 +228,29 @@ public enum PmApprovals {
   /// The cloud's counter a request takes when carrying it out issues a
   /// document without a number (restoring a void draft that never had one).
   public static func counterRequest(_ ctx: WriteContext, id: String) -> DcCounterRequest? {
-    guard let request = ctx.get("approvals", id), request["status"] == .string("approved"),
-      request["subjectTbl"] == .string("documents"), request["kind"] == .string("invoice_unvoid")
-    else { return nil }
+    guard let request = ctx.get("approvals", id), request["status"] == .string("approved") else { return nil }
+    if Roles.isLetterApproval(request) { return PwLetters.requestCounter(ctx, request) }
+    guard request["subjectTbl"] == .string("documents"), request["kind"] == .string("invoice_unvoid") else {
+      return nil
+    }
     return DcDocuments.issueCounterRequest(ctx, id: request.dcText("subjectId"), status: "sent")
   }
 
   /// `applyApproval(id)`: an approved request carried out on this (the
   /// approver's) device, and marked applied.
   public static func applyApproval(
-    _ ctx: WriteContext, id: String, link: DcLink?, reserved: ReservedCounter? = nil, tr: I18n.Translator = .english
+    _ ctx: WriteContext, id: String, link: DcLink?, reserved: ReservedCounter? = nil, tr: I18n.Translator = .english,
+    pwLink: PwLink? = nil
   ) throws {
     guard let request = ctx.get("approvals", id), request["status"] == .string("approved") else { return }
     // A pay run's approval is carried out by whoever posts the pay run.
     if Roles.isPayrollApproval(request) { return }
-    if Roles.isLetterApproval(request) { throw PmChequeApprovals.cannot() }
+    if Roles.isLetterApproval(request) {
+      // Issued on this (the approver's) device, as it was sent.
+      try PwLetters.applyRequest(ctx, request, reserved: reserved, link: pwLink)
+      markApplied(ctx, id, resultId: nil)
+      return
+    }
     if isStockIssue(request) {
       let resultId = try IwStockIssues.applyStockIssueRequest(ctx, request)
       markApplied(ctx, id, resultId: resultId)
@@ -294,7 +304,7 @@ public enum PmApprovals {
   @discardableResult
   public static func carryOutDecided(
     _ ctx: WriteContext, companyId: String, ids: [String], link: DcLink?, inCloud: (String) -> Bool = { _ in true },
-    tr: I18n.Translator = .english
+    tr: I18n.Translator = .english, pwLink: PwLink? = nil
   ) -> [String: Error] {
     var failed: [String: Error] = [:]
     for id in DcJS.unique(ids) {
@@ -304,7 +314,7 @@ public enum PmApprovals {
         var problem: Error?
         _ = PmWrite.attempt(ctx) { child in
           do {
-            try applyApproval(child, id: id, link: link, tr: tr)
+            try applyApproval(child, id: id, link: link, tr: tr, pwLink: pwLink)
           } catch {
             problem = error
             throw error

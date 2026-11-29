@@ -19,10 +19,11 @@ enum SuDecide {
   static func approve(_ model: AppModel, _ id: String, note: String = "") async throws -> SuCarried {
     let one = model.one
     let link = one.writeLink
-    let payroll = PwApprovals.on(one.company, one.pwLink)
+    let pwLink = one.pwLink
+    let payroll = PwApprovals.on(one.company, pwLink)
     let now = try await one.write { ctx in
       try PmApprovals.decideApproval(
-        ctx, id: id, decision: "approved", note: note, link: link, payrollApprovalOn: payroll)
+        ctx, id: id, decision: "approved", note: note, link: link, payrollApprovalOn: payroll, pwLink: pwLink)
     }
     if now {
       try await apply(model, id)
@@ -68,10 +69,13 @@ enum SuDecide {
   private static func apply(_ model: AppModel, _ id: String) async throws {
     let one = model.one
     let link = one.writeLink
+    let pwLink = one.pwLink
     let tr = PmUI.words
     let request = one.peek { ctx in PmApprovals.counterRequest(ctx, id: id) } ?? nil
     let reserved = await one.reserveNumber(request)
-    try await one.write { ctx in try PmApprovals.applyApproval(ctx, id: id, link: link, reserved: reserved, tr: tr) }
+    try await one.write { ctx in
+      try PmApprovals.applyApproval(ctx, id: id, link: link, reserved: reserved, tr: tr, pwLink: pwLink)
+    }
   }
 
   /// `decideApproval(id, 'rejected', note)`.
@@ -248,7 +252,7 @@ struct SuRequestActions: View {
   private func waitingText(_ kind: SuRequestKind) -> String {
     switch kind {
     case .document: t("Approved. It is carried out once this device has synced.")
-    case .payroll: t("Decided. It reaches the cloud once this device syncs.")
+    case .payroll, .letter: t("Decided. It reaches the cloud once this device syncs.")
     default: t("Confirmed. It is recorded once this device has synced.")
     }
   }
@@ -324,12 +328,40 @@ struct SuRequestActions: View {
     }
   }
 
-  /// A letter is approved and issued from its employee's page on the web;
-  /// here it can be turned down, or taken back by whoever asked.
+  /// A letter's request (`LetterRequestActions`): approving it issues the
+  /// letter here, as it was sent.
   @ViewBuilder
   private func letterButtons(approver: Bool, pending: Bool, mine: Bool) -> some View {
-    if pending {
+    let approved = request.str("status") == "approved"
+    if pending || (approved && approver) {
+      let canIssue = PwLetters.canIssue(model.one.pwLink)
+      if approver && !canIssue {
+        Text(
+          t(
+            "Your access to Maham People doesn’t let you issue letters, so you can’t approve this request. The owner or another approver can."
+          )
+        )
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+      }
       FlowLayout(spacing: 8, lineSpacing: 8) {
+        if approver && canIssue && pending {
+          WebButton(t("Approve and issue"), icon: .check, size: .sm) {
+            note = ""
+            deciding = SuDeciding(
+              decision: "approved", title: t("Approve and issue this letter?"),
+              description: t(
+                "It is issued on this device as it was sent: it gets the next letter number, and its text is frozen."),
+              confirmLabel: t("Approve and issue"), danger: false)
+          }
+          .disabled(busy != nil)
+        }
+        if approver && canIssue && approved {
+          WebButton(t("Carry it out again"), icon: .rotateCcw, variant: .outline, size: .sm, loading: busy == "apply") {
+            run("apply", done: t("Letter issued")) { try await SuDecide.carryOut(model, request.rid) }
+          }
+          .disabled(busy != nil)
+        }
         if approver {
           WebButton(t("Reject"), icon: .x, variant: .outline, size: .sm) {
             note = ""
@@ -340,7 +372,7 @@ struct SuRequestActions: View {
           }
           .disabled(busy != nil)
         }
-        if mine { takeBackButton }
+        if mine && pending { takeBackButton }
       }
     }
   }
@@ -372,6 +404,10 @@ struct SuRequestActions: View {
       let decision = deciding.decision
       run("decide", done: decision == "approved" ? t("Approval given") : t("Rejected"), close: true) {
         try await SuDecide.decideAndSend(model, id, decision: decision, note: note)
+      }
+    } else if kind == .letter && deciding.decision == "approved" {
+      run("decide", done: t("Approved, and the letter is issued"), close: true) {
+        try await SuDecide.approve(model, id, note: note)
       }
     } else {
       run("decide", done: t("Rejected"), close: true) {
