@@ -39,8 +39,6 @@ Nothing known missing.
 
 ## Settings and the suite
 
-- Joining a company with an invitation link happens on the web for now (the app makes, sends
-  and cancels invitations).
 - Fields missing where the app can edit: the company type; a signature drawn on the screen, or
   in blue ink; the weekend and public holidays; the Books
   dashboard layout, levy rates and VAT returns in Accounting; Test the connection

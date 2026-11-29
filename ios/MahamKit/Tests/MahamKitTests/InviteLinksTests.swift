@@ -21,6 +21,14 @@ import Testing
         == "https://mahamone.com/#/invite/ff00?i=eyJlbWFpbCI6ImFAYi5jbyIsInJvbGUiOiJzdGFmZiJ9")
   }
 
+  @Test func readsAPastedLink() {
+    let token = String(repeating: "ab12", count: 12)
+    #expect(InviteLinks.token(in: " https://mahamone.com/#/invite/\(token)?i=eyJ9 ") == token)
+    #expect(InviteLinks.token(in: "#/invite/\(token)") == token)
+    #expect(InviteLinks.token(in: "https://mahamone.com/#/invite/abc123") == nil)
+    #expect(InviteLinks.token(in: "hello") == nil)
+  }
+
   @Test func limitsAreKeptAsTheServerKeepsThem() {
     #expect(Roles.permissionsJSON(Roles.Permissions()) == .object([:]))
     #expect(

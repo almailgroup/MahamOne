@@ -41,6 +41,7 @@ struct SwCompaniesSection: View {
           }
         }
       }
+      SwJoinCard()
       if let owned, !owned.isEmpty { ownedCard(owned) }
     }
     .task { await load() }
@@ -89,6 +90,144 @@ struct SwCompaniesSection: View {
           }
           .padding(.vertical, 12)
         }
+      }
+    }
+  }
+}
+
+/// Joining with an invitation link (src/pages/account/invite.tsx): the link
+/// pasted here, what it invites to, and Accept, in the app.
+private struct SwJoinCard: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var link = ""
+  @State private var token: String?
+  @State private var details: InviteDetails?
+  @State private var error = ""
+  @State private var busy = false
+
+  var body: some View {
+    SwSettingsCard(
+      t("Join a company"), description: t("Paste the invitation link you were sent, to join its company here.")
+    ) {
+      Field(t("Invitation link")) {
+        TextInput(text: $link, placeholder: "https://", keyboard: .URL, submitLabel: .go) { check() }
+          .environment(\.layoutDirection, .leftToRight)
+      }
+      if let details { invitation(details) }
+      if !error.isEmpty {
+        Text(error).font(.web(14)).foregroundStyle(palette[.red(700)])
+      }
+      if details == nil {
+        HStack {
+          Spacer(minLength: 0)
+          WebButton(t("Open the invitation"), loading: busy) { check() }
+            .disabled(link.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder
+  private func invitation(_ details: InviteDetails) -> some View {
+    let role = t(details.role.title)
+    Text(
+      details.invitedByName.isEmpty
+        ? t("You are invited to join {company} as {role}.", ["company": details.companyName, "role": role])
+        : t(
+          "{person} invited you to join {company} as {role}.",
+          ["person": details.invitedByName, "company": details.companyName, "role": role])
+    )
+    .font(.web(14))
+    .foregroundStyle(palette.slate(700))
+    if details.status != "pending" {
+      Text(
+        details.status == "expired"
+          ? t("This invitation has expired. Ask for a new one.")
+          : details.status == "revoked"
+            ? t("This invitation was cancelled. Ask for a new one.") : t("This invitation has already been used.")
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.red(700)])
+    } else if !details.emailMatches {
+      Text(
+        t(
+          "It was sent to {email}, and you are signed in as {me}.",
+          ["email": details.email, "me": model.session?.user.email ?? ""])
+      )
+      .font(.web(14))
+      .foregroundStyle(palette.slate(600))
+    } else {
+      HStack(alignment: .top, spacing: 8) {
+        IconView(.shieldCheck, size: 16).foregroundStyle(palette.primary(600))
+        Text("\(role) – \(t(SwRoles.description(details.role)))")
+          .font(.web(14))
+          .foregroundStyle(palette.slate(700))
+      }
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8))
+      HStack(spacing: 8) {
+        Spacer(minLength: 0)
+        WebButton(t("Cancel"), variant: .outline) { reset() }
+        WebButton(t("Accept and download"), loading: busy) { accept() }
+      }
+    }
+    if details.status != "pending" || !details.emailMatches {
+      HStack {
+        Spacer(minLength: 0)
+        WebButton(t("Done"), variant: .outline) { reset() }
+      }
+    }
+  }
+
+  private func reset() {
+    link = ""
+    token = nil
+    details = nil
+    error = ""
+  }
+
+  private func check() {
+    error = ""
+    guard let found = InviteLinks.token(in: link) else {
+      error = t("This invitation link is not valid.")
+      return
+    }
+    guard let api = model.one.teamAPI, !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        guard let read = try await api.inviteDetails(token: found) else {
+          error = t("This invitation link is not valid.")
+          return
+        }
+        token = found
+        details = read
+      } catch {
+        self.error = SwTeamWords.message(error)
+      }
+    }
+  }
+
+  private func accept() {
+    guard let api = model.one.teamAPI, let token, !busy else { return }
+    busy = true
+    Task {
+      defer { busy = false }
+      do {
+        let joined = try await api.acceptInvite(token: token)
+        await model.business.refresh()
+        if let company = model.business.companies.first(where: { $0.id == joined.companyId }) {
+          model.business.select(company)
+        }
+        model.confirm(t("You joined {company}.", ["company": joined.companyName]))
+        reset()
+        router.push(.home)
+      } catch {
+        self.error = SwTeamWords.message(error)
       }
     }
   }

@@ -43,6 +43,27 @@ public struct MemberAccess: Sendable, Hashable {
   public let canApprove: Bool
 }
 
+/// An invitation as the invitee sees it (`invite_details`).
+public struct InviteDetails: Sendable, Equatable {
+  public let companyId: String
+  public let companyName: String
+  public let invitedByName: String
+  public let email: String
+  public let role: MemberRole
+  public let expiresAt: String
+  /// pending, expired, revoked or accepted.
+  public let status: String
+  /// The invitation is for the signed-in person's address.
+  public let emailMatches: Bool
+}
+
+/// A company joined (`accept_invite`).
+public struct JoinedCompany: Sendable, Equatable {
+  public let companyId: String
+  public let companyName: String
+  public let role: MemberRole
+}
+
 /// A company the signed-in person owns (`owned_companies_overview`).
 public struct OwnedCompany: Sendable, Identifiable, Hashable {
   public let id: String
@@ -96,6 +117,25 @@ extension SupabaseCloudAPI {
         "create_invite", ["p_company": .string(company), "p_email": .string(email), "p_role": .string(role.rawValue)]))
     guard let row = rows.first else { throw CloudError(.server, "The cloud made no invitation.") }
     return Self.invite(row, createdAt: ISO8601DateFormatter().string(from: Date()))
+  }
+
+  /// `inviteDetails(token)`: nil when the link isn't valid.
+  public func inviteDetails(token: String) async throws -> InviteDetails? {
+    guard let row = Self.rows(try await call("invite_details", ["p_token": .string(token)])).first else { return nil }
+    return InviteDetails(
+      companyId: Self.text(row["company_id"]), companyName: Self.text(row["company_name"]),
+      invitedByName: Self.text(row["invited_by_name"]), email: Self.text(row["email"]), role: Self.role(row["role"]),
+      expiresAt: Self.text(row["expires_at"]), status: Self.text(row["status"]),
+      emailMatches: row["email_matches"] == .bool(true))
+  }
+
+  /// `acceptInvite(token)`: the signed-in person joins the company.
+  public func acceptInvite(token: String) async throws -> JoinedCompany {
+    guard let row = Self.rows(try await call("accept_invite", ["p_token": .string(token)])).first else {
+      throw CloudError(.inviteInvalid)
+    }
+    return JoinedCompany(
+      companyId: Self.text(row["company_id"]), companyName: Self.text(row["company_name"]), role: Self.role(row["role"]))
   }
 
   /// `revoke_invite`.
@@ -209,6 +249,16 @@ public enum InviteLinks {
       .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
       .replacingOccurrences(of: "=", with: "")
     return "\(base)#/invite/\(token)?i=\(encoded)"
+  }
+
+  /// `parseInviteLink(text)`: the token of a pasted link (the whole address or its #/invite/… part).
+  public static func token(in text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let match = trimmed.range(of: "/invite/[0-9a-f]+", options: .regularExpression) else { return nil }
+    let token = String(trimmed[match].dropFirst("/invite/".count))
+    // `isInviteToken`: 48 to 128 hex characters.
+    guard (48...128).contains(token.count) else { return nil }
+    return token
   }
 
   /// A string as `JSON.stringify` writes it.
