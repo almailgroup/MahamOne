@@ -1,3 +1,4 @@
+import MahamKit
 import SwiftUI
 
 /// Maham One's home, `/` (`src/suite/home/index.tsx`): the greeting, the
@@ -29,6 +30,7 @@ struct HomePage: View {
         .foregroundStyle(palette.slate(500))
       }
       Launcher(stats: HomeStats.lines(model.one, suite: suite))
+      HomeApprovalsCard()
       if suite.access(.books).canOpen {
         NeedsAttentionCard(alerts: HomeAlerts.collect(model.one))
         AtAGlanceCard()
@@ -41,5 +43,33 @@ struct HomePage: View {
     if hour < 12 { return t("Good morning") }
     if hour < 18 { return t("Good afternoon") }
     return t("Good evening")
+  }
+}
+
+/// `ApprovalsCard`: requests waiting for this approver, or this person's own still waiting.
+struct HomeApprovalsCard: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+
+  var body: some View {
+    let one = model.one
+    if let link = one.writeLink {
+      let approver = DcApprovals.approverOf(link)
+      let closed = !Roles.canSeePeople(model.business.company?.role)
+      // `approvalsWaiting(requests.filter(requestShownTo), { approver, userId })`.
+      let count = one.records(.approvals).filter { request in
+        request.str("status") == "pending" && PmApprovals.requestShownTo(request, peopleClosed: closed)
+          && (approver || request.str("requestedBy") == link.userId)
+      }.count
+      if count > 0 {
+        ListCard {
+          Text(t("Approval requests")).font(.web(16, .semibold))
+        } rows: {
+          ListRow(
+            title: approver ? t("Waiting for your approval") : t("Your requests still waiting"),
+            amount: one.format.quantity(Double(count)), action: { router.push(.approvals) })
+        }
+      }
+    }
   }
 }

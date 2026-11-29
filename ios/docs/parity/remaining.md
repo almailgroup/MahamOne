@@ -48,6 +48,5 @@ Nothing known missing.
   in blue ink; the weekend and public holidays; the receipt and voucher settings; the Books
   dashboard layout, levy rates and VAT returns in Accounting; your full name; Test the connection
   for the AI assistant; Back up all companies.
-- Updates: Unread and Important, Mark all as read, and the unread count; Home's approval
-  requests card and papers and deadlines in Needs attention; links from an approval request to
-  its pay run, stock issue or cheque.
+- Updates: Unread and Important, Mark all as read, and the unread count; papers and deadlines in
+  Home's Needs attention; links from an approval request to its pay run, stock issue or cheque.
