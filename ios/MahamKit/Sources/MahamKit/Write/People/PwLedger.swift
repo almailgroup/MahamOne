@@ -20,7 +20,7 @@ struct PwPosting: Equatable, Sendable {
   var description: String
 }
 
-enum PwLedger {
+public enum PwLedger {
   struct Spec: Sendable {
     let code: String
     let name: String

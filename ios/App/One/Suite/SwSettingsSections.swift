@@ -20,7 +20,11 @@ enum SwSettings {
   static func section(_ path: String) -> some View {
     switch path {
     case "company": SwCompanyEditor(change: SwProfileChange.tidy) { SwProfileFields(draft: $0) }
-    case "compliance": SwComplianceSettings()
+    case "compliance":
+      VStack(alignment: .leading, spacing: 24) {
+        SwComplianceSettings()
+        SwPeopleComplianceSettings()
+      }
     case "documents": SwCompanyEditor(change: SwDocumentsChange.trimmed) { SwDocumentsFields(draft: $0) }
     case "numbering": SwCompanyEditor { SwNumberingFields(draft: $0) }
     case "emails": SwCompanyEditor { SwEmailFields(draft: $0) }

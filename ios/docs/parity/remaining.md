@@ -37,8 +37,7 @@ Nothing known missing.
   the template editor's field chips and preview; Make quote, Cost sheet and the quote made from a
   costing; the rate card (fill from salaries, save, add a job title) and the default overhead and
   margin.
-- Compliance settings (reminder days, Kuwaiti staff target, PIFSS day, audited statements,
-  working days, drivers' licences); Add document on the calendar; a vehicle paper's Renew and
+- Compliance: the expiry reminders by email (Updates); Add document on the calendar; a vehicle paper's Renew and
   Edit.
 
 ## Settings and the suite
