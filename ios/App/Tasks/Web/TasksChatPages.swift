@@ -147,6 +147,9 @@ private struct TasksChatScaffold<Header: View>: View {
   @Binding var draft: String
   let sending: Bool
   let onSend: () -> Void
+  /// "Sample is typing…", over the box (team-chat.tsx); its line is kept
+  /// either way, so the box doesn't jump as people start and stop.
+  var typing: String?
   @ViewBuilder let header: () -> Header
   @Environment(\.palette) private var palette
   @State private var bottom: String?
@@ -184,7 +187,21 @@ private struct TasksChatScaffold<Header: View>: View {
     .background(palette.page.ignoresSafeArea())
     .toolbar(.hidden, for: .navigationBar)
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      TasksComposer(placeholder: placeholder, text: $draft, sending: sending, onSend: onSend)
+      VStack(alignment: .leading, spacing: 0) {
+        if let typing {
+          Text(typing)
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+            .lineLimit(1)
+            .padding(.horizontal, 20)
+            .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+            .background(palette.page)
+            .transition(.opacity)
+            .accessibilityAddTraits(.updatesFrequently)
+        }
+        TasksComposer(placeholder: placeholder, text: $draft, sending: sending, onSend: onSend)
+      }
+      .animation(WebMotion.fade, value: typing)
     }
     .onChange(of: messages.last?.id) { _, last in
       if let last { withAnimation(WebMotion.fade) { bottom = last } }
@@ -198,11 +215,20 @@ private struct TasksChatScaffold<Header: View>: View {
 struct TasksChatPage: View {
   @Environment(AppModel.self) private var model
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.palette) private var palette
   @State private var messages: [TasksChatMessage] = []
   @State private var loaded = false
   @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
+  /// Who is here (the channel's presence), and whether each is typing.
+  @State private var here: [String: Bool] = [:]
+  /// What this person last said about typing, said again only when it changes.
+  @State private var typingSaid = false
+  @State private var typingIdle: Task<Void, Never>?
+
+  /// `TYPING_IDLE_MS`: after this long without a keystroke somebody has stopped typing.
+  private static let typingIdle: Duration = .milliseconds(2500)
 
   var body: some View {
     let me = model.tasks.me?.id ?? ""
@@ -211,10 +237,18 @@ struct TasksChatPage: View {
       canDelete: { $0.authorId == me || model.tasks.can.isAdmin },
       onDelete: { message in Task { await delete(message) } },
       placeholder: tt("chat.placeholder"), draft: $draft, sending: sending,
-      onSend: { Task { await send() } }
+      onSend: { Task { await send() } },
+      typing: typingLine(me: me)
     ) {
       VStack(alignment: .leading, spacing: 0) {
         TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
+        if !here.isEmpty {
+          HStack(spacing: 6) {
+            Circle().fill(palette[.emerald(500)]).frame(width: 8, height: 8)
+            Text(ttn("chat.onlineCount", here.count)).font(.web(12)).foregroundStyle(palette.slate(500))
+          }
+          .padding(.bottom, 12)
+        }
         if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
     }
@@ -225,6 +259,61 @@ struct TasksChatPage: View {
         try? await Task.sleep(for: chatRefresh)
       }
     }
+    // Live (team-chat.tsx's channel): new and removed messages at once, who
+    // is here and who is typing. The reading above goes on regardless.
+    .task(id: scenePhase == .active ? me : "") {
+      guard scenePhase == .active, !me.isEmpty, let live = model.tasks.live() else { return }
+      let events = await live.subscribe(
+        "team-chat",
+        tables: [RealtimeTable("team_messages", event: "INSERT"), RealtimeTable("team_messages", event: "DELETE")],
+        presenceKey: me)
+      for await event in events {
+        switch event {
+        case .subscribed:
+          typingSaid = false
+          await live.track("team-chat", ["typing": false])
+        case .change(let change):
+          if change.type == "DELETE", let id = change.id {
+            messages.removeAll { $0.id == id }
+          } else {
+            await load()
+          }
+        case .presence(let people):
+          here = people.mapValues { connections in connections.contains { $0["typing"] == .bool(true) } }
+        }
+      }
+      here = [:]
+    }
+    .onChange(of: draft) { _, text in
+      announceTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      typingIdle?.cancel()
+      typingIdle = Task {
+        try? await Task.sleep(for: Self.typingIdle)
+        guard !Task.isCancelled else { return }
+        announceTyping(false)
+      }
+    }
+  }
+
+  /// "Sample is typing…", "A and B are typing…", "3 people are typing…".
+  private func typingLine(me: String) -> String? {
+    let names = here.filter { $0.value && $0.key != me }.keys.sorted().compactMap { id -> String? in
+      guard let person = model.tasks.profile(id) else { return nil }
+      return person.displayName.split(separator: " ").first.map(String.init) ?? person.displayName
+    }
+    switch names.count {
+    case 0: return nil
+    case 1: return tt("chat.isTyping", ["name": names[0]])
+    case 2: return tt("chat.twoTyping", ["a": names[0], "b": names[1]])
+    default: return ttn("chat.manyTyping", names.count)
+    }
+  }
+
+  /// Says whether this person is mid-sentence, but only when it changes.
+  private func announceTyping(_ typing: Bool) {
+    guard typing != typingSaid, let live = model.tasks.live() else { return }
+    typingSaid = typing
+    Task { await live.track("team-chat", ["typing": .bool(typing)]) }
   }
 
   private func load() async {
@@ -496,6 +585,10 @@ struct TasksThreadPage: View {
   @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
+  /// The other person is typing (the channel's presence).
+  @State private var partnerTyping = false
+  @State private var typingSaid = false
+  @State private var typingIdle: Task<Void, Never>?
 
   var body: some View {
     let me = model.tasks.me?.id ?? ""
@@ -505,7 +598,9 @@ struct TasksThreadPage: View {
       canDelete: { $0.authorId == me },
       onDelete: { message in Task { await delete(message) } },
       placeholder: tt("dm.placeholder", ["name": name]), draft: $draft, sending: sending,
-      onSend: { Task { await send() } }
+      onSend: { Task { await send() } },
+      typing: partnerTyping && !name.isEmpty
+        ? tt("chat.isTyping", ["name": name.split(separator: " ").first.map(String.init) ?? name]) : nil
     ) {
       VStack(alignment: .leading, spacing: 8) {
         Button {
@@ -547,6 +642,53 @@ struct TasksThreadPage: View {
         try? await Task.sleep(for: chatRefresh)
       }
     }
+    // Live (direct-thread.tsx's channel): messages as they are sent or
+    // removed, and whether the other person is typing.
+    .task(id: scenePhase == .active ? "\(id)-\(me)" : "") {
+      guard scenePhase == .active, !me.isEmpty, let live = model.tasks.live() else { return }
+      let filter = "conversation_id=eq.\(id)"
+      let events = await live.subscribe(
+        "dm-\(id)",
+        tables: [
+          RealtimeTable("direct_messages", event: "INSERT", filter: filter),
+          RealtimeTable("direct_messages", event: "DELETE", filter: filter),
+        ],
+        presenceKey: me)
+      for await event in events {
+        switch event {
+        case .subscribed:
+          typingSaid = false
+          await live.track("dm-\(id)", ["typing": false])
+        case .change(let change):
+          if change.type == "DELETE", let gone = change.id {
+            messages.removeAll { $0.id == gone }
+          } else {
+            await load()
+          }
+        case .presence(let people):
+          partnerTyping = people.contains { key, connections in
+            key != me && connections.contains { $0["typing"] == .bool(true) }
+          }
+        }
+      }
+      partnerTyping = false
+    }
+    .onChange(of: draft) { _, text in
+      announceTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+      typingIdle?.cancel()
+      typingIdle = Task {
+        try? await Task.sleep(for: .milliseconds(2500))
+        guard !Task.isCancelled else { return }
+        announceTyping(false)
+      }
+    }
+  }
+
+  /// Says whether this person is mid-sentence, but only when it changes.
+  private func announceTyping(_ typing: Bool) {
+    guard typing != typingSaid, let live = model.tasks.live() else { return }
+    typingSaid = typing
+    Task { await live.track("dm-\(id)", ["typing": .bool(typing)]) }
   }
 
   private func load() async {

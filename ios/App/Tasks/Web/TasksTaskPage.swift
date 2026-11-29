@@ -83,6 +83,27 @@ struct TasksTaskPage: View {
       }
     }
     .task { await loadThreads() }
+    // Live (comment-thread.tsx's channel): comments as teammates add or remove them.
+    .task(id: current?.id) {
+      guard let taskId = current?.id, let live = model.tasks.live(), let repo = model.tasks.repository else { return }
+      let filter = "task_id=eq.\(taskId)"
+      let events = await live.subscribe(
+        "comments:\(taskId)",
+        tables: [
+          RealtimeTable("comments", event: "INSERT", filter: filter),
+          RealtimeTable("comments", event: "DELETE", filter: filter),
+        ])
+      for await event in events {
+        guard case .change(let change) = event else { continue }
+        if change.type == "DELETE", let gone = change.id {
+          comments.removeAll { $0.id == gone }
+        } else if let fresh = try? await repo.comments(taskId: taskId) {
+          comments = fresh
+          reactions = (try? await repo.reactions(commentIds: fresh.map(\.id))) ?? reactions
+        }
+        activity = nil
+      }
+    }
     .sheet(isPresented: $assigning) { assigneePicker }
   }
 

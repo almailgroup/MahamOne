@@ -61,6 +61,10 @@ struct WebPage<Content: View>: View {
         .padding(.bottom, 20)
     }
     .scrollDismissesKeyboard(.interactively)
+    #if DEBUG
+      // Preview mode's screenshots of what is below the fold.
+      .defaultScrollAnchor(PreviewMode.isOn ? PreviewMode.options.scroll.map { UnitPoint(x: 0.5, y: $0) } : nil)
+    #endif
     // Room for the bars floating over the page: the top bar above, the tab
     // bar below (the web's main: 96pt plus the safe area at the bottom).
     .contentMargins(.top, ShellMetrics.topBar, for: .scrollContent)

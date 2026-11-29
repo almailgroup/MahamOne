@@ -34,6 +34,8 @@ final class TasksStore {
   private var flushing = false
 
   private let services: AppServices?
+  /// Live updates (Supabase Realtime): one socket, opened when a page first listens.
+  @ObservationIgnored private var liveClient: RealtimeClient?
 
   init(services: AppServices?) {
     self.services = services
@@ -42,6 +44,23 @@ final class TasksStore {
   }
 
   private var repo: TasksRepository? { services?.tasks }
+
+  /// The realtime socket pages listen on, as the website's channels do. nil
+  /// when signed out (and in preview mode, which never reaches the network):
+  /// the pages then only read again on their own, as they always also do.
+  func live() -> RealtimeClient? {
+    if let liveClient { return liveClient }
+    #if DEBUG
+      if PreviewMode.isOn { return nil }
+    #endif
+    guard let services, me != nil, let url = RealtimeClient.socketURL(services.config) else { return nil }
+    let auth = services.auth
+    let client = RealtimeClient(
+      url: url, token: { try? await auth.validSession().accessToken },
+      connect: { URLSessionRealtimeWire(url: $0) })
+    liveClient = client
+    return client
+  }
 
   // MARK: What screens read
 
@@ -101,6 +120,8 @@ final class TasksStore {
   }
 
   func reset() {
+    if let liveClient { Task { await liveClient.stop() } }
+    liveClient = nil
     me = nil
     notInTasks = false
     myTasks = []
