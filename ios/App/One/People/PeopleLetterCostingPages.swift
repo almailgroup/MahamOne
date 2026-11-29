@@ -674,14 +674,19 @@ private struct PeCostingsView: View {
               }
             }
           }
-          PeCard(t("Overhead and margin"), description: t("Used by new costings. Each costing can change them.")) {
-            PeFigureLine(label: t("Overhead (%)"), value: format.quantity(settings.overheadPercent))
-            PeHint(t("Added to the cost of each post."))
-            PeFigureLine(label: t("Margin (% of the sell price)"), value: format.quantity(settings.marginPercent))
-            PeHint(t("At most {max}%.", ["max": "90"]))
-            PeHint(PeCosting.marginExplained(settings.marginPercent))
+          if canEdit && PwKinds.can(PwKinds.costingSwitch) {
+            PwCostingDefaultsCard(settings: settings)
+            PwRateCardEditor(settings: settings)
+          } else {
+            PeCard(t("Overhead and margin"), description: t("Used by new costings. Each costing can change them.")) {
+              PeFigureLine(label: t("Overhead (%)"), value: format.quantity(settings.overheadPercent))
+              PeHint(t("Added to the cost of each post."))
+              PeFigureLine(label: t("Margin (% of the sell price)"), value: format.quantity(settings.marginPercent))
+              PeHint(t("At most {max}%.", ["max": "90"]))
+              PeHint(PeCosting.marginExplained(settings.marginPercent))
+            }
+            PeRateCard(settings: settings)
           }
-          PeRateCard(settings: settings)
           if canEdit { PeCostingSwitch(on: true, canEdit: true) }
         }
       }

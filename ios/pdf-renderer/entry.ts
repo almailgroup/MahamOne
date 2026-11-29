@@ -64,6 +64,11 @@ import type { StatementFormat } from '@/db/types';
 import { currencyPrecision, toMinor } from '@/lib/money';
 import { sampleClient, sampleCompany, sampleDocument } from '@/pdf/sample';
 import { isAddressEmpty } from '@/lib/geo';
+import { loadLanguage, type Language } from '@/i18n';
+import { priceCosting, type CostingBasis } from '@/lib/hr/costing';
+import { buildCostingSheet } from '@/pdf/costing-model';
+import { renderCostingPdf } from '@/pdf/costing';
+import type { StaffingCosting } from '@/db/types';
 
 interface DocumentInput {
   doc: RenderableDocument & { templateId?: string | null };
@@ -131,6 +136,29 @@ async function renderTemplatePreview(input: TemplatePreviewInput): Promise<strin
   const intro = input.type === 'quote' ? (c.defaults?.quoteIntro ?? '') : '';
   const doc = sampleDocument(c, client, input.type, { currency: c.currency, intro }, input.language);
   return renderDocument({ doc, company: c, client, templateId: input.templateId, language: input.language });
+}
+
+interface CostSheetInput {
+  costing: StaffingCosting;
+  basis: CostingBasis;
+  company: { name: string; nameAr?: string; currency: string; logo: string | null };
+  customer: string;
+  printedOn: string;
+  language: Language;
+}
+
+/** The cost sheet of a manpower costing (`costSheet` in the costing editor). */
+async function renderCostSheet(input: CostSheetInput): Promise<string> {
+  await loadLanguage(input.language);
+  const priced = priceCosting(input.costing, input.basis);
+  const model = buildCostingSheet({
+    costing: input.costing,
+    priced,
+    company: input.company,
+    customer: input.customer,
+    printedOn: input.printedOn,
+  });
+  return base64(await renderCostingPdf(model));
 }
 
 interface SendInput {
@@ -424,6 +452,14 @@ async function run(
     if (kind === 'contactStatement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
     if (kind === 'statements') return { ok: true, ...(await renderStatements(input as StatementsArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
+    if (kind === 'costSheet') {
+      const sheet = input as CostSheetInput;
+      return {
+        ok: true,
+        base64: await renderCostSheet(sheet),
+        name: fileName([`Cost sheet ${sheet.costing.name}`], 'pdf', 'cost-sheet'),
+      };
+    }
     if (kind === 'templatePreview') {
       const preview = input as TemplatePreviewInput;
       return {

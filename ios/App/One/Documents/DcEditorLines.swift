@@ -40,7 +40,8 @@ struct DcStock {
     let companyId = one.company?.rid ?? ""
     let products = one.records(.products).filter { $0.str("companyId") == companyId }
     var items: [String: JSONValue] = [:]
-    for product in products where IwSources.isStockItem(product) { items[product.rid] = product }
+    // `isStockItem`: an item whose stock is tracked.
+    for product in products where product.str("kind") == "stock" { items[product.rid] = product }
     stockItems = items
     warehouses = one.records(.warehouses).filter { $0.str("companyId") == companyId }.sorted { a, b in
       let defaults = (a.flag("isDefault") ? 1 : 0, b.flag("isDefault") ? 1 : 0)

@@ -26,6 +26,7 @@ struct PwCostingEditor: View {
   @State private var fresh: JSONValue?
   @State private var busy: String?
   @State private var confirmingDelete = false
+  @State private var confirmingQuote = false
 
   var body: some View {
     content.onAppear(perform: start)
@@ -53,7 +54,25 @@ struct PwCostingEditor: View {
     PageHeader(
       costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { router.back() }
     ) {
+      if id != nil {
+        WebButton(t("Cost sheet"), icon: .fileDown, variant: .outline, loading: busy == "sheet") {
+          Task { await costSheet(costing) }
+        }
+        .disabled(busy != nil)
+      }
+      if let quote {
+        WebButton(t("Quote {number}", ["number": quote.text("number") ?? t("Draft")]), icon: .scrollText, variant: .outline) {
+          router.push(.salesDocument(.quote, id: quote.rid))
+        }
+      }
+      if PwCosting.canMakeQuote(link) {
+        WebButton(t("Make quote"), icon: .scrollText, variant: .outline, loading: busy == "quote") {
+          if quote != nil { confirmingQuote = true } else { Task { await makeQuote() } }
+        }
+        .disabled(busy != nil || costing.list("posts").isEmpty || customer(of: costing) == nil)
+      }
       WebButton(t("Save"), loading: busy == "save") { Task { await save() } }
+        .disabled(busy != nil)
     }
     VStack(alignment: .leading, spacing: 24) {
       PwCostingMain(value: value)
@@ -68,6 +87,29 @@ struct PwCostingEditor: View {
       $confirmingDelete, title: t("Delete this costing?"), description: deleteText(costing), confirmLabel: t("Delete"),
       danger: true
     ) { Task { await remove() } }
+    .pwConfirm(
+      $confirmingQuote, title: t("Make another quote?"),
+      description: t(
+        "This costing already has quote {number}. A new quote is made at today’s prices, and the costing points to it. {number} stays as it is.",
+        ["number": quote?.text("number") ?? t("Draft")]), confirmLabel: t("Make quote")
+    ) { Task { await makeQuote() } }
+  }
+
+  /// The quote made from the costing last, while it is kept.
+  private var quote: JSONValue? {
+    current?.text("quoteId").flatMap { model.one.record(.documents, $0) }
+  }
+
+  /// The customer of the costing, while it is one of the company's.
+  private func customer(of costing: JSONValue) -> JSONValue? {
+    costing.text("clientId").flatMap { model.one.record(.clients, $0) }
+  }
+
+  /// The People link with the owner's limits on this person, as the web's link has them.
+  private var link: PwLink? {
+    guard var link = model.one.pwLink else { return nil }
+    link.permissions = model.one.myLimits
+    return link
   }
 
   private var stored: JSONValue? { id.flatMap { model.one.record(.staffingCostings, $0) } }
@@ -106,6 +148,60 @@ struct PwCostingEditor: View {
     else { return }
     draft = nil
     if id == nil { PwNav.replaceTop(router, with: .costing(id: saved.rid)) }
+  }
+
+  /// `makeQuote`: the costing saved first when it is new or changed, then a
+  /// draft quote for its customer with the sell prices only, opened.
+  private func makeQuote() async {
+    guard let input = current else { return }
+    busy = "quote"
+    defer { busy = nil }
+    let one = model.one
+    let link = self.link
+    var costingId = id
+    if draft != nil || id == nil {
+      guard let saved = await PwSave.run(model, { ctx in try PwCosting.save(ctx, input, link: link) }) else { return }
+      draft = nil
+      costingId = saved.rid
+    }
+    guard let costingId, let companyId = one.companyId else { return }
+    let canWriteQuotes = OneData.canWrite(.documents)
+    let documentLink = one.writeLink
+    let request = one.peek { ctx in DcDocuments.newDraftCounterRequest(ctx, companyId: companyId, type: "quote") } ?? nil
+    let reserved = await one.reserveNumber(request)
+    guard
+      let made = await PwSave.run(model, { ctx in
+        try PwCosting.makeQuote(
+          ctx, id: costingId, link: link, canWriteQuotes: canWriteQuotes, reserved: reserved,
+          documentLink: documentLink)
+      })
+    else {
+      if id == nil { PwNav.replaceTop(router, with: .costing(id: costingId)) }
+      return
+    }
+    let number = made.str("number")
+    model.confirm(number.isEmpty ? t("Draft quote made") : t("Quote {number} made", ["number": number]))
+    if id == nil { PwNav.replaceTop(router, with: .costing(id: costingId)) }
+    router.push(.salesDocument(.quote, id: made.rid))
+  }
+
+  /// `costSheet`: every cost, the overhead and the margin of the costing as
+  /// it is on the screen, priced with today's settings; for the company only.
+  private func costSheet(_ costing: JSONValue) async {
+    busy = "sheet"
+    defer { busy = nil }
+    let one = model.one
+    guard let company = one.company, let basis = one.peek({ PwCosting.basisJSON($0) }) else { return }
+    let customer = customer(of: costing).map { localName($0) } ?? ""
+    do {
+      let made = try await PDFRenderer.shared.costSheet(
+        costing: costing, basis: basis, company: company, customer: customer,
+        printedOn: one.format.date(ISODates.today()), language: LanguageStore.shared.isArabic ? "ar" : "en")
+      FileViewer.show(
+        try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "cost-sheet-\(costing.rid)"))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
+    }
   }
 
   private func remove() async {

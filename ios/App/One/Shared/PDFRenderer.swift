@@ -81,6 +81,23 @@ final class PDFRenderer {
       ]))
   }
 
+  /// The cost sheet of a manpower costing (`costSheet` of the costing editor):
+  /// every cost, the overhead and the margin, for the company only.
+  func costSheet(
+    costing: JSONValue, basis: JSONValue, company: JSONValue, customer: String, printedOn: String, language: String
+  ) async throws -> Made {
+    try await run(
+      "costSheet",
+      .object([
+        "costing": costing, "basis": basis, "customer": .string(customer), "printedOn": .string(printedOn),
+        "language": .string(language),
+        "company": .object([
+          "name": company["name"] ?? "", "nameAr": company["nameAr"] ?? .null, "currency": company["currency"] ?? "KWD",
+          "logo": company["branding"]?["logo"] ?? .null,
+        ]),
+      ]))
+  }
+
   /// What the web's send dialogs start with: the email's recipient, subject
   /// and body from the company's templates, the client's phone, and the
   /// WhatsApp message in each language ("both", "en", "ar").
