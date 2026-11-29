@@ -51,4 +51,27 @@ import Testing
     #expect(TasksCsv.filename("Overdue Tasks", now: now) == "overdue-tasks-2026-11-29.csv")
     #expect(TasksCsv.filename("مهام", now: now) == "tasks-2026-11-29.csv")
   }
+
+  @Test("the list's filters: status, priority, who, label and words")
+  func listFilters() {
+    var task = TaskItem(id: "t", title: "Renew the licence", description: "At the ministry", status: .inProgress,
+      priority: .high, assigneeIds: ["u1"])
+    task.labelIds = ["l1"]
+    var unassigned = TaskItem(id: "u", title: "Tidy up", priority: .low)
+    unassigned.labelIds = []
+    #expect(TasksListFilters().matches(task))
+    #expect(!TasksListFilters().isActive)
+    #expect(TasksListFilters(status: .inProgress).matches(task))
+    #expect(!TasksListFilters(status: .todo).matches(task))
+    #expect(!TasksListFilters(priority: .low).matches(task))
+    #expect(TasksListFilters(assignee: "u1").matches(task))
+    #expect(!TasksListFilters(assignee: "u2").matches(task))
+    #expect(TasksListFilters(assignee: TasksListFilters.unassigned).matches(unassigned))
+    #expect(!TasksListFilters(assignee: TasksListFilters.unassigned).matches(task))
+    #expect(TasksListFilters(label: "l1").matches(task))
+    #expect(!TasksListFilters(label: "l1").matches(unassigned))
+    #expect(TasksListFilters(query: " MINISTRY ").matches(task))
+    #expect(!TasksListFilters(query: "payroll").matches(task))
+    #expect(TasksListFilters(query: " ").isActive == false)
+  }
 }
