@@ -261,12 +261,41 @@ struct DocumentListPage: View {
         ].joined(separator: " ")
       },
       newLabel: DcWrite.documents && DcWrite.edits(model) ? t(type.newLabel) : nil, onNew: { router.push(type.newRoute) },
-      emptyIcon: type.icon, emptyTitle: t(type.emptyTitle)
+      emptyIcon: type.icon, emptyTitle: t(type.emptyTitle),
+      export: { visible in csv(visible.map(\.raw), today: today) }
     ) { record in
       DocumentRow(doc: record.raw, type: type, format: format)
     } footer: { visible in
       DocumentListFooter(docs: visible.map(\.raw), type: type, format: format, today: today)
     }
+  }
+
+  /// `exportCsv`: the documents shown, as the web exports them.
+  private func csv(_ docs: [JSONValue], today: String) -> CsvExport {
+    let one = model.one
+    let posts: [DocType] = [.invoice, .credit, .bill, .vendorCredit]
+    let booked = posts.contains(type)
+    let money = { (value: Double) -> CsvValue in type.priced ? .number(value) : .empty }
+    let headers = [
+      t("Number"), t("Status"), type.isPurchase ? t("Vendor") : t("Client"), t("Issue date"), t(type.secondDateLabel),
+      type.isPurchase ? t("Vendor reference") : t("PO number"), t("Currency"), t("Subtotal"), t("Discount"),
+      t("Tax"), t("Total"), t("Paid"), t("Balance"),
+    ]
+    let rows: [[CsvValue]] = docs.map { doc in
+      let totals = doc.obj("totals")
+      let status = DocRules.displayStatus(doc, today: today)
+      let client = one.record(.clients, doc.str("clientId"))
+      return [
+        .text(doc.str("number")), .text(t(StatusMeta.document(status).label)), .text(client?.str("name") ?? ""),
+        .text(doc.str("issueDate")), .text(type.secondDate(doc) ?? ""),
+        .text(type.isPurchase ? doc.str("vendorReference") : doc.str("poNumber")), .text(doc.str("currency")),
+        money(totals?.num("subtotal") ?? 0), money(totals?.num("discount") ?? 0), money(totals?.num("taxTotal") ?? 0),
+        money(totals?.num("total") ?? 0), booked ? .number(totals?.num("paid") ?? 0) : .empty,
+        booked ? .number(totals?.num("balance") ?? 0) : .empty,
+      ]
+    }
+    let base = type.plural.lowercased().split(separator: " ").joined(separator: "-")
+    return CsvExport(name: CsvExport.dated(base), headers: headers, rows: rows)
   }
 
   /// This type's documents, newest first.
@@ -395,6 +424,8 @@ struct DocumentPage: View {
   @State private var actionState = DcActionState()
   /// Recording a payment, applying a credit, the payment link (PmDocumentPayments.swift).
   @State private var paymentState = PmDocumentPaymentState()
+  /// Sending by email or WhatsApp (DcSendSheet.swift).
+  @State private var sendState = DcSendState()
 
   init(type: DocType, id: String) {
     self.type = type
@@ -420,6 +451,11 @@ struct DocumentPage: View {
       }
     } actions: {
       if let doc {
+        // Bills and vendor credits are the vendor's documents: the app prints no PDF of them (`isPrintable`).
+        if type != .bill && type != .vendorCredit {
+          DcPdfButtons(type: type, doc: doc)
+        }
+        DcSendButtons(type: type, doc: doc, state: sendState)
         PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
         DcDocumentActions(type: type, doc: doc, state: actionState)
       }
@@ -447,6 +483,7 @@ struct DocumentPage: View {
     }
     .modifier(DcActionDialogs(state: actionState))
     .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
+    .modifier(DcSendSheets(type: type, doc: doc, state: sendState))
   }
 }
 

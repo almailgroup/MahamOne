@@ -926,6 +926,54 @@ public enum PwLetters {
     return request
   }
 
+  /// `letterRequestDetails(request)?.letterUpdatedAt`.
+  static func requestedUpdatedAt(_ request: JSONValue) -> String? {
+    guard let after = request["after"], case .object = after else { return nil }
+    return after["letterUpdatedAt"]?.string
+  }
+
+  /// `assertLetterRequest(request)`: approving issues the letter on this
+  /// device, so an approver who can't issue letters can't approve, and only
+  /// a draft as it was sent is approved.
+  public static func assertRequest(_ ctx: WriteContext, _ request: JSONValue, link: PwLink?) throws {
+    if !canIssue(link) {
+      throw pwFail(
+        "Your access to Maham People doesn’t let you issue letters, so you can’t approve this request. The owner or another approver can."
+      )
+    }
+    guard let letter = ctx.get("employeeLetters", request.pwStr("subjectId")) else {
+      throw pwFail("This letter isn’t on this device yet. Let it sync, then decide.")
+    }
+    if letter.pwStr("status") != "draft" { return }
+    if letter["updatedAt"]?.string != requestedUpdatedAt(request) {
+      throw pwFail("This letter changed after it was sent for approval. Reject this request; it can be sent again.")
+    }
+  }
+
+  /// `applyLetterRequest(request)`: the letter issued as it was sent, today;
+  /// one issued meanwhile is left as it is. `reserved`: the cloud's counter
+  /// (`requestCounter`).
+  public static func applyRequest(_ ctx: WriteContext, _ request: JSONValue, reserved: ReservedCounter?, link: PwLink?)
+    throws
+  {
+    guard let letter = ctx.get("employeeLetters", request.pwStr("subjectId")) else {
+      throw pwFail("The letter of this request no longer exists.")
+    }
+    if letter.pwStr("status") == "issued" { return }
+    if letter.pwStr("status") != "draft" { throw pwFail("This letter is void.") }
+    try assertRequest(ctx, request, link: link)
+    try issue(ctx, id: letter.pwId, on: ctx.today, reserved: reserved, link: link)
+  }
+
+  /// The cloud's counter carrying out a letter's request asks for.
+  public static func requestCounter(_ ctx: WriteContext, _ request: JSONValue) -> DcCounterRequest? {
+    let id = request.pwStr("subjectId")
+    guard let letter = ctx.get("employeeLetters", id), letter.pwStr("status") == "draft",
+      let local = localNumber(ctx, letterId: id, on: ctx.today)
+    else { return nil }
+    return DcCounterRequest(kind: local.kind, date: ctx.today, min: local.min)
+  }
+
   // MARK: Automatic drafts
 
   /// `employeeEvents(before, after, currency)`: joining, leaving, a salary changed.

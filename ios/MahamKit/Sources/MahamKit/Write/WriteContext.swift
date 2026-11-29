@@ -136,15 +136,18 @@ public struct ActivityMessage: Sendable {
   public var vars: [String: String]
   public var money: [String: (amount: Double, currency: String)]
   public var arabic: [String: String?]
+  /// Variables the web keeps as numbers (`{ count: 2 }`).
+  public var numbers: [String: Double]
 
   public init(
     _ text: String, vars: [String: String] = [:], money: [String: (amount: Double, currency: String)] = [:],
-    arabic: [String: String?] = [:]
+    arabic: [String: String?] = [:], numbers: [String: Double] = [:]
   ) {
     self.text = text
     self.vars = vars
     self.money = money
     self.arabic = arabic
+    self.numbers = numbers
   }
 }
 
@@ -186,9 +189,15 @@ extension WriteContext {
     if let employee = refs.employeeId, !employee.isEmpty { fields.append(("employeeId", .string(employee))) }
     if refs.confidential { fields.append(("confidential", .bool(true))) }
     fields.append(("action", .string(action)))
-    fields.append(("message", .string(I18n.interpolate(message.text, message.vars))))
+    var written = message.vars
+    var kept = message.vars.mapValues(JSONValue.string)
+    for (key, number) in message.numbers {
+      written[key] = Money.jsString(number)
+      kept[key] = .number(number)
+    }
+    fields.append(("message", .string(I18n.interpolate(message.text, written))))
     fields.append(("messageKey", .string(message.text)))
-    fields.append(("messageVars", .object(message.vars.mapValues(JSONValue.string))))
+    fields.append(("messageVars", .object(kept)))
     if !message.money.isEmpty {
       fields.append(
         (

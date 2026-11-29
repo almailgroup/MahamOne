@@ -107,6 +107,11 @@ struct WritePeopleTests {
 
   // MARK: Running the web's function's port
 
+  /// The same link as the documents' ports read it.
+  static func dcLink(_ link: PwLink?) -> DcLink? {
+    link.map { DcLink(userId: $0.userId, role: $0.role, approver: $0.approver) }
+  }
+
   static func run(_ input: JSONValue, _ ctx: WriteContext, link: PwLink?) throws {
     let a = input["args"] ?? .object([:])
     let s = { (key: String) in a.pwStr(key) }
@@ -207,6 +212,11 @@ struct WritePeopleTests {
       PwLetters.markPrinted(ctx, ids: a.pwList("ids").compactMap(\.string))
     case "requestLetterIssue":
       try PwLetters.requestIssue(ctx, id: s("id"), note: s("note"), byName: s("byName"), link: link)
+    case "decideApproval":
+      try PmApprovals.decideApproval(
+        ctx, id: s("id"), decision: s("decision"), note: s("note"), link: dcLink(link), pwLink: link)
+    case "applyApproval":
+      try PmApprovals.applyApproval(ctx, id: s("id"), link: dcLink(link), pwLink: link)
     case "setCostingsOn":
       try PwCosting.setOn(ctx, a.pwFlag("on"), link: link)
     case "saveCostingSettings":

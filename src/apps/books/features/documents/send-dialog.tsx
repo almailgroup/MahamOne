@@ -6,7 +6,6 @@ import { checkMarkSent, markSent } from '@/db/documents';
 import { logActivity } from '@/db/activity';
 import { useFormat } from '@/app/company';
 import { fillTemplate, isValidEmail, mailtoLink } from '@/lib/email';
-import { formatDate, formatMoney } from '@/lib/format';
 import { normalizeKuwaitPhone } from '@/lib/kuwait';
 import { today } from '@/lib/dates';
 import { downloadName } from '@/lib/file-names';
@@ -25,33 +24,12 @@ import { Dialog, DialogBody, DialogContent, DialogFooter } from '@/components/ui
 import { useReadOnly } from '@/components/ui/read-only';
 import { downloadBlob } from '@/pdf/client';
 import { salesType } from '@/lib/document-types';
+import { clientPhone, documentPaymentLink, emailValues } from './send-values';
 
 export type EmailKind = 'document' | 'reminder';
 
-/** The online payment link to send: the document's own (unless expired), else the company's. */
-export function documentPaymentLink(doc: InvoiceDocument, company: Company): string {
-  if (doc.paymentLink?.url && !isLinkExpired(doc.paymentLink, today())) return doc.paymentLink.url;
-  return company.payment.paymentLink?.trim() ?? '';
-}
-
-export function emailValues(doc: InvoiceDocument, company: Company, client: Client | null) {
-  const contact = client?.contacts.find((c) => c.primary) ?? client?.contacts[0];
-  const money = (n: number) =>
-    formatMoney(n, doc.currency, company.locale, company.currencyDisplay ?? 'local');
-  const link = documentPaymentLink(doc, company);
-  return {
-    client: client?.name ?? '',
-    contact: contact?.name || client?.name || 'there',
-    number: doc.number,
-    amount: money(doc.totals.total),
-    balance: money(doc.totals.balance),
-    issueDate: formatDate(doc.issueDate, company.dateFormat, company.locale),
-    dueDate: formatDate(doc.dueDate, company.dateFormat, company.locale) || '—',
-    company: company.name,
-    // Email templates are written by the company, in its own words.
-    paymentLink: link ? `Pay online: ${link}` : '',
-  };
-}
+// What is sent is worked out in send-values.ts (the iPhone app's PDF bundle uses it too).
+export { documentPaymentLink, emailValues } from './send-values';
 
 /**
  * A draft sent with "Mark as sent": the status change is tried first, so its
@@ -304,11 +282,6 @@ export function SendDialog({
 }
 
 /** The client's mobile number for WhatsApp: the primary contact's, else the client's. */
-function clientPhone(client: Client | null): string {
-  const contact =
-    client?.contacts.find((c) => c.primary && c.phone) ?? client?.contacts.find((c) => c.phone);
-  return contact?.phone || client?.phone || '';
-}
 
 /**
  * Shares an invoice or quote on WhatsApp: a short message with the number,

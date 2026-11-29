@@ -429,6 +429,7 @@ struct InvItemDetails: View {
           }
         }
       }
+      InvItemPictures(productId: sheet.id)
       InvFactRows(facts: sheet.facts, inset: 0)
       if !sheet.warehouses.isEmpty {
         section(t("Warehouses")) {

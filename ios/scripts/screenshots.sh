@@ -33,7 +33,7 @@
 # Exits 1 if a case failed.
 set -uo pipefail
 
-# name | label to tap after launching | what it shows | launch arguments
+# name | label to tap after launching ("label~seconds" waits that long after) | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
   "home-light-en||Home, light, English|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
@@ -78,6 +78,12 @@ CASES=(
   "recurring-new-light-en||New recurring invoice|$P -MahamRoute /recurring/new -MahamScheme light -MahamLanguage en"
   "expense-new-light-ar||Recording an expense, Arabic|$P -MahamRoute /expenses?new=1 -MahamScheme light -MahamLanguage ar"
   "setup-light-en||Add a company|$P -MahamRoute /setup -MahamScheme light -MahamLanguage en"
+  "invoice-pdf-light-en|Download PDF~70|An invoice's PDF, made on the iPhone by the web's renderer|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
+  "invoice-pdf-light-ar|تنزيل PDF~70|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
+  "payslips-light-en|Payslips~70|Payslips printed by the web's print page, on the iPhone|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
+  "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
+  "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
+  "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
@@ -199,8 +205,9 @@ for entry in "${CASES[@]}"; do
       if [ -z "$AXE" ]; then
         result="drawer only"
         echo "  AXe isn't installed: no tap on \"$tap\"."
-      elif "$AXE" tap --label "$tap" --wait-timeout 5 --udid "$UDID" > /dev/null; then
-        sleep 1.5
+      elif "$AXE" tap --label "${tap%%~*}" --wait-timeout 5 --udid "$UDID" > /dev/null; then
+        # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
+        if [[ $tap == *~* ]]; then sleep "${tap##*~}"; else sleep 1.5; fi
       else
         result="drawer only"
         echo "  The tap on \"$tap\" failed."

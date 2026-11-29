@@ -274,6 +274,38 @@ final class OneData {
     return await engine.reserveNumber(kind: request.kind, date: request.date, min: request.min)
   }
 
+  // MARK: Approvals
+
+  /// A WriteContext over the company's records now, to ask the ports
+  /// questions (nothing written). Nil until the company is open.
+  func peek<T>(_ body: (WriteContext) -> T) -> T? {
+    guard let mirror, let companyId else { return nil }
+    let context = WriteContext(
+      companyId: companyId, userId: author?.id, userName: author?.name, role: mirror.state.role,
+      records: { mirror.recordsById($0) })
+    return body(context)
+  }
+
+  /// `decisionUnsent(id)`: a change of the request waits for the cloud;
+  /// `refused`: the cloud refused it (parked).
+  func decisionUnsent(_ id: String) -> (unsent: Bool, refused: Bool) {
+    let entries = mirror?.outbox.filter { $0.table == "approvals" && $0.id == id } ?? []
+    return (!entries.isEmpty, entries.contains(where: \.parked))
+  }
+
+  /// A record as the cloud keeps it now (nil: it has none). Throws when the
+  /// cloud can't be asked.
+  func cloudRecord(_ table: String, _ id: String) async throws -> JSONValue? {
+    guard let services, let companyId else { throw WriteFailure("Something went wrong.") }
+    return try await SupabaseCloudAPI(db: services.db).getRecord(company: companyId, table: table, id: id)?.data
+  }
+
+  /// `manager.syncNow(companyId)`: the errors are the sync status's.
+  func syncNow() async {
+    guard let engine else { return }
+    _ = try? await engine.sync()
+  }
+
   // MARK: Syncing
 
   /// Brings in what changed now (pull to refresh, Sync now).

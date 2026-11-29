@@ -58,6 +58,7 @@ import {
   updatePayRun,
 } from '@/db/payroll';
 import { requestPayrollApproval } from '@/db/payroll-approvals';
+import { applyApproval, decideApproval } from '@/db/approvals';
 import {
   deleteLetterDraft,
   draftFromTemplate,
@@ -1856,6 +1857,85 @@ it('people and payroll writes', async () => {
       await requestLetterIssue(letter.id, { note: ' for the bank ', byName: 'Sample Accountant' });
     },
   );
+  // An approver decides a letter's request; approving it issues the letter
+  // on the approver's device, as it was sent.
+  {
+    const asked = async () => {
+      await staff();
+      await link('owner', 'u-owner');
+      await lettersOn();
+      const draft = await draftFor(K, 'en');
+      await link('accountant', 'u-acc');
+      await requestLetterIssue(draft.id, { note: 'for the bank', byName: 'Sample Accountant' });
+      await link('owner', 'u-owner');
+    };
+    const owner = { userId: 'u-owner', role: 'owner' };
+    const decide = async (args: Record<string, unknown>) => {
+      const request = (await db.approvals.toArray())[0];
+      Object.assign(args, { id: request.id, decision: 'approved', note: ' fine ' });
+      await decideApproval(request.id, 'approved', ' fine ');
+    };
+    const carryOut = async (args: Record<string, unknown>) => {
+      const request = (await db.approvals.toArray())[0];
+      args.id = request.id;
+      await applyApproval(request.id);
+    };
+    await add('the owner approves a letter sent for approval', { seed: asked, ...owner }, 'decideApproval', decide);
+    await add(
+      'refused: a letter changed after it was sent for approval',
+      {
+        seed: async () => {
+          await asked();
+          const letter = (await db.employeeLetters.toArray())[0];
+          await db.employeeLetters.put({ ...letter, updatedAt: '2026-11-25T10:00:00.000Z' });
+        },
+        ...owner,
+      },
+      'decideApproval',
+      decide,
+    );
+    await add(
+      'refused: an accountant allowed to approve, with Maham People to view only',
+      {
+        seed: async () => {
+          await asked();
+          await link('accountant', 'u-acc2', true);
+          await db.syncState.update(C, { permissions: { apps: { people: 'view' } } } as never);
+        },
+        userId: 'u-acc2',
+        role: 'accountant',
+      },
+      'decideApproval',
+      decide,
+    );
+    await add(
+      'an approved letter request carried out: the letter issued as it was sent',
+      {
+        seed: async () => {
+          await asked();
+          const request = (await db.approvals.toArray())[0];
+          await decideApproval(request.id, 'approved', '');
+        },
+        ...owner,
+      },
+      'applyApproval',
+      carryOut,
+    );
+    await add(
+      'an approved letter request carried out after the letter was issued meanwhile',
+      {
+        seed: async () => {
+          await asked();
+          const request = (await db.approvals.toArray())[0];
+          await decideApproval(request.id, 'approved', '');
+          await issueLetter(request.subjectId, '2026-11-26');
+        },
+        ...owner,
+      },
+      'applyApproval',
+      carryOut,
+    );
+  }
   {
     let input: Employee;
     await add(

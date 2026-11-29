@@ -41,6 +41,9 @@ struct AcSalesReport: View {
             AcRangePicker(preset: $preset, custom: $custom, options: rangeOptions)
           }
           Select(selection: currencyBinding(format), options: currencyOptions(format))
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(csv(code, range: range))
+          }
         }
       }
       switch kind {
@@ -49,6 +52,64 @@ struct AcSalesReport: View {
       case "sales": salesCard(code, range: range, format: format)
       default: paymentsCards(code, range: range, format: format)
       }
+    }
+  }
+
+  /// `exportCurrent`: the report on screen, with its total row.
+  private func csv(_ code: String, range: AcRange) -> CsvExport {
+    let one = model.one
+    let docs = one.records(.documents)
+    let clients = one.records(.clients)
+    let party = out ? t("Vendor") : t("Client")
+    let stamp = "\(range.from)_\(range.to)" == "0000-01-01_9999-12-31" ? "all" : "\(range.from)_\(range.to)"
+    switch kind {
+    case "aging":
+      let aging = AcReports.aging(docs, clients, currency: code, asOf: AcDate.today, type: out ? "bill" : "invoice")
+      let rows: [[CsvValue]] =
+        aging.rows.map { row in
+          [.text(contactName(row.clientId, fallback: row.clientName))] + row.buckets.map(CsvValue.number)
+            + [.number(row.total)]
+        } + [[.text(t("Total"))] + aging.totals.map(CsvValue.number) + [.number(aging.total)]]
+      return CsvExport(
+        name: CsvExport.dated(out ? "payables-aging" : "receivables-aging"),
+        headers: [party] + AcReports.agingBuckets.map { t($0) } + [t("Total")], rows: rows)
+    case "tax":
+      let tax = AcReports.tax(docs, clients, currency: code, range: range)
+      let rows: [[CsvValue]] =
+        tax.rows.map { [.text($0.name), .number($0.rate), .number($0.base), .number($0.tax)] }
+        + [[.text(t("Total")), .empty, .number(tax.net), .number(tax.tax)]]
+      return CsvExport(
+        name: "tax-summary-\(stamp)", headers: [t("Tax"), t("Rate %"), t("Taxable amount"), t("Tax amount")],
+        rows: rows)
+    case "sales":
+      let sales = AcReports.byContact(docs, clients, currency: code, range: range, type: out ? "bill" : "invoice")
+      let rows: [[CsvValue]] =
+        sales.rows.map { row in
+          [
+            .text(contactName(row.clientId, fallback: row.clientName)), .number(Double(row.invoices)),
+            .number(row.invoiced), .number(row.paid), .number(row.outstanding),
+          ]
+        } + [
+          [
+            .text(t("Total")), .number(Double(sales.invoices)), .number(sales.invoiced), .number(sales.paid),
+            .number(sales.outstanding),
+          ]
+        ]
+      return CsvExport(
+        name: "\(out ? "purchases-by-vendor" : "sales-by-client")-\(stamp)",
+        headers: [party, out ? t("Bills") : t("Invoices"), out ? t("Billed") : t("Invoiced"), t("Amount paid"), t("Outstanding")],
+        rows: rows)
+    default:
+      let report = AcReports.payments(one.records(.payments), currency: code, range: range, out: out)
+      let rows: [[CsvValue]] = report.list.map { payment in
+        [
+          .text(payment.str("date")), .text(payment.str("number")), .text(CtPayments.methodLabel(payment.str("method"))),
+          .text(payment.str("reference")), .number(payment.num("amount")),
+        ]
+      }
+      return CsvExport(
+        name: "\(out ? "payments-made" : "payments-received")-\(stamp)",
+        headers: [t("Date"), t("Number"), t("Method"), t("Reference"), t("Amount")], rows: rows)
     }
   }
 
@@ -354,6 +415,11 @@ struct AcReceivablesReport: View {
         )
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(statementsCsv(rows, range: range))
+          }
+        }
       }
     }
     ListCard {
@@ -367,6 +433,25 @@ struct AcReceivablesReport: View {
         }
       }
     }
+  }
+
+  /// The statements' `exportCsv`: amounts written with the currency's decimals.
+  private func statementsCsv(_ rows: [(client: JSONValue, statement: AcStatement)], range: AcRange) -> CsvExport {
+    let headers = [
+      t("Client"), t("Number"), t("Currency"), t("Opening balance"), t("Debits"), t("Credits"), t("Closing balance"),
+      t("Overdue"), t("Retention held"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let s = row.statement
+      let amount = { (minor: Int) -> CsvValue in
+        .text(String(format: "%.\(s.precision)f", Double(minor) / pow(10, Double(s.precision))))
+      }
+      return [
+        .text(row.client.str("name")), .text(row.client.str("number")), .text(s.currency), amount(s.opening),
+        amount(s.debits), amount(s.credits), amount(s.closing), amount(s.overdue), amount(s.retentionHeld),
+      ]
+    }
+    return CsvExport(name: "Statements \(range.from) to \(range.to)", headers: headers, rows: lines)
   }
 
   private var customFrom: Binding<String> {
@@ -430,10 +515,17 @@ struct AcReceivablesReport: View {
     let format = model.one.format
     let rows = exposureRows(format)
     Card {
-      Text(t("What each client owes, plus cheques they gave that have not cleared yet."))
-        .font(.web(14))
-        .foregroundStyle(palette.slate(500))
-        .padding(16)
+      VStack(alignment: .leading, spacing: 12) {
+        Text(t("What each client owes, plus cheques they gave that have not cleared yet."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(exposureCsv(rows))
+          }
+        }
+      }
+      .padding(16)
     }
     ListCard {
       if rows.isEmpty {
@@ -446,6 +538,26 @@ struct AcReceivablesReport: View {
         }
       }
     }
+  }
+
+  /// The exposure's `exportCsv`.
+  private func exposureCsv(_ rows: [(client: JSONValue, position: AcExposure, returned: Int)]) -> CsvExport {
+    let headers = [
+      t("Client"), t("Credit limit"), t("Balance due"), t("Cheques not yet cleared"), t("Exposure"), t("Available"),
+      t("Overdue"), t("Returned cheques"), t("On credit hold"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let p = row.position
+      let amount = { (minor: Int) -> CsvValue in
+        .text(String(format: "%.\(p.precision)f", Double(minor) / pow(10, Double(p.precision))))
+      }
+      return [
+        .text(row.client.str("name")), p.limit.map(amount) ?? .text(""), amount(p.balance), amount(p.uncleared),
+        amount(p.exposure), p.available.map(amount) ?? .text(""), amount(p.overdue), .number(Double(row.returned)),
+        .text(row.client.flag("creditHold") ? t("Yes") : ""),
+      ]
+    }
+    return CsvExport(name: "Customer exposure \(AcDate.today)", headers: headers, rows: lines)
   }
 
   private func exposureRows(_ format: CompanyFormat) -> [(client: JSONValue, position: AcExposure, returned: Int)] {
@@ -548,6 +660,11 @@ struct AcReceivablesReport: View {
           selection: $side,
           options: [SegmentOption("customer", t("Held by clients")), SegmentOption("vendor", t("Held from vendors"))],
           small: true)
+        if !rows.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(retentionsCsv(rows))
+          }
+        }
       }
     }
     ForEach(Self.bands.indices, id: \.self) { index in
@@ -602,6 +719,27 @@ struct AcReceivablesReport: View {
       }
     }
     return out
+  }
+
+  /// The retentions' `exportCsv`.
+  private func retentionsCsv(_ rows: [(client: JSONValue, doc: JSONValue, held: Double, age: Int, status: String)])
+    -> CsvExport
+  {
+    let headers = [
+      side == "vendor" ? t("Vendor") : t("Client"), t("Document"), t("Date"), t("Days"), t("Kind"), t("Currency"),
+      t("Retention"), t("Released"), t("Still held"), t("Status"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let kind = row.doc.text("retentionKind") ?? row.client.text("retentionKind")
+      let retention = row.doc.obj("totals")?.num("retention") ?? 0
+      return [
+        .text(row.client.str("name")), .text(row.doc.str("number")), .text(row.doc.str("issueDate")),
+        .number(Double(row.age)), .text(t(AcRetentions.kindLabel(kind))), .text(row.doc.str("currency")),
+        .number(retention), .number(retention - row.held), .number(row.held),
+        .text(t(AcRetentions.statusMeta(row.status).label)),
+      ]
+    }
+    return CsvExport(name: "Retentions \(AcDate.today)", headers: headers, rows: lines)
   }
 
   private func retentionRow(
@@ -722,6 +860,16 @@ struct AcInventoryReport: View {
       Text(t("Quantity of each stock item by warehouse, at the end of {date}.", ["date": format.date(asAt)]))
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+      WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+        let headers = [t("SKU"), t("Item")] + houses.map { localName($0) } + [t("Total"), t("Value")]
+        let rows: [[CsvValue]] = items.map { item in
+          let level = levels[item.rid]
+          return [.text(item.str("sku")), .text(localName(item))]
+            + houses.map { CsvValue.number(level?.byWarehouse[$0.rid] ?? 0) }
+            + [.number(level?.quantity ?? 0), .number(level?.value ?? 0)]
+        }
+        CsvExport.share(CsvExport(name: "stock-on-hand-\(asAt)", headers: headers, rows: rows))
+      }
     } rows: {
       ForEach(items.map(Rec.init)) { record in
         let level = levels[record.id]
@@ -776,6 +924,19 @@ struct AcInventoryReport: View {
       Text(t("Stock valued at weighted average cost (IAS 2), at the end of {date}.", ["date": format.date(asAt)]))
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+      WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+        let rows: [[CsvValue]] = items.map { item in
+          let level = levels[item.rid]
+          return [
+            .text(item.str("sku")), .text(localName(item)), .number(level?.quantity ?? 0),
+            .number(level?.unitCost ?? 0), .number(level?.value ?? 0),
+          ]
+        }
+        CsvExport.share(
+          CsvExport(
+            name: "stock-valuation-\(asAt)",
+            headers: [t("SKU"), t("Item"), t("Quantity"), t("Average cost"), t("Value")], rows: rows))
+      }
     } rows: {
       if items.isEmpty {
         AcCardText(t("No stock on that date."), centered: true)
@@ -853,6 +1014,11 @@ struct AcInventoryReport: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
+      if let item, !rows.shown.isEmpty {
+        WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+          CsvExport.share(movementsCsv(item, rows: rows.shown))
+        }
+      }
     } rows: {
       if rows.shown.isEmpty, rows.opening == nil {
         AcCardText(t("No movements in this period."), centered: true)
@@ -884,6 +1050,29 @@ struct AcInventoryReport: View {
       Field(t("From")) { DateField(value: $from) }
       Field(t("To")) { DateField(value: $to) }
     }
+  }
+
+  /// The movements' `exportCsv`: the value after each one only for all warehouses.
+  private func movementsCsv(_ item: JSONValue, rows: [(movement: JSONValue, quantity: Double, value: Int)]) -> CsvExport {
+    let scale = pow(10, Double(precision))
+    let headers = [
+      t("Date"), t("Type"), t("Number"), t("Warehouse"), t("In"), t("Out"), t("Unit cost"), t("Value"),
+      t("Quantity after"), t("Value after"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let m = row.movement
+      let quantity = m.num("quantity")
+      return [
+        .text(m.str("date")), .text(t(AcStock.movementLabel(m.str("sourceType")))), .text(m.str("number")),
+        .text(warehouseName(m.str("warehouseId"))), quantity > 0 ? .number(quantity) : .text(""),
+        quantity < 0 ? .number(-quantity) : .text(""), .number(m.num("unitCost")), .number(m.num("value")),
+        .number(row.quantity), warehouseId.isEmpty ? .number(Double(row.value) / scale) : .text(""),
+      ]
+    }
+    let sku = item.str("sku")
+    let name = item.str("name")
+    let label = !sku.isEmpty ? sku : (!name.isEmpty ? name : item.rid)
+    return CsvExport(name: "stock-movements-\(label)", headers: headers, rows: lines)
   }
 
   private func movementRows(_ item: String)
@@ -956,13 +1145,33 @@ struct AcInventoryReport: View {
     let low = tracked.filter { (levels[$0.rid]?.quantity ?? 0) <= ($0.number("reorderLevel") ?? 0) }
     let groups = lowGroups(low)
     Card {
-      Text(
-        t(
-          "Stock items at or below their reorder level. The suggested order brings them to twice the reorder level."
+      VStack(alignment: .leading, spacing: 12) {
+        Text(
+          t(
+            "Stock items at or below their reorder level. The suggested order brings them to twice the reorder level."
+          )
         )
-      )
-      .font(.web(14))
-      .foregroundStyle(palette.slate(500))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
+        if !low.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            let rows: [[CsvValue]] = low.map { item in
+              let onHand = levels[item.rid]?.quantity ?? 0
+              let vendor = item.text("preferredVendorId").map { vendorName($0) } ?? ""
+              return [
+                .text(item.str("sku")), .text(localName(item)), .number(onHand),
+                item.number("reorderLevel").map(CsvValue.number) ?? .text(""), .number(suggested(item, onHand)),
+                .text(vendor),
+              ]
+            }
+            CsvExport.share(
+              CsvExport(
+                name: CsvExport.dated("low-stock"),
+                headers: [t("SKU"), t("Item"), t("On hand"), t("Reorder level"), t("Suggested order"), t("Vendor")],
+                rows: rows))
+          }
+        }
+      }
       .padding(16)
     }
     if low.isEmpty {
@@ -1048,9 +1257,37 @@ struct AcInventoryReport: View {
         }
         ListCardFooter {
           Text("\(t("Total")) \(format.quantity(Money.toNumber(total)))").foregroundStyle(palette.slate(900))
+          Spacer(minLength: 8)
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(issuedCsv(rows))
+          }
         }
       }
     }
+  }
+
+  /// The issued items' `exportCsv`: names in Arabic when the app is.
+  private func issuedCsv(_ rows: [(issue: JSONValue, line: JSONValue)]) -> CsvExport {
+    let arabic = LanguageStore.shared.isArabic
+    let pick = { (record: JSONValue?, key: String) -> String in
+      let ar = record?.str("\(key)Ar") ?? ""
+      return arabic && !ar.isEmpty ? ar : (record?.str(key) ?? "")
+    }
+    let headers = [
+      t("Date"), t("Number"), t("Employee number"), t("Employee"), t("Job title"), t("Item"), t("Quantity"), t("Unit"),
+      t("Warehouse"), t("Issued by"), t("Confirmed by"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let recipient = row.issue.obj("recipient")
+      return [
+        .text(row.issue.str("date")), .text(row.issue.str("number")), .text(recipient?.str("number") ?? ""),
+        .text(pick(recipient, "name")), .text(pick(recipient, "jobTitle")), .text(pick(row.line, "name")),
+        .number(row.line.num("quantity")), .text(row.line.str("unit")),
+        .text(warehouseName(row.issue.str("warehouseId"))), .text(row.issue.str("issuedByName")),
+        .text(row.issue.str("approvedByName")),
+      ]
+    }
+    return CsvExport(name: "issued-items", headers: headers, rows: lines)
   }
 
   private func issuedRows(_ kept: [JSONValue]) -> [(issue: JSONValue, line: JSONValue)] {

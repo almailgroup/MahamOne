@@ -84,3 +84,32 @@ accounts (`SwChartTemplates`, generated from `src/lib/accounting/charts.ts` by
 `writes-company.gen.ts`) and its first log line into a new copy on the iPhone with the status
 `uploading`; opening the company sends every record. Its first log line names nobody, as on
 the web (the company isn't among the person's cloud companies yet when it is written).
+
+## Deciding approval requests
+
+`App/One/Suite/SuDecide.swift` decides requests as the web's request cards do
+(`src/features/approvals/decide.ts`), with the ported saves in `PmApprovals`:
+
+- **Approve** saves the decision (`decideApproval`), syncs until the cloud has it (at most
+  three times), asks the cloud for its copy, and carries it out (`applyApproval`) only while the
+  cloud still has it as approved. Offline, it waits ("carried out once this device has synced")
+  and **Carry it out again** finishes it.
+- **Reject** and **Take back** save the decision; once the cloud has it, a request for a new
+  cheque that ended without one leaves its scans, as the web's sync tidies up
+  (`settleDecisions`).
+- A pay run's request is decided and sent (`decideAndSend`); a member allowed to approve never
+  approves one they sent themselves (the owner may).
+- **Approve and issue** a letter checks it is the draft that was sent and that the approver
+  may issue letters (`assertLetterRequest`), then issues it with the cloud's next letter number
+  once the cloud has the decision (`applyLetterRequest`).
+
+Approvers are the owner and the members the owner allowed (`approverOf(link)`).
+
+## Item pictures
+
+`MahamKit/Write/Inventory/IwProductImages.swift` ports `src/db/product-images.ts` (add, replace or
+rotate, remove, make main, at most five, files that dropped off the list shown again), checked by
+seven scenarios from the web. Log lines keep numbers as numbers (`ActivityMessage.numbers`), as
+the web keeps `{ count: 2 }`. `App/One/Inventory/InvItemPictures.swift` shows them in the item's
+dialog once the company turns item pictures on, and prepares a picture as the web does (at most
+1024 px, on white, JPEG 0.85; a quarter turn clockwise to rotate).

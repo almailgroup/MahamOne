@@ -25,6 +25,14 @@ struct InvProductsPage: View {
         t("Products & services"),
         description: t("What you sell and buy, with prices, and stock for the goods you keep.")
       ) {
+        if !inventory.products.isEmpty {
+          let visible = filtered(inventory)
+          if !visible.isEmpty {
+            WebButton(t("Export CSV"), icon: .download, variant: .outline) {
+              CsvExport.share(csv(visible, inventory: inventory))
+            }
+          }
+        }
         if IwGate.items && IwGate.edits(model) {
           WebButton(t("New item"), icon: .plus, haptic: .press) { newItem("service") }
         }
@@ -120,6 +128,34 @@ struct InvProductsPage: View {
 
   /// The items shown: active or archived, of the type chosen, matching the
   /// search, by name.
+  /// `exportCsv`: the items shown, with stock on hand and its value.
+  private func csv(_ items: [JSONValue], inventory: InvInventory) -> CsvExport {
+    let rates = Dictionary(
+      model.one.records(.taxRates).map { ($0.rid, $0) }, uniquingKeysWith: { first, _ in first })
+    let headers = [
+      t("SKU"), t("Name"), t("Arabic name"), t("Type"), t("Description"), t("Selling price"), t("Cost price"),
+      t("Unit"), t("On hand"), t("Stock value"), t("Reorder level"), t("Barcode"), t("HS code"), t("Taxes"),
+      t("Archived"),
+    ]
+    let rows: [[CsvValue]] = items.map { item in
+      let kind = InvKind(item)
+      let stock = kind == .stock
+      let level = inventory.level(item.rid)
+      let taxes = item.list("taxRateIds").compactMap { $0.string.flatMap { rates[$0] } }
+        .map { "\($0.str("name")) \(Money.jsString($0.num("rate")))%" }
+      return [
+        .text(item.str("sku")), .text(item.str("name")), .text(item.str("nameAr")), .text(kind.label),
+        .text(item.str("description")), .number(item.num("unitPrice")),
+        item.number("costPrice").map(CsvValue.number) ?? .empty, .text(item.str("unit")),
+        stock ? .number(level?.quantity ?? 0) : .empty, stock ? .number(level?.value ?? 0) : .empty,
+        item.number("reorderLevel").map(CsvValue.number) ?? .empty, .text(item.str("barcode")),
+        .text(item.str("hsCode")), .text(taxes.joined(separator: ", ")),
+        .text(item.flag("archived") ? t("Yes") : t("No")),
+      ]
+    }
+    return CsvExport(name: CsvExport.dated("products"), headers: headers, rows: rows)
+  }
+
   private func filtered(_ inventory: InvInventory) -> [JSONValue] {
     let archived = scope == "archived"
     let chosen = kindFilter

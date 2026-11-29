@@ -3,7 +3,7 @@ import SwiftUI
 
 // Approval requests (`src/pages/approvals.tsx`, `src/features/approvals`):
 // changes waiting for an approver, the person's own requests and the
-// decided ones. Read only here: they are decided on the web.
+// decided ones, decided here as on the web (SuDecide.swift).
 
 enum SuApprovals {
   /// What each kind of request asks for (English keys).
@@ -132,13 +132,6 @@ struct SuApprovalsPage: View {
             }
           }
         }
-        if !role.readOnly {
-          HStack {
-            Spacer(minLength: 0)
-            SuWebButton(t("Open on the web"), path: "/approvals")
-          }
-          .padding(.top, 16)
-        }
       }
     }
   }
@@ -190,7 +183,7 @@ private struct SuRequestCard: View {
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
       }
-      if request.str("status") == "approved" {
+      if request.str("status") == "approved" && !model.one.decisionUnsent(request.rid).unsent {
         Text(
           t(
             "Approved, but not carried out yet on this device. Carry it out again, or reject it if it can’t be carried out."
@@ -199,6 +192,7 @@ private struct SuRequestCard: View {
         .font(.web(12))
         .foregroundStyle(palette[.amber(700)])
       }
+      SuRequestActions(request: request)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, 4)

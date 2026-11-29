@@ -198,6 +198,18 @@ struct AcStatementReport: View {
         if id.comparable { Switch(t("Compare with last year"), isOn: $compare) }
         if id.detailed { Switch(t("Show accounts"), isOn: $detail) }
         statusBadge(report)
+        WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+          CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
+        }
+        // `print(<ReportDocument model={model} mode="print" />)`, in the app's language.
+        PrintPageButton(
+          title: t("Print"), page: .report, path: "/print/report",
+          name: "\(report.file)-\(id.asOf ? asOf : "\(range.from)_\(range.to)")",
+          extra: {
+            .object([
+              "model": report.webModel, "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"),
+            ])
+          })
       }
       AcProblemsNotice(problems: books.problems)
       AcReportDocumentView(report: report, linkRange: linkRange(range, asOf, books))
@@ -206,6 +218,25 @@ struct AcStatementReport: View {
       }
       Color.clear.frame(height: 16)
     }
+  }
+
+  /// `modelToCsv`: the report's rows, amounts as plain numbers in dinars.
+  private func csv(_ report: AcReportModel, stamp: String) -> CsvExport {
+    let format = model.one.format
+    let precision = Money.precision(format.currency)
+    let scale = pow(10, Double(precision))
+    let hasCode = report.rows.contains { !($0.record?.code ?? "").isEmpty }
+    let headers = (hasCode ? [t("Code")] : []) + [t("Description")]
+      + report.columns.map { AcReportText.heading($0, format: format) }
+    let rows: [[CsvValue]] = report.rows.map { row in
+      let code: [CsvValue] = hasCode ? [.text(row.record?.code ?? "")] : []
+      let values: [CsvValue] = report.columns.indices.map { index in
+        guard index < row.values.count, let value = row.values[index] else { return .empty }
+        return .number(Double(value) / scale)
+      }
+      return code + [.text(AcReportText.label(row, format: format))] + values
+    }
+    return CsvExport(name: "\(report.file)-\(stamp)", headers: headers, rows: rows)
   }
 
   private func linkRange(_ range: AcRange, _ asOf: String, _ books: AcBooks) -> AcRange {
@@ -582,6 +613,11 @@ struct AcGeneralLedgerReport: View {
           selection: $accountId, options: accountOptions(books), placeholder: t("All accounts"),
           searchPlaceholder: t("Search accounts…"))
         AcRangePicker(preset: $preset, custom: $custom, options: AcPeriods.statement)
+        if !activity.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(ledgerCsv(activity, shown: shown, format: format))
+          }
+        }
       }
       AcProblemsNotice(problems: books.problems)
       VStack(spacing: 2) {
@@ -609,6 +645,29 @@ struct AcGeneralLedgerReport: View {
       }
       Color.clear.frame(height: 8)
     }
+  }
+
+  /// The general ledger's `exportCsv`: each account's opening balance, then its lines.
+  private func ledgerCsv(_ activity: [AcAccountActivity], shown: AcRange, format: CompanyFormat) -> CsvExport {
+    let scale = pow(10, Double(Money.precision(format.currency)))
+    let major = { (minor: Int) -> CsvValue in .number(Double(minor) / scale) }
+    let headers = [t("Account"), t("Date"), t("Number"), t("Description"), t("Debit"), t("Credit"), t("Balance")]
+    var rows: [[CsvValue]] = []
+    for item in activity {
+      rows.append([
+        .text("\(item.account.code) \(localName(item.account.raw))"), .text(shown.from), .empty,
+        .text(t("Opening balance")), .empty, .empty, major(item.opening),
+      ])
+      for entry in item.lines {
+        let line = entry.line
+        rows.append([
+          .empty, .text(line.date), .text(line.number), .text(line.text),
+          line.amount > 0 ? major(line.amount) : .empty, line.amount < 0 ? major(-line.amount) : .empty,
+          major(entry.balance),
+        ])
+      }
+    }
+    return CsvExport(name: "general-ledger-\(shown.from)_\(shown.to)", headers: headers, rows: rows)
   }
 
   private func accountOptions(_ books: AcBooks) -> [ComboOption] {

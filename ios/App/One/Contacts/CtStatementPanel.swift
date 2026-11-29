@@ -10,10 +10,13 @@ import SwiftUI
 /// the cheques not cleared yet.
 struct CtStatementPanel: View {
   let data: CtContactData
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var period = "this-month"
   @State private var currency = ""
+  @State private var language: String?
+  @State private var busy: String?
 
   init(data: CtContactData) {
     self.data = data
@@ -40,6 +43,34 @@ struct CtStatementPanel: View {
         Text(t("{from} to {to}", ["from": data.format.date(range.from), "to": data.format.date(range.to)]))
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
+        Field(t("Language")) {
+          Select(selection: languageBinding, options: languages)
+        }
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(t("Download PDF"), icon: .download, variant: .outline, size: .sm, loading: busy == "pdf") {
+            render("pdf", range: range, currency: chosen) { made, _ in
+              if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
+                FileViewer.show(url)
+              }
+            }
+          }
+          WebButton(icon: .printer, label: t("Print"), variant: .outline, size: .iconSmall, loading: busy == "print") {
+            render("print", range: range, currency: chosen) { made, _ in
+              if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
+                DcPdf.print(url)
+              }
+            }
+          }
+          WebButton(t("WhatsApp"), icon: .messageCircle, variant: .outline, size: .sm, loading: busy == "whatsapp") {
+            render("whatsapp", range: range, currency: chosen) { _, message in
+              let phone = data.contact.str("phone").isEmpty ? primaryPhone : data.contact.str("phone")
+              if let url = DcSend.whatsappURL(phone, message) { UIApplication.shared.open(url) }
+            }
+          }
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(csv(statement))
+          }
+        }
       }
       CtFigureGrid {
         CtFigure(label: t("Opening balance"), value: money(statement.opening))
@@ -78,6 +109,81 @@ struct CtStatementPanel: View {
         chequesCard(statement, money: money)
       }
     }
+  }
+
+  /// `statementLanguageFor(client, company.language)`, unless another was picked.
+  private var languageBinding: Binding<String> {
+    Binding(
+      get: {
+        if let language { return language }
+        let pick = data.contact.text("language") ?? data.company?.text("language") ?? ""
+        return ["ar", "en", "ar-en"].contains(pick) ? pick : "ar-en"
+      },
+      set: { language = $0 })
+  }
+
+  private var languages: [SelectOption<String>] {
+    [
+      SelectOption("ar-en", t("Arabic and English")), SelectOption("ar", t("Arabic")),
+      SelectOption("en", t("English")),
+    ]
+  }
+
+  /// The main contact's phone, when the client has none of its own.
+  private var primaryPhone: String {
+    data.contact.list("contacts").first { $0.flag("primary") }?.str("phone") ?? ""
+  }
+
+  /// The statement's PDF and message, made by the web's own code (PDFRenderer).
+  private func render(
+    _ key: String, range: CtRange, currency: String,
+    then: @escaping @MainActor (PDFRenderer.Made, String) -> Void
+  ) {
+    guard busy == nil else { return }
+    busy = key
+    let model = self.model
+    let data = self.data
+    let language = languageBinding.wrappedValue
+    Task { @MainActor in
+      defer { busy = nil }
+      do {
+        let result = try await PDFRenderer.shared.statement(
+          side: data.copy.side == .vendor ? "vendor" : "customer", documents: data.docs, payments: data.allPayments,
+          from: range.from, to: range.to, currency: currency, company: model.one.company ?? .null,
+          client: data.contact, language: language)
+        then(result.made, result.message)
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
+      }
+    }
+  }
+
+  /// `statementCsv`: the lines with the balance brought forward and the closing balance.
+  private func csv(_ statement: CtStatement) -> CsvExport {
+    let p = statement.precision
+    let format = data.format
+    let fixed = { (minor: Int64) in String(format: "%.\(p)f", Double(minor) / pow(10, Double(p))) }
+    let amount = { (minor: Int64) -> CsvValue in minor == 0 ? .text("") : .text(fixed(minor)) }
+    let balance = { (minor: Int64) -> CsvValue in .text(fixed(minor)) }
+    let date = { (value: String?) -> CsvValue in .text(format.date(value)) }
+    let headers = [t("Date"), t("Description"), t("Reference"), t("Due date"), t("Debit"), t("Credit"), t("Balance")]
+    var rows: [[CsvValue]] = [
+      [date(statement.from), .text(t("Balance brought forward")), "", "", "", "", balance(statement.opening)]
+    ]
+    for entry in statement.entries {
+      let label = "\(Self.kindLabel(entry, side: data.copy.side, format: format)) \(entry.number)"
+      rows.append([
+        date(entry.date), .text(label), .text(entry.reference), date(entry.dueDate), amount(entry.debit),
+        amount(entry.credit), balance(entry.balance),
+      ])
+    }
+    rows.append([
+      date(statement.to), .text(t("Closing balance")), "", "", balance(statement.debits), balance(statement.credits),
+      balance(statement.closing),
+    ])
+    let number = data.contact.str("number").filter { $0.isASCII && ($0.isLetter || $0.isNumber || "_.-".contains($0)) }
+    let id = number.isEmpty ? String(data.contact.rid.prefix(8)) : number
+    return CsvExport(name: "Statement \(id) \(statement.from) to \(statement.to)", headers: headers, rows: rows)
   }
 
   private var periods: [SegmentOption<String>] {

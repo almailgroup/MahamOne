@@ -23,7 +23,13 @@ private struct WebToastModifier: ViewModifier {
             .padding(.bottom, 92)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .task(id: current.id) {
-              try? await Task.sleep(for: .seconds(4))
+              #if DEBUG
+                // A test build's long error (a renderer's diagnostics) stays to be read.
+                let seconds: Double = current.kind == .error && current.message.count > 100 ? 90 : 4
+              #else
+                let seconds: Double = 4
+              #endif
+              try? await Task.sleep(for: .seconds(seconds))
               dismiss(current)
             }
         }

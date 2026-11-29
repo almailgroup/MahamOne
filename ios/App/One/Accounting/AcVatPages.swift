@@ -187,6 +187,19 @@ struct AcVatReturnPage: View {
   }
 
   /// The boxes shown: as filed, or as the books are now.
+  /// The return's `exportCsv`: each box, its amount and its VAT, in dinars.
+  private func csv(_ boxes: [AcVatBox], period: AcRange, precision: Int) -> CsvExport {
+    let scale = pow(10, Double(precision))
+    let hasVat = boxes.contains { $0.vat != nil }
+    let headers = hasVat ? [t("Box"), t("Description"), t("Amount"), t("VAT")] : [t("Box"), t("Description"), t("Amount")]
+    let rows: [[CsvValue]] = boxes.map { box in
+      let base: [CsvValue] = [.text(box.id), .text(t(box.label)), .number(Double(box.amount) / scale)]
+      guard hasVat else { return base }
+      return base + [box.vat.map { .number(Double($0) / scale) } ?? .text("")]
+    }
+    return CsvExport(name: "vat-return-\(period.from)_\(period.to)", headers: headers, rows: rows)
+  }
+
   private func boxes(_ live: AcVatReturn, record: JSONValue?) -> [AcVatBox] {
     guard let record else { return live.boxes }
     return record.list("boxes").map { box in
@@ -246,6 +259,9 @@ struct AcVatReturnPage: View {
         onBreadcrumb: { router.back() }
       ) {
         Badge(status: AcVat.statusMeta(status))
+        WebButton(t("Export CSV"), icon: .download, variant: .outline) {
+          CsvExport.share(csv(shown, period: period, precision: books.precision))
+        }
         if writable {
           writeActions(record, net: net, period: period, now: now, format: format)
         }

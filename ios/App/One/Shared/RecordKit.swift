@@ -173,6 +173,8 @@ struct RecordListPage<Row: View, Footer: View>: View {
   var emptyIcon: Icon = .inbox
   var emptyTitle: String
   var emptyDescription: String?
+  /// The list's CSV (`exportCsv`), of the records shown; nil for none.
+  var export: (([Rec]) -> CsvExport)?
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -186,6 +188,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
     chipFilter: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil,
+    export: (([Rec]) -> CsvExport)? = nil,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
     self.title = title
@@ -200,6 +203,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
     self.emptyIcon = emptyIcon
     self.emptyTitle = emptyTitle
     self.emptyDescription = emptyDescription
+    self.export = export
     self.row = row
     self.footer = footer
   }
@@ -208,6 +212,9 @@ struct RecordListPage<Row: View, Footer: View>: View {
     let visible = filtered
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(title, description: description) {
+        if let export, !visible.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(visible)) }
+        }
         if let newLabel, let onNew {
           WebButton(newLabel, icon: .plus, haptic: .press, action: onNew)
         }
@@ -264,12 +271,13 @@ extension RecordListPage where Footer == EmptyView {
     chipFilter: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil,
+    export: (([Rec]) -> CsvExport)? = nil,
     @ViewBuilder row: @escaping (Rec) -> Row
   ) {
     self.init(
       title: title, description: description, records: records, chips: chips, chipFilter: chipFilter,
       searchPlaceholder: searchPlaceholder, searchText: searchText, newLabel: newLabel, onNew: onNew,
-      emptyIcon: emptyIcon, emptyTitle: emptyTitle, emptyDescription: emptyDescription, row: row,
+      emptyIcon: emptyIcon, emptyTitle: emptyTitle, emptyDescription: emptyDescription, export: export, row: row,
       footer: { _ in EmptyView() })
   }
 }

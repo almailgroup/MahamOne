@@ -34,19 +34,22 @@ enum SuiteArea {
 struct SuRole {
   let role: MemberRole?
   let userId: String
+  /// The owner allowed this member to approve.
+  let allowed: Bool
 
   init(_ model: AppModel) {
     role = model.business.company?.role
     userId = model.session?.user.id ?? ""
+    allowed = model.one.writeLink?.approver == true
   }
 
   /// Sees payroll, employees and confidential papers.
   var seesPeople: Bool { Roles.canSeePeople(role) }
   /// A viewer changes nothing.
   var readOnly: Bool { role == .viewer }
-  /// Decides approval requests (the owner; the members the owner allowed
-  /// are not known on this iPhone).
-  var approver: Bool { role == .owner }
+  /// Decides approval requests (`approverOf(link)`): the owner, and the
+  /// members the owner allowed.
+  var approver: Bool { Roles.isApprover(role, allowed) }
 }
 
 // MARK: Dates and words
