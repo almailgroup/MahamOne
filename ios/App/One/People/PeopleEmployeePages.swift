@@ -699,7 +699,14 @@ private struct PePersonnelFileCard: View {
       } else {
         PeRows {
           ForEach(files.map(Rec.init)) { file in
-            PeLineRow(title: file.raw.str("name"), detail: format.date(String(file.raw.str("createdAt").prefix(10))))
+            Button {
+              model.openFile(file.raw)
+            } label: {
+              PeLineRow(title: file.raw.str("name"), detail: format.date(String(file.raw.str("createdAt").prefix(10))))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(t("Open {name}", ["name": file.raw.str("name")])))
           }
         }
       }

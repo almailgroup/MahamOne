@@ -518,8 +518,17 @@ struct SwFileRows: View {
 
   private func row(_ file: JSONValue) -> some View {
     HStack(spacing: 8) {
-      IconView(.fileText, size: 16).foregroundStyle(palette.slate(400))
-      Text(file.str("name")).font(.web(14)).foregroundStyle(palette.slate(800)).lineLimit(1)
+      Button {
+        model.openFile(file)
+      } label: {
+        HStack(spacing: 8) {
+          IconView(.fileText, size: 16).foregroundStyle(palette.slate(400))
+          Text(file.str("name")).font(.web(14)).foregroundStyle(palette.primary(700)).lineLimit(1)
+          if model.openingFile == file.rid { ProgressView().controlSize(.small) }
+        }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(t("Open {name}", ["name": file.str("name")])))
       Spacer(minLength: 8)
       if editable && SwComplianceGate.files {
         WebButton(icon: .x, label: t("Remove {name}", ["name": file.str("name")]), variant: .ghost, size: .iconSmall) {

@@ -113,6 +113,9 @@ struct CtExpensesPage: View {
       description: t("Something paid straight away, without a bill to pay later.")
     ) {
       CtDetailRows(rows: rows)
+      ForEach(receipts.map(Rec.init)) { file in
+        AttachmentRow(file: file.raw)
+      }
     } footer: {
       if writable, let open {
         WebButton(t("Edit"), icon: .pencil, variant: .outline) {
@@ -132,6 +135,13 @@ struct CtExpensesPage: View {
 
   /// Expenses can be recorded and changed here.
   private var writable: Bool { PmUI.expenses && PmUI.edits(model) }
+
+  /// The open expense's receipts, to open.
+  private var receipts: [JSONValue] {
+    let id = openId
+    guard !id.isEmpty else { return [] }
+    return model.one.records(.attachments).filter { $0.str("ownerId") == id }
+  }
 
   private var record: (() -> Void)? {
     guard writable else { return nil }

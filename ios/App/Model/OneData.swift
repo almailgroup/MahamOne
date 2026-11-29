@@ -125,6 +125,8 @@ final class OneData {
     var configuration = SyncConfiguration()
     // Only the kinds whose saving rules are ported and tested against the web's.
     configuration.writableKinds = OneWritable.kinds
+    // Attachment content goes to Storage before its record (`uploadContent`).
+    configuration.uploader = StorageFiles(db: services.db)
     configuration.onProgress = { [weak self] progress in
       Task { @MainActor in
         guard let self, self.companyId == company.id, progress.kind == .download else { return }
@@ -231,6 +233,21 @@ final class OneData {
       throw error
     }
     return Company(id: id, name: name, role: .owner, members: 1)
+  }
+
+  /// An attachment's content (`attachmentContent`): kept on this iPhone, or
+  /// downloaded from the cloud now (files are kept there, not downloaded
+  /// with the sync).
+  func fileContent(_ attachment: JSONValue) async throws -> (data: Data, type: String) {
+    let type = attachment["type"]?.string ?? ""
+    if let dataURL = attachment["dataUrl"]?.string, !dataURL.isEmpty, let content = CloudFiles.decode(dataURL: dataURL) {
+      return (content.data, type.isEmpty ? content.type : type)
+    }
+    guard let services, let path = attachment["storagePath"]?.string, !path.isEmpty else {
+      throw WriteFailure("This file is not available.")
+    }
+    let data = try await StorageFiles(db: services.db).download(path)
+    return (data, type)
   }
 
   /// A kind of record this app may save yet.

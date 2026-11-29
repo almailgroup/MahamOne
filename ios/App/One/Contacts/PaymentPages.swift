@@ -298,10 +298,7 @@ struct CtPaymentBody: View {
         CtEmptyText(t("No files attached."))
       } else {
         ForEach(files.map(Rec.init)) { record in
-          let size = ctFileSize(record.raw.num("size"))
-          ListRow(
-            title: record.raw.text("name") ?? t("File"), subtitle: size.isEmpty ? nil : size,
-            leading: { IconView(.paperclip, size: 16).foregroundStyle(palette.slate(400)) }, status: { EmptyView() })
+          AttachmentRow(file: record.raw)
         }
       }
     }

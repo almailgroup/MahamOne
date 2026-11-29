@@ -143,6 +143,32 @@ public struct DatabaseClient: Sendable {
       method: "POST", path: "rpc/\(function)", schema: schema, query: [], body: body, timeout: timeout)
   }
 
+  // MARK: Files (Storage)
+
+  /// A request to Supabase Storage (`/storage/v1/<path>`) as the signed-in
+  /// person, under the bucket's rules. Answers the status and the body;
+  /// only a refused session is thrown (after one refresh).
+  public func storage(
+    method: String, path: String, body: Data? = nil, headers: [String: String] = [:], timeout: TimeInterval = 120,
+    retried: Bool = false
+  ) async throws -> (status: Int, data: Data) {
+    let session = try await auth.validSession()
+    var request = URLRequest(url: auth.config.supabaseURL.appendingPathComponent("storage/v1/\(path)"))
+    request.httpMethod = method
+    request.timeoutInterval = timeout
+    request.setValue(auth.config.publishableKey, forHTTPHeaderField: "apikey")
+    request.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    request.httpBody = body
+    let (data, response) = try await transport.send(request)
+    if response.statusCode == 401 && !retried {
+      _ = try await auth.refresh()
+      return try await storage(
+        method: method, path: path, body: body, headers: headers, timeout: timeout, retried: true)
+    }
+    return (response.statusCode, data)
+  }
+
   // MARK: Wire
 
   private func send(

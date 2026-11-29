@@ -368,7 +368,8 @@ private struct SuFileFinder: View {
 }
 
 /// A file: its format, its name, what it is kept with, its date and size;
-/// "In the cloud" until it is on this iPhone. Opens what it is kept with.
+/// "In the cloud" until it is on this iPhone. Opens in the iPhone's viewer;
+/// its arrow opens what it is kept with.
 private struct SuFileRow: View {
   let file: SuFileEntry
   @Environment(AppModel.self) private var model
@@ -394,7 +395,9 @@ private struct SuFileRow: View {
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        if file.inCloud {
+        if model.openingFile == file.id {
+          ProgressView().controlSize(.small)
+        } else if file.inCloud {
           HStack(spacing: 4) {
             IconView(.cloudDownload, size: 12)
             Text(t("In the cloud"))
@@ -406,14 +409,35 @@ private struct SuFileRow: View {
           .background(palette.slate(200), in: Capsule())
           .fixedSize()
         }
+        // Room for the button that opens what the file is kept with.
+        if file.route != nil { Color.clear.frame(width: 32, height: 32) }
+      }
+    }
+    .overlay(alignment: .trailing) {
+      if let route = file.route {
+        Button {
+          Haptics.play(.tap)
+          router.push(route)
+        } label: {
+          IconView(.arrowUpRight, size: 16)
+            .foregroundStyle(palette.slate(500))
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 6)
+        .accessibilityLabel(Text(t("Kept with")) + Text(verbatim: ": \(file.owner)"))
       }
     }
   }
 
-  /// Opens what the file is kept with, when it has a page.
+  /// Opens the file in the iPhone's viewer (`openStoredAttachment`).
   private var action: (() -> Void)? {
-    guard let route = file.route else { return nil }
-    return { router.push(route) }
+    let id = file.id
+    let model = self.model
+    return {
+      if let record = model.one.record(.attachments, id) { model.openFile(record) }
+    }
   }
 
   private var symbol: Icon {
