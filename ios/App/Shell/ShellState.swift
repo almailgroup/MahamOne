@@ -38,8 +38,10 @@ final class ShellRouter {
     }
   }
 
-  /// A web address followed from a page ("/invoices/abc").
+  /// A web address followed from a page ("/invoices/abc"); a list's
+  /// `?status=` opens it on that chip.
   func push(path: String) {
+    ListChipRequest.shared.ask(path)
     push(Route(path: path))
   }
 
@@ -55,6 +57,7 @@ final class ShellRouter {
   }
 
   func go(path: String) {
+    ListChipRequest.shared.ask(path)
     go(Route(path: path))
   }
 
@@ -86,8 +89,8 @@ final class SuiteState {
   var roleKnown = false
   var layout: SuiteLayout = .classic
   var flags = NavFlags()
-  /// The owner and approvers who turned on "Changes by your team" see the bell.
-  var showsUpdatesBell = false
+  /// A Maham Tasks address to open there ("/tasks?filter=overdue"), from a link.
+  var tasksLink: String?
 
   private let defaults: UserDefaults
 

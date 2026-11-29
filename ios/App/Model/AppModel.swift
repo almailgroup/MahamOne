@@ -15,6 +15,16 @@ struct Toast: Identifiable, Equatable {
   let id = UUID()
   let kind: Kind
   let message: String
+  /// A button on the toast (Undo), which then stays ten seconds.
+  var action: ToastAction?
+
+  static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+}
+
+/// A toast's button: its words, and what it does.
+struct ToastAction {
+  let label: String
+  let run: @MainActor () -> Void
 }
 
 /// The whole app's state: who is signed in, whether the app is locked, the
@@ -49,6 +59,8 @@ final class AppModel {
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.
   var pendingLink: DeepLink?
+  /// The address to sign in with next (an invitation sent to another address).
+  var pendingSignInEmail: String?
   var toast: Toast?
   /// The file being fetched to open (`openFile`).
   var openingFile: String?
@@ -75,6 +87,7 @@ final class AppModel {
     one = OneData(services: services)
     lockEnabled = UserDefaults.standard.object(forKey: Preferences.lockKey) as? Bool ?? true
     tasks.onError = { [weak self] in self?.show($0) }
+    tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
     Navigator.handler = { [weak self] in self?.open($0) }
   }
@@ -181,12 +194,19 @@ final class AppModel {
     SystemSync.tasksChanged(tasks.myTasks, plan: tasks.plan, projects: tasks.projects)
   }
 
+  /// A newer session from the account's own settings (two-step turned on or off).
+  func adopt(_ newer: AuthSession) {
+    session = newer
+  }
+
   func sendPasswordReset(email: String) async throws {
     try await services?.auth.sendPasswordReset(email: email)
   }
 
   func signOut() async {
     let userId = session?.user.id
+    // The AI conversation, with the answer being written, goes wherever the app is.
+    ai.signedOut()
     await services?.auth.signOut()
     services?.cache.clear()
     tasks.reset()
@@ -270,6 +290,17 @@ final class AppModel {
   // MARK: Messages
 
   func show(_ error: Error) {
+    // A load a newer one replaced, or a page that closed: nothing to say.
+    if error is CancellationError { return }
+    if let refusal = error as? TasksActionError {
+      toast = Toast(kind: .error, message: tt(refusal.key))
+      return
+    }
+    // Maham Tasks' database says some things itself: in the person's language.
+    if let key = TasksRaised.key(for: error) {
+      toast = Toast(kind: .error, message: tt(key))
+      return
+    }
     let message = (error as? MahamError)?.message ?? error.localizedDescription
     if (error as? MahamError) == .sessionExpired {
       Task { await signOut() }
@@ -277,8 +308,8 @@ final class AppModel {
     toast = Toast(kind: .error, message: message)
   }
 
-  func confirm(_ message: String) {
-    toast = Toast(kind: .success, message: message)
+  func confirm(_ message: String, action: ToastAction? = nil) {
+    toast = Toast(kind: .success, message: message, action: action)
   }
 }
 

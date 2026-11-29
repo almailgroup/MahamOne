@@ -737,7 +737,7 @@ struct PwTemplateEditor: View {
       if template.flag("archived") {
         PeNote(t("This template is archived: no new letters are made from it."), tone: .slate)
       }
-      PwTemplateMain(value: value)
+      PwTemplateMain(value: value, creating: creating)
       PeCard(t("Wording")) {
         Text(
           t(
@@ -903,13 +903,19 @@ struct PwTemplateEditor: View {
 
 private struct PwTemplateMain: View {
   @Binding var value: PwDraft
+  /// A new template: choosing its kind brings in that kind's wording while it is untouched.
+  let creating: Bool
 
   var body: some View {
     PeCard(t("Template")) {
       Field(t("Name (English)")) { TextInput(text: $value.text("name")) }
       Field(t("Name (Arabic)")) { TextInput(text: $value.text("nameAr")) }
       Field(t("Kind of letter")) {
-        Select(selection: $value.text("kind"), options: PeLetters.kinds.map { SelectOption($0, PeLetters.kindLabel($0)) })
+        Select(
+          selection: Binding(
+            get: { value.text("kind") },
+            set: { kind in value = PwDraft(PwLetters.choosingKind(value.json, kind: kind, creating: creating)) }),
+          options: PeLetters.kinds.map { SelectOption($0, PeLetters.kindLabel($0)) })
       }
       Field(t("Printed in"), hint: t("Arabic unless you choose otherwise. Each letter can still be changed.")) {
         Select(

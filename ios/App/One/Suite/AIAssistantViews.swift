@@ -20,6 +20,14 @@ enum AIAssistant {
     return one.company?["ai"]?["on"] == .bool(true)
   }
 
+  /// `accessKey(role, permissions)`: the role and the owner's limits on the
+  /// person, in a fixed order, as one comparable text; nil while not known.
+  static func accessKey(known: Bool, role: MemberRole?, limits: [String: String]) -> String? {
+    guard known else { return nil }
+    let sorted = limits.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")
+    return "\(role?.rawValue ?? "")|\(sorted)"
+  }
+
   /// `useAiContext()`: the system instruction, where the person is and the questions to start with.
   @MainActor
   static func context(_ suite: SuiteState, path: String) -> AIContext.PageContext {
@@ -105,9 +113,19 @@ struct AIAssistantHost: ViewModifier {
 
   func body(content: Content) -> some View {
     @Bindable var ai = model.ai
-    let owner = "\(model.one.userId ?? ""):\(model.one.companyId ?? ""):\(suite.role?.rawValue ?? "")"
+    let owner = "\(model.one.userId ?? ""):\(model.one.companyId ?? "")"
+    let access = AIAssistant.accessKey(known: suite.roleKnown, role: suite.role, limits: model.one.myLimits)
     let available = AIAssistant.available(model)
     content
+      // ⌘J opens it too, as Ctrl J or ⌘J does on the web (a keyboard on an iPad or iPhone).
+      .background {
+        if available {
+          Button(t("Ask AI")) { ai.open() }
+            .keyboardShortcut("j", modifiers: .command)
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+      }
       .sheet(isPresented: $ai.isOpen) {
         AIAssistantPanel(path: router.currentPath)
           .environment(model)
@@ -115,11 +133,12 @@ struct AIAssistantHost: ViewModifier {
           .environment(suite)
           .presentationDragIndicator(.visible)
       }
-      .task(id: owner) {
-        if model.one.userId != nil { ai.claim(owner) } else { ai.forget() }
+      .task(id: "\(owner) \(access ?? "")") {
+        if model.one.userId != nil { ai.claim(owner, access: access) } else { ai.forget() }
       }
-      .onChange(of: available) { _, on in
-        if !on { ai.forget() }
+      .onChange(of: available, initial: true) { _, on in
+        // Not while the company is still opening (its link not read yet).
+        if !on && model.one.syncState != nil { ai.forget() }
       }
   }
 }
@@ -133,7 +152,6 @@ struct AIAssistantPanel: View {
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
   @FocusState private var typing: Bool
-  @State private var known: [AIKnownValue]?
 
   var body: some View {
     let ai = model.ai
@@ -164,7 +182,6 @@ struct AIAssistantPanel: View {
     }
     .background(palette.surface)
     .environment(\.openURL, OpenURLAction { url in follow(url) })
-    .task { known = model.one.aiKnownValues }
   }
 
   private func header(_ page: String, empty: Bool) -> some View {
@@ -263,26 +280,29 @@ struct AIAssistantPanel: View {
     let ai = model.ai
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering else { return }
     ai.send(
-      text, system: system, known: known ?? model.one.aiKnownValues,
+      text, system: system, known: model.one.aiKnownValues,
       language: LanguageStore.shared.isArabic ? .ar : .en, auth: model.services?.auth)
     ai.draft = ""
   }
 
   private func retry(_ id: String, _ system: String) {
-    model.ai.retry(id, system: system, known: known ?? model.one.aiKnownValues, auth: model.services?.auth)
+    model.ai.retry(id, system: system, known: model.one.aiKnownValues, auth: model.services?.auth)
   }
 
   /// A link in an answer: a page of Maham One opens here; nothing opens the website.
   private func follow(_ url: URL) -> OpenURLAction.Result {
-    let host = url.host?.lowercased() ?? ""
-    if url.scheme == nil || host == "mahamone.com" || host.hasSuffix(".mahamone.com") {
-      var path = url.fragment.map { $0.hasPrefix("/") ? $0 : "/" + $0 } ?? url.path
-      if path.isEmpty { path = "/" }
-      if let query = url.query, url.fragment == nil { path += "?" + query }
+    if MahamLinks.isTasks(url) {
+      dismiss()
+      suite.department = .tasks
+      return .handled
+    }
+    if let path = MahamLinks.path(url) {
       dismiss()
       router.push(path: path)
       return .handled
     }
+    // Another of Maham's sites never opens the website; another https site opens in the browser.
+    if MahamLinks.isMaham(url) { return .discarded }
     return url.scheme == "https" ? .systemAction : .discarded
   }
 }
@@ -325,7 +345,7 @@ private struct AITurnView: View {
     } else {
       VStack(alignment: .leading, spacing: 8) {
         if !turn.text.isEmpty {
-          AIMarkdown(text: turn.text)
+          AIAnswerMarkdown(text: turn.text)
         } else if turn.status == .streaming {
           HStack(spacing: 6) {
             ProgressView().controlSize(.small)
@@ -363,109 +383,166 @@ private struct AITurnView: View {
   }
 }
 
-/// The answer's Markdown (src/features/ai/markdown.tsx): paragraphs,
-/// headings, lists and code, with bold, italics, code and links inline.
-private struct AIMarkdown: View {
+/// The answer's Markdown (`Markdown`, src/features/ai/markdown.tsx), read
+/// by MahamKit's `AIMarkdown` as the web reads it: paragraphs with their
+/// line breaks, headings, lists (nested, numbered from where they start),
+/// quotes, tables, rules and code; bold, italics, code and https links inline.
+private struct AIAnswerMarkdown: View {
   let text: String
   @Environment(\.palette) private var palette
 
-  private enum Block: Hashable {
-    case heading(String)
-    case paragraph(String)
-    case bullet(String)
-    case numbered(String, String)
-    case code(String)
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      ForEach(Array(AIMarkdown.blocks(text).enumerated()), id: \.offset) { _, block in
+        blockView(block)
+      }
+    }
+    .font(.web(14))
+    .foregroundStyle(palette.slate(800))
+    .textSelection(.enabled)
   }
 
+  @ViewBuilder
+  private func blockView(_ block: AIMarkdown.Block) -> some View {
+    switch block {
+    case .heading(let line):
+      Text(inline(line)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900)).autoDirection(line)
+    case .paragraph(let lines):
+      Text(inline(lines.joined(separator: "\n"))).autoDirection(lines.first ?? "")
+    case .list(let ordered, let start, let items):
+      AIListView(items: items, ordered: ordered, start: start)
+    case .code(let code):
+      ScrollView(.horizontal, showsIndicators: false) {
+        Text(verbatim: code)
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(palette.slate(800))
+          .padding(12)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette.slate(100), in: RoundedRectangle(cornerRadius: 8))
+      .environment(\.layoutDirection, .leftToRight)
+    case .quote(let lines):
+      Text(inline(lines.joined(separator: "\n")))
+        .foregroundStyle(palette.slate(600))
+        .padding(.leading, 12)
+        .overlay(alignment: .leading) { Rectangle().fill(palette.slate(200)).frame(width: 2) }
+        .autoDirection(lines.first ?? "")
+    case .table(let head, let rows):
+      ScrollView(.horizontal, showsIndicators: false) {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+          GridRow {
+            ForEach(Array(head.enumerated()), id: \.offset) { _, cell in
+              Text(inline(cell)).font(.web(12, .semibold)).padding(.horizontal, 8).padding(.vertical, 6)
+            }
+          }
+          // A line under each row, across every column.
+          Rectangle().fill(palette.slate(200)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+          ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+            GridRow {
+              ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                Text(inline(cell)).font(.web(12)).padding(.horizontal, 8).padding(.vertical, 6)
+              }
+            }
+            Rectangle().fill(palette.slate(100)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+          }
+        }
+      }
+      .autoDirection(head.first ?? "")
+    case .rule:
+      Rectangle().fill(palette.slate(200)).frame(height: 1)
+    }
+  }
+
+  private func inline(_ line: String) -> AttributedString {
+    AIAnswerInline.string(AIMarkdown.inline(line), link: palette.primary(700), code: palette.slate(100))
+  }
+}
+
+/// A list and the lists in its items: bullets, or numbers from where it starts.
+private struct AIListView: View {
+  let items: [AIMarkdown.ListItem]
+  let ordered: Bool
+  var start = 1
+  @Environment(\.palette) private var palette
+
   var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        switch block {
-        case .heading(let line):
-          Text(inline(line)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-        case .paragraph(let line):
-          Text(inline(line)).font(.web(14)).foregroundStyle(palette.slate(800))
-        case .bullet(let line):
-          HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(verbatim: "•").foregroundStyle(palette.slate(500))
-            Text(inline(line)).foregroundStyle(palette.slate(800))
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(verbatim: ordered ? "\(start + index)." : "•")
+            .foregroundStyle(palette.slate(500))
+            .monospacedDigit()
+            .frame(minWidth: 14, alignment: .trailing)
+          VStack(alignment: .leading, spacing: 4) {
+            Text(AIAnswerInline.string(AIMarkdown.inline(item.text), link: palette.primary(700), code: palette.slate(100)))
+            if let first = item.children.first {
+              AIListView(items: item.children, ordered: first.ordered)
+            }
           }
-          .font(.web(14))
-        case .numbered(let number, let line):
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: number + ".").foregroundStyle(palette.slate(500)).monospacedDigit()
-            Text(inline(line)).foregroundStyle(palette.slate(800))
-          }
-          .font(.web(14))
-        case .code(let code):
-          Text(verbatim: code)
-            .font(.system(size: 13, design: .monospaced))
-            .foregroundStyle(palette.slate(800))
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8))
         }
       }
     }
-    .textSelection(.enabled)
-    .environment(\.layoutDirection, Self.arabic(text) ? .rightToLeft : .leftToRight)
+    .autoDirection(items.first?.text ?? "")
+  }
+}
+
+/// Inline pieces as one attributed text: bold, italics, code, and links that
+/// open (https only; others are their text).
+private enum AIAnswerInline {
+  static func string(_ pieces: [AIMarkdown.Inline], link: Color, code: Color) -> AttributedString {
+    var out = AttributedString()
+    for piece in pieces { out += string(piece, link: link, code: code) }
+    return out
   }
 
-  /// `dir="auto"`: the first strong letter decides.
-  private static func arabic(_ text: String) -> Bool {
+  private static func string(_ piece: AIMarkdown.Inline, link: Color, code: Color) -> AttributedString {
+    switch piece {
+    case .text(let text):
+      return AttributedString(text)
+    case .code(let text):
+      var part = AttributedString(text)
+      part.inlinePresentationIntent = .code
+      part.backgroundColor = code
+      return part
+    case .link(let href, let children):
+      var part = string(children, link: link, code: code)
+      if let href, let url = URL(string: href) {
+        part.link = url
+        part.foregroundColor = link
+        part.underlineStyle = Text.LineStyle.single
+      }
+      return part
+    case .strong(let children):
+      var part = string(children, link: link, code: code)
+      for run in part.runs {
+        let intent = run.inlinePresentationIntent ?? []
+        part[run.range].inlinePresentationIntent = intent.union(.stronglyEmphasized)
+      }
+      return part
+    case .em(let children):
+      var part = string(children, link: link, code: code)
+      for run in part.runs {
+        let intent = run.inlinePresentationIntent ?? []
+        part[run.range].inlinePresentationIntent = intent.union(.emphasized)
+      }
+      return part
+    }
+  }
+}
+
+extension View {
+  /// `dir="auto"`: the first strong letter of the text decides the direction.
+  fileprivate func autoDirection(_ text: String) -> some View {
+    environment(\.layoutDirection, AIAnswerDirection.arabic(text) ? .rightToLeft : .leftToRight)
+  }
+}
+
+private enum AIAnswerDirection {
+  static func arabic(_ text: String) -> Bool {
     for scalar in text.unicodeScalars {
       if (0x0600...0x06FF).contains(scalar.value) || (0x0750...0x077F).contains(scalar.value) { return true }
       if CharacterSet.letters.contains(scalar) { return false }
     }
     return false
-  }
-
-  private var blocks: [Block] {
-    var out: [Block] = []
-    var paragraph: [String] = []
-    var code: [String]?
-    func flush() {
-      if !paragraph.isEmpty { out.append(.paragraph(paragraph.joined(separator: " "))) }
-      paragraph = []
-    }
-    for raw in text.components(separatedBy: "\n") {
-      let line = raw.trimmingCharacters(in: .whitespaces)
-      if line.hasPrefix("```") {
-        if let lines = code {
-          out.append(.code(lines.joined(separator: "\n")))
-          code = nil
-        } else {
-          flush()
-          code = []
-        }
-        continue
-      }
-      if code != nil {
-        code?.append(raw)
-        continue
-      }
-      if line.isEmpty {
-        flush()
-      } else if let heading = line.firstMatch(of: #/^#{1,6}\s+(.+)$/#) {
-        flush()
-        out.append(.heading(String(heading.1)))
-      } else if let item = line.firstMatch(of: #/^[-*•]\s+(.+)$/#) {
-        flush()
-        out.append(.bullet(String(item.1)))
-      } else if let item = line.firstMatch(of: #/^(\d{1,3})[.)]\s+(.+)$/#) {
-        flush()
-        out.append(.numbered(String(item.1), String(item.2)))
-      } else {
-        paragraph.append(line)
-      }
-    }
-    if let lines = code { out.append(.code(lines.joined(separator: "\n"))) }
-    flush()
-    return out
-  }
-
-  private func inline(_ line: String) -> AttributedString {
-    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    return (try? AttributedString(markdown: line, options: options)) ?? AttributedString(line)
   }
 }

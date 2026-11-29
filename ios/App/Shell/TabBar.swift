@@ -133,7 +133,7 @@ struct TabBar: View {
 
 /// A tab's icon over its label (12pt, 500), filling its column. A long
 /// label (Arabic) shrinks a little rather than being cut.
-private struct TabItem: View {
+struct TabItem: View {
   let icon: Icon
   let label: String
 
@@ -152,7 +152,7 @@ private struct TabItem: View {
 }
 
 /// Pressed, a tab dims and shrinks a little, so the touch is seen.
-private struct TabItemStyle: ButtonStyle {
+struct TabItemStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     TabItemBody(configuration: configuration)
   }

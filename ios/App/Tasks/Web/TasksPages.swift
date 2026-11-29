@@ -1,0 +1,1317 @@
+import MahamKit
+import SwiftUI
+
+// Maham Tasks' pages as tasks.mahamone.com draws them on a phone: Today
+// (today-view.tsx), Tasks (task-browser.tsx), Home (dashboard/page.tsx),
+// General tasks and a project, stacked by status as the phone board is.
+
+/// Tasks' page header (`PageHeader` in page-shell.tsx): a 36pt primary-50
+/// tile with the page's icon before the title, the description in two lines
+/// at most, and the page's buttons under them.
+struct TasksPageHeader<Actions: View>: View {
+  let icon: Icon
+  let title: String
+  var description: String?
+  private let actions: Actions
+  @Environment(\.palette) private var palette
+
+  init(icon: Icon, title: String, description: String? = nil, @ViewBuilder actions: () -> Actions) {
+    self.icon = icon
+    self.title = title
+    self.description = description
+    self.actions = actions()
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack(alignment: .top, spacing: 12) {
+        IconView(icon, size: 18)
+          .foregroundStyle(palette.primary(600))
+          .frame(width: 36, height: 36)
+          .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(title).webText(.pageTitle).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
+          if let description, !description.isEmpty {
+            Text(description).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(2)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      if Actions.self != EmptyView.self {
+        FlowLayout(spacing: 8, lineSpacing: 8) { actions }
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.bottom, 24)
+  }
+}
+
+extension TasksPageHeader where Actions == EmptyView {
+  init(icon: Icon, title: String, description: String? = nil) {
+    self.init(icon: icon, title: title, description: description) { EmptyView() }
+  }
+}
+
+/// Loading, or the page's read failing with Try again.
+private struct TasksLoadState: View {
+  let failed: Bool
+  let retry: () -> Void
+
+  var body: some View {
+    if failed {
+      WebEmptyState(icon: .triangleAlert, title: tt("error.title"), description: tt("error.body")) {
+        WebButton(tt("error.retry"), variant: .outline, action: retry)
+      }
+    } else {
+      Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+    }
+  }
+}
+
+/// Read without a connection: the page shows the copy kept on this iPhone.
+struct TasksOfflineNote: View {
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 8) {
+      IconView(.wifiOff, size: 14)
+      Text(t("Offline — showing the copy kept on this iPhone."))
+    }
+    .font(.web(12, .medium))
+    .foregroundStyle(palette[.amber(800)])
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette[.amber(200)]))
+  }
+}
+
+// MARK: Today
+
+/// Today: every open task the viewer can see (the team's for a manager),
+/// by what needs doing now.
+struct TasksTodayPage: View {
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var open: [TaskItem] = []
+  @State private var doneToday: [TaskItem] = []
+  @State private var followUps: [TaskItem] = []
+  @State private var loaded = false
+  @State private var failed = false
+  @State private var offline = false
+
+  var body: some View {
+    let now = Date()
+    let overdue = open.filter { TasksWhen.overdue($0, now: now) }
+    let dueToday = open.filter { TasksWhen.dueToday($0, now: now) }
+    let active = open.filter { $0.status == .inProgress }
+    let review = open.filter { $0.status == .inReview }
+    let chase = followUps.filter { ($0.followUpAt ?? .distantFuture) <= now }
+    WebPage(spacing: 16, refresh: { await load() }) {
+      TasksPageHeader(
+        icon: .sunrise, title: tt("nav.today"),
+        description: loaded
+          ? TasksWhen.longDay(now) + " · "
+            + tt(
+              "today.summary",
+              ["overdue": String(overdue.count), "due": String(dueToday.count), "active": String(active.count)])
+          : TasksWhen.longDay(now))
+      if offline { TasksOfflineNote() }
+      if !loaded {
+        TasksLoadState(failed: failed) { Task { await load() } }
+      } else {
+        TasksSectionCard(
+          title: tt("meta.overdue"), tasks: overdue, empty: tt("today.nothingLate"), seeAll: .tasks(.overdue),
+          amber: true)
+        TasksSectionCard(
+          title: tt("today.dueToday"), tasks: dueToday, empty: tt("today.nothingDue"), seeAll: .tasks(.dueToday))
+        TasksSectionCard(
+          title: tt("status.in_progress"), tasks: active, empty: tt("today.nothingActive"),
+          seeAll: .tasks(.inProgress), hidesStatus: true)
+        if !review.isEmpty {
+          TasksSectionCard(
+            title: tt("today.waitingReview"), tasks: review, seeAll: .tasks(.inReview), hidesStatus: true)
+        }
+        if !chase.isEmpty {
+          TasksFollowUpCard(tasks: chase, now: now)
+        }
+        if model.tasks.can.manages {
+          TasksBusyCard(open: open, now: now)
+        }
+        if !doneToday.isEmpty {
+          Text(tt("today.completedToday", ["tasks": ttn("count.tasks", doneToday.count)]))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+            .frame(maxWidth: .infinity)
+            .padding(.top, 4)
+        }
+      }
+    }
+    .task(id: router.reloadTick) { await load() }
+  }
+
+  private func load() async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      async let open = repo.openTasks()
+      async let done = repo.doneToday(zone: .current)
+      async let follow = repo.followUps()
+      (self.open, doneToday, followUps) = try await (open.tasks, done, follow)
+      failed = false
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      let now = Date()
+      let kept = model.tasks.myTasks
+      open = TaskFilter.pending.apply(kept, now: now, zone: .current)
+      doneToday = kept.filter {
+        $0.status == .done && ($0.updatedAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false)
+      }
+      followUps = kept.filter { $0.status != .done && $0.followUpAt != nil }
+        .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
+      offline = true
+      loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
+    } catch {
+      if !loaded { failed = true } else { model.show(error) }
+    }
+  }
+}
+
+/// "Follow up now": each task with its note, and how long ago it fell due to chase.
+private struct TasksFollowUpCard: View {
+  let tasks: [TaskItem]
+  let now: Date
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+    VStack(alignment: .leading, spacing: 0) {
+      HStack(spacing: 8) {
+        Text(tt("today.followUpNow")).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+        Text(String(tasks.count)).font(.web(14)).foregroundStyle(palette.slate(500))
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
+      ForEach(tasks) { task in
+        Button {
+          Haptics.play(.tap)
+          router.open(task)
+        } label: {
+          HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(2)
+              Text(task.followUpNote?.isEmpty == false ? task.followUpNote! : tt("follow.noNote"))
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+                .lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let at = task.followUpAt {
+              Badge(TasksWhen.relative(at, now: now), tone: .slate)
+            }
+          }
+          .padding(.horizontal, 16)
+          .padding(.vertical, 12)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+        .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      }
+    }
+    .background(palette.surface, in: shape)
+    .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+    .clipShape(shape)
+  }
+}
+
+/// "Who is busy today" (managers): each person's late, due-today and
+/// in-progress work, the busiest first.
+private struct TasksBusyCard: View {
+  let open: [TaskItem]
+  let now: Date
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  private struct Load: Identifiable {
+    let person: TasksProfile
+    var late = 0
+    var today = 0
+    var active = 0
+    var id: String { person.id }
+  }
+
+  private var loads: [Load] {
+    model.tasks.team.compactMap { person in
+      var load = Load(person: person)
+      for task in open where task.assigneeIds.contains(person.id) {
+        if TasksWhen.overdue(task, now: now) { load.late += 1 }
+        if TasksWhen.dueToday(task, now: now) { load.today += 1 }
+        if task.status == .inProgress { load.active += 1 }
+      }
+      return load.late + load.today + load.active > 0 ? load : nil
+    }
+    .sorted { ($0.late, $0.today) > ($1.late, $1.today) }
+  }
+
+  var body: some View {
+    let rows = loads
+    if !rows.isEmpty {
+      Card {
+        CardHeader(tt("today.whoIsBusy"))
+        VStack(spacing: 0) {
+          ForEach(rows) { load in
+            HStack(spacing: 10) {
+              AvatarView(profile: load.person, size: 28)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(load.person.displayName).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                if let job = load.person.jobTitle, !job.isEmpty {
+                  Text(job).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+                }
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              VStack(alignment: .trailing, spacing: 2) {
+                if load.late > 0 {
+                  Text(tt("today.late", ["n": String(load.late)])).foregroundStyle(palette[.amber(700)])
+                }
+                Text(tt("today.todayCount", ["n": String(load.today)])).foregroundStyle(palette.slate(500))
+                Text(tt("today.active", ["n": String(load.active)])).foregroundStyle(palette.slate(500))
+              }
+              .font(.web(12, tabular: true))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          }
+        }
+      }
+    }
+  }
+}
+
+// MARK: Tasks
+
+/// Tasks: everything the viewer can see, by the chips' filters, with a search
+/// over the titles and descriptions.
+struct TasksBrowserPage: View {
+  let filter: TaskFilter
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var shown: TaskFilter?
+  @State private var page = TaskPage(tasks: [], total: 0)
+  @State private var counts: TaskCounts?
+  @State private var query = ""
+  @State private var loaded = false
+  @State private var failed = false
+  @State private var offline = false
+  /// The chip scrolled into view.
+  @State private var chipInView: TaskFilter?
+  /// The sort (nil: as the database lists them).
+  @State private var sort: TasksSort?
+  /// Only tasks with this label (nil: any).
+  @State private var labelId: String?
+  /// Bulk actions (managers): the tasks chosen, while choosing.
+  @State private var choosing = false
+  @State private var chosen: Set<String> = []
+
+  private var current: TaskFilter { shown ?? filter }
+
+  var body: some View {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let searched = term.isEmpty ? page.tasks : page.tasks.filter { Self.matches($0, term) }
+    let found = labelId.map { id in searched.filter { $0.labelIds.contains(id) } } ?? searched
+    let rows = sort?.apply(found, projectName: projectName) ?? found
+    WebPage(spacing: 0, refresh: { await load() }) {
+      TasksPageHeader(icon: .listFilter, title: tt("nav.tasks"), description: tt("browser.description"))
+      if offline { TasksOfflineNote().padding(.bottom, 16) }
+      chips.padding(.bottom, 16)
+      TextInput(text: $query, placeholder: tt("browser.searchThese"), leadingIcon: .search)
+        .padding(.bottom, 8)
+      if loaded {
+        HStack(spacing: 8) {
+          Text(tt("browser.countOf", ["shown": String(rows.count), "total": String(page.total)]))
+            .font(.web(12, tabular: true))
+            .foregroundStyle(palette.slate(500))
+          if page.truncated {
+            Badge(tt("browser.narrowToSeeRest", ["shown": String(page.tasks.count)]), tone: .amber)
+          }
+          Spacer(minLength: 0)
+          if model.tasks.can.manages && !rows.isEmpty {
+            WebButton(choosing ? tt("common.cancel") : tt("table.select"), variant: .ghost, size: .sm) {
+              withAnimation(WebMotion.fade) {
+                choosing.toggle()
+                chosen = []
+              }
+            }
+          }
+          if !model.tasks.labels.isEmpty { labelMenu }
+          sortMenu
+          if !rows.isEmpty {
+            WebButton(icon: .download, label: tt("browser.exportLabel"), variant: .outline, size: .iconSmall) {
+              export(rows)
+            }
+          }
+        }
+        .padding(.bottom, 12)
+      }
+      if !loaded {
+        TasksLoadState(failed: failed) { Task { await load() } }
+      } else if rows.isEmpty {
+        Group {
+          if term.isEmpty {
+            WebEmptyState(icon: .listFilter, title: tt("browser.nothingInView"), description: tt("browser.pickFilter"))
+          } else {
+            WebEmptyState(
+              icon: .search, title: tt("browser.noMatches"), description: tt("browser.noMatchesBody", ["query": term]))
+          }
+        }
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
+      } else {
+        let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+        LazyVStack(spacing: 0) {
+          ForEach(rows) { task in
+            TasksTaskCard(task: task, selection: choosing ? $chosen : nil)
+          }
+        }
+        .padding(.top, -1)
+        .background(palette.surface, in: shape)
+        .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+        .clipShape(shape)
+      }
+    }
+    .task(id: "\(current.rawValue)-\(router.reloadTick)") { await load() }
+    .onChange(of: filter) { _, next in shown = next }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if choosing && !chosen.isEmpty { bulkBar(rows.filter { chosen.contains($0.id) }) }
+    }
+  }
+
+  /// The chips (`TASK_FILTERS`), each with its count; the active one primary.
+  private var chips: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: 8) {
+        ForEach(TaskFilter.allCases) { option in
+          let active = option == current
+          Button {
+            Haptics.play(.selection)
+            withAnimation(WebMotion.fade) { shown = option }
+          } label: {
+            HStack(spacing: 6) {
+              Text(tt(option.key))
+              if let counts {
+                Text(String(counts.count(option)))
+                  .font(.web(12, .medium, tabular: true))
+                  .foregroundStyle(active ? palette.primary(600) : palette.slate(400))
+              }
+            }
+            .font(.web(14, .medium))
+            .foregroundStyle(active ? palette.primary(700) : palette.slate(600))
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(active ? palette.primary(50) : palette.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(active ? palette.primary(200) : palette.slate(200), lineWidth: 1))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(active ? .isSelected : [])
+          .id(option)
+        }
+      }
+      .scrollTargetLayout()
+    }
+    .scrollIndicators(.hidden)
+    .scrollPosition(id: $chipInView, anchor: .center)
+    .onChange(of: current) { _, value in
+      withAnimation(WebMotion.standard) { chipInView = value }
+    }
+    .task {
+      try? await Task.sleep(for: .milliseconds(60))
+      chipInView = current
+    }
+    .padding(.horizontal, -16)
+    .contentMargins(.horizontal, 16, for: .scrollContent)
+    .accessibilityLabel(Text(tt("browser.filters")))
+  }
+
+  /// The project's name, or General.
+  private func projectName(_ id: String?) -> String {
+    model.tasks.project(id)?.name ?? tt("common.general")
+  }
+
+  /// "{n} selected", Move to, Delete, Clear selection (task-table.tsx's bulk bar).
+  private func bulkBar(_ tasks: [TaskItem]) -> some View {
+    StickyActions {
+      Text(ttn("count.selected", tasks.count)).font(.web(13, .medium)).foregroundStyle(palette.slate(700))
+      Spacer(minLength: 0)
+      Menu {
+        ForEach(TaskStatus.allCases, id: \.self) { status in
+          Button(tt("status.\(status.rawValue)")) { Task { await move(tasks, to: status) } }
+            .disabled(status == .done && !model.tasks.can.canComplete)
+        }
+      } label: {
+        Text(tt("task.moveTo")).font(.web(14, .medium)).padding(.horizontal, 12).frame(minHeight: 40)
+      }
+      WebButton(tt("common.delete"), icon: .trash2, variant: .outline) { Task { await delete(tasks) } }
+      WebButton(icon: .x, label: tt("bulk.clearSelection")) { chosen = [] }
+    }
+  }
+
+  private func move(_ tasks: [TaskItem], to status: TaskStatus) async {
+    let start = (Date().timeIntervalSince1970 * 1000).rounded()
+    var failed = 0
+    for (index, task) in tasks.enumerated() {
+      do {
+        _ = try await model.tasks.move(task, to: status, position: start + Double(index))
+      } catch {
+        failed += 1
+      }
+    }
+    finish()
+    if failed > 0 {
+      model.toast = Toast(kind: .error, message: tt("table.partialFail", ["tasks": ttn("count.tasks", failed)]))
+    } else {
+      Haptics.play(.success)
+      model.confirm(
+        tt("table.movedTo", ["tasks": ttn("count.tasks", tasks.count), "status": tt("status.\(status.rawValue)")]))
+    }
+  }
+
+  private func delete(_ tasks: [TaskItem]) async {
+    var gone: [TaskItem] = []
+    for task in tasks {
+      if (try? await model.tasks.trash(task)) != nil { gone.append(task) }
+    }
+    finish()
+    if gone.count < tasks.count {
+      model.toast = Toast(
+        kind: .error, message: tt("table.partialFail", ["tasks": ttn("count.tasks", tasks.count - gone.count)]))
+    }
+    guard !gone.isEmpty else { return }
+    Haptics.play(.warning)
+    model.confirm(
+      tt("table.deleted", ["tasks": ttn("count.tasks", gone.count)]),
+      action: ToastAction(label: tt("common.undo")) {
+        Task {
+          var back = 0
+          for task in gone {
+            if (try? await model.tasks.repository?.restore(task.id)) != nil { back += 1 }
+          }
+          await model.tasks.refresh()
+          router.reload()
+          if back == gone.count {
+            model.confirm(tt("table.restored", ["tasks": ttn("count.tasks", back)]))
+          } else {
+            model.toast = Toast(kind: .error, message: tt("table.restoredFailed", ["n": String(gone.count - back)]))
+          }
+        }
+      })
+  }
+
+  private func finish() {
+    choosing = false
+    chosen = []
+    router.reload()
+  }
+
+  /// The label filter: "Any label" or one.
+  private var labelMenu: some View {
+    Menu {
+      Button(tt("label.any")) { labelId = nil }
+      ForEach(model.tasks.labels) { label in
+        Button {
+          Haptics.play(.selection)
+          labelId = label.id
+        } label: {
+          if labelId == label.id { Label(label.name, systemImage: "checkmark") } else { Text(label.name) }
+        }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        if let id = labelId, let label = model.tasks.label(id) {
+          Circle().fill(TasksLabelColour.color(label.colour)).frame(width: 8, height: 8)
+          Text(label.name).lineLimit(1)
+        } else {
+          Text(tt("label.filter"))
+        }
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+  }
+
+  /// `TaskSortMenu`: each field ascending, then descending, then the board's order.
+  private var sortMenu: some View {
+    Menu {
+      ForEach(TasksSort.Key.allCases, id: \.self) { key in
+        Button {
+          Haptics.play(.selection)
+          sort = TasksSort.next(sort, key)
+        } label: {
+          if sort?.key == key {
+            Label(tt(key.labelKey), systemImage: sort?.ascending == true ? "arrow.up" : "arrow.down")
+          } else {
+            Text(tt(key.labelKey))
+          }
+        }
+      }
+      if sort != nil {
+        Button(tt("table.boardOrder")) { sort = nil }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        IconView(.arrowUpDown, size: 14)
+        Text(
+          sort.map {
+            tt(
+              "sort.current",
+              ["field": tt($0.key.labelKey), "direction": tt($0.ascending ? "sort.ascending" : "sort.descending")])
+          } ?? tt("sort.label")
+        )
+        .lineLimit(1)
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+  }
+
+  /// `tasksToCsv`, shared from the iPhone: "<filter> Tasks-2026-11-29.csv".
+  private func export(_ rows: [TaskItem]) {
+    let header = ["title", "project", "status", "priority", "due", "assignees", "created", "description"]
+      .reduce(into: [String: String]()) { $0[$1] = tt("csv.\($1)") }
+    let csv = TasksCsv.tasks(
+      rows, header: header, status: { tt("status.\($0.rawValue)") }, priority: { tt("priority.\($0.rawValue)") },
+      assignees: { model.tasks.assignees(of: $0).map(\.displayName) }, projectName: projectName)
+    let name = TasksCsv.filename("\(tt(current.key)) Tasks")
+    do {
+      let url = try AppFiles.write(Data(csv.utf8), name: name, type: "text/csv", key: "export-\(UUID().uuidString)")
+      Presenter.share(url, text: "") { _ in }
+    } catch {
+      model.show(error)
+    }
+  }
+
+  /// `matchesQuery`: the title or the description holds the words, ignoring case.
+  static func matches(_ task: TaskItem, _ term: String) -> Bool {
+    let needle = term.lowercased()
+    return task.title.lowercased().contains(needle) || (task.description ?? "").lowercased().contains(needle)
+  }
+
+  private func load() async {
+    guard let repo = model.tasks.repository else { return }
+    let asked = current
+    do {
+      async let rows = repo.tasks(filter: asked, zone: .current)
+      async let counted = repo.counts(zone: .current)
+      let (result, tally) = try await (rows, counted)
+      guard asked == current else { return }
+      page = result
+      counts = tally
+      failed = false
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      let kept = model.tasks.myTasks
+      let rows = asked.apply(kept, now: Date(), zone: .current)
+      page = TaskPage(tasks: rows, total: rows.count)
+      counts = TaskCounts(tasks: kept, now: Date(), zone: .current)
+      offline = true
+      loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
+    } catch {
+      if !loaded { failed = true } else { model.show(error) }
+    }
+  }
+}
+
+// MARK: Home
+
+/// One of Home's six tiles.
+private struct HomeTile: Identifiable {
+  let filter: TaskFilter
+  let label: String
+  let value: Int
+  let hint: String
+  var id: TaskFilter { filter }
+}
+
+/// Home (`/dashboard`): projects needing attention, the six tiles, overall
+/// progress, your work, the late work and who carries what.
+struct TasksHomePage: View {
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var counts = TaskCounts()
+  @State private var mine: [TaskItem] = []
+  @State private var late: [TaskItem] = []
+  @State private var workload: [TasksWorkload] = []
+  @State private var attention: [TasksAttentionItem]?
+  @State private var attentionFailed = false
+  @State private var loaded = false
+  @State private var failed = false
+  @State private var offline = false
+
+  var body: some View {
+    let can = model.tasks.can
+    let projects = model.tasks.projects.filter { $0.archivedAt == nil }
+    WebPage(spacing: 16, refresh: { await load() }) {
+      TasksPageHeader(
+        icon: .layoutDashboard, title: welcome,
+        description: ttn("count.projects", projects.count) + " · "
+          + tt("dash.youCanSee", ["tasks": ttn("count.tasks", counts.total)]))
+      if offline { TasksOfflineNote() }
+      if !loaded {
+        TasksLoadState(failed: failed) { Task { await load() } }
+      } else if projects.isEmpty && counts.total == 0 {
+        WebEmptyState(
+          icon: .folderOpen, title: tt("dash.empty.title"),
+          description: can.manages ? tt("dash.empty.create") : tt("dash.empty.wait")
+        ) {
+          if can.manages {
+            WebButton(tt("dash.empty.goGeneral"), variant: .outline) { router.go(.general) }
+          }
+        }
+      } else {
+        TasksGuideCard()
+        if can.manages { attentionCard }
+        tiles
+        Text(tt("dash.inProgressNote", ["n": String(counts.inProgress)]))
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+        progress
+        // The website's "See all" here goes to My List.
+        TasksSectionCard(
+          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList)
+        TasksSectionCard(
+          title: tt("dash.needsAttention"), tasks: late, empty: tt("dash.noOverdue"), seeAll: .tasks(.overdue))
+        workloadCard
+      }
+    }
+    .task(id: "\(router.reloadTick)-\(model.tasks.me?.id ?? "")") { await load() }
+  }
+
+  /// "Welcome back, {first name}", else Dashboard.
+  private var welcome: String {
+    let first = (model.tasks.me?.fullName ?? "").split(separator: " ").first.map(String.init) ?? ""
+    return first.isEmpty ? tt("nav.dashboard") : tt("dash.welcome", ["name": first])
+  }
+
+  private var tiles: some View {
+    let completion = counts.total == 0 ? 0 : Int((Double(counts.done) / Double(counts.total) * 100).rounded())
+    let items: [HomeTile] = [
+      HomeTile(filter: .todo, label: tt("status.todo"), value: counts.todo, hint: tt("dash.notStarted")),
+      HomeTile(filter: .pending, label: tt("filter.pending"), value: counts.pending, hint: tt("dash.notYetDone")),
+      HomeTile(
+        filter: .inReview, label: tt("status.in_review"), value: counts.inReview, hint: tt("dash.awaitingReview")),
+      HomeTile(
+        filter: .done, label: tt("filter.done"), value: counts.done,
+        hint: tt("dash.percentOfAll", ["n": String(completion)])),
+      HomeTile(
+        filter: .dueToday, label: tt("filter.dueToday"), value: counts.dueToday, hint: tt("dash.dueBeforeMidnight")),
+      HomeTile(
+        filter: .overdue, label: tt("meta.overdue"), value: counts.overdue,
+        hint: counts.overdue > 0 ? tt("dash.pastDue") : tt("dash.allClear")),
+    ]
+    return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+      ForEach(items) { tile in
+        let filter = tile.filter
+        let label = tile.label
+        let value = tile.value
+        let hint = tile.hint
+        let amber = filter == .overdue && value > 0
+        let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+        Button {
+          Haptics.play(.tap)
+          router.go(.tasks(filter))
+        } label: {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+              .font(.web(13, .medium))
+              .foregroundStyle(amber ? palette[.amber(700)] : palette.slate(500))
+              .lineLimit(1)
+            Text(String(value))
+              .font(.web(28, .semibold, tabular: true))
+              .foregroundStyle(amber ? palette[.amber(700)] : palette.slate(900))
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(16)
+          .background(amber ? palette[.amber(50)] : palette.surface, in: shape)
+          .overlay(shape.strokeBorder(amber ? palette[.amber(200)] : palette.slate(200), lineWidth: 1))
+          .contentShape(shape)
+        }
+        .buttonStyle(PressedScale())
+        .accessibilityHint(Text(hint))
+      }
+    }
+  }
+
+  private var progress: some View {
+    let completion = counts.total == 0 ? 0 : Double(counts.done) / Double(counts.total)
+    return Button {
+      Haptics.play(.tap)
+      router.go(.tasks(.all))
+    } label: {
+      Card {
+        VStack(alignment: .leading, spacing: 10) {
+          HStack {
+            Text(tt("dash.overallProgress")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
+            Spacer(minLength: 0)
+            Text("\(Int((completion * 100).rounded()))%")
+              .font(.web(14, .semibold, tabular: true))
+              .foregroundStyle(palette.slate(900))
+          }
+          GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+              Capsule().fill(palette.slate(100))
+              Capsule().fill(palette.primarySolid).frame(width: proxy.size.width * completion)
+            }
+          }
+          .frame(height: 6)
+          Text(tt("dash.completeOf", ["done": String(counts.done), "total": String(counts.total)]))
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+        }
+        .padding(16)
+      }
+    }
+    .buttonStyle(PressedScale())
+  }
+
+  @ViewBuilder private var attentionCard: some View {
+    if attentionFailed {
+      Text(tt("attention.unavailable")).font(.web(12)).foregroundStyle(palette.slate(500))
+    } else if let items = attention, !items.isEmpty {
+      Card {
+        VStack(alignment: .leading, spacing: 4) {
+          HStack(spacing: 8) {
+            IconView(.flag, size: 16).foregroundStyle(palette[.amber(600)])
+            Text(tt("attention.title")).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+          }
+          Text(tt("attention.subtitle")).font(.web(14)).foregroundStyle(palette.slate(500))
+        }
+        .padding(16)
+        VStack(spacing: 8) {
+          ForEach(items) { item in attentionRow(item) }
+        }
+        .padding([.horizontal, .bottom], 16)
+      }
+    }
+  }
+
+  private func attentionRow(_ item: TasksAttentionItem) -> some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    let now = Date()
+    return Button {
+      Haptics.play(.tap)
+      router.go(.project(item.projectId))
+    } label: {
+      VStack(alignment: .leading, spacing: 6) {
+        FlowLayout(spacing: 8, lineSpacing: 4) {
+          Text(item.name).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
+          ForEach(Array(item.reasons.enumerated()), id: \.offset) { _, reason in
+            switch reason {
+            case .status(let status):
+              Badge(tt("health.\(status)"), tone: status == "off_track" ? .red : .amber)
+            case .overdue(let count):
+              Text(ttn("attention.overdue", count)).font(.web(12, .medium)).foregroundStyle(palette[.amber(700)])
+            case .silent(let since):
+              Text(
+                since.map { ttn("attention.silentWeeks", TasksAttention.weeks(since: $0, now: now)) }
+                  ?? tt("attention.never")
+              )
+              .font(.web(12))
+              .foregroundStyle(palette.slate(500))
+            }
+          }
+        }
+        if let body = item.latestBody, !body.isEmpty {
+          Text(
+            body
+              + (item.latestAt.map {
+                " — " + tt("health.by", ["name": item.latestAuthor ?? "—", "when": TasksWhen.relative($0, now: now)])
+              } ?? "")
+          )
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+          .lineLimit(2)
+          .multilineTextAlignment(.leading)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .background(palette.slate(50), in: shape)
+      .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+      .contentShape(shape)
+    }
+    .buttonStyle(PressedScale())
+  }
+
+  /// Workload: each person with open or finished work, the most late first.
+  @ViewBuilder private var workloadCard: some View {
+    let people = workload.filter { $0.open > 0 || $0.done > 0 }
+      .sorted { ($0.overdue, $0.open) > ($1.overdue, $1.open) }
+    let most = max(1, people.map(\.open).max() ?? 1)
+    Card {
+      CardHeader(tt("dash.workload"))
+      if people.isEmpty {
+        WebEmptyState(icon: .users, title: tt("dash.noAssigned"), description: tt("dash.noAssignedHint")) {
+          if model.tasks.can.canCreate {
+            WebButton(tt("palette.newTask"), icon: .plus, variant: .outline) { router.create(in: nil) }
+          }
+        }
+      } else {
+        VStack(spacing: 14) {
+          ForEach(people, id: \.userId) { row in
+            let person = model.tasks.profile(row.userId)
+            VStack(alignment: .leading, spacing: 6) {
+              HStack(spacing: 10) {
+                if let person { AvatarView(profile: person, size: 24) }
+                Text(person?.displayName ?? "—").font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(tt("dash.open", ["n": String(row.open)])).foregroundStyle(palette.slate(600))
+                if row.overdue > 0 {
+                  Text(tt("dash.overdueCount", ["n": String(row.overdue)])).foregroundStyle(palette[.amber(700)])
+                }
+              }
+              .font(.web(12, tabular: true))
+              GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                  Capsule().fill(palette.slate(100))
+                  Capsule().fill(palette.primarySolid)
+                    .frame(width: proxy.size.width * Double(row.open) / Double(most))
+                }
+              }
+              .frame(height: 6)
+              Text(tt("dash.completedCount", ["n": String(row.done)]))
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+            }
+            .accessibilityElement(children: .combine)
+          }
+        }
+        .padding(16)
+      }
+    }
+  }
+
+  private func load() async {
+    guard let repo = model.tasks.repository, let me = model.tasks.me else {
+      if model.tasks.loadedOnce { failed = true }
+      return
+    }
+    do {
+      async let counted = repo.counts(zone: .current)
+      async let assigned = repo.myOpenTasks(userId: me.id)
+      async let overdue = repo.overdueTasks()
+      async let load = repo.workload()
+      (counts, mine, late, workload) = try await (counted, assigned, overdue, load)
+      failed = false
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      let now = Date()
+      let kept = model.tasks.myTasks
+      counts = TaskCounts(tasks: kept, now: now, zone: .current)
+      mine = Array(TaskFilter.pending.apply(kept, now: now, zone: .current).prefix(6))
+      late = Array(TaskFilter.overdue.apply(kept, now: now, zone: .current).prefix(6))
+      workload = []
+      offline = true
+      loaded = true
+      return
+    } catch is CancellationError {
+      // A newer load took over.
+    } catch {
+      if !loaded { failed = true } else { model.show(error) }
+      return
+    }
+    guard model.tasks.can.manages else { return }
+    do {
+      attention = TasksAttention.items(try await repo.projectHealth(), now: Date())
+      attentionFailed = false
+    } catch {
+      attentionFailed = true
+    }
+  }
+}
+
+// MARK: General and projects
+
+/// General tasks, or a project's: the board's columns stacked by status, as
+/// the website shows them on a phone, with New task for a manager.
+struct TasksListPage: View {
+  let projectId: String?
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var tasks: [TaskItem] = []
+  @State private var query = ""
+  @State private var loaded = false
+  @State private var failed = false
+  @State private var offline = false
+  /// The project as read here (an archived one isn't in the menu's list).
+  @State private var fetched: TasksProject?
+  @State private var showsMembers = false
+  @State private var editing = false
+  @State private var confirm: AwConfirm?
+  /// General tasks: the board (0) or the follow-ups (1); a project's: the
+  /// board (0) or the timeline (2).
+  @State private var view: Int = {
+    #if DEBUG
+      // Preview mode's screenshots can open on the timeline.
+      if PreviewMode.isOn && PreviewMode.options.route.contains("view=timeline") { return 2 }
+    #endif
+    return 0
+  }()
+  @State private var followUps: [TaskItem] = []
+  /// The list a dragged card is over.
+  @State private var dropTarget: TaskStatus?
+
+  var body: some View {
+    let can = model.tasks.can
+    let project = model.tasks.project(projectId) ?? fetched
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let rows = term.isEmpty ? tasks : tasks.filter { TasksBrowserPage.matches($0, term) }
+    WebPage(spacing: 16, refresh: { await load() }) {
+      if let project, project.archivedAt != nil {
+        Text(tt("project.archivedNote"))
+          .font(.web(14))
+          .foregroundStyle(palette[.amber(800)])
+          .padding(12)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+      }
+      TasksPageHeader(
+        icon: projectId == nil ? .clipboardList : .hash,
+        title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")),
+        description: projectId == nil
+          ? (can.manages ? tt("general.descManager") : tt("general.descMember"))
+          : project?.description
+      ) {
+        if let project {
+          WebButton(tt("members.title"), icon: .users, variant: .outline) { showsMembers = true }
+        }
+        if can.canCreate && project?.archivedAt == nil {
+          WebButton(projectId == nil ? tt("general.new") : tt("palette.newTask"), icon: .plus) {
+            router.create(in: projectId)
+          }
+        }
+        if let project, can.canManageProject(project) {
+          projectMenu(project)
+        }
+      }
+      if offline { TasksOfflineNote() }
+      if let project { TasksProjectStatusCard(project: project) }
+      if loaded && !tasks.isEmpty {
+        pulse
+        TextInput(
+          text: $query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
+          leadingIcon: .search)
+      }
+      if projectId == nil && loaded {
+        Segmented(
+          selection: $view,
+          options: [SegmentOption(0, tt("view.board")), SegmentOption(1, tt("view.followUps"), count: followUps.count)])
+      } else if projectId != nil && loaded {
+        Segmented(
+          selection: $view, options: [SegmentOption(0, tt("view.board")), SegmentOption(2, tt("view.timeline"))])
+      }
+      if !loaded {
+        TasksLoadState(failed: failed) { Task { await load() } }
+      } else if view == 1 {
+        followUpList
+      } else if view == 2, let projectId {
+        TasksProjectTimeline(
+          projectId: projectId, tasks: rows, allTasks: tasks,
+          canPlan: can.canComplete && project?.archivedAt == nil)
+      } else {
+        ForEach(TaskStatus.allCases, id: \.self) { status in
+          let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
+          let label = tt("status.\(status.rawValue)")
+          VStack(alignment: .leading, spacing: 4) {
+            TasksSectionCard(
+              title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
+              draggable: project?.archivedAt == nil
+            )
+            // The board's drag and drop (kanban-board.tsx): a card dropped on
+            // another status's list moves there, as far as the person may.
+            .overlay {
+              if dropTarget == status {
+                RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+                  .strokeBorder(palette.primary(400), lineWidth: 2)
+                  .allowsHitTesting(false)
+              }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+              guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
+              Task { await drop(task, on: status) }
+              return true
+            } isTargeted: { over in
+              if over {
+                dropTarget = status
+              } else if dropTarget == status {
+                dropTarget = nil
+              }
+            }
+            // The column's "+" (`kanban.addTo`): a new task with this status.
+            if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
+              Button {
+                Haptics.play(.open)
+                router.create(in: projectId, status: status)
+              } label: {
+                HStack(spacing: 6) {
+                  IconView(.plus, size: 14)
+                  Text(tt("kanban.addTo", ["column": label]))
+                }
+                .font(.web(13, .medium))
+                .foregroundStyle(palette.slate(600))
+                .frame(minHeight: 44)
+                .padding(.horizontal, 8)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+            }
+          }
+        }
+      }
+    }
+    .task(id: "\(projectId ?? "general")-\(router.reloadTick)") { await load() }
+    .sheet(isPresented: $showsMembers) {
+      if let projectId { TasksMembersSheet(projectId: projectId).environment(model) }
+    }
+    .sheet(isPresented: $editing) {
+      if let project = model.tasks.project(projectId) ?? fetched {
+        TasksProjectSheet(project: project).environment(model).environment(router)
+      }
+    }
+    .awConfirm($confirm)
+  }
+
+  /// `project.actions`: Edit, Archive or bring back, Delete.
+  private func projectMenu(_ project: TasksProject) -> some View {
+    Menu {
+      Button {
+        editing = true
+      } label: {
+        Label(tt("project.edit"), systemImage: "pencil")
+      }
+      Button {
+        Task { await archive(project, project.archivedAt == nil) }
+      } label: {
+        Label(
+          project.archivedAt == nil ? tt("project.archive") : tt("project.restore"),
+          systemImage: project.archivedAt == nil ? "archivebox" : "arrow.uturn.backward")
+      }
+      Button(role: .destructive) {
+        askDelete(project)
+      } label: {
+        Label(tt("project.delete"), systemImage: "trash")
+      }
+    } label: {
+      IconView(.moreHorizontal, size: 16)
+        .foregroundStyle(palette.slate(600))
+        .frame(width: 40, height: 36)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(tt("project.actions")))
+  }
+
+  /// A card dropped on a status's list: moved there, with Undo, if the
+  /// person may (only a manager moves a task into or out of Done).
+  private func drop(_ task: TaskItem, on status: TaskStatus) async {
+    dropTarget = nil
+    guard task.status != status else { return }
+    guard model.tasks.can.canChangeStatus(task, to: status) else {
+      Haptics.play(.error)
+      model.show(
+        TasksActionError(
+          task.status == .done ? "kanban.reopenGate" : status == .done ? "kanban.doneGate" : "db.noPermission"))
+      return
+    }
+    let before = (status: task.status, position: task.position)
+    do {
+      _ = try await model.tasks.setStatus(task, to: status)
+      Haptics.play(status == .done ? .success : .change)
+      let undo =
+        status == .done && task.repeatEvery != nil
+        ? nil
+        : ToastAction(label: tt("common.undo")) {
+          Task {
+            do {
+              _ = try await model.tasks.move(task, to: before.status, position: before.position)
+              router.reload()
+            } catch {
+              model.show(error)
+            }
+          }
+        }
+      model.confirm(
+        tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]), action: undo)
+      await load()
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func archive(_ project: TasksProject, _ archived: Bool) async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      try await repo.setProjectArchived(project.id, archived: archived)
+      model.confirm(archived ? tt("project.archived") : tt("project.restored"))
+      await model.tasks.refresh()
+      fetched = try? await repo.projects(includeArchived: true).first { $0.id == project.id }
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func askDelete(_ project: TasksProject) {
+    confirm = AwConfirm(
+      title: tt("project.deleteTitle"),
+      description: tt("project.deleteBody", ["name": project.name, "tasks": ttn("count.tasks", tasks.count)]),
+      confirmLabel: tt("project.delete"), cancelLabel: tt("common.cancel"), danger: true
+    ) {
+      Task {
+        guard let repo = model.tasks.repository else { return }
+        do {
+          try await repo.deleteProject(project.id)
+          model.confirm(tt("project.deleted"))
+          await model.tasks.refresh()
+          router.go(.home)
+        } catch {
+          model.show(error)
+        }
+      }
+    }
+  }
+
+  /// Follow-ups (follow-up-list.tsx): due to chase, then coming up.
+  @ViewBuilder private var followUpList: some View {
+    let now = Date()
+    let due = followUps.filter { ($0.followUpAt ?? .distantFuture) <= now }
+    let later = followUps.filter { ($0.followUpAt ?? .distantFuture) > now }
+    if followUps.isEmpty {
+      WebEmptyState(
+        icon: .bellRing, title: tt("follow.emptyTitle"),
+        description: model.tasks.can.manages ? tt("follow.emptyManager") : tt("follow.emptyMember"))
+    } else {
+      if !due.isEmpty { followGroup(tt("follow.dueToChase"), due, now: now) }
+      if !later.isEmpty { followGroup(tt("follow.comingUp"), later, now: now) }
+    }
+  }
+
+  private func followGroup(_ title: String, _ items: [TaskItem], now: Date) -> some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+    return VStack(alignment: .leading, spacing: 0) {
+      Text(title).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+      ForEach(items) { task in
+        Button {
+          Haptics.play(.tap)
+          router.open(task)
+        } label: {
+          HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(2)
+              Text(task.followUpNote?.isEmpty == false ? task.followUpNote! : tt("follow.noNote"))
+                .font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let at = task.followUpAt {
+              Text(TasksWhen.dateTime(at, now: now)).font(.web(12)).foregroundStyle(palette.slate(500))
+            }
+          }
+          .padding(.horizontal, 16).padding(.vertical, 12)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+        .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        .contextMenu { TasksTaskMenu(task: task) }
+      }
+    }
+    .background(palette.surface, in: shape)
+    .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+    .clipShape(shape)
+  }
+
+  /// The pulse: how much is done, waiting on review and late.
+  private var pulse: some View {
+    let done = tasks.filter { $0.status == .done }.count
+    let review = tasks.filter { $0.status == .inReview }.count
+    let late = tasks.filter { TasksWhen.overdue($0) }.count
+    let share = tasks.isEmpty ? 0 : Double(done) / Double(tasks.count)
+    return VStack(alignment: .leading, spacing: 8) {
+      GeometryReader { proxy in
+        ZStack(alignment: .leading) {
+          Capsule().fill(palette.slate(100))
+          Capsule().fill(palette.primarySolid).frame(width: proxy.size.width * share)
+        }
+      }
+      .frame(height: 6)
+      .accessibilityLabel(Text(tt("pulse.label", ["n": String(Int((share * 100).rounded()))])))
+      Text(
+        ([tt("common.doneOf", ["done": String(done), "total": String(tasks.count)])]
+          + (review > 0 ? [tt("pulse.awaiting", ["n": String(review)])] : [])
+          + (late > 0 ? [tt("dash.overdueCount", ["n": String(late)])] : []))
+          .joined(separator: " · ")
+      )
+      .font(.web(12, tabular: true))
+      .foregroundStyle(palette.slate(500))
+    }
+  }
+
+  private func load() async {
+    do {
+      if let projectId {
+        tasks = try await model.tasks.projectTasks(projectId)
+        if model.tasks.project(projectId) == nil, let repo = model.tasks.repository {
+          fetched = try? await repo.projects(includeArchived: true).first { $0.id == projectId }
+        }
+      } else {
+        tasks = try await model.tasks.generalTasks()
+        if let repo = model.tasks.repository {
+          followUps = (try? await repo.followUps(generalOnly: true)) ?? followUps
+        }
+      }
+      failed = false
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      tasks = model.tasks.myTasks.filter { $0.projectId == projectId }
+      if projectId == nil {
+        followUps = tasks.filter { $0.status != .done && $0.followUpAt != nil }
+          .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
+      }
+      offline = true
+      loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
+    } catch {
+      if !loaded { failed = true } else { model.show(error) }
+    }
+  }
+}

@@ -1,0 +1,74 @@
+import Foundation
+
+/// The Calendar page's month (maham-tasks/src/lib/calendar.ts): six weeks
+/// from the Sunday on or before the 1st (the company's week starts on
+/// Sunday), read a day either side so every time zone's days are whole.
+public enum TasksCalendar {
+  /// `FIRST_DAY_OF_WEEK`: Sunday, in `Calendar` numbering.
+  public static let firstWeekday = 1
+
+  /// `startOfMonth`.
+  public static func startOfMonth(_ date: Date, calendar: Calendar = .current) -> Date {
+    calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
+  }
+
+  /// `addMonths`: the 1st of the month `delta` months on.
+  public static func adding(months delta: Int, to month: Date, calendar: Calendar = .current) -> Date {
+    calendar.date(byAdding: .month, value: delta, to: startOfMonth(month, calendar: calendar)) ?? month
+  }
+
+  /// `monthGrid`: the 42 days shown, Sunday first.
+  public static func grid(_ month: Date, calendar: Calendar = .current) -> [Date] {
+    let first = startOfMonth(month, calendar: calendar)
+    let back = (calendar.component(.weekday, from: first) - firstWeekday + 7) % 7
+    let start = calendar.date(byAdding: .day, value: -back, to: first) ?? first
+    return (0..<42).map { calendar.date(byAdding: .day, value: $0, to: start) ?? start }
+  }
+
+  /// `monthWindow`: from the day before the grid to two days after its last day.
+  public static func window(_ month: Date, calendar: Calendar = .current) -> (from: Date, to: Date) {
+    let days = grid(month, calendar: calendar)
+    let from = calendar.date(byAdding: .day, value: -1, to: days[0]) ?? days[0]
+    let to = calendar.date(byAdding: .day, value: 2, to: days[41]) ?? days[41]
+    return (from, to)
+  }
+
+  /// `monthParam`: "2026-11".
+  public static func param(_ month: Date, calendar: Calendar = .current) -> String {
+    let parts = calendar.dateComponents([.year, .month], from: month)
+    return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+  }
+
+  /// The tasks by their due day (`dayKey`), each day's in due order.
+  public static func byDay(_ tasks: [TaskItem], calendar: Calendar = .current) -> [String: [TaskItem]] {
+    var days: [String: [TaskItem]] = [:]
+    for task in tasks {
+      guard let due = task.dueAt else { continue }
+      days[TasksWorkWeek.isoDay(due, calendar: calendar), default: []].append(task)
+    }
+    return days.mapValues { $0.sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) } }
+  }
+
+  /// "{n} due this month": the tasks on days of the month itself.
+  public static func dueIn(_ month: Date, _ tasks: [TaskItem], calendar: Calendar = .current) -> Int {
+    let key = param(month, calendar: calendar)
+    return tasks.filter { task in task.dueAt.map { param($0, calendar: calendar) == key } ?? false }.count
+  }
+}
+
+extension TasksRepository {
+  /// `getTasksDueBetween(from, to)`: due in the window, the soonest first, with the total.
+  public func tasksDue(from: Date, to: Date) async throws -> TaskPage {
+    let query: [Query] = [
+      .select(Self.taskColumns), .isNull("deleted_at"), .gte("due_at", TasksDays.stamp(from)),
+      .lt("due_at", TasksDays.stamp(to)), .order("due_at"), .limit(Self.pageSize),
+    ]
+    let (rows, total): ([TaskItem], Int?) = try await db.selectCounted("tasks", schema: .tasks, query)
+    return TaskPage(tasks: rows, total: total ?? rows.count)
+  }
+
+  /// `countUndatedTasks`: every task with no due date, whatever its status.
+  public func undatedCount() async throws -> Int {
+    try await db.count("tasks", schema: .tasks, [.isNull("deleted_at"), .isNull("due_at")])
+  }
+}

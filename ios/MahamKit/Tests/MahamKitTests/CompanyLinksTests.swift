@@ -97,4 +97,37 @@ import Testing
       CompanyLinks.clean(.object(["label": .string(" Tasks "), "url": .string("a.com")]))
         == .object(["label": .string("Tasks"), "labelAr": .string(""), "url": .string("https://a.com/")]))
   }
+
+  /// `sidebarLinks`, `linkSections` and `initialsOf`, as the web's code worked them out.
+  @Test func shownInAPlace() {
+    let links: [JSONValue] = [
+      ["id": "a", "label": " Portal ", "labelAr": "", "url": "portal.example.com", "apps": ["people"]],
+      [
+        "id": "b", "label": "Deema", "labelAr": "ديما", "url": "https://deema.example.com", "section": "integrations",
+        "preset": "deema", "apps": ["books", "crm"],
+      ],
+      ["id": "c", "label": "", "url": "https://x.com"],
+      ["id": "d", "label": "Bad", "url": "javascript:alert(1)"],
+      ["id": "e", "label": "Newer", "url": "https://n.example.com", "section": "other", "preset": "nope", "apps": ["future"]],
+      ["id": "f", "label": "None", "url": "https://none.example.com", "apps": []],
+    ]
+    func ids(_ open: [String]?) -> ([String], [String]) {
+      let sections = CompanyLinks.sections(CompanyLinks.shown(links, open: open))
+      return (sections.links.map { ($0["id"]?.string ?? "") }, sections.integrations.map { ($0["id"]?.string ?? "") })
+    }
+    #expect(ids(nil) == (["a", "e", "f"], ["b"]))
+    #expect(ids(["sales"]) == (["e", "f"], ["b"]))
+    #expect(ids(["people"]) == (["a", "e", "f"], []))
+    #expect(ids(["crm", "compliance"]) == (["e", "f"], ["b"]))
+    let all = CompanyLinks.shown(links)
+    #expect(all.map { ($0["label"]?.string ?? "") } == ["Portal", "Deema", "Newer", "None"])
+    #expect(all.map { ($0["url"]?.string ?? "") } == [
+      "https://portal.example.com/", "https://deema.example.com/", "https://n.example.com/",
+      "https://none.example.com/",
+    ])
+    #expect(all.map { $0["section"]?.string } == [nil, "integrations", nil, nil])
+    #expect(all.map { $0["preset"]?.string } == [nil, "deema", nil, nil])
+    let names = ["Deema", "my portal site", "  ", "ديما تالي", "émile zola", "x"]
+    #expect(names.map(CompanyLinks.initials) == ["D", "MS", "?", "د\u{200C}ت", "ÉZ", "X"])
+  }
 }

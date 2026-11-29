@@ -262,10 +262,89 @@ public actor AuthService {
   /// `PUT /auth/v1/user`). This session stays signed in. Supabase's refusals
   /// come back as `MahamError.server` with their code (`weak_password`,
   /// `same_password`, …).
-  public func updatePassword(_ password: String) async throws {
+  ///
+  /// `clearsOneTimeFlag`: Maham Tasks also clears the account's
+  /// `must_change_password` (set on an account an admin made), as its
+  /// website's password forms do, so it stops asking for a new one.
+  public func updatePassword(_ password: String, clearsOneTimeFlag: Bool = false) async throws {
+    struct Flags: Encodable { let must_change_password: Bool }
+    struct Change: Encodable {
+      let password: String
+      let data: Flags?
+    }
     let session = try await validSession()
     let _: [String: AnyCodable] = try await authJSON(
-      path: "user", method: "PUT", body: ["password": password], token: session.accessToken)
+      path: "user", method: "PUT",
+      body: Change(password: password, data: clearsOneTimeFlag ? Flags(must_change_password: false) : nil),
+      token: session.accessToken)
+  }
+
+  /// Whether `password` is the signed-in person's (the website's password
+  /// card checks with `signInWithPassword`). The session on this iPhone is
+  /// left as it is.
+  public func isCurrentPassword(_ password: String) async throws -> Bool {
+    let session = try await validSession()
+    guard let email = session.user.email else { throw MahamError.sessionExpired }
+    do {
+      _ = try await tokenRequest(grant: "password", body: ["email": email, "password": password])
+      return true
+    } catch MahamError.invalidCredentials {
+      return false
+    }
+  }
+
+  // MARK: Two-step sign-in (an authenticator app)
+
+  /// Starts adding an authenticator app (`mfa.enroll`): its key and the
+  /// `otpauth://` address for the QR code. Unfinished attempts go first.
+  public func startTwoStep(name: String) async throws -> TOTPEnrollment {
+    let session = try await validSession()
+    let user: AuthUser = try await authJSON(path: "user", method: "GET", body: nil as String?, token: session.accessToken)
+    for factor in user.factors where factor.status != "verified" {
+      let _: [String: AnyCodable] = try await authJSON(
+        path: "factors/\(factor.id)", method: "DELETE", body: nil as String?, token: session.accessToken)
+    }
+    struct Enrolled: Decodable {
+      struct TOTP: Decodable {
+        let secret: String
+        let uri: String
+      }
+      let id: String
+      let totp: TOTP
+    }
+    let enrolled: Enrolled = try await authJSON(
+      path: "factors", method: "POST", body: ["factor_type": "totp", "friendly_name": name],
+      token: session.accessToken)
+    return TOTPEnrollment(factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri)
+  }
+
+  /// Finishes it with the app's six digits: the session is now two-step (aal2).
+  public func finishTwoStep(factorId: String, code: String) async throws -> AuthSession {
+    let session = try await validSession()
+    let digits = code.filter(\.isNumber)
+    guard digits.count == 6 else { throw MahamError.wrongCode }
+    let challenge: [String: AnyCodable] = try await authJSON(
+      path: "factors/\(factorId)/challenge", method: "POST", body: [String: String](), token: session.accessToken)
+    guard let challengeId = challenge["id"]?.value as? String else { throw MahamError.decoding("No challenge id") }
+    do {
+      let wire: WireSession = try await authJSON(
+        path: "factors/\(factorId)/verify", method: "POST", body: ["challenge_id": challengeId, "code": digits],
+        token: session.accessToken)
+      let verified = try wire.session(keeping: session)
+      store.save(verified)
+      return verified
+    } catch MahamError.server(let status, _, _) where (400..<500).contains(status) {
+      throw MahamError.wrongCode
+    }
+  }
+
+  /// Turns two-step sign-in off (`mfa.unenroll`); the session goes back to the password alone.
+  public func turnOffTwoStep() async throws -> AuthSession {
+    let session = try await validSession()
+    guard let factor = session.user.verifiedTOTP else { return session }
+    let _: [String: AnyCodable] = try await authJSON(
+      path: "factors/\(factor.id)", method: "DELETE", body: nil as String?, token: session.accessToken)
+    return try await refresh()
   }
 
   /// Keeps details with the account (`supabase.auth.updateUser({ data })`:
@@ -298,14 +377,15 @@ public actor AuthService {
   }
 
   private func authJSON<Body: Encodable, Result: Decodable>(
-    path: String, method: String, body: Body, token: String?
+    path: String, method: String, body: Body?, token: String?
   ) async throws -> Result {
     var request = URLRequest(url: URL(string: "auth/v1/\(path)", relativeTo: config.supabaseURL)!)
     request.httpMethod = method
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue(config.publishableKey, forHTTPHeaderField: "apikey")
     if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-    request.httpBody = try JSONEncoder().encode(body)
+    // A GET or DELETE carries no body.
+    if let body { request.httpBody = try JSONEncoder().encode(body) }
     request.timeoutInterval = 20
 
     let (data, response) = try await transport.send(request)
@@ -319,6 +399,13 @@ public actor AuthService {
       throw MahamError.decoding(String(describing: error))
     }
   }
+}
+
+/// An authenticator app being added: the factor, its key and its `otpauth://` address.
+public struct TOTPEnrollment: Sendable, Equatable {
+  public let factorId: String
+  public let secret: String
+  public let uri: String
 }
 
 /// A session as Supabase Auth sends it.

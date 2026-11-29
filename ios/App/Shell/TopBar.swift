@@ -15,6 +15,7 @@ struct TopBar: View {
   @Environment(ShellRouter.self) private var router
   @Environment(ShellChrome.self) private var chrome
   @Environment(\.palette) private var palette
+  @Environment(\.scenePhase) private var scenePhase
   @State private var narrow = false
 
   var body: some View {
@@ -47,7 +48,7 @@ struct TopBar: View {
       Spacer(minLength: 0)
       WebButton(icon: .search, label: t("Search"), variant: .ghost, action: onSearch)
       LanguageSwitch()
-      if suite.showsUpdatesBell {
+      if model.changes.shows(model.one) {
         UpdatesBell()
       }
       AppSwitcherButton()
@@ -65,6 +66,26 @@ struct TopBar: View {
     .boxShadow(chrome.scrolled ? WebShadow.topBar : [], in: Rectangle())
     .animation(.easeInOut(duration: 0.2), value: chrome.scrolled)
     .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { narrow = $0 }
+    // The team's changes (`useChangeFeedStatus`): asked for the company open,
+    // every two minutes, when the app comes back and after each sync. The
+    // bell shows only once the cloud says the changes are on.
+    .task(id: feedKey) {
+      while !Task.isCancelled {
+        await model.changes.refresh(model.one)
+        try? await Task.sleep(for: ChangeFeedStore.recheck)
+      }
+    }
+    .onChange(of: model.one.syncing) { _, now in
+      if !now { Task { await model.changes.refresh(model.one) } }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { Task { await model.changes.refresh(model.one) } }
+    }
+  }
+
+  /// Whose changes are asked for: another company or person starts again.
+  private var feedKey: String {
+    model.changes.access(model.one)?.key ?? ""
   }
 }
 
@@ -141,16 +162,10 @@ private struct UpdatesBell: View {
           .foregroundStyle(.white)
           .padding(.horizontal, 4)
           .frame(minWidth: 16, minHeight: 16)
-          .background(palette.primary(600), in: Capsule())
+          .background(palette.redSolid, in: Capsule())
           .offset(x: -4, y: 6)
           .allowsHitTesting(false)
           .accessibilityHidden(true)
-      }
-    }
-    .task(id: model.one.companyId) {
-      while !Task.isCancelled {
-        await model.changes.refresh(model.one)
-        try? await Task.sleep(for: ChangeFeedStore.recheck)
       }
     }
   }

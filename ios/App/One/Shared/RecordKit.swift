@@ -143,6 +143,37 @@ extension String {
 
 // MARK: A list page
 
+/// The chip a list opens on (`/invoices?status=overdue`, `?status` on the
+/// web): asked with the list's address, and taken only by that list, when
+/// it opens or, when it is open already, at once.
+@MainActor
+@Observable
+final class ListChipRequest {
+  static let shared = ListChipRequest()
+
+  /// The list's page (its route's address, without the query) and the chip.
+  private(set) var next: (page: String, chip: String)?
+  /// Changes with every request, for a list already open.
+  private(set) var serial = 0
+
+  /// The `status` of a web address followed, if it has one; any other address forgets an earlier one.
+  func ask(_ path: String) {
+    if let chip = Route.queryList(path, "status").first {
+      next = (Route(path: path).path, chip)
+      serial += 1
+    } else {
+      next = nil
+    }
+  }
+
+  /// The chip asked for this page, once, when the list has it.
+  func take(page: String, chips: [ListChip]) -> String? {
+    guard let wanted = next, wanted.page == page else { return nil }
+    next = nil
+    return chips.contains { $0.id == wanted.chip } ? wanted.chip : nil
+  }
+}
+
 /// A filter chip of a list: its key, label and how many records it holds.
 struct ListChip: Identifiable, Hashable {
   let id: String
@@ -190,6 +221,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
   let footer: ([Rec]) -> Footer
 
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @State private var chip = "all"
   @State private var query = ""
   @State private var shown = 50
@@ -264,12 +296,19 @@ struct RecordListPage<Row: View, Footer: View>: View {
       }
     }
     .onChange(of: chip) { _, _ in shown = 50 }
+    .onAppear { takeChip() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeChip() }
     .onChange(of: query) { _, _ in shown = 50 }
   }
 
   private var isDownloading: Bool {
     if case .downloading = model.one.phase { return true }
     return false
+  }
+
+  /// The chip this list's address asked for (`?status=`), on opening or while open.
+  private func takeChip() {
+    if let asked = ListChipRequest.shared.take(page: router.currentPath, chips: chips) { chip = asked }
   }
 
   private var filtered: [Rec] {

@@ -16,31 +16,66 @@ final class TasksStore {
   private(set) var projects: [TasksProject] = []
   private(set) var team: [TasksProfile] = []
   private(set) var notifications: [TaskNotification] = []
+  /// The company's holidays ("2026-12-01"), for working days.
+  private(set) var holidays: [TasksHoliday] = []
+  /// The labels tasks can carry.
+  private(set) var labels: [TasksLabel] = []
+  var holidayDays: Set<String> { Set(holidays.map(\.day)) }
   private(set) var isLoading = false
   private(set) var loadedOnce = false
 
   /// Errors the shell shows as a toast.
   var onError: (@MainActor (Error) -> Void)?
+  /// Notes the shell shows as a toast (a change kept offline, kept changes sent).
+  var onNotice: (@MainActor (String) -> Void)?
+  /// Changes made without a connection, waiting to send (the website's `almail-outbox-v1`).
+  private(set) var outbox: [TasksOutboxItem] = []
+  private static let outboxKey = "almail-outbox-v1"
+  private var flushing = false
 
   private let services: AppServices?
+  /// Live updates (Supabase Realtime): one socket, opened when a page first listens.
+  @ObservationIgnored private var liveClient: RealtimeClient?
 
   init(services: AppServices?) {
     self.services = services
     loadCache()
+    loadOutbox()
   }
 
   private var repo: TasksRepository? { services?.tasks }
+
+  /// The realtime socket pages listen on, as the website's channels do. nil
+  /// when signed out (and in preview mode, which never reaches the network):
+  /// the pages then only read again on their own, as they always also do.
+  func live() -> RealtimeClient? {
+    if let liveClient { return liveClient }
+    #if DEBUG
+      if PreviewMode.isOn { return nil }
+    #endif
+    guard let services, me != nil, let url = RealtimeClient.socketURL(services.config) else { return nil }
+    let auth = services.auth
+    let client = RealtimeClient(
+      url: url, token: { try? await auth.validSession().accessToken },
+      connect: { URLSessionRealtimeWire(url: $0) })
+    liveClient = client
+    return client
+  }
 
   // MARK: What screens read
 
   var plan: DayPlan { DayPlan(tasks: myTasks) }
   var unreadCount: Int { notifications.filter(\.isUnread).count }
   var canManage: Bool { me?.role.canManage ?? false }
+  /// What this person may do (a member until the profile is known).
+  var can: TasksPermissions { TasksPermissions(role: me?.role ?? .member, userId: me?.id ?? "") }
 
   func profile(_ id: String?) -> TasksProfile? {
     guard let id else { return nil }
     return team.first { $0.id == id }
   }
+
+  func label(_ id: String) -> TasksLabel? { labels.first { $0.id == id } }
 
   func project(_ id: String?) -> TasksProject? {
     guard let id else { return nil }
@@ -69,7 +104,11 @@ final class TasksStore {
       async let team = repo.team()
       async let notifications = repo.notifications()
       (myTasks, self.projects, self.team, self.notifications) = try await (tasks, projects, team, notifications)
+      // Holidays only shape working days: without them, weekends still count.
+      holidays = (try? await repo.holidays()) ?? holidays
+      labels = (try? await repo.labels()) ?? labels
       saveCache()
+      await flushOutbox()
       SystemSync.tasksChanged(myTasks, plan: plan, projects: self.projects)
     } catch MahamError.notInTasks {
       notInTasks = true
@@ -80,15 +119,29 @@ final class TasksStore {
     }
   }
 
+  /// The bell's list again (a notification arrived live).
+  func refreshNotifications() async {
+    guard let repo, me != nil, let fresh = try? await repo.notifications() else { return }
+    notifications = fresh
+    saveCache()
+  }
+
   func reset() {
+    if let liveClient { Task { await liveClient.stop() } }
+    liveClient = nil
     me = nil
     notInTasks = false
     myTasks = []
     projects = []
     team = []
     notifications = []
+    holidays = []
+    labels = []
     loadedOnce = false
   }
+
+  /// The repository for pages that read their own lists.
+  var repository: TasksRepository? { repo }
 
   // MARK: Reading on demand
 
@@ -102,9 +155,16 @@ final class TasksStore {
     return try await repo.generalTasks()
   }
 
+  /// The task as the server has it now (a save sends every field back, so a
+  /// stale copy would undo changes made elsewhere); the kept copy offline.
   func task(_ id: String) async throws -> TaskItem? {
-    if let local = myTasks.first(where: { $0.id == id }) { return local }
-    return try await repo?.task(id: id)
+    let local = myTasks.first(where: { $0.id == id })
+    guard let repo else { return local }
+    do {
+      return try await repo.task(id: id)
+    } catch MahamError.offline {
+      return local
+    }
   }
 
   func search(_ term: String) async throws -> [TaskItem] {
@@ -142,42 +202,60 @@ final class TasksStore {
   @discardableResult
   func setStatus(_ task: TaskItem, to status: TaskStatus) async throws -> TaskItem {
     guard let repo else { throw MahamError.notSignedIn }
-    let updated = try await repo.setStatus(task.id, to: status)
-    upsert(updated)
-    changed()
-    return updated
+    do {
+      let updated = try await repo.setStatus(task.id, to: status)
+      upsert(updated)
+      changed()
+      return updated
+    } catch MahamError.offline {
+      var kept = task
+      kept.status = status
+      keep(.status(taskId: task.id, status: status, title: task.title), showing: kept)
+      return kept
+    }
   }
 
-  /// Done, or In Review when Done is a manager's to give (the database's
-  /// review gate refuses the assignee's own Done).
+  /// Done: a manager's or an admin's to give (the database's review gate).
+  /// A member's swipe or tap moves their task on instead (`TasksPermissions.forward`).
   @discardableResult
   func complete(_ task: TaskItem) async throws -> TaskItem {
-    do {
-      return try await setStatus(task, to: .done)
-    } catch MahamError.permission {
-      guard task.status != .inReview else { throw MahamError.permission("A manager marks this done.") }
-      return try await setStatus(task, to: .inReview)
-    } catch MahamError.server(_, let code, _) where code == "42501" || code == "P0001" {
-      return try await setStatus(task, to: .inReview)
+    guard can.canComplete else {
+      throw MahamError.permission(tt("kanban.doneGate"))
     }
+    return try await setStatus(task, to: .done)
   }
 
   @discardableResult
   func move(_ task: TaskItem, to status: TaskStatus, position: Double) async throws -> TaskItem {
     guard let repo else { throw MahamError.notSignedIn }
-    let moved = try await repo.move(task.id, to: status, position: position)
-    upsert(moved)
-    changed()
-    return moved
+    do {
+      let moved = try await repo.move(task.id, to: status, position: position)
+      upsert(moved)
+      changed()
+      return moved
+    } catch MahamError.offline {
+      var kept = task
+      kept.status = status
+      kept.position = position
+      keep(.move(taskId: task.id, status: status, position: position, title: task.title), showing: kept)
+      return kept
+    }
   }
 
   @discardableResult
   func reschedule(_ task: TaskItem, to date: Date?) async throws -> TaskItem {
     guard let repo else { throw MahamError.notSignedIn }
-    let updated = try await repo.reschedule(task.id, dueAt: date)
-    upsert(updated)
-    changed()
-    return updated
+    do {
+      let updated = try await repo.reschedule(task.id, dueAt: date)
+      upsert(updated)
+      changed()
+      return updated
+    } catch MahamError.offline {
+      var kept = task
+      kept.dueAt = date
+      keep(.reschedule(taskId: task.id, dueAt: date, title: task.title), showing: kept)
+      return kept
+    }
   }
 
   func trash(_ task: TaskItem) async throws {
@@ -190,7 +268,13 @@ final class TasksStore {
   @discardableResult
   func addComment(_ taskId: String, _ text: String) async throws -> TaskComment {
     guard let repo, let me else { throw MahamError.notInTasks }
-    return try await repo.addComment(taskId: taskId, content: text, by: me.id)
+    do {
+      return try await repo.addComment(taskId: taskId, content: text, by: me.id)
+    } catch MahamError.offline {
+      let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      keep(.comment(taskId: taskId, content: words), showing: nil)
+      return TaskComment(id: "outbox-\(UUID().uuidString)", taskId: taskId, userId: me.id, content: words, createdAt: Date())
+    }
   }
 
   @discardableResult
@@ -202,7 +286,79 @@ final class TasksStore {
   @discardableResult
   func setStep(_ item: ChecklistItem, done: Bool) async throws -> ChecklistItem {
     guard let repo else { throw MahamError.notSignedIn }
-    return try await repo.setStep(item.id, done: done)
+    do {
+      return try await repo.setStep(item.id, done: done)
+    } catch MahamError.offline {
+      keep(.checklist(taskId: item.taskId, itemId: item.id, done: done), showing: nil)
+      var kept = item
+      kept.done = done
+      return kept
+    }
+  }
+
+  // MARK: Changes made offline
+
+  /// Keeps a change to send later, shows it on the copy kept here, and says so.
+  private func keep(_ change: TasksOutboxItem.Change, showing task: TaskItem?) {
+    guard let me else { return }
+    outbox = TasksOutbox.keep(TasksOutboxItem(owner: me.id, change: change), in: outbox)
+    saveOutbox()
+    if let task {
+      upsert(task)
+      changed()
+    }
+    onNotice?(tt("outbox.kept"))
+  }
+
+  /// The tasks with a change waiting to send (`outbox.waiting`).
+  var waitingToSend: Set<String> { TasksOutbox.waiting(outbox) }
+
+  /// Sends the kept changes, oldest first: one the database refuses is said
+  /// and dropped; with no connection still, the rest wait.
+  func flushOutbox() async {
+    guard let repo, let me, !flushing else { return }
+    let mine = TasksOutbox.changes(for: me.id, in: outbox)
+    guard !mine.isEmpty else { return }
+    flushing = true
+    defer { flushing = false }
+    var sent = 0
+    for item in mine {
+      do {
+        switch item.change {
+        case .move(let id, let status, let position, _): _ = try await repo.move(id, to: status, position: position)
+        case .status(let id, let status, _): _ = try await repo.setStatus(id, to: status)
+        case .reschedule(let id, let due, _): _ = try await repo.reschedule(id, dueAt: due)
+        case .checklist(_, let itemId, let done): _ = try await repo.setStep(itemId, done: done)
+        case .comment(let id, let content): try await repo.addComment(taskId: id, content: content, by: me.id)
+        }
+        sent += 1
+      } catch MahamError.offline {
+        break
+      } catch {
+        let what: String =
+          switch item.change {
+          case .move(_, _, _, let title), .status(_, _, let title), .reschedule(_, _, let title): title
+          case .checklist: tt("outbox.aStep")
+          case .comment: tt("outbox.aComment")
+          }
+        let reason = (error as? TasksActionError).map { tt($0.key) } ?? ((error as? MahamError)?.message ?? error.localizedDescription)
+        onNotice?(tt("outbox.refused", ["what": what, "reason": reason]))
+      }
+      outbox.removeAll { $0.id == item.id }
+      saveOutbox()
+    }
+    if sent > 0 { onNotice?(ttn("outbox.sent", sent)) }
+  }
+
+  private func saveOutbox() {
+    if let data = try? JSONEncoder().encode(outbox) { UserDefaults.standard.set(data, forKey: Self.outboxKey) }
+  }
+
+  private func loadOutbox() {
+    guard let data = UserDefaults.standard.data(forKey: Self.outboxKey),
+      let items = try? JSONDecoder().decode([TasksOutboxItem].self, from: data)
+    else { return }
+    outbox = items
   }
 
   func markRead(_ notification: TaskNotification) async {

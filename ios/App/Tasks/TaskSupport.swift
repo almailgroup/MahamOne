@@ -102,10 +102,13 @@ extension TasksStore {
   @discardableResult
   func changeStatus(_ task: TaskItem, to status: TaskStatus) async throws -> TaskItem {
     guard status != task.status else { return task }
-    if task.isDone, !canManage {
-      throw MahamError.permission(String(localized: "Only a manager or admin can reopen a completed task."))
+    if task.isDone, !can.canComplete {
+      throw MahamError.permission(tt("kanban.reopenGate"))
     }
     if status == .done { return try await complete(task) }
+    guard can.canChangeStatus(task, to: status) else {
+      throw MahamError.permission(tt("db.detailsManagerOnly"))
+    }
     return try await setStatus(task, to: status)
   }
 }

@@ -101,6 +101,58 @@ public enum CompanyLinks {
     return next
   }
 
+  /// `limitAppOf(app)`: Maham Sales and Maham Inventory (the split layout) are Books' pages.
+  public static func limitApp(_ app: String) -> String {
+    app == "sales" || app == "inventory" ? "books" : app
+  }
+
+  /// `sidebarLinks(links, linkPlace(open))`: the company's links that can be
+  /// shown (a name and a web address each), and with `open`, only those
+  /// chosen for one of those apps (of either layout). A section or an
+  /// integration this build doesn't know is dropped.
+  public static func shown(_ links: [JSONValue]?, open: [String]? = nil) -> [JSONValue] {
+    let place = open.map { Set($0.map(limitApp)) }
+    return (links ?? []).compactMap { link in
+      guard case .object = link, let url = normalizeURL(link["url"]?.string ?? "") else { return nil }
+      let label = JSText.trim(link["label"]?.string ?? "")
+      if label.isEmpty { return nil }
+      if let place {
+        let chosen = link["apps"]?.array.map { $0.compactMap(\.string) }
+        if !linkApps(chosen).contains(where: place.contains) { return nil }
+      }
+      var next = link
+      next.set("label", .string(label))
+      next.set("url", .string(url))
+      if link["section"]?.string != "integrations" { next.set("section", nil) }
+      if !presets.contains(where: { $0.id == link["preset"]?.string }) { next.set("preset", nil) }
+      return next
+    }
+  }
+
+  /// `linkSections(links)`: the list of links and those under Integrations, each in its order.
+  public static func sections(_ links: [JSONValue]) -> (links: [JSONValue], integrations: [JSONValue]) {
+    (
+      links.filter { $0["section"]?.string != "integrations" },
+      links.filter { $0["section"]?.string == "integrations" }
+    )
+  }
+
+  /// `initialsOf(name)`: the first letters of the first and last words; a
+  /// non-joiner keeps Arabic letters apart.
+  public static func initials(_ name: String) -> String {
+    let words = JSText.trim(name).unicodeScalars
+      .split(whereSeparator: JSText.isWhitespace)
+    let picked = [words.first, words.count > 1 ? words.last : nil]
+    let letters = picked.compactMap { word -> String? in
+      guard let scalar = word?.first else { return nil }
+      let letter = String(scalar).uppercased()
+      return letter.isEmpty ? nil : letter
+    }
+    let arabic = letters.contains { $0.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+    let joined = letters.joined(separator: arabic ? "\u{200C}" : "")
+    return joined.isEmpty ? "?" : joined
+  }
+
   /// `linkProblem(link)`: the web's words (English keys) for what's wrong, or nil.
   public static func problem(_ link: JSONValue) -> String? {
     if (link["label"]?.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give the link a name." }

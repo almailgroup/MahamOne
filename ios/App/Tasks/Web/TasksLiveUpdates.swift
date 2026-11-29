@@ -1,0 +1,44 @@
+import MahamKit
+import SwiftUI
+
+/// The shell's live updates (use-task-stream.ts and notification-bell.tsx):
+/// a task changed by anyone the person can see it through shows on the page
+/// at once, and a new notification rings the bell. Changes that come
+/// together are shown together; the pages still read again on their own.
+struct TasksLiveUpdates: ViewModifier {
+  let router: TasksRouter
+  @Environment(AppModel.self) private var model
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var pending: Task<Void, Never>?
+
+  private var me: String { model.tasks.me?.id ?? "" }
+  private var listening: String { scenePhase == .active ? me : "" }
+
+  func body(content: Content) -> some View {
+    content
+      .task(id: listening) {
+        guard !listening.isEmpty, let live = model.tasks.live() else { return }
+        let events = await live.subscribe(
+          "tasks-live", tables: [RealtimeTable("tasks"), RealtimeTable("task_assignments")])
+        for await event in events {
+          guard case .change = event else { continue }
+          pending?.cancel()
+          pending = Task {
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            router.reload()
+          }
+        }
+      }
+      .task(id: listening) {
+        guard !listening.isEmpty, let live = model.tasks.live() else { return }
+        let events = await live.subscribe(
+          "notifications:\(me)",
+          tables: [RealtimeTable("notifications", event: "INSERT", filter: "user_id=eq.\(me)")])
+        for await event in events {
+          guard case .change = event else { continue }
+          await model.tasks.refreshNotifications()
+        }
+      }
+  }
+}

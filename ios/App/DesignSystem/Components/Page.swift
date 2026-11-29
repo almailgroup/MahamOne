@@ -61,6 +61,10 @@ struct WebPage<Content: View>: View {
         .padding(.bottom, 20)
     }
     .scrollDismissesKeyboard(.interactively)
+    #if DEBUG
+      // Preview mode's screenshots of what is below the fold.
+      .defaultScrollAnchor(PreviewMode.isOn ? PreviewMode.options.scroll.map { UnitPoint(x: 0.5, y: $0) } : nil)
+    #endif
     // Room for the bars floating over the page: the top bar above, the tab
     // bar below (the web's main: 96pt plus the safe area at the bottom).
     .contentMargins(.top, ShellMetrics.topBar, for: .scrollContent)
@@ -175,8 +179,7 @@ struct FlowLayout: Layout {
     var y = bounds.minY
     for row in arrange(width: bounds.width, subviews: subviews) {
       var x = bounds.minX
-      for index in row.items {
-        let size = subviews[index].sizeThatFits(.unspecified)
+      for (index, size) in row.items {
         subviews[index].place(
           at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
         x += size.width + spacing
@@ -186,24 +189,32 @@ struct FlowLayout: Layout {
   }
 
   private struct Row {
-    var items: [Int] = []
+    var items: [(index: Int, size: CGSize)] = []
     var width: CGFloat = 0
     var height: CGFloat = 0
+  }
+
+  /// A piece at its own width, or, when that is wider than the line (a long
+  /// sentence), wrapped to the line: never wider than the page.
+  private func fitted(_ subview: LayoutSubview, within width: CGFloat) -> CGSize {
+    let ideal = subview.sizeThatFits(.unspecified)
+    guard width.isFinite, ideal.width > width else { return ideal }
+    return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
   }
 
   private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
     var rows: [Row] = []
     var row = Row()
     for index in subviews.indices {
-      let size = subviews[index].sizeThatFits(.unspecified)
-      let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
+      let measured = fitted(subviews[index], within: width)
+      let needed = row.items.isEmpty ? measured.width : row.width + spacing + measured.width
       if !row.items.isEmpty, needed > width {
         rows.append(row)
         row = Row()
       }
-      row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
-      row.height = max(row.height, size.height)
-      row.items.append(index)
+      row.width = row.items.isEmpty ? measured.width : row.width + spacing + measured.width
+      row.height = max(row.height, measured.height)
+      row.items.append((index, measured))
     }
     if !row.items.isEmpty { rows.append(row) }
     return rows

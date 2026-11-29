@@ -1,0 +1,161 @@
+import Foundation
+import Testing
+
+@testable import MahamKit
+
+/// A socket that keeps what is sent and answers what the test feeds it.
+final class FakeWire: RealtimeWire, @unchecked Sendable {
+  private let lock = NSLock()
+  private var sentTexts: [String] = []
+  private var inbox: [String] = []
+  private var waiting: CheckedContinuation<String, Error>?
+  private var closed = false
+
+  var sent: [RealtimeMessage] {
+    lock.withLock { sentTexts.compactMap(RealtimeMessage.decoded) }
+  }
+
+  func send(_ text: String) async throws {
+    lock.withLock { sentTexts.append(text) }
+  }
+
+  func receive() async throws -> String {
+    try await withCheckedThrowingContinuation { continuation in
+      lock.lock()
+      if closed {
+        lock.unlock()
+        continuation.resume(throwing: URLError(.networkConnectionLost))
+      } else if !inbox.isEmpty {
+        let next = inbox.removeFirst()
+        lock.unlock()
+        continuation.resume(returning: next)
+      } else {
+        waiting = continuation
+        lock.unlock()
+      }
+    }
+  }
+
+  func feed(_ message: RealtimeMessage) {
+    lock.lock()
+    if let waiting {
+      self.waiting = nil
+      lock.unlock()
+      waiting.resume(returning: message.encoded())
+    } else {
+      inbox.append(message.encoded())
+      lock.unlock()
+    }
+  }
+
+  func close() {
+    lock.lock()
+    closed = true
+    let waiting = self.waiting
+    self.waiting = nil
+    lock.unlock()
+    waiting?.resume(throwing: URLError(.cancelled))
+  }
+}
+
+@Suite("Realtime")
+struct RealtimeTests {
+  /// Waits (briefly) until the fake has sent a message that matches.
+  func sent(_ wire: FakeWire, _ match: (RealtimeMessage) -> Bool) async -> RealtimeMessage? {
+    for _ in 0..<200 {
+      if let found = wire.sent.first(where: match) { return found }
+      try? await Task.sleep(for: .milliseconds(5))
+    }
+    return nil
+  }
+
+  @Test("the socket's address")
+  func address() throws {
+    let config = try MahamConfig(
+      supabaseURL: #require(URL(string: "https://example.supabase.co")), publishableKey: "sb_publishable_x")
+    #expect(
+      RealtimeClient.socketURL(config)?.absoluteString
+        == "wss://example.supabase.co/realtime/v1/websocket?apikey=sb_publishable_x&vsn=1.0.0")
+  }
+
+  @Test("messages read and write as Phoenix's JSON")
+  func messages() {
+    let message = RealtimeMessage(topic: "realtime:a", event: "phx_join", payload: ["x": 1], ref: "1", joinRef: "1")
+    #expect(RealtimeMessage.decoded(message.encoded()) == message)
+    #expect(message.encoded().contains("\"join_ref\":\"1\""))
+    #expect(RealtimeMessage.decoded("not json") == nil)
+  }
+
+  @Test("presence: the state, then who came and who went")
+  func presence() {
+    var presence = RealtimePresence()
+    presence.reset(["u1": ["metas": [["phx_ref": "a", "typing": false]]]])
+    presence.apply(diff: [
+      "joins": ["u2": ["metas": [["phx_ref": "b", "typing": true]]], "u1": ["metas": [["phx_ref": "c", "typing": true]]]],
+      "leaves": [:],
+    ])
+    #expect(presence.people["u1"]?.count == 2)
+    #expect(presence.people["u2"]?.first?["typing"] == .bool(true))
+    #expect(presence.people["u2"]?.first?["phx_ref"] == nil)
+    presence.apply(diff: ["joins": [:], "leaves": ["u2": ["metas": [["phx_ref": "b"]]], "u1": ["metas": [["phx_ref": "a"]]]]])
+    #expect(presence.people["u2"] == nil)
+    #expect(presence.people["u1"]?.count == 1)
+  }
+
+  @Test("a channel joins with its tables and the token, then hears changes and presence")
+  func channel() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/realtime/v1/websocket")), token: { "token-1" },
+      connect: { _ in wire })
+    let events = await client.subscribe(
+      "team-chat", tables: [RealtimeTable("team_messages", event: "INSERT")], presenceKey: "u1")
+    var iterator = events.makeAsyncIterator()
+
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    #expect(join.topic == "realtime:team-chat")
+    #expect(join.payload["access_token"] == "token-1")
+    #expect(join.payload["config"]?["presence"]?["key"] == "u1")
+    #expect(join.payload["config"]?["postgres_changes"] == [["event": "INSERT", "schema": "tasks", "table": "team_messages"]])
+
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "phx_reply", payload: ["status": "ok", "response": [:]], ref: join.ref))
+    #expect(await iterator.next() == .subscribed)
+
+    await client.track("team-chat", ["typing": true])
+    let track = try #require(await sent(wire) { $0.event == "presence" })
+    #expect(track.payload["payload"]?["typing"] == .bool(true))
+    #expect(track.joinRef == join.ref)
+
+    wire.feed(
+      RealtimeMessage(
+        topic: "realtime:team-chat", event: "postgres_changes",
+        payload: ["ids": [1], "data": ["type": "INSERT", "table": "team_messages", "schema": "tasks", "record": ["id": "m1"]]]))
+    let change = await iterator.next()
+    guard case .change(let row)? = change else {
+      Issue.record("expected a change, got \(String(describing: change))")
+      return
+    }
+    #expect(row.table == "team_messages" && row.type == "INSERT" && row.id == "m1")
+
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "presence_state", payload: ["u2": ["metas": [["phx_ref": "r", "typing": true]]]]))
+    #expect(await iterator.next() == .presence(["u2": [["typing": true]]]))
+
+    // A message for another channel is not this one's.
+    wire.feed(RealtimeMessage(topic: "realtime:other", event: "presence_state", payload: [:]))
+    await client.stop()
+  }
+
+  @Test("the heartbeat goes on the phoenix topic")
+  func heartbeat() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { nil }, heartbeat: .milliseconds(20),
+      connect: { _ in wire })
+    let events = await client.subscribe("notifications", tables: [RealtimeTable("notifications")])
+    _ = events
+    let beat = await sent(wire) { $0.event == "heartbeat" }
+    #expect(beat?.topic == "phoenix")
+    #expect(wire.sent.first { $0.event == "phx_join" }?.payload["access_token"] == nil)
+    await client.stop()
+  }
+}

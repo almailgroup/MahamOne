@@ -26,6 +26,15 @@ public struct Query: Sendable, Equatable {
   public static func neq(_ column: String, _ value: String) -> Query { Query(column, "neq.\(value)") }
   public static func gte(_ column: String, _ value: String) -> Query { Query(column, "gte.\(value)") }
   public static func lt(_ column: String, _ value: String) -> Query { Query(column, "lt.\(value)") }
+  public static func lte(_ column: String, _ value: String) -> Query { Query(column, "lte.\(value)") }
+  public static func gt(_ column: String, _ value: String) -> Query { Query(column, "gt.\(value)") }
+  public static func like(_ column: String, _ pattern: String) -> Query { Query(column, "like.\(pattern)") }
+  /// `not.<op>.<value>`: `.not("status", "eq", "done")`.
+  public static func not(_ column: String, _ op: String, _ value: String) -> Query {
+    Query(column, "not.\(op).\(value)")
+  }
+  /// Any of the conditions, in PostgREST's grammar: `.or("title.ilike.*a*,description.ilike.*a*")`.
+  public static func or(_ conditions: String) -> Query { Query("or", "(\(conditions))") }
   public static func isNull(_ column: String) -> Query { Query(column, "is.null") }
   public static func notNull(_ column: String) -> Query { Query(column, "not.is.null") }
   public static func ilike(_ column: String, _ pattern: String) -> Query {
@@ -122,6 +131,50 @@ public struct DatabaseClient: Sendable {
     _ = try await send(method: "DELETE", path: table, schema: schema, query: filters, prefer: "return=minimal")
   }
 
+  /// Deletes the rows the filters match and says how many went: 0 when the
+  /// rules let none go (a refusal the database answers quietly).
+  @discardableResult
+  public func deleteCounting(_ table: String, schema: DatabaseSchema, where filters: [Query]) async throws -> Int {
+    let (_, response) = try await sendFull(
+      method: "DELETE", path: table, schema: schema, query: filters, prefer: "return=minimal,count=exact")
+    return Self.total(response) ?? 0
+  }
+
+  /// Inserts the rows, or changes the ones already there (`upsert` with `onConflict`).
+  public func upsert<Values: Encodable>(
+    _ table: String, schema: DatabaseSchema, _ values: Values, onConflict: String
+  ) async throws {
+    _ = try await send(
+      method: "POST", path: table, schema: schema, query: [Query("on_conflict", onConflict)],
+      body: try MahamJSON.encoder().encode(values), prefer: "resolution=merge-duplicates,return=minimal")
+  }
+
+  // MARK: Counting
+
+  /// How many rows the filters match (`count: "exact", head: true`).
+  public func count(_ table: String, schema: DatabaseSchema, _ query: [Query]) async throws -> Int {
+    let (_, response) = try await sendFull(
+      method: "HEAD", path: table, schema: schema, query: query, prefer: "count=exact")
+    return Self.total(response) ?? 0
+  }
+
+  /// The rows and how many there are in all (`count: "exact"`), for a list that says it was cut short.
+  public func selectCounted<Row: Decodable>(
+    _ table: String, schema: DatabaseSchema, _ query: [Query]
+  ) async throws -> (rows: [Row], total: Int?) {
+    let (data, response) = try await sendFull(
+      method: "GET", path: table, schema: schema, query: query, prefer: "count=exact")
+    return (try decode([Row].self, from: data), Self.total(response))
+  }
+
+  /// The total of `Content-Range: 0-24/3573` (or `*/3573`).
+  static func total(_ response: HTTPURLResponse) -> Int? {
+    guard let range = response.value(forHTTPHeaderField: "Content-Range"),
+      let slash = range.lastIndex(of: "/")
+    else { return nil }
+    return Int(range[range.index(after: slash)...])
+  }
+
   // MARK: Functions
 
   public func rpc<Params: Encodable, Result: Decodable>(
@@ -199,6 +252,17 @@ public struct DatabaseClient: Sendable {
     method: String, path: String, schema: DatabaseSchema, query: [Query], body: Data? = nil,
     prefer: String? = nil, timeout: TimeInterval = 30, retried: Bool = false
   ) async throws -> Data {
+    try await sendFull(
+      method: method, path: path, schema: schema, query: query, body: body, prefer: prefer, timeout: timeout,
+      retried: retried
+    ).data
+  }
+
+  /// `send`, with the response's headers (a count's `Content-Range`).
+  private func sendFull(
+    method: String, path: String, schema: DatabaseSchema, query: [Query], body: Data? = nil,
+    prefer: String? = nil, timeout: TimeInterval = 30, retried: Bool = false
+  ) async throws -> (data: Data, response: HTTPURLResponse) {
     let session = try await auth.validSession()
     var components = URLComponents(
       url: auth.config.supabaseURL.appendingPathComponent("rest/v1/\(path)"),
@@ -224,11 +288,11 @@ public struct DatabaseClient: Sendable {
     let (data, response) = try await transport.send(request)
     switch response.statusCode {
     case 200..<300:
-      return data
+      return (data, response)
     case 401 where !retried:
       // An expired token the clock didn't catch: refresh once and retry.
       _ = try await auth.refresh()
-      return try await send(
+      return try await sendFull(
         method: method, path: path, schema: schema, query: query, body: body, prefer: prefer,
         timeout: timeout, retried: true)
     case 401:

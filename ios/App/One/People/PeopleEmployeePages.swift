@@ -165,8 +165,9 @@ private struct PeEmployeesView: View {
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
     .sheet(isPresented: $assigning) {
+      // Only rows shown can stay selected (`picked`).
       PwAssignDepartmentSheet(
-        employeeIds: Array(selecting ?? []), list: model.one.pePeopleSettings.departments,
+        employeeIds: Array((selecting ?? []).intersection(shown.map(\.id))), list: model.one.pePeopleSettings.departments,
         inUse: Array(Set(model.one.peEmployees.map(\.department).filter { !$0.isEmpty })).sorted()
       ) { done in
         assigning = false
@@ -179,7 +180,9 @@ private struct PeEmployeesView: View {
   /// Select, then a department for those ticked (`AssignDepartmentDialog`).
   @ViewBuilder
   private func selectionBar(_ shown: [PeEmployee]) -> some View {
-    if let picked = selecting {
+    if let ticked = selecting {
+      // Only rows shown can stay selected: those a search or filter hid are left out.
+      let picked = ticked.intersection(shown.map(\.id))
       FlowLayout(spacing: 8, lineSpacing: 8) {
         Text(tp(picked.count, "{count} selected", "{count} selected"))
           .font(.web(14, .medium))

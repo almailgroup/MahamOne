@@ -103,16 +103,23 @@ struct TaskStatusButton: View {
   }
 
   private func toggle() {
+    let can = model.tasks.can
     let reopening = task.isDone
-    pendingDone = !reopening
+    // A manager closes or reopens; a member moves their own task one step on.
+    let target: TaskStatus? = reopening ? (can.canComplete ? .todo : nil) : can.forward(task)
+    guard let target else {
+      model.show(MahamError.permission(tt(reopening ? "kanban.reopenGate" : "kanban.doneGate")))
+      return
+    }
+    pendingDone = target == .done
     bounce += 1
     // The haptic now: the row may leave the list once the change lands.
-    if !reopening { doneTick += 1 }
+    if target == .done { doneTick += 1 }
     Task {
       do {
-        let updated = try await model.tasks.changeStatus(task, to: reopening ? .todo : .done)
-        if !reopening, !updated.isDone {
-          model.confirm(String(localized: "Sent for review."))
+        let updated = try await model.tasks.changeStatus(task, to: target)
+        if target != .done && !reopening {
+          model.confirm(tt("swipe.moved", ["title": task.title, "status": tt("status.\(target.rawValue)")]))
         }
         onChange?(.updated(updated))
       } catch {
@@ -144,34 +151,53 @@ private struct TaskRowActions: ViewModifier {
   func body(content: Content) -> some View {
     content
       .swipeActions(edge: .leading, allowsFullSwipe: true) {
+        // `swipeActionsFor`: Done for a manager; Start or Send for review for a member's own task.
+        let can = model.tasks.can
         if task.isDone {
-          Button("Reopen", systemImage: "arrow.uturn.backward") { setStatus(.todo) }
-            .tint(.gray)
-        } else {
-          Button("Mark done", systemImage: "checkmark") { setStatus(.done) }
-            .tint(.green)
+          if can.canComplete {
+            Button("Reopen", systemImage: "arrow.uturn.backward") { setStatus(.todo) }
+              .tint(.gray)
+          }
+        } else if let next = can.forward(task) {
+          Button(forwardLabel(next), systemImage: next == .done ? "checkmark" : next.symbol) { setStatus(next) }
+            .tint(next == .done ? .green : .blue)
         }
       }
       .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-        Button("Tomorrow", systemImage: "sunrise") { reschedule(TaskDuePreset.tomorrow.date()) }
-          .tint(.orange)
-        Button("Delete", systemImage: "trash") { confirmingDelete = true }
-          .tint(.red)
+        let can = model.tasks.can
+        if can.canPutOff(task) {
+          Button("Tomorrow", systemImage: "sunrise") { reschedule(TaskDuePreset.tomorrow.date()) }
+            .tint(.orange)
+        }
+        if can.canDelete {
+          Button("Delete", systemImage: "trash") { confirmingDelete = true }
+            .tint(.red)
+        }
       }
       .contextMenu { menu }
       .confirmationDialog("Delete this task?", isPresented: $confirmingDelete, titleVisibility: .visible) {
         Button("Delete", role: .destructive) { trash() }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text("It goes to the bin for 30 days. You can restore it on the website.")
+        Text("It goes to the bin for 30 days.")
       }
       .haptic(.success, trigger: doneTick)
       .haptic(.change, trigger: changeTick)
       .haptic(.warning, trigger: deleteTick)
   }
 
+  /// `swipe.done` "Done", `swipe.start` "Start", `swipe.review` "Send for review".
+  private func forwardLabel(_ status: TaskStatus) -> String {
+    switch status {
+    case .done: tt("swipe.done")
+    case .inProgress: tt("swipe.start")
+    default: tt("swipe.review")
+    }
+  }
+
   @ViewBuilder
   private var menu: some View {
+    let can = model.tasks.can
     Section("Status") {
       ForEach(TaskStatus.allCases) { status in
         Button {
@@ -179,17 +205,20 @@ private struct TaskRowActions: ViewModifier {
         } label: {
           Label(status.label, systemImage: status == task.status ? "checkmark" : status.symbol)
         }
-        .disabled(status == task.status)
+        // Done and reopening are a manager's; a member moves their own task up to In Review.
+        .disabled(status == task.status || !can.canChangeStatus(task, to: status))
       }
     }
 
-    Menu("Reschedule", systemImage: "calendar") {
-      ForEach(TaskDuePreset.allCases) { preset in
-        Button(preset.title, systemImage: preset.symbol) { reschedule(preset.date()) }
-      }
-      if task.dueAt != nil {
-        Divider()
-        Button("No date", systemImage: "calendar.badge.minus") { reschedule(nil) }
+    if can.canReschedule {
+      Menu("Reschedule", systemImage: "calendar") {
+        ForEach(TaskDuePreset.allCases) { preset in
+          Button(preset.title, systemImage: preset.symbol) { reschedule(preset.date()) }
+        }
+        if task.dueAt != nil {
+          Divider()
+          Button("No date", systemImage: "calendar.badge.minus") { reschedule(nil) }
+        }
       }
     }
 
@@ -199,9 +228,10 @@ private struct TaskRowActions: ViewModifier {
       }
     }
 
-    Divider()
-
-    Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+    if can.canDelete {
+      Divider()
+      Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+    }
   }
 
   private func setStatus(_ status: TaskStatus) {
@@ -209,8 +239,8 @@ private struct TaskRowActions: ViewModifier {
     Task {
       do {
         let updated = try await model.tasks.changeStatus(task, to: status)
-        if status == .done, !updated.isDone {
-          model.confirm(String(localized: "Sent for review."))
+        if status != .done, status != .todo || !task.isDone {
+          model.confirm(tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]))
         }
         onChange?(.updated(updated))
       } catch {

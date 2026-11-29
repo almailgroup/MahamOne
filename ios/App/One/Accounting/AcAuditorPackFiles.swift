@@ -21,7 +21,7 @@ enum AcAuditorPackFiles {
     (.trialBalance, "Trial balance"), (.assetSchedule, "Fixed asset schedule"),
   ]
 
-  private static let agingBuckets = ["Current", "1–30 days", "31–60 days", "61–90 days", "Over 90 days"]
+  private static let agingBuckets = AcReports.agingBuckets
 
   /// `buildAuditorPack(data, year, language)`.
   static func build(_ one: OneData, year: AcRange, language: String) -> [File] {
@@ -35,7 +35,8 @@ enum AcAuditorPackFiles {
     let heading = { (key: String) -> String in texts.map { $0.t(key) }.joined(separator: " / ") }
     let names = { (name: String, nameAr: String?) -> [CsvValue] in
       texts.map { lang in
-        .text(lang.isArabic && !(nameAr ?? "").trimmingCharacters(in: .whitespaces).isEmpty ? nameAr! : name)
+        // `localName`: the Arabic name trimmed, when there is one.
+        .text(lang.isArabic ? AcReportText.arabicName(nameAr) ?? name : name)
       }
     }
     var files: [File] = []

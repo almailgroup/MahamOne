@@ -52,10 +52,13 @@ enum SuBackup {
   /// Another company's records by table, as the cloud has them now (every
   /// company is kept in the cloud; this iPhone keeps only the one open).
   static func cloudData(_ api: SupabaseCloudAPI, companyId: String) async throws -> [String: [JSONValue]] {
+    // The records as they are now, page by page in the order they last
+    // changed (`recordsAfter`): unlike the change feed (`pull_records`), it
+    // has no deletions to skip and no "too old" point to fall behind.
     var latest: [String: (rev: Int64, row: PulledRow)] = [:]
     var since: Int64 = 0
     while true {
-      let rows = try await api.pullRecords(company: companyId, since: since, limit: 1000)
+      let rows = try await api.recordsAfter(company: companyId, since: since, limit: 1000)
       for row in rows {
         let key = "\(row.tbl)/\(row.id)"
         if let seen = latest[key], seen.rev >= row.rev { continue }

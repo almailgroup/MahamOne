@@ -277,6 +277,29 @@ public enum PwLetters {
     fromWording(companyId, kind, id: defaultTemplateId(companyId, kind), stamp: "")
   }
 
+  /// `untouched(template)`: the template's text is still its kind's starting wording.
+  public static func untouched(_ template: JSONValue) -> Bool {
+    guard let w = wording[template["kind"]?.string ?? ""] else { return false }
+    return template["bodyAr"]?.string == w.bodyAr && template["bodyEn"]?.string == w.bodyEn
+      && template["subjectAr"]?.string == w.subjectAr && template["subjectEn"]?.string == w.subjectEn
+  }
+
+  /// `chooseKind(kind)`: a new template still in its kind's wording takes the
+  /// new kind's names, subjects and bodies; otherwise only the kind changes.
+  public static func choosingKind(_ template: JSONValue, kind: String, creating: Bool) -> JSONValue {
+    var next = template
+    if creating, untouched(template), let w = wording[kind] {
+      next.set("name", .string(w.name))
+      next.set("nameAr", .string(w.nameAr))
+      next.set("subjectEn", .string(w.subjectEn))
+      next.set("subjectAr", .string(w.subjectAr))
+      next.set("bodyEn", .string(w.bodyEn))
+      next.set("bodyAr", .string(w.bodyAr))
+    }
+    next.set("kind", .string(kind))
+    return next
+  }
+
   /// `newTemplate(companyId, kind)`: a kind's starting wording, not saved yet.
   public static func newTemplate(companyId: String, kind: String, now: Date = Date()) -> JSONValue {
     fromWording(companyId, kind, id: newId(), stamp: Defaults.nowStamp(now))

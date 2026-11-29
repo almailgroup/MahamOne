@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Maham Tasks, the native app's second department: today's Tasks screens,
-/// full screen, with the app switcher in their toolbar to go back to Maham One.
+/// Maham Tasks, the native app's second department, as tasks.mahamone.com
+/// shows it on a phone (`TasksShell`); the app switcher in its top bar goes
+/// back to Maham One.
 struct TasksDepartment: View {
   var body: some View {
-    TasksRootView()
-      .systemDesign()
+    TasksShell()
   }
 }
 

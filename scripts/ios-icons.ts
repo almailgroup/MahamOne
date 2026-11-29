@@ -14,6 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src');
+/** Maham Tasks' website: the iPhone app draws its screens too. */
+const TASKS_SRC = join(ROOT, 'maham-tasks/src');
 const LUCIDE = join(ROOT, 'node_modules/lucide-react/dist/esm');
 const CATALOG = join(ROOT, 'ios/App/Icons.xcassets');
 const SWIFT = join(ROOT, 'ios/App/DesignSystem/Icons.generated.swift');
@@ -57,11 +59,11 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** The icon components src/ imports from lucide-react. */
+/** The icon components src/ and maham-tasks/src/ import from lucide-react. */
 function usedIcons(): string[] {
   const names = new Set<string>(EXTRA);
   const importRe = /import\s*(type\s*)?\{([^}]*)\}\s*from\s*['"]lucide-react['"]/g;
-  for (const file of sourceFiles(SRC)) {
+  for (const file of [...sourceFiles(SRC), ...sourceFiles(TASKS_SRC)]) {
     const text = readFileSync(file, 'utf8');
     for (const match of text.matchAll(importRe)) {
       if (match[1]) continue;

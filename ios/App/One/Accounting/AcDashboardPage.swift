@@ -29,8 +29,10 @@ struct AcDashboardFigures {
   /// Days ahead the dashboard looks for cheques.
   static let chequeDays = 14
 
+  /// `dashboardFigures(input, months)`: the chart's months are the last 12,
+  /// or in the overview layout the months of its period (`spans`).
   @MainActor
-  static func build(_ one: OneData) -> AcDashboardFigures {
+  static func build(_ one: OneData, spans: [MonthSpan]? = nil) -> AcDashboardFigures {
     let books = one.acBooks
     let base = books.currency
     let precision = books.precision
@@ -102,15 +104,16 @@ struct AcDashboardFigures {
     }
 
     // Invoiced against collected, month by month.
-    let months = monthKeys(12, now)
+    let chart = spans ?? monthKeys(12, now).map { MonthSpan(key: $0, from: "\($0)-01", to: "\($0)-31") }
+    let months = chart.map(\.key)
     let issued = invoices.filter { $0.str("status") != "draft" && $0.str("status") != "void" && $0.str("currency") == base }
     let cash = live.filter { $0.str("direction") != "out" && $0.str("method") != "credit_note" && $0.str("currency") == base }
-    let invoiced = months.map { month in
-      issued.filter { $0.str("issueDate") >= "\(month)-01" && $0.str("issueDate") <= "\(month)-31" }
+    let invoiced = chart.map { span in
+      issued.filter { $0.str("issueDate") >= span.from && $0.str("issueDate") <= span.to }
         .reduce(0) { $0 + ($1.obj("totals")?.num("total") ?? 0) }
     }
-    let collected = months.map { month in
-      cash.filter { $0.str("date") >= "\(month)-01" && $0.str("date") <= "\(month)-31" }.reduce(0) { $0 + $1.num("amount") }
+    let collected = chart.map { span in
+      cash.filter { $0.str("date") >= span.from && $0.str("date") <= span.to }.reduce(0) { $0 + $1.num("amount") }
     }
     let quotes = docs.filter { $0.str("type") == "quote" && DocRules.displayStatus($0, today: now) == "sent" }
 
@@ -155,11 +158,20 @@ struct AcDashboardPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// The overview's choices (period, hidden cards, watchlist), read once; the period sets the chart too.
+  @State private var prefs: DashboardPrefs?
 
   var body: some View {
     let one = model.one
     let format = one.format
-    let figures = AcDashboardFigures.build(one)
+    let overview = AcOverviewLayout.isOverview(one)
+    let books = one.acBooks
+    let range =
+      overview
+      ? BooksOverview.dashboardRange(
+        (prefs ?? AcOverviewSection.load(one.companyId ?? "")).period, now: AcDate.today,
+        yearEnd: FiscalYearEnd(month: books.fiscalYearEnd.month, day: books.fiscalYearEnd.day)) : nil
+    let figures = AcDashboardFigures.build(one, spans: range?.months)
     WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
       VStack(alignment: .leading, spacing: 12) {
         VStack(alignment: .leading, spacing: 4) {
@@ -171,15 +183,15 @@ struct AcDashboardPage: View {
       AcSetupChecklist()
       AcPayrollNote()
       keyFigures(figures, format: format)
-      if AcOverviewLayout.isOverview(one) {
-        AcOverviewSection(figures: figures)
+      if overview {
+        AcOverviewSection(figures: figures, prefs: $prefs)
       } else {
         AcReceivablesCard(figures: figures)
       }
       AcAttentionCard(figures: figures)
       AcChequesCard(figures: figures)
       AcLowStockCard()
-      AcInvoicedCard(figures: figures)
+      AcInvoicedCard(figures: figures, period: range?.period)
       AcActivityCard()
     }
   }
@@ -208,7 +220,7 @@ struct AcDashboardPage: View {
         icon: .receipt, label: t("You owe this week"), amount: format.money(figures.billsDueTotal),
         muted: figures.billsDueTotal == 0, hint: billsHint(figures, format),
         danger: !figures.billsDue.isEmpty && figures.billsOverdueTotal > 0
-      ) { router.push(.purchaseDocuments(.bill)) }
+      ) { router.push(path: "/bills?status=unpaid") }
       AcKpi(
         icon: .walletCards, label: t("Cheques due"), amount: format.acMoney(chequesIn), muted: chequesIn == 0,
         hint: figures.chequesIn.isEmpty && figures.chequesOut.isEmpty
@@ -429,7 +441,7 @@ struct AcAttentionCard: View {
     Card {
       AcCardHeader(
         title: t("Needs attention"), link: figures.overdue.isEmpty ? nil : t("Overdue invoices"),
-        onLink: { router.push(.salesDocuments(.invoice)) })
+        onLink: { router.push(path: "/invoices?status=overdue") })
       if nothing {
         VStack(spacing: 4) {
           IconView(.circleCheck, size: 32).foregroundStyle(palette[.emerald(600)])
@@ -687,9 +699,12 @@ struct AcLowStockCard: View {
   }
 }
 
-/// `InvoicedCard`: invoiced and collected per month, the last 12 months.
+/// `InvoicedCard`: invoiced and collected per month, the last 12 months
+/// or the months of the overview's period.
 struct AcInvoicedCard: View {
   let figures: AcDashboardFigures
+  /// The overview's period; nil in the classic layout.
+  var period: DashboardPeriod?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -699,10 +714,14 @@ struct AcInvoicedCard: View {
     Card {
       CardHeader(
         t("Invoiced vs collected"),
-        description: tp(12, "Last {count} month · {currency}", "Last {count} months · {currency}", ["currency": format.currency]))
+        description: period.map { t("{period} · {currency}", ["period": t($0.label), "currency": format.currency]) }
+          ?? tp(12, "Last {count} month · {currency}", "Last {count} months · {currency}", ["currency": format.currency]))
       if empty {
         WebEmptyState(
-          icon: .fileText, title: tp(12, "No invoices in the last {count} month", "No invoices in the last {count} months"),
+          icon: .fileText,
+          title: period != nil
+            ? t("No invoices in this period")
+            : tp(12, "No invoices in the last {count} month", "No invoices in the last {count} months"),
           description: t("Your monthly sales and the payments you collect will show here."))
       } else {
         VStack(alignment: .leading, spacing: 12) {

@@ -629,10 +629,14 @@ enum AcReportText {
 
   static func name(_ record: AcRecordName, in lang: AcReportLang? = nil) -> String {
     let arabic = lang.map(\.isArabic) ?? LanguageStore.shared.isArabic
-    if arabic, let nameAr = record.nameAr, !nameAr.trimmingCharacters(in: .whitespaces).isEmpty {
-      return nameAr
-    }
+    if arabic, let nameAr = arabicName(record.nameAr) { return nameAr }
     return record.name
+  }
+
+  /// `localName`'s Arabic: `nameAr.trim()`, nil when there is none.
+  static func arabicName(_ nameAr: String?) -> String? {
+    let trimmed = (nameAr ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
   }
 
   static func heading(_ column: AcReportColumn, format: CompanyFormat, in lang: AcReportLang? = nil) -> String {

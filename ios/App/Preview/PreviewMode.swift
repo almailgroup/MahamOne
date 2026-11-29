@@ -54,6 +54,9 @@
     var theme: ThemeID?
     var scheme: Scheme?
     var language: Language?
+    /// `-MahamScroll 0.6` (or `bottom`): how far down a page opens, so a
+    /// screenshot can show what is below the fold.
+    var scroll: Double?
 
     init(arguments: [String]) {
       /// The word after `-Maham<name>`.
@@ -70,6 +73,7 @@
       theme = value("Theme").flatMap { ThemeID(rawValue: $0.lowercased()) }
       scheme = value("Scheme").flatMap { Scheme(rawValue: $0.lowercased()) }
       language = value("Language").flatMap { Language(rawValue: $0.lowercased()) }
+      scroll = value("Scroll").flatMap { $0.lowercased() == "bottom" ? 1 : Double($0) }.map { min(1, max(0, $0)) }
     }
   }
 

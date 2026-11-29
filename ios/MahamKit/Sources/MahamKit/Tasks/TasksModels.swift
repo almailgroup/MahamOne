@@ -99,11 +99,14 @@ public struct TasksProject: Codable, Identifiable, Hashable, Sendable {
   public var description: String?
   public var archivedAt: Date?
   public var createdAt: Date?
+  /// Who made it: with an admin, the one manager who may edit, archive or delete it.
+  public var createdBy: String?
 
   enum CodingKeys: String, CodingKey {
     case id, name, description
     case archivedAt = "archived_at"
     case createdAt = "created_at"
+    case createdBy = "created_by"
   }
 }
 
@@ -125,6 +128,10 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
   public var createdAt: Date?
   public var updatedAt: Date?
   public var assigneeIds: [String]
+  /// The labels on it (`task_labels`), when they were read.
+  public var labelIds: [String] = []
+  /// The milestone of its project it counts towards.
+  public var milestoneId: String?
 
   enum CodingKeys: String, CodingKey {
     case id, title, description, status, priority, position
@@ -138,9 +145,12 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     case createdAt = "created_at"
     case updatedAt = "updated_at"
     case assignees
+    case labels
+    case milestoneId = "milestone_id"
   }
 
   private struct Assignment: Codable { let user_id: String }
+  private struct Labelled: Codable { let label_id: String }
 
   public init(
     id: String, projectId: String? = nil, title: String, description: String? = nil,
@@ -184,12 +194,18 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     repeatInterval = (try? c.decode(Int.self, forKey: .repeatInterval)) ?? 1
     createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+    milestoneId = try? c.decodeIfPresent(String.self, forKey: .milestoneId)
     if let assigned = try? c.decodeIfPresent([Assignment].self, forKey: .assignees) {
       assigneeIds = assigned.map(\.user_id)
     } else if let ids = try? c.decodeIfPresent([String].self, forKey: .assignees) {
       assigneeIds = ids
     } else {
       assigneeIds = []
+    }
+    if let labelled = try? c.decodeIfPresent([Labelled].self, forKey: .labels) {
+      labelIds = labelled.map(\.label_id)
+    } else if let ids = try? c.decodeIfPresent([String].self, forKey: .labels) {
+      labelIds = ids
     }
   }
 
@@ -211,6 +227,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     try c.encodeIfPresent(createdAt, forKey: .createdAt)
     try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
     try c.encode(assigneeIds, forKey: .assignees)
+    try c.encode(labelIds, forKey: .labels)
+    try c.encodeIfPresent(milestoneId, forKey: .milestoneId)
   }
 
   public var isDone: Bool { status == .done }
@@ -234,6 +252,14 @@ public struct TaskComment: Codable, Identifiable, Hashable, Sendable {
     case taskId = "task_id"
     case userId = "user_id"
     case createdAt = "created_at"
+  }
+
+  public init(id: String, taskId: String, userId: String?, content: String, createdAt: Date) {
+    self.id = id
+    self.taskId = taskId
+    self.userId = userId
+    self.content = content
+    self.createdAt = createdAt
   }
 }
 
@@ -293,6 +319,8 @@ public struct TaskNotification: Codable, Identifiable, Hashable, Sendable {
   public var actorId: String?
   public var readAt: Date?
   public var createdAt: Date
+  /// A private message's conversation.
+  public var conversationId: String?
 
   enum CodingKeys: String, CodingKey {
     case id, title, body
@@ -302,12 +330,20 @@ public struct TaskNotification: Codable, Identifiable, Hashable, Sendable {
     case actorId = "actor_id"
     case readAt = "read_at"
     case createdAt = "created_at"
+    case conversationId = "conversation_id"
   }
 
   public var isUnread: Bool { readAt == nil }
 }
 
 /// What a person fills in to make or change a task.
+/// A task's milestone in a save (`milestoneFromForm`): left alone, or set
+/// (nil takes it out from under one).
+public enum TaskMilestoneChange: Sendable, Equatable {
+  case keep
+  case set(String?)
+}
+
 public struct TaskDraft: Sendable, Equatable {
   public var title: String
   public var description: String
@@ -316,9 +352,13 @@ public struct TaskDraft: Sendable, Equatable {
   public var dueAt: Date?
   public var projectId: String?
   public var assigneeIds: [String]
+  /// The labels to keep on it; nil leaves them as they are.
+  public var labelIds: [String]?
   public var steps: [String]
   public var repeatEvery: RepeatUnit?
   public var repeatInterval: Int
+  /// The milestone: left as it is unless the form offered it.
+  public var milestone: TaskMilestoneChange = .keep
 
   public init(
     title: String = "", description: String = "", status: TaskStatus = .todo,
@@ -344,6 +384,8 @@ public struct TaskDraft: Sendable, Equatable {
       priority: task.priority, dueAt: task.dueAt, projectId: task.projectId,
       assigneeIds: task.assigneeIds, repeatEvery: task.repeatEvery,
       repeatInterval: task.repeatInterval)
+    // Left untouched (nil) until the task's labels are read for sure: a task
+    // read without them would otherwise lose its labels on saving.
   }
 
   /// The website's rules (maham-tasks/src/lib/validation.ts): a title of
@@ -351,8 +393,8 @@ public struct TaskDraft: Sendable, Equatable {
   public var problem: String? {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return "Give the task a title." }
-    if trimmed.count > 200 { return "Keep the title to 200 characters." }
-    if description.count > 20_000 { return "Keep the description to 20,000 characters." }
+    if trimmed.utf16.count > 200 { return "Keep the title to 200 characters." }
+    if description.utf16.count > 20_000 { return "Keep the description to 20,000 characters." }
     if !(1...365).contains(repeatInterval) { return "Repeat every 1 to 365." }
     return nil
   }

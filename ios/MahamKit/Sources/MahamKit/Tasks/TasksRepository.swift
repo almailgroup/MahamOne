@@ -11,6 +11,17 @@ public struct TasksRepository: Sendable {
 
   /// Tasks with the ids of everyone they're assigned to.
   static let taskColumns = "*,assignees:task_assignments(user_id)"
+  /// With the labels (`LABELS_EMBED`), where the database has them.
+  static let taskColumnsWithLabels = taskColumns + ",labels:task_labels(label_id)"
+
+  /// A read with the labels, and again without them on a database that has none (`withLabels`).
+  func withLabels<Row>(_ read: (String) async throws -> Row) async throws -> Row {
+    do {
+      return try await read(Self.taskColumnsWithLabels)
+    } catch MahamError.server(_, let code, _) where code == "PGRST200" || code == "PGRST100" || code == "42P01" {
+      return try await read(Self.taskColumns)
+    }
+  }
 
   public init(db: DatabaseClient) {
     self.db = db
@@ -47,7 +58,7 @@ public struct TasksRepository: Sendable {
   // MARK: Projects
 
   public func projects(includeArchived: Bool = false) async throws -> [TasksProject] {
-    var query: [Query] = [.select("id,name,description,archived_at,created_at"), .order("name")]
+    var query: [Query] = [.select("id,name,description,archived_at,created_at,created_by"), .order("name")]
     if !includeArchived { query.append(.isNull("archived_at")) }
     return try await db.select("projects", schema: schema, query)
   }
@@ -68,24 +79,25 @@ public struct TasksRepository: Sendable {
 
   /// Every task of a project you can see, in board order.
   public func tasks(projectId: String) async throws -> [TaskItem] {
-    try await db.selectAll(
-      "tasks", schema: schema,
-      [
-        .select(Self.taskColumns), .eq("project_id", projectId), .isNull("deleted_at"),
-        .order("position"),
-      ])
+    try await withLabels { columns in
+      try await db.selectAll(
+        "tasks", schema: schema,
+        [.select(columns), .eq("project_id", projectId), .isNull("deleted_at"), .order("position")])
+    }
   }
 
   /// General tasks: assigned work that belongs to no project.
   public func generalTasks() async throws -> [TaskItem] {
-    try await db.selectAll(
-      "tasks", schema: schema,
-      [.select(Self.taskColumns), .isNull("project_id"), .isNull("deleted_at"), .order("position")])
+    try await withLabels { columns in
+      try await db.selectAll(
+        "tasks", schema: schema, [.select(columns), .isNull("project_id"), .isNull("deleted_at"), .order("position")])
+    }
   }
 
   public func task(id: String) async throws -> TaskItem? {
-    let rows: [TaskItem] = try await db.select(
-      "tasks", schema: schema, [.select(Self.taskColumns), .eq("id", id), .isNull("deleted_at")])
+    let rows: [TaskItem] = try await withLabels { columns in
+      try await db.select("tasks", schema: schema, [.select(columns), .eq("id", id), .isNull("deleted_at")])
+    }
     return rows.first
   }
 
@@ -131,10 +143,13 @@ public struct TasksRepository: Sendable {
       let repeat_interval: Int
       let position: Double
       let created_by: String
+      let milestone_id: String?
 
       func encode(to encoder: Encoder) throws {
         // Nulls are sent as nulls (the encoder would otherwise leave them out).
         var c = encoder.container(keyedBy: Key.self)
+        // Only when one was chosen: a database before milestones has no such column.
+        try c.encodeIfPresent(milestone_id, forKey: .milestone_id)
         try c.encode(project_id, forKey: .project_id)
         try c.encode(title, forKey: .title)
         try c.encode(description, forKey: .description)
@@ -148,7 +163,7 @@ public struct TasksRepository: Sendable {
       }
       enum Key: String, CodingKey {
         case project_id, title, description, status, priority, due_at, repeat_every,
-          repeat_interval, position, created_by
+          repeat_interval, position, created_by, milestone_id
       }
     }
 
@@ -160,7 +175,8 @@ public struct TasksRepository: Sendable {
           project_id: draft.projectId, title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
           description: description.isEmpty ? nil : description, status: draft.status,
           priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-          repeat_interval: draft.repeatInterval, position: position, created_by: userId)
+          repeat_interval: draft.repeatInterval, position: position, created_by: userId,
+          milestone_id: { if case .set(let id) = draft.milestone { return id } else { return nil } }())
       ], returning: Self.taskColumns)
     guard var task = rows.first else { throw MahamError.permission("") }
 
@@ -169,6 +185,10 @@ public struct TasksRepository: Sendable {
         "task_assignments", schema: schema,
         draft.assigneeIds.map { ["task_id": task.id, "user_id": $0] })
       task.assigneeIds = draft.assigneeIds
+    }
+    if let labels = draft.labelIds, !labels.isEmpty {
+      try await db.insert("task_labels", schema: schema, labels.map { ["task_id": task.id, "label_id": $0] })
+      task.labelIds = labels
     }
 
     let steps = draft.steps
@@ -203,9 +223,11 @@ public struct TasksRepository: Sendable {
       let due_at: Date?
       let repeat_every: RepeatUnit?
       let repeat_interval: Int
+      let milestone: TaskMilestoneChange
 
       func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
+        if case .set(let id) = milestone { try c.encode(id, forKey: .milestone_id) }
         try c.encode(title, forKey: .title)
         try c.encode(description, forKey: .description)
         try c.encode(status, forKey: .status)
@@ -215,7 +237,7 @@ public struct TasksRepository: Sendable {
         try c.encode(repeat_interval, forKey: .repeat_interval)
       }
       enum Key: String, CodingKey {
-        case title, description, status, priority, due_at, repeat_every, repeat_interval
+        case title, description, status, priority, due_at, repeat_every, repeat_interval, milestone_id
       }
     }
     let description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -225,14 +247,37 @@ public struct TasksRepository: Sendable {
         title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
         description: description.isEmpty ? nil : description, status: draft.status,
         priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-        repeat_interval: draft.repeatInterval),
+        repeat_interval: draft.repeatInterval, milestone: draft.milestone),
       where: [.eq("id", id)], returning: Self.taskColumns)
     guard var task = rows.first else {
       throw MahamError.permission("You can't edit this task.")
     }
     try await syncAssignees(task: id, current: task.assigneeIds, wanted: draft.assigneeIds)
     task.assigneeIds = draft.assigneeIds
+    if let wanted = draft.labelIds {
+      let current = try await labelIds(of: id)
+      try await syncLabels(task: id, current: current, wanted: wanted)
+      task.labelIds = wanted
+    }
     return task
+  }
+
+  /// The labels on a task.
+  public func labelIds(of task: String) async throws -> [String] {
+    struct Row: Decodable { let label_id: String }
+    let rows: [Row] = try await db.select("task_labels", schema: schema, [.select("label_id"), .eq("task_id", task)])
+    return rows.map(\.label_id)
+  }
+
+  func syncLabels(task: String, current: [String], wanted: [String]) async throws {
+    let toAdd = wanted.filter { !current.contains($0) }
+    let toRemove = current.filter { !wanted.contains($0) }
+    if !toAdd.isEmpty {
+      try await db.insert("task_labels", schema: schema, toAdd.map { ["task_id": task, "label_id": $0] })
+    }
+    if !toRemove.isEmpty {
+      try await db.delete("task_labels", schema: schema, where: [.eq("task_id", task), .in("label_id", toRemove)])
+    }
   }
 
   func syncAssignees(task: String, current: [String], wanted: [String]) async throws {
@@ -318,7 +363,7 @@ public struct TasksRepository: Sendable {
   {
     let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { throw MahamError.permission("Write something first.") }
-    guard text.count <= 5000 else { throw MahamError.permission("Keep a comment to 5000 characters.") }
+    guard text.utf16.count <= 5000 else { throw MahamError.permission("Keep a comment to 5000 characters.") }
     let rows: [TaskComment] = try await db.insert(
       "comments", schema: schema, [["task_id": taskId, "user_id": userId, "content": text]],
       returning: "id,task_id,user_id,content,created_at")
@@ -378,7 +423,7 @@ public struct TasksRepository: Sendable {
     try await db.select(
       "notifications", schema: schema,
       [
-        .select("id,type,title,body,task_id,project_id,actor_id,read_at,created_at"),
+        .select("id,type,title,body,task_id,project_id,actor_id,read_at,created_at,conversation_id"),
         .order("created_at", ascending: false), .limit(limit),
       ])
   }

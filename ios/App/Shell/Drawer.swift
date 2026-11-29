@@ -233,6 +233,18 @@ struct DrawerNavigation: View {
     let nav = app.visibleNav(suite.flags)
     let links = nav.flatMap(\.links) + app.footer.map { (to: $0.to, end: $0.end) }
     let current = PathMatch.activeLink(router.currentPath, links)
+    VStack(spacing: 0) {
+      entries(nav, current: current)
+      DrawerCompanyLinks(
+        app: app, open: isOpen(Self.integrations), onToggle: { toggle(Self.integrations) }, onNavigate: onNavigate)
+    }
+    .onAppear { openGroup(holding: current, in: nav) }
+  }
+
+  /// `INTEGRATIONS_GROUP`: the company's integrations, a group of their own.
+  private static let integrations = "integrations"
+
+  private func entries(_ nav: [NavEntry], current: String?) -> some View {
     VStack(spacing: 2) {
       ForEach(Array(nav.enumerated()), id: \.offset) { _, entry in
         switch entry {
@@ -248,7 +260,6 @@ struct DrawerNavigation: View {
         }
       }
     }
-    .onAppear { openGroup(holding: current, in: nav) }
   }
 
   private func groupView(_ group: NavGroup, current: String?) -> some View {

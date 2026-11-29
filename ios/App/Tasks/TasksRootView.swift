@@ -256,10 +256,13 @@ struct TasksRootView: View {
         }
       }
     }
-    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-    ToolbarItem(placement: .topBarTrailing) {
-      Button("New task", systemImage: "plus") { showingNewTask = true }
-        .buttonStyle(.glassProminent)
+    // Only managers and admins make tasks (the database refuses a member's).
+    if model.tasks.can.canCreate {
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("New task", systemImage: "plus") { showingNewTask = true }
+          .buttonStyle(.glassProminent)
+      }
     }
   }
 
@@ -276,7 +279,7 @@ struct TasksRootView: View {
       scrollTick += 1
     case .newTask:
       model.pendingLink = nil
-      showingNewTask = true
+      if model.tasks.can.canCreate { showingNewTask = true }
     case .task(let id):
       model.pendingLink = nil
       Task { await open(taskId: id) }

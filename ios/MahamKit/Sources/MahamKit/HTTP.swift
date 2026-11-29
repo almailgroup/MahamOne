@@ -26,6 +26,9 @@ public struct URLSessionTransport: HTTPTransport {
       return (data, http)
     } catch let error as URLError {
       switch error.code {
+      case .cancelled:
+        // The caller went away (a view's task, a newer load): not a failure.
+        throw CancellationError()
       case .notConnectedToInternet, .networkConnectionLost, .timedOut,
         .cannotFindHost, .cannotConnectToHost, .dataNotAllowed, .internationalRoamingOff:
         throw MahamError.offline

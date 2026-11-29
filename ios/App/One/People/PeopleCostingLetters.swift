@@ -374,10 +374,13 @@ enum PeCosting {
       }
       let allowances = average { PeMoney.sum($0.allowances.map(\.amount)) }
       let eos = average { PeMoney.sum($0.allowances.filter(\.countsForEos).map(\.amount)) }
-      let arabic = mostCommon(list.map { ($0.jobTitleAr ?? "").trimmingCharacters(in: .whitespaces) })
+      let jobTitle = mostCommon(list.map { $0.jobTitle.trimmingCharacters(in: .whitespaces) })
+      // The employees' own Arabic title, else the common one for the English (`arabicJobTitle`).
+      let own = mostCommon(list.map { ($0.jobTitleAr ?? "").trimmingCharacters(in: .whitespaces) })
+      let arabic = own.isEmpty ? ImportPeople.arabicJobTitle(jobTitle) : own
       rates.append(
         PeCostingRate(
-          id: key, jobTitle: mostCommon(list.map { $0.jobTitle.trimmingCharacters(in: .whitespaces) }),
+          id: key, jobTitle: jobTitle,
           jobTitleAr: arabic.isEmpty ? nil : arabic, category: kind,
           nationality: kind == "gcc" ? mostCommon(list.map(\.nationality)) : "",
           basic: average { PeMoney.dec($0.basicSalary) }, allowances: allowances,

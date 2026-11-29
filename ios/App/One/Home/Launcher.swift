@@ -1,3 +1,4 @@
+import MahamKit
 import SwiftUI
 
 /// A round tile of the home: an app, something to create, or an app's tool
@@ -31,9 +32,13 @@ struct LauncherTile: Identifiable {
   let label: String
   /// The link's name when it says more than the label ("New invoice").
   var name: String?
-  let icon: Icon
+  /// None for a company link: its initials instead.
+  let icon: Icon?
+  var initials: String?
   let tone: Tone
   let to: String
+  /// A company link's web address: it opens in the browser.
+  var href: String?
   var plus = false
   /// The app the tile opens (or, in the split layout, whose tool it is).
   var app: SuiteAppID?
@@ -106,6 +111,28 @@ enum LauncherTiles {
     }
   }
 
+  /// `linkTiles(sidebarLinks(company.links, linkPlace(open apps)))`: the
+  /// company's own tools and its integrations, for the apps the person may
+  /// open; an integration is also found by typing "integrations".
+  @MainActor
+  static func links(_ company: JSONValue?, _ suite: SuiteState) -> (links: [LauncherTile], integrations: [LauncherTile]) {
+    let shown = CompanyLinks.shown(company?["links"]?.array, open: suite.visibleApps.map(\.id.rawValue))
+    let sections = CompanyLinks.sections(shown)
+    func tiles(_ links: [JSONValue]) -> [LauncherTile] {
+      links.map { link in
+        let label = localName(link, key: "label")
+        let url = link["url"]?.string ?? ""
+        let integration = link["section"]?.string == "integrations"
+        let words = [link["label"]?.string ?? "", link["labelAr"]?.string ?? "", url]
+          + (integration ? [t("Integrations"), "integrations"] : [])
+        return LauncherTile(
+          id: "link:\(link["id"]?.string ?? url)", label: label, icon: nil, initials: CompanyLinks.initials(label),
+          tone: .neutral, to: url, href: url, terms: SearchText.normalize(words.joined(separator: " ")))
+      }
+    }
+    return (tiles(sections.links), tiles(sections.integrations))
+  }
+
   /// The tiles matching every word typed, each place once.
   static func filter(_ tiles: [LauncherTile], query: String) -> [LauncherTile] {
     let words = SearchText.normalize(query).split(separator: " ").map(String.init)
@@ -125,8 +152,10 @@ enum LauncherTiles {
 struct Launcher: View {
   /// A line under each app: "4 overdue invoices".
   let stats: [SuiteAppID: String]
+  @Environment(AppModel.self) private var model
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
+  @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
   @State private var query = ""
 
@@ -135,7 +164,9 @@ struct Launcher: View {
     let apps = LauncherTiles.apps(suite)
     let create = LauncherTiles.create(suite, current: current)
     let tools = LauncherTiles.tools(suite)
-    let found = LauncherTiles.filter(apps + create + tools.flatMap { $0.tiles }, query: query)
+    let links = LauncherTiles.links(model.one.company, suite)
+    let found = LauncherTiles.filter(
+      apps + create + tools.flatMap { $0.tiles } + links.links + links.integrations, query: query)
     let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
     VStack(alignment: .leading, spacing: 24) {
       TextInput(
@@ -191,6 +222,24 @@ struct Launcher: View {
             }
           }
         }
+
+        if !links.links.isEmpty {
+          VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(t("Company tools"))
+            TileGrid {
+              ForEach(links.links) { tile in RoundTile(tile: tile) { open(tile) } }
+            }
+          }
+        }
+
+        if !links.integrations.isEmpty {
+          VStack(alignment: .leading, spacing: 12) {
+            SectionTitle(t("Integrations"))
+            TileGrid {
+              ForEach(links.integrations) { tile in RoundTile(tile: tile) { open(tile) } }
+            }
+          }
+        }
       }
     }
   }
@@ -225,6 +274,10 @@ struct Launcher: View {
   }
 
   private func open(_ tile: LauncherTile) {
+    if let href = tile.href {
+      MahamLinks.open(href, router: router, suite: suite, openURL: openURL)
+      return
+    }
     if let app = tile.app { suite.rememberApp(app) }
     router.go(path: tile.to)
   }
@@ -271,7 +324,13 @@ private struct RoundTile: View {
       action()
     } label: {
       VStack(spacing: 6) {
-        IconView(tile.icon, size: large ? 28 : 24)
+        Group {
+          if let icon = tile.icon {
+            IconView(icon, size: large ? 28 : 24)
+          } else {
+            Text(verbatim: tile.initials ?? "?").font(.web(16, .semibold))
+          }
+        }
           .foregroundStyle(palette.color(tile.tone.foreground))
           .frame(width: large ? 64 : 56, height: large ? 64 : 56)
           .background(palette.color(tile.tone.background), in: Circle())
@@ -313,6 +372,7 @@ private struct RoundTile: View {
     }
     .buttonStyle(TileButtonStyle())
     .accessibilityLabel(Text(tile.name ?? tile.label))
+    .accessibilityHint(tile.href == nil ? Text(verbatim: "") : Text(t("Opens in the browser")))
   }
 }
 

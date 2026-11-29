@@ -213,27 +213,47 @@ struct AvatarView: View {
   let name: String
   let id: String
   var size: CGFloat = 28
+  /// Their picture, when they have one (the website's AvatarImage); the
+  /// initials show until it loads, and if it can't.
+  var picture: URL?
 
   init(profile: TasksProfile, size: CGFloat = 28) {
     name = profile.initials
     id = profile.id
     self.size = size
+    picture = profile.avatarURL.flatMap { TasksAvatars.isAddress($0) ? URL(string: $0) : nil }
   }
 
-  init(initials: String, id: String, size: CGFloat = 28) {
+  init(initials: String, id: String, size: CGFloat = 28, picture: String? = nil) {
     name = initials
     self.id = id
     self.size = size
+    self.picture = picture.flatMap { TasksAvatars.isAddress($0) ? URL(string: $0) : nil }
   }
 
   var body: some View {
+    initials
+      .overlay {
+        if let picture {
+          AsyncImage(url: picture) { phase in
+            if let image = phase.image {
+              image.resizable().scaledToFill()
+            }
+          }
+          .frame(width: size, height: size)
+          .clipShape(Circle())
+        }
+      }
+      .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
+      .accessibilityHidden(true)
+  }
+
+  private var initials: some View {
     Text(name)
       .font(.system(size: size * 0.4, weight: .semibold, design: .rounded))
       .foregroundStyle(.white)
       .frame(width: size, height: size)
       .background(PersonColor.of(id).gradient, in: .circle)
-      .overlay(Circle().strokeBorder(.white.opacity(0.6), lineWidth: 1))
-      .accessibilityHidden(true)
   }
 }
 

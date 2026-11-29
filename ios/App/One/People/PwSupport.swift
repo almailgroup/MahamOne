@@ -67,8 +67,10 @@ extension OneData {
   /// The person's link to the company, for the ports (`db.syncState` on the web).
   var pwLink: PwLink? {
     guard let link = writeLink else { return nil }
+    // With the owner's limits on the person, as the web's link has them.
     return PwLink(
-      userId: link.userId, role: link.role, approver: link.approver, features: Array(cloud?.features ?? []))
+      userId: link.userId, role: link.role, approver: link.approver, permissions: myLimits,
+      features: Array(cloud?.features ?? []))
   }
 }
 

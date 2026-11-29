@@ -89,7 +89,7 @@ struct TaskDetailView: View {
       Button("Delete", role: .destructive) { trash() }
       Button("Cancel", role: .cancel) {}
     } message: {
-      Text("It goes to the bin for 30 days. You can restore it on the website.")
+      Text("It goes to the bin for 30 days.")
     }
     .haptic(.success, trigger: doneTick)
     .haptic(.selection, trigger: changeTick)
@@ -124,7 +124,8 @@ struct TaskDetailView: View {
           }
         }
         .buttonStyle(.plain)
-        .disabled(working || missing)
+        // Due dates are a manager's to set.
+        .disabled(working || missing || !model.tasks.can.canReschedule)
         .accessibilityHint(Text("Changes the due date"))
 
         if let project = model.tasks.project(task.projectId) {
@@ -164,6 +165,8 @@ struct TaskDetailView: View {
             Label(status.label, systemImage: status.symbol)
           }
         }
+        // Done and reopening are a manager's; a member moves their own task up to In Review.
+        .disabled(status != task.status && !model.tasks.can.canChangeStatus(task, to: status))
       }
     } label: {
       HStack(spacing: 4) {
@@ -202,7 +205,8 @@ struct TaskDetailView: View {
       .padding(.vertical, 4)
       .background(task.priority.color.opacity(0.14), in: .capsule)
     }
-    .disabled(working || missing)
+    // Details (the priority among them) are a manager's to change.
+    .disabled(working || missing || !model.tasks.can.canEditDetails)
     .accessibilityLabel(Text("Priority: \(Text(task.priority.label))"))
     .accessibilityHint(Text("Changes the priority"))
   }
@@ -223,16 +227,30 @@ struct TaskDetailView: View {
 
   @ViewBuilder
   private var completeButton: some View {
+    let can = model.tasks.can
     if task.isDone {
+      if can.canComplete {
+        Button {
+          changeStatus(.todo)
+        } label: {
+          Label("Reopen", systemImage: "arrow.uturn.backward")
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.glass)
+        .disabled(working)
+      }
+    } else if !can.canComplete, let next = can.forward(task) {
+      // A member's own task, one step on: Start, then Send for review.
       Button {
-        changeStatus(.todo)
+        changeStatus(next)
       } label: {
-        Label("Reopen", systemImage: "arrow.uturn.backward")
+        Label(next == .inProgress ? tt("swipe.start") : tt("swipe.review"), systemImage: next.symbol)
+          .fontWeight(.semibold)
           .frame(maxWidth: .infinity)
       }
-      .buttonStyle(.glass)
+      .buttonStyle(.glassProminent)
       .disabled(working)
-    } else if task.status == .inReview && !model.tasks.canManage {
+    } else if !can.canComplete {
       Label("Waiting for a manager's review", systemImage: "hourglass")
         .font(.subheadline.weight(.medium))
         .foregroundStyle(.secondary)
@@ -321,21 +339,28 @@ struct TaskDetailView: View {
 
   @ToolbarContentBuilder
   private var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .topBarTrailing) {
-      Button("Edit", systemImage: "pencil") { showingEditor = true }
-        .disabled(missing)
+    let can = model.tasks.can
+    if can.canEditDetails {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("Edit", systemImage: "pencil") { showingEditor = true }
+          .disabled(missing)
+      }
     }
     ToolbarItem(placement: .topBarTrailing) {
       Menu("More", systemImage: "ellipsis") {
-        Button("Change due date", systemImage: "calendar") { showingReschedule = true }
+        if can.canReschedule {
+          Button("Change due date", systemImage: "calendar") { showingReschedule = true }
+        }
         if let url = model.taskWebLink(task) {
           Button("Copy link", systemImage: "link") {
             UIPasteboard.general.url = url
             model.confirm(String(localized: "Link copied."))
           }
         }
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        if can.canDelete {
+          Divider()
+          Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+        }
       }
       .disabled(missing)
     }
@@ -390,8 +415,8 @@ struct TaskDetailView: View {
         } else {
           changeTick += 1
         }
-        if status == .done, !updated.isDone {
-          model.confirm(String(localized: "Sent for review."))
+        if status != .done && !(status == .todo && task.isDone) {
+          model.confirm(tt("swipe.moved", ["title": updated.title, "status": tt("status.\(status.rawValue)")]))
         }
       } catch {
         model.show(error)

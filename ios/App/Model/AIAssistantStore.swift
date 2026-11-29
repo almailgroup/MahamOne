@@ -12,8 +12,10 @@ final class AIAssistantStore {
   var isOpen = false
   var draft = ""
   private(set) var turns: [AIChat.Turn] = []
-  /// Whose conversation this is ("user:company:role"); another one forgets it.
-  private var owner = ""
+  /// Whose conversation this is ("user:company"); nil before the first.
+  private var owner: String?
+  /// The role and the owner's limits it was had under; nil while not known.
+  private var granted: String?
   private var running: Task<Void, Never>?
   /// Changes with each new chat, so an answer of the old one never lands in it.
   private var epoch = 0
@@ -21,20 +23,40 @@ final class AIAssistantStore {
 
   var answering: Bool { AIChat.isAnswering(turns) }
 
-  /// `claimConversation(key)`: another person, company or role forgets it.
-  func claim(_ key: String) {
-    guard key != owner else { return }
-    forget()
+  /// `claimConversation(key, access)`: another person or company forgets
+  /// it and closes the panel; another role or other limits (`access`, nil
+  /// while not known yet) forget it with the panel left open. The first
+  /// person, and the access first known, forget nothing.
+  func claim(_ key: String, access: String?) {
+    if owner == key {
+      guard let access, access != granted else { return }
+      let before = granted
+      granted = access
+      if before != nil { forget(close: false) }
+      return
+    }
+    let first = owner == nil
     owner = key
+    granted = access
+    if first && turns.isEmpty && running == nil { return }
+    forget()
   }
 
-  /// `forgetConversation`: the conversation and the panel go.
-  func forget() {
+  /// `forgetConversation`: the conversation goes, with the answer being
+  /// written, and the panel unless `close` is false.
+  func forget(close: Bool = true) {
     stop()
     epoch += 1
     turns = []
     draft = ""
-    isOpen = false
+    if close { isOpen = false }
+  }
+
+  /// Signed out: nobody's conversation is kept.
+  func signedOut() {
+    forget()
+    owner = nil
+    granted = nil
   }
 
   /// `openAssistant(question)`: a question from elsewhere goes in the box, never sent from here.
@@ -43,11 +65,12 @@ final class AIAssistantStore {
     isOpen = true
   }
 
-  /// `newChat`.
+  /// `newChat`: the typed question goes too.
   func newChat() {
     stop()
     epoch += 1
     turns = []
+    draft = ""
   }
 
   /// `stopAnswer`: what was written so far stays, marked stopped.
