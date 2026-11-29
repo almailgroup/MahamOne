@@ -309,6 +309,8 @@ struct TasksBrowserPage: View {
   @State private var loaded = false
   @State private var failed = false
   @State private var offline = false
+  /// The chip scrolled into view.
+  @State private var chipInView: TaskFilter?
 
   private var current: TaskFilter { shown ?? filter }
 
@@ -398,7 +400,14 @@ struct TasksBrowserPage: View {
       .scrollTargetLayout()
     }
     .scrollIndicators(.hidden)
-    .scrollPosition(id: .constant(Optional(current)), anchor: .center)
+    .scrollPosition(id: $chipInView, anchor: .center)
+    .onChange(of: current) { _, value in
+      withAnimation(WebMotion.standard) { chipInView = value }
+    }
+    .task {
+      try? await Task.sleep(for: .milliseconds(60))
+      chipInView = current
+    }
     .padding(.horizontal, -16)
     .contentMargins(.horizontal, 16, for: .scrollContent)
     .accessibilityLabel(Text(tt("browser.filters")))
@@ -798,8 +807,28 @@ struct TasksListPage: View {
       } else {
         ForEach(TaskStatus.allCases, id: \.self) { status in
           let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
-          TasksSectionCard(
-            title: tt("status.\(status.rawValue)"), tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true)
+          let label = tt("status.\(status.rawValue)")
+          VStack(alignment: .leading, spacing: 4) {
+            TasksSectionCard(title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true)
+            // The column's "+" (`kanban.addTo`): a new task with this status.
+            if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
+              Button {
+                Haptics.play(.open)
+                router.create(in: projectId, status: status)
+              } label: {
+                HStack(spacing: 6) {
+                  IconView(.plus, size: 14)
+                  Text(tt("kanban.addTo", ["column": label]))
+                }
+                .font(.web(13, .medium))
+                .foregroundStyle(palette.slate(600))
+                .frame(minHeight: 44)
+                .padding(.horizontal, 8)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(.plain)
+            }
+          }
         }
       }
     }

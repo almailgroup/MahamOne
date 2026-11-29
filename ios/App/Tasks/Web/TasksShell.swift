@@ -34,7 +34,7 @@ enum TasksPage: Hashable {
     let segments = (parts.first ?? "").split(separator: "/").map(String.init)
     let query = parts.count > 1 ? parts[1] : ""
     switch segments.first ?? "" {
-    case "", "dashboard": self = .home
+    case "dashboard": self = .home
     case "today": self = .today
     case "tasks":
       let filter = query.split(separator: "&").compactMap { pair -> TaskFilter? in
@@ -51,6 +51,16 @@ enum TasksPage: Hashable {
     case "projects" where segments.count > 1: self = .project(segments[1])
     default: return nil
     }
+  }
+
+  /// The task an address opens over its page (`?task=<id>`).
+  static func taskId(in path: String) -> String? {
+    guard let query = path.split(separator: "?", maxSplits: 1).dropFirst().first else { return nil }
+    for pair in query.split(separator: "&") {
+      let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
+      if kv.count == 2 && kv[0] == "task" && !kv[1].isEmpty { return kv[1] }
+    }
+    return nil
   }
 
   var tab: Int? {
@@ -103,7 +113,9 @@ final class TasksRouter {
 
   func open(_ task: TaskItem) { opened = task }
 
-  func create(in projectId: String?) { creating = TaskCreation(projectId: projectId) }
+  func create(in projectId: String?, status: TaskStatus = .todo) {
+    creating = TaskCreation(projectId: projectId, status: status)
+  }
 
   func reload() { reloadTick += 1 }
 }
@@ -112,6 +124,8 @@ final class TasksRouter {
 struct TaskCreation: Identifiable {
   let id = UUID()
   let projectId: String?
+  /// The column it was added from.
+  var status: TaskStatus = .todo
 }
 
 /// The Maham Tasks department.
@@ -184,17 +198,14 @@ struct TasksShell: View {
     .animation(WebMotion.fade, value: searchOpen)
     .environment(router)
     .sheet(item: $router.opened, onDismiss: { router.reload() }) { task in
-      NavigationStack {
-        TaskDetailView(task: task)
-          .taskDestinations()
-      }
-      .systemDesign()
-      .environment(model)
+      TasksTaskPage(task: task)
+        .environment(model)
+        .environment(router)
     }
     .sheet(item: $router.creating, onDismiss: { router.reload() }) { creation in
-      TaskEditorView(projectId: creation.projectId)
-        .systemDesign()
+      TasksTaskPage(task: nil, projectId: creation.projectId, status: creation.status)
         .environment(model)
+        .environment(router)
     }
     .sheet(isPresented: $inboxOpen) {
       InboxView()
@@ -210,14 +221,22 @@ struct TasksShell: View {
       guard let path else { return }
       suite.tasksLink = nil
       if let page = TasksPage(path: path) { router.go(page) }
+      if let id = TasksPage.taskId(in: path) { open(task: id) }
     }
     #if DEBUG
-      .modifier(TasksPreviewOverlay(openDrawer: { open(drawer: true) }))
+      .modifier(TasksPreviewOverlay(router: router, openDrawer: { open(drawer: true) }))
     #endif
   }
 
   private func open(drawer: Bool) {
     withAnimation(WebMotion.drawer) { drawerOpen = drawer }
+  }
+
+  /// A task by its id, over the page.
+  private func open(task id: String) {
+    Task {
+      if let task = try? await model.tasks.task(id) { router.open(task) }
+    }
   }
 
   /// A widget, a reminder, Spotlight or Siri asked for something here.
@@ -638,17 +657,24 @@ struct TasksNotInPage: View {
 }
 
 #if DEBUG
-  /// Preview mode: `-MahamOverlay drawer` opens the menu once.
+  /// Preview mode: `-MahamOverlay drawer` opens the menu once, and a route
+  /// with `?task=<id>` opens that task.
   private struct TasksPreviewOverlay: ViewModifier {
+    // The router is the shell's own (set in the environment below this).
+    let router: TasksRouter
     let openDrawer: () -> Void
+    @Environment(AppModel.self) private var model
     @MainActor private static var opened = false
 
     func body(content: Content) -> some View {
       content.task {
-        guard PreviewMode.isOn, !Self.opened, PreviewMode.options.overlay == .drawer else { return }
+        guard PreviewMode.isOn, !Self.opened else { return }
         Self.opened = true
         try? await Task.sleep(for: .milliseconds(500))
-        openDrawer()
+        if PreviewMode.options.overlay == .drawer { openDrawer() }
+        if let id = TasksPage.taskId(in: PreviewMode.options.route), let task = try? await model.tasks.task(id) {
+          router.open(task)
+        }
       }
     }
   }

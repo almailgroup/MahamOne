@@ -25,9 +25,10 @@ private struct WebToastModifier: ViewModifier {
             .task(id: current.id) {
               #if DEBUG
                 // A test build's long error (a renderer's diagnostics) stays to be read.
-                let seconds: Double = current.kind == .error && current.message.count > 100 ? 90 : 4
+                let seconds: Double =
+                  current.kind == .error && current.message.count > 100 ? 90 : current.action != nil ? 10 : 4
               #else
-                let seconds: Double = 4
+                let seconds: Double = current.action != nil ? 10 : 4
               #endif
               try? await Task.sleep(for: .seconds(seconds))
               dismiss(current)
@@ -67,8 +68,26 @@ private struct ToastCard: View {
         .foregroundStyle(colors.text)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
+      if let action = toast.action {
+        Button {
+          Haptics.play(.tap)
+          action.run()
+          onClose()
+        } label: {
+          Text(action.label)
+            .font(.web(12, .semibold))
+            .foregroundStyle(colors.fill)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(colors.text, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
     }
-    .padding(16)
+    .padding(.horizontal, 16)
+    .padding(.vertical, toast.action == nil ? 16 : 6)
     .background(colors.fill, in: shape)
     .border(colors.border, in: shape)
     .boxShadow([BoxShadow(color: .black.opacity(0.1), y: 4, blur: 12)], in: shape)

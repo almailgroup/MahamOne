@@ -15,6 +15,16 @@ struct Toast: Identifiable, Equatable {
   let id = UUID()
   let kind: Kind
   let message: String
+  /// A button on the toast (Undo), which then stays ten seconds.
+  var action: ToastAction?
+
+  static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
+}
+
+/// A toast's button: its words, and what it does.
+struct ToastAction {
+  let label: String
+  let run: @MainActor () -> Void
 }
 
 /// The whole app's state: who is signed in, whether the app is locked, the
@@ -285,8 +295,8 @@ final class AppModel {
     toast = Toast(kind: .error, message: message)
   }
 
-  func confirm(_ message: String) {
-    toast = Toast(kind: .success, message: message)
+  func confirm(_ message: String, action: ToastAction? = nil) {
+    toast = Toast(kind: .success, message: message, action: action)
   }
 }
 

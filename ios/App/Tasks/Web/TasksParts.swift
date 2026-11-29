@@ -213,37 +213,87 @@ struct TasksTaskMenu: View {
     }
   }
 
+  /// On to `status`, with Undo (not when closing a repeating task: that
+  /// already opened the next one).
   private func move(to status: TaskStatus) async {
+    let before = (status: task.status, position: task.position)
     do {
       _ = try await model.tasks.setStatus(task, to: status)
       Haptics.play(status == .done ? .success : .change)
-      model.confirm(tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]))
+      let undo =
+        status == .done && task.repeatEvery != nil
+        ? nil
+        : ToastAction(label: tt("common.undo")) {
+          Task {
+            do {
+              _ = try await model.tasks.move(task, to: before.status, position: before.position)
+              router.reload()
+            } catch {
+              model.show(error)
+            }
+          }
+        }
+      model.confirm(
+        tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]), action: undo)
       router.reload()
     } catch {
       model.show(error)
     }
   }
 
+  /// The next working day at 17:00, with Undo.
   private func putOff() async {
+    let before = task.dueAt
     let when = TasksWorkWeek.nextWorkingDay(after: Date(), holidays: model.tasks.holidayDays)
     do {
       _ = try await model.tasks.reschedule(task, to: when)
       Haptics.play(.change)
-      model.confirm(tt("resched.movedTo", ["when": TasksWhen.dateTime(when)]))
+      model.confirm(
+        tt("resched.movedTo", ["when": TasksWhen.dateTime(when)]),
+        action: ToastAction(label: tt("common.undo")) {
+          Task {
+            do {
+              _ = try await model.tasks.reschedule(task, to: before)
+              router.reload()
+            } catch {
+              model.show(error)
+            }
+          }
+        })
       router.reload()
     } catch {
       model.show(error)
     }
   }
 
+  /// To the bin, no question asked, with Undo for ten seconds.
   private func delete() async {
     do {
       try await model.tasks.trash(task)
       Haptics.play(.warning)
-      model.confirm(tt("task.deletedToast"))
+      model.confirm(tt("task.deletedToast"), action: TasksUndoDelete.action(task, model: model, router: router))
       router.reload()
     } catch {
       model.show(error)
+    }
+  }
+}
+
+/// Undo for a task sent to the bin (`restore_task`).
+@MainActor
+enum TasksUndoDelete {
+  static func action(_ task: TaskItem, model: AppModel, router: TasksRouter) -> ToastAction {
+    ToastAction(label: tt("common.undo")) {
+      Task {
+        do {
+          try await model.tasks.repository?.restore(task.id)
+          model.confirm(tt("task.restored"))
+          await model.tasks.refresh()
+          router.reload()
+        } catch {
+          model.show(error)
+        }
+      }
     }
   }
 }

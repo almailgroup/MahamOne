@@ -117,6 +117,9 @@ CASES=(
   "tasks-general-dark-en||Maham Tasks: General tasks by status, dark|$P -MahamDepartment tasks -MahamRoute /general -MahamScheme dark -MahamLanguage en"
   "tasks-mylist-light-en||Maham Tasks: My List|$P -MahamDepartment tasks -MahamRoute /my-list -MahamScheme light -MahamLanguage en"
   "tasks-calendar-light-en||Maham Tasks: Calendar|$P -MahamDepartment tasks -MahamRoute /calendar -MahamScheme light -MahamLanguage en"
+  "tasks-task-light-en||Maham Tasks: a task, as a manager sees it|$P -MahamDepartment tasks -MahamRoute /today?task=preview-task-1 -MahamScheme light -MahamLanguage en"
+  "tasks-team-light-ar||Maham Tasks: Team, Arabic|$P -MahamDepartment tasks -MahamRoute /team -MahamScheme light -MahamLanguage ar"
+  "tasks-chat-light-en||Maham Tasks: Team chat|$P -MahamDepartment tasks -MahamRoute /chat -MahamScheme light -MahamLanguage en"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
