@@ -25,6 +25,8 @@ struct TasksTaskPage: View {
   @State private var followAt = Date()
   @State private var followNote = ""
   @State private var assigning = false
+  @State private var templates: [TasksTemplate] = []
+  @State private var templateId = ""
 
   init(task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo) {
     self.task = task
@@ -44,6 +46,11 @@ struct TasksTaskPage: View {
           if editable { form } else if let current { readOnly(current) }
           if let current {
             stepsPanel(current)
+            if can.manages {
+              WebButton(tt("template.saveAs"), icon: .bookmarkPlus, variant: .outline, size: .sm) {
+                Task { await saveAsTemplate(current) }
+              }
+            }
             followUpPanel(current)
             threads(current)
           }
@@ -104,6 +111,18 @@ struct TasksTaskPage: View {
           .padding(12)
           .frame(maxWidth: .infinity, alignment: .leading)
           .background(palette[.red(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+      }
+      if task == nil && !templates.isEmpty {
+        Field(tt("template.startFrom")) {
+          VStack(alignment: .leading, spacing: 6) {
+            Select(
+              selection: Binding(get: { templateId }, set: { apply(template: $0) }),
+              options: [SelectOption("", tt("template.blank"))] + templates.map { SelectOption($0.id, $0.name) })
+            if !draft.steps.isEmpty {
+              Text(ttn("template.bringsSteps", draft.steps.count)).font(.web(12)).foregroundStyle(palette.slate(500))
+            }
+          }
+        }
       }
       Field(tt("task.fieldTitle")) {
         TextInput(text: $draft.title, placeholder: tt("task.titlePlaceholder"))
@@ -557,7 +576,32 @@ struct TasksTaskPage: View {
 
   // MARK: Reading and writing
 
+  /// "Start from a template": its title, words, priority and steps; due so
+  /// many working days from today at 17:00 (none: today, or the next working day).
+  private func apply(template id: String) {
+    templateId = id
+    guard let template = templates.first(where: { $0.id == id }) else {
+      draft.steps = []
+      return
+    }
+    draft.title = template.title
+    draft.description = template.description ?? ""
+    draft.priority = template.priority
+    draft.steps = Array(template.steps.prefix(50))
+    if let days = template.dueInWorkingDays {
+      let holidays = model.tasks.holidayDays
+      let day =
+        days == 0
+        ? TasksWorkWeek.onOrAfter(Date(), holidays: holidays)
+        : TasksWorkWeek.adding(days, to: Date(), holidays: holidays)
+      draft.dueAt = TasksWorkWeek.at(17, on: day)
+    }
+  }
+
   private func loadThreads() async {
+    if task == nil, can.manages, let repo = model.tasks.repository {
+      templates = (try? await repo.templates()) ?? []
+    }
     guard let current, let repo = model.tasks.repository else { return }
     async let steps = repo.checklist(taskId: current.id)
     async let comments = repo.comments(taskId: current.id)
@@ -685,6 +729,18 @@ struct TasksTaskPage: View {
       commentText = ""
       Haptics.play(.success)
       activity = nil
+    } catch {
+      model.show(error)
+    }
+  }
+
+  /// `saveAsTemplate`: its title, words, priority and steps.
+  private func saveAsTemplate(_ task: TaskItem) async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      let name = try await repo.saveAsTemplate(task, steps: steps.map(\.content))
+      Haptics.play(.success)
+      model.confirm(tt("template.saved", ["name": name]))
     } catch {
       model.show(error)
     }

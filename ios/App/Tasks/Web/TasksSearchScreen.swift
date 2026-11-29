@@ -138,7 +138,7 @@ struct TasksSearchScreen: View {
     var actions: [Entry] = []
     if can.canCreate { actions.append(Entry(id: "a:task", title: tt("palette.newTask"), icon: .plus, action: .newTask)) }
     actions.append(Entry(id: "a:note", title: tt("palette.newNote"), icon: .stickyNote, action: .newNote))
-    let goTo = [
+    var goTo = [
       Entry(id: "g:today", title: tt("nav.today"), icon: .sunrise, action: .page(.today)),
       Entry(id: "g:home", title: tt("nav.dashboard"), icon: .layoutDashboard, action: .page(.home)),
       Entry(id: "g:calendar", title: tt("nav.calendar"), icon: .calendarDays, action: .page(.calendar)),
@@ -149,6 +149,12 @@ struct TasksSearchScreen: View {
       Entry(id: "g:chat", title: tt("nav.chat"), icon: .messagesSquare, action: .page(.chat)),
       Entry(id: "g:messages", title: tt("nav.messages"), icon: .send, action: .page(.messages)),
     ]
+    if can.seesReports {
+      goTo.append(Entry(id: "g:reports", title: tt("nav.reports"), icon: .chartColumn, action: .page(.reports)))
+    }
+    if can.seesSettings {
+      goTo.append(Entry(id: "g:settings", title: tt("nav.settings"), icon: .settings, action: .page(.settings)))
+    }
     let filters = [
       Entry(id: "f:overdue", title: tt("palette.overdue"), icon: .clock, action: .page(.tasks(.overdue))),
       Entry(id: "f:today", title: tt("palette.dueToday"), icon: .calendarDays, action: .page(.tasks(.dueToday))),

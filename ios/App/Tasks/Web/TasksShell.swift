@@ -21,6 +21,8 @@ enum TasksPage: Hashable {
   case team
   case chat
   case messages
+  case reports
+  case settings
   /// A private conversation.
   case thread(String)
   /// A note of My List.
@@ -47,6 +49,8 @@ enum TasksPage: Hashable {
     case "calendar": self = .calendar
     case "team": self = .team
     case "chat": self = .chat
+    case "reports": self = .reports
+    case "settings": self = .settings
     case "messages": self = segments.count > 1 ? .thread(segments[1]) : .messages
     case "projects" where segments.count > 1: self = .project(segments[1])
     default: return nil
@@ -284,6 +288,8 @@ struct TasksPageView: View {
     case .chat: TasksChatPage()
     case .messages: TasksMessagesPage()
     case .thread(let id): TasksThreadPage(id: id)
+    case .reports: TasksReportsPage()
+    case .settings: TasksSettingsPage()
     }
   }
 }
@@ -499,6 +505,12 @@ struct TasksDrawer: View {
             } action: {
               Haptics.play(.selection)
               go(.messages)
+            }
+            if model.tasks.can.seesReports {
+              row(.chartColumn, tt("nav.reports"), .reports, current)
+            }
+            if model.tasks.can.seesSettings {
+              row(.settings, tt("nav.settings"), .settings, current)
             }
           }
 
