@@ -180,14 +180,24 @@ public struct TasksRepository: Sendable {
       ], returning: Self.taskColumns)
     guard var task = rows.first else { throw MahamError.permission("") }
 
+    // From here the task exists: a later part that fails says so
+    // (`action.assigneesNotSaved`…), so it isn't made a second time.
     if !draft.assigneeIds.isEmpty {
-      try await db.insert(
-        "task_assignments", schema: schema,
-        draft.assigneeIds.map { ["task_id": task.id, "user_id": $0] })
+      do {
+        try await db.insert(
+          "task_assignments", schema: schema,
+          draft.assigneeIds.map { ["task_id": task.id, "user_id": $0] })
+      } catch {
+        throw TasksActionError("action.assigneesNotSaved")
+      }
       task.assigneeIds = draft.assigneeIds
     }
     if let labels = draft.labelIds, !labels.isEmpty {
-      try await db.insert("task_labels", schema: schema, labels.map { ["task_id": task.id, "label_id": $0] })
+      do {
+        try await db.insert("task_labels", schema: schema, labels.map { ["task_id": task.id, "label_id": $0] })
+      } catch {
+        throw TasksActionError("task.labelsNotSaved")
+      }
       task.labelIds = labels
     }
 
@@ -202,13 +212,17 @@ public struct TasksRepository: Sendable {
         let position: Double
         let created_by: String
       }
-      try await db.insert(
-        "task_checklist_items", schema: schema,
-        steps.enumerated().map {
-          Step(
-            task_id: task.id, content: $0.element, position: Double($0.offset + 1) * Self.positionStep,
-            created_by: userId)
-        })
+      do {
+        try await db.insert(
+          "task_checklist_items", schema: schema,
+          steps.enumerated().map {
+            Step(
+              task_id: task.id, content: $0.element, position: Double($0.offset + 1) * Self.positionStep,
+              created_by: userId)
+          })
+      } catch {
+        throw TasksActionError("template.stepsNotSaved")
+      }
     }
     return task
   }

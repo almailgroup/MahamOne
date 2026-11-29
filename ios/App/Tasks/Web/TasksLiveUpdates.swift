@@ -12,7 +12,8 @@ struct TasksLiveUpdates: ViewModifier {
   @State private var pending: Task<Void, Never>?
 
   private var me: String { model.tasks.me?.id ?? "" }
-  private var listening: String { scenePhase == .active ? me : "" }
+  /// Kept through a moment away (Face ID, Notification Center); put down in the background.
+  private var listening: String { scenePhase != .background ? me : "" }
 
   func body(content: Content) -> some View {
     content
@@ -20,7 +21,14 @@ struct TasksLiveUpdates: ViewModifier {
         guard !listening.isEmpty, let live = model.tasks.live() else { return }
         let events = await live.subscribe(
           "tasks-live", tables: [RealtimeTable("tasks"), RealtimeTable("task_assignments")])
+        var joinedBefore = false
         for await event in events {
+          if case .subscribed = event {
+            // Joined again after the socket dropped: what changed meanwhile was missed.
+            if joinedBefore { router.reload() }
+            joinedBefore = true
+            continue
+          }
           guard case .change = event else { continue }
           pending?.cancel()
           pending = Task {
@@ -36,8 +44,10 @@ struct TasksLiveUpdates: ViewModifier {
           "notifications:\(me)",
           tables: [RealtimeTable("notifications", event: "INSERT", filter: "user_id=eq.\(me)")])
         for await event in events {
-          guard case .change = event else { continue }
-          await model.tasks.refreshNotifications()
+          switch event {
+          case .change, .subscribed: await model.tasks.refreshNotifications()
+          case .presence: break
+          }
         }
       }
   }

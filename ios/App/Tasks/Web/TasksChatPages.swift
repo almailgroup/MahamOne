@@ -261,8 +261,8 @@ struct TasksChatPage: View {
     }
     // Live (team-chat.tsx's channel): new and removed messages at once, who
     // is here and who is typing. The reading above goes on regardless.
-    .task(id: scenePhase == .active ? me : "") {
-      guard scenePhase == .active, !me.isEmpty, let live = model.tasks.live() else { return }
+    .task(id: scenePhase != .background ? me : "") {
+      guard scenePhase != .background, !me.isEmpty, let live = model.tasks.live() else { return }
       let events = await live.subscribe(
         "team-chat",
         tables: [RealtimeTable("team_messages", event: "INSERT"), RealtimeTable("team_messages", event: "DELETE")],
@@ -644,8 +644,8 @@ struct TasksThreadPage: View {
     }
     // Live (direct-thread.tsx's channel): messages as they are sent or
     // removed, and whether the other person is typing.
-    .task(id: scenePhase == .active ? "\(id)-\(me)" : "") {
-      guard scenePhase == .active, !me.isEmpty, let live = model.tasks.live() else { return }
+    .task(id: scenePhase != .background ? "\(id)-\(me)" : "") {
+      guard scenePhase != .background, !me.isEmpty, let live = model.tasks.live() else { return }
       let filter = "conversation_id=eq.\(id)"
       let events = await live.subscribe(
         "dm-\(id)",
