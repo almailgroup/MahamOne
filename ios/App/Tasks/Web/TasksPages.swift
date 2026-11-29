@@ -998,6 +998,7 @@ struct TasksListPage: View {
     #if DEBUG
       // Preview mode's screenshots can open on the timeline.
       if PreviewMode.isOn && PreviewMode.options.route.contains("view=timeline") { return 2 }
+      if PreviewMode.isOn && PreviewMode.options.route.contains("view=list") { return 3 }
     #endif
     return 0
   }()
