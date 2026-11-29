@@ -119,6 +119,13 @@ final class TasksStore {
     }
   }
 
+  /// A label just made (from a task's form): known at once, in name order.
+  func adopt(_ label: TasksLabel) {
+    guard !labels.contains(where: { $0.id == label.id }) else { return }
+    labels.append(label)
+    labels.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+  }
+
   /// The bell's list again (a notification arrived live).
   func refreshNotifications() async {
     guard let repo, me != nil, let fresh = try? await repo.notifications() else { return }

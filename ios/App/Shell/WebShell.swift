@@ -24,6 +24,16 @@ struct WebShell: View {
       }
     }
     .animation(WebMotion.department, value: suite.department)
+    // Someone in Maham Tasks with no company of Maham One (a teammate invited
+    // to Tasks only) starts in Tasks, as they would on tasks.mahamone.com,
+    // not on "Create your company".
+    .task(id: model.business.loadedOnce) {
+      guard model.business.loadedOnce, model.business.companies.isEmpty, suite.department == .one else { return }
+      if model.tasks.me == nil && !model.tasks.loadedOnce { await model.tasks.refresh() }
+      if model.tasks.me != nil && !model.tasks.notInTasks && model.business.companies.isEmpty {
+        suite.department = .tasks
+      }
+    }
     // The whole shell is rebuilt in the other language, as the web reloads;
     // the page on screen stays.
     .id(LanguageStore.shared.isArabic)

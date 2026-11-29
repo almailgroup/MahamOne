@@ -29,6 +29,8 @@ struct TasksTaskPage: View {
   /// Reactions on the comments, by comment.
   @State private var reactions: [String: [TasksReactions.Row]] = [:]
   @State private var templateId = ""
+  @State private var namingLabel = false
+  @State private var newLabelName = ""
   /// The project's milestones, for a manager to put the task under one.
   @State private var milestones: [TasksMilestone] = []
   /// The milestone chosen ("" for none).
@@ -105,6 +107,11 @@ struct TasksTaskPage: View {
       }
     }
     .sheet(isPresented: $assigning) { assigneePicker }
+    .alert(tt("label.newName"), isPresented: $namingLabel) {
+      TextField(tt("label.namePlaceholder"), text: $newLabelName)
+      Button(tt("label.add")) { Task { await makeLabel() } }
+      Button(tt("common.cancel"), role: .cancel) {}
+    }
   }
 
   // MARK: Header
@@ -187,7 +194,7 @@ struct TasksTaskPage: View {
       dueField
       repeatField
       assigneesField
-      if can.manages && !model.tasks.labels.isEmpty { labelsField }
+      if can.manages { labelsField }
       if can.canEditDetails && !offeredMilestones.isEmpty { milestoneField }
     }
   }
@@ -310,6 +317,14 @@ struct TasksTaskPage: View {
             } label: {
               if on { Label(label.name, systemImage: "checkmark") } else { Text(label.name) }
             }
+          }
+          // label-picker.tsx's "New label…": made (slate) and put on the task.
+          Divider()
+          Button {
+            newLabelName = ""
+            namingLabel = true
+          } label: {
+            Label(tt("label.new"), systemImage: "plus")
           }
         } label: {
           HStack(spacing: 4) {
@@ -779,6 +794,22 @@ struct TasksTaskPage: View {
         ? TasksWorkWeek.onOrAfter(Date(), holidays: holidays)
         : TasksWorkWeek.adding(days, to: Date(), holidays: holidays)
       draft.dueAt = TasksWorkWeek.at(17, on: day)
+    }
+  }
+
+  private func makeLabel() async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      let label = try await repo.addLabel(name: newLabelName, colour: "slate")
+      model.tasks.adopt(label)
+      // A task whose labels aren't read yet keeps them as they are.
+      guard draft.labelIds != nil || task == nil else { return }
+      var ids = draft.labelIds ?? []
+      if !ids.contains(label.id) { ids.append(label.id) }
+      draft.labelIds = ids
+      Haptics.play(.success)
+    } catch {
+      model.show(error)
     }
   }
 
