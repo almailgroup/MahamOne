@@ -334,8 +334,13 @@ struct PwDepartmentsSheet: View {
 /// What a file of the personnel file is a copy of, in words (`copyTagLabel`), or a letter's signed copy.
 @MainActor
 enum PwCopyTags {
-  static func label(_ file: JSONValue, _ papers: [SuEntry], format: CompanyFormat) -> String {
+  static func label(_ file: JSONValue, _ papers: [SuEntry], format: CompanyFormat, letters: [String: String] = [:])
+    -> String
+  {
     let key = file.str("docKey")
+    if key.hasPrefix("letter:"), let number = letters[String(key.dropFirst("letter:".count))] {
+      return t("Signed copy of letter {number}", ["number": number.isEmpty ? "—" : number])
+    }
     guard !key.isEmpty, let entry = papers.first(where: { $0.key == key }) else { return "" }
     let title = SuCompliance.title(entry)
     if let until = file.text("validUntil") {

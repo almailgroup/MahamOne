@@ -730,7 +730,7 @@ private struct PePersonnelFileCard: View {
         AttachmentEditor(
           ownerId: employee.id, emptyText: files.isEmpty ? t("No files yet.") : nil,
           editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [],
-          describe: { file in PwCopyTags.label(file, papers, format: format) },
+          describe: { file in PwCopyTags.label(file, papers, format: format, letters: letterNumbers) },
           onTag: SwAccess.can(.attachments, .renewals) ? { file in tagging = Rec(file) } : nil)
       }
     }
@@ -738,6 +738,15 @@ private struct PePersonnelFileCard: View {
       PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
         .presentationDetents([.medium, .large])
     }
+  }
+
+  /// The employee's letters' numbers, for their signed copies.
+  private var letterNumbers: [String: String] {
+    var out: [String: String] = [:]
+    for letter in model.one.records(.employeeLetters) where letter.str("employeeId") == employee.id {
+      out[letter.rid] = letter.str("number")
+    }
+    return out
   }
 
   /// The employee's papers a file may be a copy of (#18).

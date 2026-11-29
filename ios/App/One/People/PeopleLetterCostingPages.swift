@@ -45,6 +45,17 @@ struct PeLetterRows: View {
     .webDialog(isPresented: $showing, title: dialogTitle, description: dialogDescription(one)) {
       if let letter = current(one) {
         PeLetterDetail(letter: letter, format: format)
+        // `addSignedCopy`: a scan of the signed letter, kept in the employee's personnel file.
+        if letter.str("status") == "issued" {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(t("Signed copy")).font(.web(14, .medium))
+            AttachmentEditor(
+              ownerId: letter.str("employeeId"),
+              emptyText: t("Once it is signed, keep a scan in the employee’s personnel file here."),
+              editable: PwKinds.can(PwKinds.photo),
+              copyTag: SwCopyTag(docKey: "letter:\(letter.rid)", validUntil: nil))
+          }
+        }
         PwLetterStageBody(stage: stage, number: letter.str("number"), note: $note)
       }
     } footer: {

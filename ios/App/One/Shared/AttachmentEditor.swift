@@ -47,6 +47,8 @@ struct AttachmentEditor: View {
   var describe: (@MainActor (JSONValue) -> String)?
   /// "This file is the…": marks a file as the copy of a paper.
   var onTag: (@MainActor (JSONValue) -> Void)?
+  /// Files added are marked as the copy of this (a letter's signed copy); only those are shown.
+  var copyTag: SwCopyTag?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var photo: PhotosPickerItem?
@@ -55,7 +57,9 @@ struct AttachmentEditor: View {
   @State private var busy = false
 
   var body: some View {
-    let files = model.one.records(.attachments).filter { $0.str("ownerId") == ownerId && !excluding.contains($0.rid) }
+    let files = model.one.records(.attachments)
+      .filter { $0.str("ownerId") == ownerId && !excluding.contains($0.rid) }
+      .filter { file in copyTag.map { file.str("docKey") == $0.docKey } ?? true }
       .sorted { $0.str("createdAt") > $1.str("createdAt") }
     VStack(alignment: .leading, spacing: 0) {
       if files.isEmpty, let emptyText {
@@ -156,8 +160,9 @@ struct AttachmentEditor: View {
   /// `addAttachment(companyId, ownerId, file)`.
   private func save(_ file: SwFile) async {
     let ownerId = self.ownerId
+    let tag = copyTag
     do {
-      try await model.one.write { ctx in SwRenewals.addAttachment(ctx, ownerId: ownerId, file: file) }
+      try await model.one.write { ctx in SwRenewals.addAttachment(ctx, ownerId: ownerId, file: file, tag: tag) }
     } catch {
       DcWrite.fail(model, error)
     }
