@@ -306,6 +306,12 @@ final class OneData {
   /// The cloud's functions for Settings → Team, as the signed-in person.
   var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
 
+  /// The Supabase client, for the Edge Functions (Settings → Email alerts).
+  var database: DatabaseClient? { services?.db }
+
+  /// The owner's limits on the signed-in person, app by app ("books": "none").
+  var myLimits: [String: String] { mirror?.state.permissions ?? [:] }
+
   /// The company's files in the cloud (deleting the company removes them first).
   var storageFiles: StorageFiles? { services.map { StorageFiles(db: $0.db) } }
 

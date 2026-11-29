@@ -98,6 +98,11 @@ public final class SupabaseCloudAPI: CloudAPI {
     return value.nonNull
   }
 
+  /// The server answered lately that it doesn't have this function.
+  func isMissing(_ name: String) -> Bool {
+    missingUntil.withLock { ($0[name] ?? .distantPast) > Date() }
+  }
+
   static func rows(_ value: JSONValue) -> [JSONValue] { value.array ?? [] }
 
   /// A bigint as PostgREST writes it (a number, or a string for very large ones).
