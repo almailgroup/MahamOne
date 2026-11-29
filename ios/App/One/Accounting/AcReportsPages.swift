@@ -201,6 +201,15 @@ struct AcStatementReport: View {
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
         }
+        // `print(<ReportDocument model={model} mode="print" />)`, in the app's language.
+        PrintPageButton(
+          title: t("Print"), page: .report, path: "/print/report",
+          name: "\(report.file)-\(id.asOf ? asOf : "\(range.from)_\(range.to)")",
+          extra: {
+            .object([
+              "model": report.webModel, "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"),
+            ])
+          })
       }
       AcProblemsNotice(problems: books.problems)
       AcReportDocumentView(report: report, linkRange: linkRange(range, asOf, books))

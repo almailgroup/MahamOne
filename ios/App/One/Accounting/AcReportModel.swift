@@ -419,3 +419,65 @@ enum AcReportModels {
     }
   }
 }
+
+// MARK: The web's ReportModel
+
+extension AcReportModel {
+  /// The model as the web's `ReportModel` (features/reports/model.ts), for
+  /// printing with the web's `ReportDocument`.
+  var webModel: JSONValue {
+    .object([
+      "file": .string(file), "title": .string(title), "subtitle": Self.subtitle(subtitle),
+      "columns": .array(columns.map(Self.column)), "rows": .array(rows.map(Self.row)),
+      "style": .string(isLedger ? "ledger" : "statement"),
+    ])
+  }
+
+  private static func range(_ range: AcRange) -> JSONValue {
+    .object(["from": .string(range.from), "to": .string(range.to)])
+  }
+
+  private static func subtitle(_ subtitle: AcReportSubtitle) -> JSONValue {
+    switch subtitle {
+    case .asOf(let date): .object(["kind": "asOf", "date": .string(date)])
+    case .period(let r, let year): .object(["kind": "period", "range": range(r), "year": .bool(year)])
+    }
+  }
+
+  private static func column(_ column: AcReportColumn) -> JSONValue {
+    switch column {
+    case .date(let date): .object(["kind": "date", "date": .string(date)])
+    case .period(let r, let year): .object(["kind": "period", "range": range(r), "year": .bool(year)])
+    case .label(let label): .object(["kind": "label", "label": .string(label)])
+    }
+  }
+
+  private static func row(_ row: AcReportRow) -> JSONValue {
+    var fields: [String: JSONValue] = [
+      "key": .string(row.key), "kind": .string(kind(row.kind)),
+      "values": .array(row.values.map { value -> JSONValue in value.map { JSONValue.number(Double($0)) } ?? .null }),
+    ]
+    if let label = row.label { fields["label"] = .string(label) }
+    if !row.vars.isEmpty { fields["vars"] = .object(row.vars.mapValues { JSONValue.string($0) }) }
+    if let record = row.record {
+      var named: [String: JSONValue] = ["name": .string(record.name)]
+      if let code = record.code { named["code"] = .string(code) }
+      if let nameAr = record.nameAr { named["nameAr"] = .string(nameAr) }
+      fields["record"] = .object(named)
+    }
+    if let accountId = row.accountId { fields["accountId"] = .string(accountId) }
+    return .object(fields)
+  }
+
+  private static func kind(_ kind: AcRowKind) -> String {
+    switch kind {
+    case .heading: "heading"
+    case .section: "section"
+    case .caption: "caption"
+    case .detail: "detail"
+    case .subtotal: "subtotal"
+    case .total: "total"
+    case .grand: "grand"
+    }
+  }
+}

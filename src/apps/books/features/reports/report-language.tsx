@@ -23,7 +23,7 @@ import { currencyPrecision, fromMinor } from '@/lib/money';
 export type ReportLanguage = 'en' | 'ar' | 'both';
 export type TextLanguage = 'en' | 'ar';
 
-const loaders = import.meta.glob<{ default: Dictionary }>('/src/i18n/ar/*.ts');
+const loaders = import.meta.glob<{ default: Dictionary }>('../../../../i18n/ar/*.ts');
 let arabicPromise: Promise<Dictionary> | null = null;
 
 /** The Arabic dictionary, loaded once. */

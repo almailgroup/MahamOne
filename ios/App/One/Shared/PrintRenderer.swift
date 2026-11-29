@@ -21,6 +21,8 @@ final class PrintRenderer {
   /// What each print page reads (the web's `db` tables and hooks).
   enum Page {
     case letters, payslips, payrollSummary, settlement, cheque, chequeRegister, countSheet, labels
+    /// A report the app worked out, handed over as the web's `ReportModel`.
+    case report
 
     var tables: [RecordKind] {
       switch self {
@@ -31,13 +33,16 @@ final class PrintRenderer {
       case .cheque: [.payments, .clients, .chequeLayouts]
       case .chequeRegister: [.payments, .clients, .securityCheques]
       case .countSheet, .labels: [.products, .warehouses, .stockMovements]
+      case .report: []
       }
     }
   }
 
   /// The page at `path` (the web's route, with its query), printed to a PDF
   /// file named `name`, from the company's records the page reads.
-  func pdf(_ model: AppModel, page: Page, path: String, name: String, key: String) async throws -> URL {
+  func pdf(_ model: AppModel, page: Page, path: String, name: String, key: String, extra: JSONValue? = nil)
+    async throws -> URL
+  {
     let one = model.one
     var tables: [String: JSONValue] = ["companies": .array(one.company.map { [$0] } ?? [])]
     for kind in page.tables { tables[kind.rawValue] = .array(one.records(kind)) }
@@ -54,7 +59,7 @@ final class PrintRenderer {
     }
     let input: JSONValue = .object([
       "path": .string(path), "companyId": .string(one.companyId ?? ""), "tables": .object(tables),
-      "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"),
+      "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"), "extra": extra ?? .null,
     ])
     let view = try await ready()
     let json = String(decoding: try input.data(), as: UTF8.self)
@@ -161,6 +166,8 @@ struct PrintPageButton: View {
   /// The file's name, without ".pdf".
   let name: String
   var printed: (@MainActor () async -> Void)?
+  /// What the page prints that the app worked out (a report's model).
+  var extra: (@MainActor () -> JSONValue)?
   @Environment(AppModel.self) private var model
   @State private var busy = false
 
@@ -173,7 +180,7 @@ struct PrintPageButton: View {
         do {
           let file = FileNames.fileName([name], "pdf", fallback: "print")
           let url = try await PrintRenderer.shared.pdf(
-            model, page: page, path: path, name: file, key: "print-\(path)")
+            model, page: page, path: path, name: file, key: "print-\(path)", extra: extra?())
           FileViewer.show(url)
           await printed?()
         } catch {

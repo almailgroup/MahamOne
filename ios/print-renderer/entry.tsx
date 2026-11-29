@@ -21,6 +21,47 @@ import ChequePrintPage from '@/apps/books/pages/cheques/cheque-print';
 import ChequeRegisterPrintPage from '@/apps/books/pages/cheques/print';
 import StockCountPrintPage from '@/apps/books/pages/inventory/count-print';
 import ItemLabelsPrintPage from '@/apps/books/pages/products/item-labels-print';
+import { ReportDocument } from '@/apps/books/features/reports/report-document';
+import {
+  ReportLanguageProvider,
+  useReportText,
+  type ReportLanguage,
+} from '@/apps/books/features/reports/report-language';
+import type { ReportModel } from '@/apps/books/features/reports/model';
+
+/** What the app hands over for a page that prints what it has worked out (a report). */
+let extra: unknown = null;
+
+/** The report's print styles (the web's PRINT_CSS, for a page that is only the report). */
+const REPORT_CSS = `
+@page { size: A4; margin: 14mm 12mm; }
+body { background: #fff !important; }
+.report-print { color: #0f172a; }
+.report-print .print-page + .print-page { break-before: page; }
+.report-print tr { break-inside: avoid; }
+.report-print thead { display: table-header-group; }`;
+
+function ReportBody({ model }: { model: ReportModel }) {
+  const { ready } = useReportText();
+  if (!ready) return <div role="status" />;
+  return (
+    <div className="report-print bg-white">
+      <ReportDocument model={model} mode="print" />
+    </div>
+  );
+}
+
+/** A report printed as the web prints it (`print(<ReportDocument mode="print" />)`). */
+function ReportPrintPage() {
+  const input = extra as { model: ReportModel; language: ReportLanguage } | null;
+  if (!input) return null;
+  return (
+    <ReportLanguageProvider initial={input.language}>
+      <style>{REPORT_CSS}</style>
+      <ReportBody model={input.model} />
+    </ReportLanguageProvider>
+  );
+}
 
 /** The web's routes of its print pages (apps/people/routes.tsx, apps/books/routes.tsx). */
 const PAGES: { path: string; element: ReactNode }[] = [
@@ -33,6 +74,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/cheques/print', element: <ChequeRegisterPrintPage /> },
   { path: '/inventory/count/print', element: <StockCountPrintPage /> },
   { path: '/products/labels', element: <ItemLabelsPrintPage /> },
+  { path: '/print/report', element: <ReportPrintPage /> },
 ];
 
 interface PrintInput {
@@ -42,6 +84,8 @@ interface PrintInput {
   /** The records the page reads, by table (`db` table names). */
   tables: Record<string, unknown[]>;
   language: Language;
+  /** What a page prints that the app worked out (a report's model). */
+  extra?: unknown;
 }
 
 let root: Root | null = null;
@@ -96,6 +140,7 @@ async function run(
       }
     });
     await setCurrentCompanyId(input.companyId);
+    extra = input.extra ?? null;
     await loadLanguage(input.language);
     document.documentElement.lang = input.language;
     document.documentElement.dir = input.language === 'ar' ? 'rtl' : 'ltr';

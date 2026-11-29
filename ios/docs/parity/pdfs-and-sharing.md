@@ -93,3 +93,6 @@ CSV, OFX or QFX file with the web's own reader and parser in the bundled rendere
 renderer between steps; the start of the table, the columns, the date format and the way amounts
 are shown are chosen here as on the web, and the lines are saved by the ported `importStatement`,
 the layout remembered for the account when asked.
+
+Financial reports print the same way: the app hands its report (the web's `ReportModel`) to the
+bundle, which lays it out with the web's `ReportDocument` in print mode.
