@@ -35,16 +35,8 @@ struct SwBrandingFields: View {
       SwPictureField(
         label: t("Company stamp"), upload: t("Upload stamp"),
         description: t("A PNG with a transparent background looks best."), value: branding("stamp"))
-      // An uploaded signature is printed in its own colours (`signatureInk: 'original'`).
-      SwPictureField(
-        label: t("Authorised signature"), upload: t("Upload signature"),
-        value: Binding(
-          get: { draft["branding"]?["signature"]?.string },
-          set: { picture in
-            setBranding("signature", picture.map(JSONValue.string) ?? .null)
-            setBranding("signatureInk", picture == nil ? nil : .string("original"))
-            setBranding("signatureOriginal", nil)
-          }))
+      // Uploaded or drawn, in its own colours or in blue ink.
+      SwSignatureField(draft: $draft)
       Text(
         t(
           "Drafts print without the stamp and signature, under a DRAFT watermark, so they can’t pass for the documents you send."

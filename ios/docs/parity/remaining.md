@@ -36,7 +36,7 @@ Nothing known missing.
 
 ## Settings and the suite
 
-- Fields missing where the app can edit: a signature drawn on the screen, or in blue ink; the Books
+- Fields missing where the app can edit: the Books
   dashboard layout, levy rates and VAT returns in Accounting; Test the connection
   for the AI assistant; Back up all companies.
 - Updates: Unread and Important, Mark all as read, and the unread count; papers and deadlines in
