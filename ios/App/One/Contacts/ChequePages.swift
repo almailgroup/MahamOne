@@ -22,6 +22,7 @@ struct CtChequesPage: View {
   @State private var heldOnly = "held"
   @State private var query = ""
   @State private var shown = 50
+  @State private var securityActions = PmSecurityState()
 
   init() {}
 
@@ -55,6 +56,7 @@ struct CtChequesPage: View {
     .onChange(of: tab) { _, _ in shown = 50 }
     .onChange(of: filter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
+    .modifier(PmSecurityDialogs(state: securityActions))
   }
 
   @ViewBuilder private var headerActions: some View {
@@ -64,12 +66,16 @@ struct CtChequesPage: View {
     newAction
   }
 
-  /// Record a cheque received or issued (security cheques are added on the web).
+  /// Record a cheque received or issued, or add a security cheque, once they can be saved here.
   @ViewBuilder private var newAction: some View {
-    if tab == "issued" {
-      WebButton(t("Record cheque issued"), icon: .plus, haptic: .press) { router.push(.newPayment(.made)) }
-    } else if tab == "received" {
-      WebButton(t("Record cheque received"), icon: .plus, haptic: .press) { router.push(.newPayment(.received)) }
+    if tab == "security" {
+      PmAddSecurityButton(state: securityActions)
+    } else if PmUI.payments && PmUI.edits(model) {
+      if tab == "issued" {
+        WebButton(t("Record cheque issued"), icon: .plus, haptic: .press) { router.push(.newPayment(.made)) }
+      } else {
+        WebButton(t("Record cheque received"), icon: .plus, haptic: .press) { router.push(.newPayment(.received)) }
+      }
     }
   }
 
@@ -280,7 +286,7 @@ struct CtChequesPage: View {
           CtEmptyText(t("No cheques match."), centered: true)
         } else {
           ForEach(rows.map(Rec.init)) { record in
-            CtSecurityChequeRow(cheque: record.raw)
+            CtSecurityChequeRow(cheque: record.raw, state: securityActions)
           }
         }
       }
@@ -347,6 +353,8 @@ struct CtChequeRow: View {
 /// or cashed; the amount. A cashed one opens its payment.
 struct CtSecurityChequeRow: View {
   let cheque: JSONValue
+  /// Its actions, once security cheques can be saved here.
+  var state: PmSecurityState?
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
@@ -365,8 +373,12 @@ struct CtSecurityChequeRow: View {
       action: openPayment)
   }
 
-  /// A cashed cheque opens the payment it became.
+  /// Its actions (where it can be saved), else a cashed cheque opens the payment it became.
   private var openPayment: (() -> Void)? {
+    if let state, PmUI.security {
+      let picked = cheque
+      return { state.selected = picked }
+    }
     guard let paymentId = cheque.text("paymentId") else { return nil }
     let direction: PaymentDirection = cheque.str("direction") == "out" ? .made : .received
     return { router.push(.payment(direction, id: paymentId)) }

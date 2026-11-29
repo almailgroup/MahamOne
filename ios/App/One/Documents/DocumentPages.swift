@@ -393,6 +393,8 @@ struct DocumentPage: View {
   @Environment(ShellRouter.self) private var router
   /// What the page's actions are doing, and their dialogs (DcActions.swift).
   @State private var actionState = DcActionState()
+  /// Recording a payment, applying a credit, the payment link (PmDocumentPayments.swift).
+  @State private var paymentState = PmDocumentPaymentState()
 
   init(type: DocType, id: String) {
     self.type = type
@@ -418,6 +420,7 @@ struct DocumentPage: View {
       }
     } actions: {
       if let doc {
+        PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
         DcDocumentActions(type: type, doc: doc, state: actionState)
       }
       if let contactId, !contactId.isEmpty {
@@ -435,11 +438,15 @@ struct DocumentPage: View {
         TextCard(title: t("Notes"), text: doc.text("notes"))
         TextCard(title: t("Terms"), text: doc.text("terms"))
         TextCard(title: t("Private notes"), text: doc.text("privateNotes"))
+        if type == .invoice {
+          PmPaymentLinkCard(doc: doc, state: paymentState)
+        }
         DocumentPaymentsCard(doc: doc, format: format)
         DocumentLinksCard(doc: doc, format: format)
       }
     }
     .modifier(DcActionDialogs(state: actionState))
+    .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
   }
 }
 

@@ -12,6 +12,7 @@ enum AreaPages {
     InventoryWriteArea.page(for:),
     AccountingWriteArea.page(for:),
     PeopleWriteArea.page(for:),
+    PaymentsWriteArea.page(for:),
     FormBridge.page(for:),
     InventoryArea.page(for:),
     ContactsArea.page(for:),

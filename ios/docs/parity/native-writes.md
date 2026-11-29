@@ -60,3 +60,17 @@ same number. A `WriteContext` body is synchronous, so the app does the same in t
    `ReservedCounter`, or nil offline, for a viewer or after 3 s.
 3. The real write passes it as `reserved:`; with nil the port numbers on the device, as the
    web's fallback does. Its parity tests check the requests too (`cloudNumbersAreAskedForAsTheWebAsks`).
+
+## What is ported
+
+| Area | Port (`Write/…`) | Generator | Scenarios |
+|---|---|---|---|
+| Sales and purchases | `Documents/` (Dc…) | `writes-documents.gen.ts` | 104 |
+| Items and inventory | `Inventory/` (Iw…) | `writes-inventory.gen.ts` | 157 |
+| Accounting | `Accounting/` (Aw…) | `writes-accounting.gen.ts` | 159 |
+| Compliance and settings | `Suite/` (Sw…) | `writes-suite.gen.ts` | 91 |
+| People and payroll | `People/` (Pw…) | `writes-people.gen.ts` | 126 |
+| Payments, cheques, expenses, recurring | `Payments/` (Pm…) | `writes-payments.gen.ts` | 142 |
+
+The web numbers payments, expenses and recurring invoices on the device (no
+`reserve_number`), so their ports do too.

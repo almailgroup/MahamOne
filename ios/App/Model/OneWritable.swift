@@ -25,5 +25,7 @@ enum OneWritable {
     // People and payroll (Write/People).
     "employees", "payRuns", "payrollSettings", "leaveRecords", "staffLoans", "finalSettlements",
     "peopleSettings", "letterTemplates", "employeeLetters", "staffingCostings",
+    // Payments, cheques, expenses and recurring invoices (Write/Payments).
+    "securityCheques", "recurring",
   ]
 }

@@ -63,7 +63,7 @@ struct CtPaymentListPage: View {
       matches: { record, method in method.isEmpty || record.raw.str("method") == method },
       searchPlaceholder: t("Search payments…"),
       searchText: { CtPaymentListPage.searchText($0.raw, one: one, numbers: numbers) },
-      newLabel: t("Record payment"), onNew: { router.push(.newPayment(direction)) },
+      newLabel: recordLabel, onNew: record,
       emptyIcon: .creditCard, emptyTitle: t("No payments yet"), emptyDescription: copy.empty,
       noMatch: t("No payments match.")
     ) { record in
@@ -71,6 +71,16 @@ struct CtPaymentListPage: View {
     } footer: { visible in
       CtPaymentFooter(payments: visible.map(\.raw), format: format, label: copy.total)
     }
+  }
+
+  /// "Record payment", once payments can be saved here.
+  private var recordLabel: String? { PmUI.payments && PmUI.edits(model) ? t("Record payment") : nil }
+
+  private var record: (() -> Void)? {
+    guard PmUI.payments && PmUI.edits(model) else { return nil }
+    let router = self.router
+    let direction = self.direction
+    return { router.push(.newPayment(direction)) }
   }
 
   /// This direction's payments, newest first: by date, then number.
@@ -205,6 +215,7 @@ struct CtPaymentPage: View {
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @State private var cheques = PmChequeState()
 
   var body: some View {
     let one = model.one
@@ -226,7 +237,10 @@ struct CtPaymentPage: View {
           router.push(.contact(copy.contactKind, id: clientId))
         }
       }
-      if let payment, !payment.flag("voided") {
+      if let payment {
+        PmPaymentActions(payment: payment, state: cheques)
+      }
+      if let payment, !payment.flag("voided"), PmUI.payments, PmUI.edits(model) {
         WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
           router.push(.editPayment(shown, id: payment.rid))
         }
@@ -236,6 +250,7 @@ struct CtPaymentPage: View {
         CtPaymentBody(payment: payment, direction: shown)
       }
     }
+    .modifier(PmChequeDialogs(payment: payment, state: cheques))
   }
 
   private func subtitle(_ payment: JSONValue, copy: CtPaymentCopy) -> String {
