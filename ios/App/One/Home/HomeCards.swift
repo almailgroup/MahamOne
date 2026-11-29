@@ -3,12 +3,14 @@ import SwiftUI
 
 // The home's cards under the launcher (`src/suite/home/index.tsx`): Needs
 // attention, and At a glance; and each app's status line in the launcher.
-// The money topics (cheques, bills, overdue invoices) come from the
-// company's records here, with the web's rules (`src/alerts/collect.ts`).
+// Papers and deadlines (for those who open Maham Compliance) and the money
+// topics (cheques, bills, overdue invoices) come from the company's records
+// here, with the web's rules (`src/alerts/collect.ts`).
 
 /// One line of Needs attention.
 struct HomeAlert: Identifiable {
-  enum Topic: String, CaseIterable { case cheques, bills, invoices }
+  /// In the web's order (`ALERT_TOPICS`).
+  enum Topic: String, CaseIterable { case documents, deadlines, cheques, bills, invoices }
 
   let topic: Topic
   let key: String
@@ -28,6 +30,8 @@ struct HomeAlert: Identifiable {
 
   static func label(_ topic: Topic) -> String {
     switch topic {
+    case .documents: t("Papers and licences")
+    case .deadlines: t("Deadlines")
     case .cheques: t("Cheques")
     case .bills: t("Bills to pay")
     case .invoices: t("Overdue invoices")
@@ -36,6 +40,8 @@ struct HomeAlert: Identifiable {
 
   static func page(_ topic: Topic) -> Route {
     switch topic {
+    case .documents: .complianceDocuments
+    case .deadlines: .complianceCalendar
     case .cheques: .cheques
     case .bills: .purchaseDocuments(.bill)
     case .invoices: .salesDocuments(.invoice)
@@ -49,11 +55,22 @@ enum HomeAlerts {
   /// Bills and cheques due within this many days count.
   static let dueWindow = 7
 
-  static func collect(_ one: OneData, today: String = ISODates.today()) -> [HomeAlert] {
+  /// `homeAlerts(data, today, topics)`: the topics of the apps the person may open.
+  static func collect(
+    _ one: OneData, today: String = ISODates.today(), books: Bool = true, compliance: Bool = false, people: Bool = false
+  ) -> [HomeAlert] {
     let format = one.format
-    var alerts = cheques(one, format: format, today: today)
-    alerts += bills(one, format: format, today: today)
-    alerts += invoices(one, format: format, today: today)
+    var alerts: [HomeAlert] = []
+    if compliance {
+      let register = SuRegister(one, today: today)
+      alerts += documents(register, format: format, today: today, people: people)
+      alerts += deadlines(register, one: one, format: format, today: today)
+    }
+    if books {
+      alerts += cheques(one, format: format, today: today)
+      alerts += bills(one, format: format, today: today)
+      alerts += invoices(one, format: format, today: today)
+    }
     // Red first, then by date and key (`homeAlerts`).
     return alerts.sorted { a, b in
       if a.red != b.red { return a.red }
@@ -75,6 +92,66 @@ enum HomeAlerts {
 
   private static func days(_ from: String, _ to: String) -> Int {
     ISODates.daysBetween(from, to) ?? 0
+  }
+
+  /// `documentAlerts`: papers at a reminder or expired. An employee's own papers,
+  /// and confidential ones, only for those who see People.
+  private static func documents(_ register: SuRegister, format: CompanyFormat, today: String, people: Bool)
+    -> [HomeAlert]
+  {
+    var alerts: [HomeAlert] = []
+    for entry in register.entries {
+      guard let expiry = entry.expiryDate, !expiry.isEmpty else { continue }
+      if !people {
+        if entry.employeeId != nil { continue }
+        if let id = entry.recordId, register.documents.first(where: { $0.rid == id })?["confidential"]?.bool == true {
+          continue
+        }
+      }
+      let info = SuCompliance.expiry(expiry, entry.reminderDays, on: today)
+      guard let daysLeft = info.daysLeft, info.status != .valid else { continue }
+      let expired = info.status == .expired
+      let owner = register.owner(entry)
+      let title = [SuCompliance.title(entry), owner].filter { !$0.isEmpty }.joined(separator: " · ")
+      alerts.append(
+        HomeAlert(
+          topic: .documents, key: "documents:\(entry.key):\(expiry):\(expired ? "expired" : "soon")", date: expiry,
+          daysLeft: daysLeft, red: expired || daysLeft <= 7, title: title,
+          status: expired ? t("Expired") : (daysLeft == 0 ? t("Expires today") : tp(daysLeft, "Expires in {count} day", "Expires in {count} days")),
+          detail: expired
+            ? "\(t("Expired on {date}", ["date": format.date(expiry)])) · \(daysText(daysLeft))"
+            : t("Expires on {date}", ["date": format.date(expiry)]),
+          amount: "",
+          route: people && entry.employeeId != nil ? .employee(id: entry.employeeId ?? "") : .complianceDocuments))
+    }
+    return alerts
+  }
+
+  /// `deadlineAlerts`: statutory deadlines overdue or due within two weeks.
+  private static func deadlines(_ register: SuRegister, one: OneData, format: CompanyFormat, today: String)
+    -> [HomeAlert]
+  {
+    let marks = Set(one.records(.complianceMarks).map { $0.str("key") })
+    let since = SuDeadlines.overdueSince(register.company?.str("createdAt") ?? "", from: today)
+    let items = SuDeadlines.calendar(
+      SuDeadlines.context(register), entries: [], marks: marks, from: today, days: 14, overdueSince: since)
+    return items.compactMap { item -> HomeAlert? in
+      guard let deadline = item.deadline, item.status == .overdue || item.status == .dueSoon else { return nil }
+      let overdue = item.status == .overdue
+      let period: String
+      if deadline.monthly {
+        let pattern: Format.DateFormat = "MMMM yyyy"
+        period = t("For {month}", ["month": Format.date("\(deadline.period)-01", format: pattern, locale: format.locale)])
+      } else {
+        period = t("Year ended {date}", ["date": format.date(deadline.period)])
+      }
+      return HomeAlert(
+        topic: .deadlines, key: "deadlines:\(item.key):\(overdue ? "overdue" : "soon")", date: item.dueDate,
+        daysLeft: item.daysLeft, red: overdue, title: t(deadline.title, deadline.vars),
+        status: overdue ? t("Overdue") : daysText(item.daysLeft),
+        detail: "\(t("Due {date}", ["date": format.date(item.dueDate)])) · \(period)", amount: "",
+        route: .complianceCalendar)
+    }
   }
 
   private static func cheques(_ one: OneData, format: CompanyFormat, today: String) -> [HomeAlert] {
@@ -276,6 +353,8 @@ struct NeedsAttentionCard: View {
 
   private func icon(_ topic: HomeAlert.Topic) -> Icon {
     switch topic {
+    case .documents: .fileBadge
+    case .deadlines: .calendarClock
     case .cheques: .walletCards
     case .bills: .receipt
     case .invoices: .fileText

@@ -31,8 +31,14 @@ struct HomePage: View {
       }
       Launcher(stats: HomeStats.lines(model.one, suite: suite))
       HomeApprovalsCard()
-      if suite.access(.books).canOpen {
-        NeedsAttentionCard(alerts: HomeAlerts.collect(model.one))
+      let books = suite.access(.books).canOpen
+      let compliance = suite.access(.compliance).canOpen
+      if books || compliance {
+        NeedsAttentionCard(
+          alerts: HomeAlerts.collect(
+            model.one, books: books, compliance: compliance, people: SuRole(model).seesPeople))
+      }
+      if books {
         AtAGlanceCard()
       }
     }

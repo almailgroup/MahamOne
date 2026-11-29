@@ -37,5 +37,5 @@ Nothing known missing.
 ## Settings and the suite
 
 - The AI assistant (Ask AI on every page) and its Test the connection.
-- Updates: Unread and Important, Mark all as read, and the unread count; papers and deadlines in
-  Home's Needs attention.
+- Updates: Unread and Important, Mark all as read, and the unread count; a renewed paper's
+  missing new copy in Home's Needs attention.
