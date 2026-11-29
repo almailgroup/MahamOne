@@ -133,7 +133,6 @@ struct AIAssistantPanel: View {
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
   @FocusState private var typing: Bool
-  @State private var known: [AIKnownValue]?
 
   var body: some View {
     let ai = model.ai
@@ -164,7 +163,6 @@ struct AIAssistantPanel: View {
     }
     .background(palette.surface)
     .environment(\.openURL, OpenURLAction { url in follow(url) })
-    .task { known = model.one.aiKnownValues }
   }
 
   private func header(_ page: String, empty: Bool) -> some View {
@@ -263,26 +261,29 @@ struct AIAssistantPanel: View {
     let ai = model.ai
     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering else { return }
     ai.send(
-      text, system: system, known: known ?? model.one.aiKnownValues,
+      text, system: system, known: model.one.aiKnownValues,
       language: LanguageStore.shared.isArabic ? .ar : .en, auth: model.services?.auth)
     ai.draft = ""
   }
 
   private func retry(_ id: String, _ system: String) {
-    model.ai.retry(id, system: system, known: known ?? model.one.aiKnownValues, auth: model.services?.auth)
+    model.ai.retry(id, system: system, known: model.one.aiKnownValues, auth: model.services?.auth)
   }
 
   /// A link in an answer: a page of Maham One opens here; nothing opens the website.
   private func follow(_ url: URL) -> OpenURLAction.Result {
-    let host = url.host?.lowercased() ?? ""
-    if url.scheme == nil || host == "mahamone.com" || host.hasSuffix(".mahamone.com") {
-      var path = url.fragment.map { $0.hasPrefix("/") ? $0 : "/" + $0 } ?? url.path
-      if path.isEmpty { path = "/" }
-      if let query = url.query, url.fragment == nil { path += "?" + query }
+    if MahamLinks.isTasks(url) {
+      dismiss()
+      suite.department = .tasks
+      return .handled
+    }
+    if let path = MahamLinks.path(url) {
       dismiss()
       router.push(path: path)
       return .handled
     }
+    // Another of Maham's sites never opens the website; another https site opens in the browser.
+    if let host = url.host?.lowercased(), host.hasSuffix(".mahamone.com") { return .discarded }
     return url.scheme == "https" ? .systemAction : .discarded
   }
 }
