@@ -39,7 +39,6 @@ missing or reduced:
 - The board's drag and drop (the phone lists stack by status; a task moves with its menu, Move
   to, or its status field), milestones and the project timeline, and Waiting on (task
   dependencies).
-- Comment mentions (@ autocomplete and highlighting) and reactions.
 - Changes made offline: the app shows the copy kept on the iPhone, but saving needs a connection
   (the website keeps moves, ticks and comments to send later).
 - The Maham AI panel of the menu, and avatar pictures.

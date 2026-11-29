@@ -26,6 +26,8 @@ struct TasksTaskPage: View {
   @State private var followNote = ""
   @State private var assigning = false
   @State private var templates: [TasksTemplate] = []
+  /// Reactions on the comments, by comment.
+  @State private var reactions: [String: [TasksReactions.Row]] = [:]
   @State private var templateId = ""
 
   init(task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo) {
@@ -509,7 +511,8 @@ struct TasksTaskPage: View {
               Text(author?.displayName ?? tt("comment.unknownUser")).font(.web(13, .semibold)).foregroundStyle(palette.slate(900))
               Text(TasksWhen.ago(comment.createdAt)).font(.web(12)).foregroundStyle(palette.slate(400))
             }
-            Text(comment.content).font(.web(14)).foregroundStyle(palette.slate(800)).textSelection(.enabled)
+            Text(mentions(comment.content)).font(.web(14)).foregroundStyle(palette.slate(800)).textSelection(.enabled)
+            reactionRow(comment)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -524,6 +527,30 @@ struct TasksTaskPage: View {
         }
       }
       VStack(alignment: .trailing, spacing: 8) {
+        // "@" and the start of a name: the teammates it could be.
+        let suggestions = TasksMentions.suggestions(for: commentText, team: model.tasks.team)
+        if !suggestions.isEmpty {
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(suggestions) { person in
+              Button {
+                Haptics.play(.selection)
+                commentText = TasksMentions.complete(commentText, with: person)
+              } label: {
+                HStack(spacing: 8) {
+                  AvatarView(profile: person, size: 22)
+                  Text(TasksMentions.name(person)).font(.web(13, .medium)).foregroundStyle(palette.slate(900))
+                  Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 40)
+                .contentShape(Rectangle())
+              }
+              .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+            }
+          }
+          .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette.slate(200)))
+        }
         TextField(tt("comment.placeholder"), text: $commentText, axis: .vertical)
           .font(.web(14))
           .lineLimit(2...6)
@@ -533,6 +560,71 @@ struct TasksTaskPage: View {
         WebButton(tt("comment.send"), loading: sendingComment) { Task { await sendComment(task) } }
           .disabled(commentText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       }
+    }
+  }
+
+  /// The comment with its @mentions picked out (`MentionText`).
+  private func mentions(_ content: String) -> AttributedString {
+    var text = AttributedString()
+    for segment in TasksMentions.parse(content, team: model.tasks.team) {
+      var part = AttributedString(segment.text)
+      if segment.mentioned != nil {
+        part.font = .web(14, .semibold)
+        part.backgroundColor = palette.slate(100)
+        part.foregroundColor = palette.slate(900)
+      }
+      text.append(part)
+    }
+    return text
+  }
+
+  /// The comment's reactions as chips, yours marked; a tap adds or takes back yours.
+  private func reactionRow(_ comment: TaskComment) -> some View {
+    let me = model.tasks.me?.id ?? ""
+    let summary = TasksReactions.summary(reactions[comment.id] ?? [], me: me)
+    return FlowLayout(spacing: 6, lineSpacing: 6) {
+      ForEach(summary, id: \.emoji) { item in
+        Button {
+          Task { await react(comment, item.emoji) }
+        } label: {
+          Text("\(item.emoji) \(item.count)")
+            .font(.web(12, .medium, tabular: true))
+            .foregroundStyle(item.mine ? palette.primary(700) : palette.slate(700))
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(item.mine ? palette.primary(50) : palette.slate(100), in: Capsule())
+            .overlay(Capsule().strokeBorder(item.mine ? palette.primary(200) : Color.clear))
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(tt("reaction.label", ["emoji": item.emoji, "n": String(item.count)])))
+      }
+      Menu {
+        ForEach(TasksReactions.emoji, id: \.self) { emoji in
+          Button(emoji) { Task { await react(comment, emoji) } }
+        }
+      } label: {
+        IconView(.smilePlus, size: 14)
+          .foregroundStyle(palette.slate(400))
+          .frame(width: 30, height: 26)
+          .frame(minHeight: 36)
+          .contentShape(Rectangle())
+      }
+      .accessibilityLabel(Text(tt("reaction.add")))
+    }
+  }
+
+  private func react(_ comment: TaskComment, _ emoji: String) async {
+    guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    let before = reactions[comment.id] ?? []
+    reactions[comment.id] = TasksReactions.toggled(before, emoji: emoji, me: me.id)
+    Haptics.play(.selection)
+    do {
+      try await repo.toggleReaction(commentId: comment.id, emoji: emoji, me: me.id)
+    } catch {
+      reactions[comment.id] = before
+      model.show(error)
     }
   }
 
@@ -650,6 +742,7 @@ struct TasksTaskPage: View {
     async let comments = repo.comments(taskId: current.id)
     self.steps = (try? await steps) ?? []
     self.comments = (try? await comments) ?? []
+    reactions = (try? await repo.reactions(commentIds: self.comments.map(\.id))) ?? [:]
   }
 
   private func loadActivity() async {
