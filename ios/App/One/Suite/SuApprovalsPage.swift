@@ -210,8 +210,20 @@ struct SuRequestCard: View {
   @ViewBuilder
   private var subject: some View {
     let number = request.str("subjectNumber")
+    let id = request.str("subjectId")
+    let one = model.one
     if let doc, let type = DocType(rawValue: doc.str("type")) {
       SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+    } else if request.str("subjectTbl") == "payRuns", one.record(.payRuns, id) != nil {
+      SuLink("\(subjectLabel) \(number)") { router.push(.payRun(id: id)) }
+    } else if request.str("subjectTbl") == "stockIssues", one.record(.stockIssues, id) != nil {
+      SuLink("\(t("Items issued")) \(number)") { router.push(.stockIssue(id: id)) }
+    } else if request.str("subjectTbl") == "payments", let payment = one.record(.payments, id) {
+      SuLink("\(subjectLabel) \(number)") {
+        router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: id))
+      }
+    } else if request.str("subjectTbl") == "securityCheques", one.record(.securityCheques, id) != nil {
+      SuLink("\(subjectLabel) \(number)") { router.push(.cheques) }
     } else if !number.isEmpty {
       Text(verbatim: "\(subjectLabel) \(number)").font(.web(14)).foregroundStyle(palette.slate(600))
     }
