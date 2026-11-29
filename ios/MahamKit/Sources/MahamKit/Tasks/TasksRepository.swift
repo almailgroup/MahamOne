@@ -47,7 +47,7 @@ public struct TasksRepository: Sendable {
   // MARK: Projects
 
   public func projects(includeArchived: Bool = false) async throws -> [TasksProject] {
-    var query: [Query] = [.select("id,name,description,archived_at,created_at"), .order("name")]
+    var query: [Query] = [.select("id,name,description,archived_at,created_at,created_by"), .order("name")]
     if !includeArchived { query.append(.isNull("archived_at")) }
     return try await db.select("projects", schema: schema, query)
   }

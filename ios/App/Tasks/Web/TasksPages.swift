@@ -767,10 +767,15 @@ struct TasksListPage: View {
   @State private var loaded = false
   @State private var failed = false
   @State private var offline = false
+  /// The project as read here (an archived one isn't in the menu's list).
+  @State private var fetched: TasksProject?
+  @State private var showsMembers = false
+  @State private var editing = false
+  @State private var confirm: AwConfirm?
 
   var body: some View {
     let can = model.tasks.can
-    let project = model.tasks.project(projectId)
+    let project = model.tasks.project(projectId) ?? fetched
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let rows = term.isEmpty ? tasks : tasks.filter { TasksBrowserPage.matches($0, term) }
     WebPage(spacing: 16, refresh: { await load() }) {
@@ -789,13 +794,20 @@ struct TasksListPage: View {
           ? (can.manages ? tt("general.descManager") : tt("general.descMember"))
           : project?.description
       ) {
+        if let project {
+          WebButton(tt("members.title"), icon: .users, variant: .outline) { showsMembers = true }
+        }
         if can.canCreate && project?.archivedAt == nil {
           WebButton(projectId == nil ? tt("general.new") : tt("palette.newTask"), icon: .plus) {
             router.create(in: projectId)
           }
         }
+        if let project, can.canManageProject(project) {
+          projectMenu(project)
+        }
       }
       if offline { TasksOfflineNote() }
+      if let project { TasksProjectStatusCard(project: project) }
       if loaded && !tasks.isEmpty {
         pulse
         TextInput(
@@ -833,6 +845,79 @@ struct TasksListPage: View {
       }
     }
     .task(id: "\(projectId ?? "general")-\(router.reloadTick)") { await load() }
+    .sheet(isPresented: $showsMembers) {
+      if let projectId { TasksMembersSheet(projectId: projectId).environment(model) }
+    }
+    .sheet(isPresented: $editing) {
+      if let project = model.tasks.project(projectId) ?? fetched {
+        TasksProjectSheet(project: project).environment(model).environment(router)
+      }
+    }
+    .awConfirm($confirm)
+  }
+
+  /// `project.actions`: Edit, Archive or bring back, Delete.
+  private func projectMenu(_ project: TasksProject) -> some View {
+    Menu {
+      Button {
+        editing = true
+      } label: {
+        Label(tt("project.edit"), systemImage: "pencil")
+      }
+      Button {
+        Task { await archive(project, project.archivedAt == nil) }
+      } label: {
+        Label(
+          project.archivedAt == nil ? tt("project.archive") : tt("project.restore"),
+          systemImage: project.archivedAt == nil ? "archivebox" : "arrow.uturn.backward")
+      }
+      Button(role: .destructive) {
+        askDelete(project)
+      } label: {
+        Label(tt("project.delete"), systemImage: "trash")
+      }
+    } label: {
+      IconView(.moreHorizontal, size: 16)
+        .foregroundStyle(palette.slate(600))
+        .frame(width: 40, height: 36)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(tt("project.actions")))
+  }
+
+  private func archive(_ project: TasksProject, _ archived: Bool) async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      try await repo.setProjectArchived(project.id, archived: archived)
+      model.confirm(archived ? tt("project.archived") : tt("project.restored"))
+      await model.tasks.refresh()
+      fetched = try? await repo.projects(includeArchived: true).first { $0.id == project.id }
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func askDelete(_ project: TasksProject) {
+    confirm = AwConfirm(
+      title: tt("project.deleteTitle"),
+      description: tt("project.deleteBody", ["name": project.name, "tasks": ttn("count.tasks", tasks.count)]),
+      confirmLabel: tt("project.delete"), cancelLabel: tt("common.cancel"), danger: true
+    ) {
+      Task {
+        guard let repo = model.tasks.repository else { return }
+        do {
+          try await repo.deleteProject(project.id)
+          model.confirm(tt("project.deleted"))
+          await model.tasks.refresh()
+          router.go(.home)
+        } catch {
+          model.show(error)
+        }
+      }
+    }
   }
 
   /// The pulse: how much is done, waiting on review and late.
@@ -865,6 +950,9 @@ struct TasksListPage: View {
     do {
       if let projectId {
         tasks = try await model.tasks.projectTasks(projectId)
+        if model.tasks.project(projectId) == nil, let repo = model.tasks.repository {
+          fetched = try? await repo.projects(includeArchived: true).first { $0.id == projectId }
+        }
       } else {
         tasks = try await model.tasks.generalTasks()
       }

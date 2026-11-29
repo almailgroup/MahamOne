@@ -451,6 +451,9 @@ struct TasksDrawer: View {
   @State private var signingOut = false
   @State private var iPhoneSettings = false
   @State private var unreadMessages = 0
+  @State private var newProject = false
+  /// How many projects there were when New project opened: one more means it was made.
+  @State private var projectsBefore = 0
 
   var body: some View {
     let shape = CornerShape.sides(topEnd: WebRadius.xxl, bottomEnd: WebRadius.xxl, direction: direction)
@@ -554,6 +557,9 @@ struct TasksDrawer: View {
     .sheet(isPresented: $iPhoneSettings) {
       SettingsView().systemDesign().environment(model)
     }
+    .sheet(isPresented: $newProject, onDismiss: { if model.tasks.projects.count > projectsBefore { onClose() } }) {
+      TasksProjectSheet(project: nil).environment(model).environment(router)
+    }
     .task {
       unreadMessages = (try? await model.tasks.repository?.unreadDirectCount()) ?? unreadMessages
     }
@@ -587,6 +593,12 @@ struct TasksDrawer: View {
     HStack(spacing: 8) {
       DrawerCaption(tt("nav.projects"), bottom: 0)
       Spacer(minLength: 0)
+      if can.canCreateProject {
+        WebButton(icon: .plus, label: tt("nav.newProject"), variant: .ghost, size: .iconSmall) {
+          projectsBefore = model.tasks.projects.count
+          newProject = true
+        }
+      }
     }
     .padding(.top, 20)
     .padding(.bottom, 8)

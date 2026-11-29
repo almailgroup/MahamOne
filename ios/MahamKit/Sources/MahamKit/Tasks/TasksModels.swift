@@ -99,11 +99,14 @@ public struct TasksProject: Codable, Identifiable, Hashable, Sendable {
   public var description: String?
   public var archivedAt: Date?
   public var createdAt: Date?
+  /// Who made it: with an admin, the one manager who may edit, archive or delete it.
+  public var createdBy: String?
 
   enum CodingKeys: String, CodingKey {
     case id, name, description
     case archivedAt = "archived_at"
     case createdAt = "created_at"
+    case createdBy = "created_by"
   }
 }
 
