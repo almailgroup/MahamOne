@@ -36,6 +36,8 @@ struct SwImportPage: View {
   @State private var importing = false
   @State private var busy = false
   @State private var confirming: SwImportConfirm?
+  /// Each file read, so the same file chosen again (corrected) is planned again.
+  @State private var fileRevision = 0
 
   private struct Inputs: Hashable {
     let kind: ImportKind
@@ -49,6 +51,7 @@ struct SwImportPage: View {
     let updateExisting: Bool
     let warehouseId: String
     let revision: Int
+    let fileRevision: Int
   }
 
   private static let kinds: [(kind: ImportKind, title: String, text: String, icon: Icon)] = [
@@ -81,6 +84,10 @@ struct SwImportPage: View {
         if kind == .employees {
           SwEmployeeImportPreview(
             plan: plan, updateExisting: $updateExisting, busy: busy,
+            residencyColumn: mapping["residencyExpiry"].flatMap { index in
+              let headers = file?.rows.first ?? []
+              return index < headers.count ? headers[index] : nil
+            },
             blocked: ImportColumns.missing(kind, mapping).isEmpty ? nil : t("Choose the column with the names or the employee numbers.")
           ) { Task { await run() } }
         } else {
@@ -114,7 +121,8 @@ struct SwImportPage: View {
     Inputs(
       kind: kind, contactType: contactType.rawValue, documentType: documentType.rawValue, asOf: asOf,
       dateFormat: dateFormat.rawValue, fileName: file?.name ?? "", rows: file?.rows.count ?? 0,
-      mapping: used, updateExisting: updateExisting, warehouseId: warehouseId, revision: model.one.revision)
+      mapping: used, updateExisting: updateExisting, warehouseId: warehouseId, revision: model.one.revision,
+      fileRevision: fileRevision)
   }
 
   /// Staff and viewers: the stock columns are never read.
@@ -220,14 +228,14 @@ struct SwImportPage: View {
             ])
         }
       }
-      if kind == .contacts || kind == .opening || kind == .documents {
+      if kind == .contacts || kind == .opening {
         Field(t("Balances as at"), hint: t("Usually the last day before you start using Maham Books.")) {
-          DateField(value: $asOf)
+          DateField(value: $asOf, max: ISODates.today())
         }
       }
       if kind == .products && plan?.stock != nil {
         Field(t("Stock as at"), hint: t("Opening stock and counts are dated this day: usually the last day of last month.")) {
-          DateField(value: $asOf)
+          DateField(value: $asOf, max: ISODates.today())
         }
         Field(t("Warehouse"), hint: t("For rows that name no warehouse.")) {
           Select(
@@ -246,10 +254,37 @@ struct SwImportPage: View {
             })
         }
       }
-      if kind == .products && !stockAllowed {
-        note(t("Only owners, admins and accountants bring in stock quantities."))
+      if kind == .opening, let opened = model.one.company?["openingBalances"], case .object = opened {
+        note(
+          t(
+            "Opening balances were already imported as at {date}. Importing again adds to them.",
+            ["date": format.date(opened.str("date"))]), warn: true)
       }
-      if kind == .products, let inBooks = context?.stock?.inBooks, inBooks != 0 {
+      if kind == .opening, let twice = plan?.openingStock, twice != 0 {
+        note(
+          t(
+            "Opening stock already put {amount} on the inventory account. The inventory in this file adds to it, so it would be counted twice.",
+            ["amount": format.money(Double(twice) / pow(10, Double(Money.precision(format.currency))))])
+            + " " + t("Leave the inventory account out of this file: the opening stock is already imported."),
+          warn: true)
+      }
+      if kind == .documents {
+        note(
+          t(
+            "Each document is booked against opening balance equity, so sales and costs from before are not counted twice. Record payments on them as usual."
+          ))
+      }
+      if kind == .products {
+        note(
+          stockAllowed
+            ? t(
+              "With a quantity column, stock items get their opening stock at the cost price, booked against opening balance equity. Items with stock history are counted instead. Nothing is posted until you confirm."
+            )
+            : t("Only owners, admins and accountants bring in stock quantities."))
+      }
+      if kind == .products, plan?.stock != nil, (plan?.stock?.opening ?? 0) > 0, let inBooks = context?.stock?.inBooks,
+        inBooks != 0
+      {
         note(
           stockInBooks(inBooks, format) + " " + t("Keep stock out of the opening balances and import it here."),
           warn: true)
@@ -340,6 +375,7 @@ struct SwImportPage: View {
     }
     let map = ImportColumns.guess(kind, headers: rows.first ?? [], rows: rows, translator: Localization.translator)
     file = (url.lastPathComponent, rows)
+    fileRevision += 1
     allColumns = false
     mapping = map
     result = nil
@@ -479,7 +515,7 @@ struct SwImportPage: View {
           }
         }
       }
-      if kind == .opening {
+      if kind == .opening && plan.ready > 0 {
         VStack(spacing: 0) {
           AcLineRow(label: t("Debits"), value: minor(plan.totals.debit))
           AcLineRow(label: t("Credits"), value: minor(plan.totals.credit))
@@ -860,12 +896,16 @@ private struct SwEmployeeImportPreview: View {
   let plan: ImportPlan
   @Binding var updateExisting: Bool
   let busy: Bool
+  /// The file's column read as the residency expiry.
+  let residencyColumn: String?
   let blocked: String?
   let onImport: () -> Void
   @Environment(\.palette) private var palette
 
   var body: some View {
-    if let summary = plan.employees {
+    if let blocked, plan.employees == nil {
+      SwSettingsCard(t("Check before importing"), description: blocked) { EmptyView() }
+    } else if let summary = plan.employees {
       let total = summary.add + summary.update
       let parts = [
         summary.add > 0 || summary.update == 0
@@ -914,6 +954,20 @@ private struct SwEmployeeImportPreview: View {
         }
         WebButton(tp(total, "Import {count} employee", "Import {count} employees"), loading: busy, action: onImport)
           .disabled(total == 0 || blocked != nil || busy)
+        let points = details(summary)
+        if !points.isEmpty {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(t("Details")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+              HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: "•").foregroundStyle(palette.slate(400))
+                Text(point).fixedSize(horizontal: false, vertical: true)
+              }
+              .font(.web(14))
+              .foregroundStyle(palette.slate(700))
+            }
+          }
+        }
         VStack(spacing: 8) {
           ForEach(Array(plan.rows.prefix(50).enumerated()), id: \.offset) { _, row in
             employeeRow(row)
@@ -926,6 +980,72 @@ private struct SwEmployeeImportPreview: View {
         }
       }
     }
+  }
+
+  /// The Details list (`EmployeeImportPreview`, src/features/people/import-preview.tsx).
+  private func details(_ summary: EmployeeImportSummary) -> [String] {
+    var points: [String] = []
+    if summary.arabicNamesFromFiles > 0 {
+      points.append(
+        tp(
+          summary.arabicNamesFromFiles, "Arabic name taken from the document file name for {count} employee.",
+          "Arabic names taken from the document file names for {count} employees."))
+    }
+    if summary.arabicJobTitles > 0 {
+      points.append(
+        tp(
+          summary.arabicJobTitles, "Arabic job title filled in for {count} employee.",
+          "Arabic job titles filled in for {count} employees."))
+    }
+    if let expiry = summary.documentExpiry, expiry.total > 0 {
+      points.append(
+        t(
+          "“{column}” is read as the residency expiry, which is normally the Civil ID’s: they are the same for {same} of {total} employees.",
+          ["column": residencyColumn ?? "", "same": String(expiry.sameAsCivilId), "total": String(expiry.total)]))
+    }
+    if summary.nationalities.mapped > 0 {
+      points.append(
+        tp(
+          summary.nationalities.mapped, "Nationality recognised for {count} employee.",
+          "Nationalities recognised for {count} employees."))
+    }
+    if summary.nationalities.stateless > 0 {
+      points.append(
+        tp(
+          summary.nationalities.stateless, "{count} stateless (Bedoon) employee: a review card instead of a residency.",
+          "{count} stateless (Bedoon) employees: a review card instead of a residency."))
+    }
+    let phones = summary.phones.kuwaiti + summary.phones.international
+    if phones > 0 {
+      points.append(
+        tp(phones, "{count} mobile number written the standard way.", "{count} mobile numbers written the standard way."))
+    }
+    if summary.accountNumbers > 0 {
+      points.append(
+        tp(
+          summary.accountNumbers, "{count} salary card or account number.", "{count} salary card or account numbers."))
+    }
+    if summary.drivingLicences > 0 {
+      points.append(
+        tp(
+          summary.drivingLicences, "{count} driving licence will be added to the documents register.",
+          "{count} driving licences will be added to the documents register."))
+    }
+    if summary.leaveBalances > 0 {
+      points.append(
+        tp(
+          summary.leaveBalances, "Leave balance of {count} employee brought forward on the import date, confirmed.",
+          "Leave balances of {count} employees brought forward on the import date, confirmed."))
+    } else if !summary.leaveBalanceColumn && summary.add > 0 {
+      points.append(
+        t(
+          "Leave balances are not in the file: new employees start with 0 days on the import date until you set them in Payroll → Leave."
+        ))
+    }
+    if !summary.salaries {
+      points.append(t("Imported employees are active, with a basic salary of 0 until you add their salaries."))
+    }
+    return points
   }
 
   private func employeeRow(_ row: PlannedRow) -> some View {
