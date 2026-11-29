@@ -329,6 +329,7 @@ private struct AcMonthColumns: View {
   }
 }
 
+@MainActor
 enum AcOverviewMonths {
   /// "Mar", with the year on January ("Jan ’26") (`monthLabels`).
   static func label(_ key: String) -> String {
