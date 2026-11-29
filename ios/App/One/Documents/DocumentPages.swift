@@ -506,6 +506,19 @@ struct DocumentPage: View {
         }
         DocumentPaymentsCard(doc: doc, format: format)
         DocumentLinksCard(doc: doc, format: format)
+        // The vendor's own document, kept with it (bills, vendor credits, purchase orders).
+        if type.isPurchase {
+          CtRowsCard(
+            t("Attachments"),
+            description: type == .bill
+              ? t("The bill as you received it.")
+              : type == .purchaseOrder ? t("Quotes or other files for this order.") : t("The credit note as you received it.")
+          ) {
+            AttachmentEditor(
+              ownerId: doc.rid, emptyText: t("No files attached."),
+              editable: DcWrite.can([.attachments, .activities]) && DcWrite.edits(model))
+          }
+        }
       }
     }
     .modifier(DcActionDialogs(state: actionState))

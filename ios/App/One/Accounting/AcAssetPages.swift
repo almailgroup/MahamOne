@@ -289,6 +289,11 @@ struct AcAssetPage: View {
         }
         AcAssetEntries(asset: asset)
         AcAssetValue(asset: asset)
+        CtRowsCard(t("Files")) {
+          AttachmentEditor(
+            ownerId: asset.rid, emptyText: t("Keep the invoice, warranty or photos with the asset."),
+            editable: AwWrite.can([.attachments, .activities]) && DcWrite.edits(model))
+        }
       }
     }
     .awDisposeDialog($disposing)
