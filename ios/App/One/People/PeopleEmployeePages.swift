@@ -423,9 +423,14 @@ private struct PeEmployeeHeader: View {
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
       }
-      if PwKinds.can(PwKinds.employee) {
-        WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
-          router.push(.editEmployee(id: employee.id))
+      HStack(spacing: 8) {
+        if PwKinds.can(PwKinds.employee) {
+          WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
+            router.push(.editEmployee(id: employee.id))
+          }
+        }
+        if PwKinds.can(PwKinds.employeeDelete) {
+          PwEmployeeMoreMenu(employee: employee)
         }
       }
     }
@@ -1346,11 +1351,20 @@ private struct PeEmployeeLettersTab: View {
           )
         ) {
           if PwKinds.can(PwKinds.letters) {
-            WebButton(t("New letter"), icon: .filePlus2, haptic: .press) { router.push(.newLetter) }
+            WebButton(t("New letter"), icon: .filePlus2, haptic: .press) {
+              NewIntent.start(employee: employee.id)
+              router.push(.newLetter)
+            }
           }
         }
       }
     } else {
+      if PwKinds.can(PwKinds.letters) {
+        WebButton(t("New letter"), icon: .filePlus2, size: .sm) {
+          NewIntent.start(employee: employee.id)
+          router.push(.newLetter)
+        }
+      }
       PeLetterList(letters: letters, showEmployee: false, title: t("Letters"))
     }
   }
@@ -1364,6 +1378,14 @@ private struct PeIssuedItemsTab: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
+  /// `/inventory/issues/new?employee=`.
+  private var issueButton: some View {
+    WebButton(t("Issue items"), icon: .shirt, variant: .outline, size: .sm) {
+      NewIntent.start(employee: employee.id)
+      router.push(.newStockIssue)
+    }
+  }
+
   var body: some View {
     let one = model.one
     let format = one.format
@@ -1373,14 +1395,19 @@ private struct PeIssuedItemsTab: View {
         a.str("date") != b.str("date") ? a.str("date") > b.str("date") : a.str("createdAt") > b.str("createdAt")
       }
     let held = heldItems(issues)
+    let issuing = IwGate.issues && IwGate.edits(model)
     if issues.isEmpty {
       Card {
         WebEmptyState(
           icon: .shirt, title: t("No items issued yet"),
-          description: t("Uniforms and other items issued to this employee show here."))
+          description: t("Uniforms and other items issued to this employee show here.")
+        ) {
+          if issuing { issueButton }
+        }
       }
     } else {
       VStack(alignment: .leading, spacing: 24) {
+        if issuing { issueButton }
         Card {
           CardHeader(t("Items held"), description: t("Everything issued to them and confirmed, item by item."))
           if held.isEmpty {

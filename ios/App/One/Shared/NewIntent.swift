@@ -15,6 +15,16 @@ enum NewIntent {
     self.method = method
   }
 
+  private static var employee: String?
+
+  /// The employee a new letter or an issue of items is for (`?employee=`).
+  static func start(employee: String) { self.employee = employee }
+
+  static func takeEmployee() -> String? {
+    defer { employee = nil }
+    return employee
+  }
+
   static func take() -> (client: String?, method: String?) {
     defer {
       client = nil

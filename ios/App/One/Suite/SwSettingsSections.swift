@@ -11,7 +11,7 @@ import SwiftUI
 enum SwSettings {
   /// The sections changed here; the others show their values.
   static let native: Set<String> = [
-    "company", "compliance", "documents", "numbering", "emails", "labels", "taxes", "accounting", "ai",
+    "company", "compliance", "documents", "numbering", "emails", "labels", "taxes", "accounting", "ai", "payments",
   ]
 
   /// The section's own editor, when it has one.
@@ -27,6 +27,7 @@ enum SwSettings {
     case "taxes": SwTaxSettings()
     case "accounting": SwCompanyEditor { SwAccountingFields(draft: $0) }
     case "ai": SwAiSettings()
+    case "payments": SwCompanyEditor(change: SwPaymentChange.checked) { SwPaymentFields(draft: $0) }
     default: EmptyView()
     }
   }

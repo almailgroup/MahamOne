@@ -20,6 +20,8 @@ struct IwIssueFormPage: View {
 
   init() {
     _warehouseId = State(initialValue: IwIntent.takeIssueWarehouse() ?? "")
+    // `?employee=`: opened from an employee's Issued items.
+    _employeeId = State(initialValue: NewIntent.takeEmployee())
   }
 
   var body: some View {
