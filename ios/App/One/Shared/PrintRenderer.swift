@@ -137,13 +137,13 @@ final class PrintRenderer {
         throw WriteFailure("Could not create the PDF.")
       }
       view.load(URLRequest(url: url))
-      for _ in 0..<600 {
+      // The script says when it is there (the first time takes a few seconds). Read as text: the
+      // answer as a Bool doesn't come through on every system.
+      for _ in 0..<1200 {
         try await Task.sleep(for: .milliseconds(50))
-        if let ready = try? await view.evaluateJavaScript(
-          "Boolean(globalThis.mahamPrint && globalThis.mahamPrint.ready)") as? Bool, ready
-        {
-          return view
-        }
+        let said = (try? await view.evaluateJavaScript(
+          "String(Boolean(globalThis.mahamPrint && globalThis.mahamPrint.ready))")) as? String
+        if said == "true" { return view }
       }
       throw await RendererDiagnostics.failure(
         "Could not create the PDF.", detail: "the renderer never said it was ready", view)
