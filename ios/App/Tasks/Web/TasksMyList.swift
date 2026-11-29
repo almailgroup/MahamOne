@@ -118,6 +118,8 @@ struct TasksMyListPage: View {
       notes = try await repo.notes()
       failed = false
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       offline = (error as? MahamError) == .offline
       if !loaded { failed = true } else { model.show(error) }
@@ -154,6 +156,9 @@ struct TasksNotePage: View {
   @State private var items: [TasksNoteItem] = []
   @State private var saved: (title: String, body: String) = ("", "")
   @State private var saving: SaveState = .idle
+  /// The save being sent: one at a time, and not stopped by typing on or
+  /// by leaving the page (the website lets a started save finish).
+  @State private var inFlight: Task<Void, Never>?
   @State private var loaded = false
   @State private var gone = false
   @State private var sharing = false
@@ -194,13 +199,17 @@ struct TasksNotePage: View {
       guard loaded, title != saved.title || bodyText != saved.body else { return }
       try? await Task.sleep(for: .milliseconds(700))
       guard !Task.isCancelled else { return }
-      await save()
+      startSave()
+    }
+    .onDisappear {
+      if loaded && (title != saved.title || bodyText != saved.body) { startSave() }
     }
     .sheet(isPresented: $sharing) {
       if let note {
-        TasksShareNoteSheet(note: note) { updated in
-          self.note = updated
-        }
+        TasksShareNoteSheet(
+          note: note, onChange: { updated in self.note = updated },
+          onLeft: { if !router.path.isEmpty { router.path.removeLast() } }
+        )
         .environment(model)
       }
     }
@@ -263,7 +272,7 @@ struct TasksNotePage: View {
         .foregroundStyle(palette.slate(900))
         .accessibilityLabel(Text(tt("notes.titleLabel")))
         .onChange(of: title) { _, next in
-          if next.count > TasksNoteLimits.title { title = String(next.prefix(TasksNoteLimits.title)) }
+          if next.utf16.count > TasksNoteLimits.title { title = TasksNoteLimits.clip(next, to: TasksNoteLimits.title) }
         }
       VStack(alignment: .leading, spacing: 4) {
         ForEach($items) { $item in
@@ -298,7 +307,7 @@ struct TasksNotePage: View {
         .lineLimit(4...)
         .accessibilityLabel(Text(tt("notes.bodyLabel")))
         .onChange(of: bodyText) { _, next in
-          if next.count > TasksNoteLimits.body { bodyText = String(next.prefix(TasksNoteLimits.body)) }
+          if next.utf16.count > TasksNoteLimits.body { bodyText = TasksNoteLimits.clip(next, to: TasksNoteLimits.body) }
         }
     }
     .padding(16)
@@ -328,9 +337,18 @@ struct TasksNotePage: View {
     }
   }
 
+  private func startSave() {
+    let before = inFlight
+    inFlight = Task {
+      await before?.value
+      await save()
+    }
+  }
+
   private func save() async {
     guard let repo = model.tasks.repository else { return }
     let sending = (title: title, body: bodyText)
+    guard sending != saved else { return }
     saving = .saving
     do {
       try await repo.saveNote(id: id, title: sending.title, body: sending.body)
@@ -452,8 +470,8 @@ private struct TasksNoteLineRow: View {
           if next.contains("\n") {
             text = next.replacingOccurrences(of: "\n", with: "")
             onSubmit()
-          } else if next.count > TasksNoteLimits.line {
-            text = String(next.prefix(TasksNoteLimits.line))
+          } else if next.utf16.count > TasksNoteLimits.line {
+            text = TasksNoteLimits.clip(next, to: TasksNoteLimits.line)
           }
         }
       Button {
@@ -480,7 +498,11 @@ private struct TasksNoteLineRow: View {
       guard text != savedText else { return }
       try? await Task.sleep(for: .milliseconds(700))
       guard !Task.isCancelled else { return }
-      await saveText()
+      // Its own task: typing on or leaving doesn't stop a started save.
+      Task { await saveText() }
+    }
+    .onDisappear {
+      if text != savedText { Task { await saveText() } }
     }
   }
 
@@ -498,6 +520,7 @@ private struct TasksNoteLineRow: View {
   private func saveText() async {
     guard let repo = model.tasks.repository else { return }
     let sending = text
+    guard sending != savedText else { return }
     do {
       try await repo.updateNoteItem(id: item.id, content: sending)
       savedText = sending
@@ -515,6 +538,8 @@ private struct TasksNoteLineRow: View {
 struct TasksShareNoteSheet: View {
   let note: TasksNote
   let onChange: (TasksNote) -> Void
+  /// After leaving a shared list: its page closes too.
+  var onLeft: () -> Void = {}
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
@@ -648,6 +673,7 @@ struct TasksShareNoteSheet: View {
       try await repo.unshareNote(noteId: note.id, userId: me)
       model.confirm(tt("share.left"))
       dismiss()
+      onLeft()
     } catch {
       model.show(error)
     }

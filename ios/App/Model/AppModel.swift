@@ -290,6 +290,8 @@ final class AppModel {
   // MARK: Messages
 
   func show(_ error: Error) {
+    // A load a newer one replaced, or a page that closed: nothing to say.
+    if error is CancellationError { return }
     if let refusal = error as? TasksActionError {
       toast = Toast(kind: .error, message: tt(refusal.key))
       return

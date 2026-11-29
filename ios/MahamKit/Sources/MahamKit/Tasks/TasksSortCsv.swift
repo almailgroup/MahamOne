@@ -66,7 +66,7 @@ public struct TasksSort: Sendable, Equatable {
 public enum TasksCsv {
   /// `csvCell`.
   public static func cell(_ value: String) -> String {
-    value.contains(where: { $0 == "\"" || $0 == "," || $0 == "\r" || $0 == "\n" })
+    value.unicodeScalars.contains(where: { $0 == "\"" || $0 == "," || $0 == "\r" || $0 == "\n" })
       ? "\"\(value.replacingOccurrences(of: "\"", with: "\"\""))\"" : value
   }
 

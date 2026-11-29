@@ -262,10 +262,21 @@ public actor AuthService {
   /// `PUT /auth/v1/user`). This session stays signed in. Supabase's refusals
   /// come back as `MahamError.server` with their code (`weak_password`,
   /// `same_password`, …).
-  public func updatePassword(_ password: String) async throws {
+  ///
+  /// `clearsOneTimeFlag`: Maham Tasks also clears the account's
+  /// `must_change_password` (set on an account an admin made), as its
+  /// website's password forms do, so it stops asking for a new one.
+  public func updatePassword(_ password: String, clearsOneTimeFlag: Bool = false) async throws {
+    struct Flags: Encodable { let must_change_password: Bool }
+    struct Change: Encodable {
+      let password: String
+      let data: Flags?
+    }
     let session = try await validSession()
     let _: [String: AnyCodable] = try await authJSON(
-      path: "user", method: "PUT", body: ["password": password], token: session.accessToken)
+      path: "user", method: "PUT",
+      body: Change(password: password, data: clearsOneTimeFlag ? Flags(must_change_password: false) : nil),
+      token: session.accessToken)
   }
 
   /// Whether `password` is the signed-in person's (the website's password

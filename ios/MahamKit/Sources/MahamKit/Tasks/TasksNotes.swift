@@ -116,6 +116,20 @@ public enum TasksNoteLimits {
   public static let line = 1000
   /// `POSITION_STEP`.
   public static let step: Double = 1024
+
+  /// The text cut to `limit` UTF-16 units, as the website's `maxLength`
+  /// counts, without splitting a letter or an emoji.
+  public static func clip(_ text: String, to limit: Int) -> String {
+    guard text.utf16.count > limit else { return text }
+    var used = 0
+    var kept = ""
+    for character in text {
+      used += character.utf16.count
+      if used > limit { break }
+      kept.append(character)
+    }
+    return kept
+  }
 }
 
 extension TasksRepository {
@@ -151,7 +165,7 @@ extension TasksRepository {
   /// `createNote`: a new note, empty unless a title is given.
   public func createNote(userId: String, title: String = "") async throws -> TasksNote {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard title.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleTooLong") }
+    guard title.utf16.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleTooLong") }
     struct New: Encodable {
       let user_id: String
       let title: String
@@ -165,8 +179,8 @@ extension TasksRepository {
   @discardableResult
   public func saveNote(id: String, title: String, body: String) async throws -> Date? {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard title.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleTooLong") }
-    guard body.count <= TasksNoteLimits.body else { throw TasksActionError("action.noteTooLong") }
+    guard title.utf16.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleTooLong") }
+    guard body.utf16.count <= TasksNoteLimits.body else { throw TasksActionError("action.noteTooLong") }
     struct Patch: Encodable {
       let title: String
       let body: String
@@ -196,7 +210,7 @@ extension TasksRepository {
 
   /// `addNoteItem`: a line at the end of the note.
   public func addNoteItem(noteId: String, userId: String, content: String = "") async throws -> TasksNoteItem {
-    guard content.count <= TasksNoteLimits.line else { throw TasksActionError("action.lineTooLong") }
+    guard content.utf16.count <= TasksNoteLimits.line else { throw TasksActionError("action.lineTooLong") }
     struct Last: Decodable { let position: Double }
     let last: [Last] = try await db.select(
       "personal_note_items", schema: .tasks,
@@ -216,7 +230,7 @@ extension TasksRepository {
 
   /// `updateNoteItem`: its words, or ticked.
   public func updateNoteItem(id: String, content: String? = nil, done: Bool? = nil) async throws {
-    if let content, content.count > TasksNoteLimits.line {
+    if let content, content.utf16.count > TasksNoteLimits.line {
       throw TasksActionError("action.lineTooLong")
     }
     struct Patch: Encodable {

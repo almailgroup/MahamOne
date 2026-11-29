@@ -127,9 +127,16 @@ final class TasksStore {
     return try await repo.generalTasks()
   }
 
+  /// The task as the server has it now (a save sends every field back, so a
+  /// stale copy would undo changes made elsewhere); the kept copy offline.
   func task(_ id: String) async throws -> TaskItem? {
-    if let local = myTasks.first(where: { $0.id == id }) { return local }
-    return try await repo?.task(id: id)
+    let local = myTasks.first(where: { $0.id == id })
+    guard let repo else { return local }
+    do {
+      return try await repo.task(id: id)
+    } catch MahamError.offline {
+      return local
+    }
   }
 
   func search(_ term: String) async throws -> [TaskItem] {

@@ -76,7 +76,7 @@ extension TasksRepository {
   /// `updateMemberPosition`: nil or empty clears it.
   public func setPosition(userId: String, jobTitle: String?) async throws {
     let title = jobTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    guard title.count <= TasksPositions.maxLength else { throw TasksActionError("action.positionInvalid") }
+    guard title.utf16.count <= TasksPositions.maxLength else { throw TasksActionError("action.positionInvalid") }
     struct Patch: Encodable {
       let job_title: String?
       func encode(to encoder: Encoder) throws {

@@ -48,6 +48,7 @@ struct TasksTaskPage: View {
           if editable { form } else if let current { readOnly(current) }
           if let current {
             stepsPanel(current)
+            TasksWaitingPanel(task: current)
             if can.manages {
               WebButton(tt("template.saveAs"), icon: .bookmarkPlus, variant: .outline, size: .sm) {
                 Task { await saveAsTemplate(current) }
@@ -776,7 +777,7 @@ struct TasksTaskPage: View {
         model.confirm(tt("task.created"))
       }
       Haptics.play(.success)
-      router.reload()
+      // The sheet's onDismiss reloads the page under it.
       dismiss()
     } catch {
       model.show(error)
@@ -788,7 +789,6 @@ struct TasksTaskPage: View {
       try await model.tasks.trash(task)
       Haptics.play(.warning)
       model.confirm(tt("task.deletedToast"), action: TasksUndoDelete.action(task, model: model, router: router))
-      router.reload()
       dismiss()
     } catch {
       model.show(error)

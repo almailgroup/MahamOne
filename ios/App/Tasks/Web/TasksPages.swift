@@ -174,6 +174,8 @@ struct TasksTodayPage: View {
         .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
       offline = true
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { failed = true } else { model.show(error) }
     }
@@ -635,6 +637,8 @@ struct TasksBrowserPage: View {
       counts = TaskCounts(tasks: kept, now: Date(), zone: .current)
       offline = true
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { failed = true } else { model.show(error) }
     }
@@ -936,6 +940,8 @@ struct TasksHomePage: View {
       offline = true
       loaded = true
       return
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { failed = true } else { model.show(error) }
       return
@@ -1226,6 +1232,8 @@ struct TasksListPage: View {
       }
       offline = true
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { failed = true } else { model.show(error) }
     }

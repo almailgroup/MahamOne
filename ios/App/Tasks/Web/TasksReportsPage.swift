@@ -308,6 +308,8 @@ struct TasksReportsPage: View {
         missing = true
       }
       failed = false
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       offline = (error as? MahamError) == .offline
       failed = true

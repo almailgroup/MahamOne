@@ -379,8 +379,8 @@ public struct TaskDraft: Sendable, Equatable {
   public var problem: String? {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return "Give the task a title." }
-    if trimmed.count > 200 { return "Keep the title to 200 characters." }
-    if description.count > 20_000 { return "Keep the description to 20,000 characters." }
+    if trimmed.utf16.count > 200 { return "Keep the title to 200 characters." }
+    if description.utf16.count > 20_000 { return "Keep the description to 20,000 characters." }
     if !(1...365).contains(repeatInterval) { return "Repeat every 1 to 365." }
     return nil
   }

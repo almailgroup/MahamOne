@@ -86,7 +86,7 @@ extension TasksRepository {
       enum CodingKeys: String, CodingKey { case follow_up_at, follow_up_note }
     }
     let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    if trimmed.count > 500 { throw TasksActionError("follow.pickValid") }
+    if trimmed.utf16.count > 500 { throw TasksActionError("follow.pickValid") }
     struct Row: Decodable { let id: String }
     let rows: [Row] = try await db.update(
       "tasks", schema: .tasks,

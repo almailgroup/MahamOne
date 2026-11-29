@@ -50,4 +50,13 @@ import Testing
     #expect(!note.matches("printer"))
     #expect(note.matches("  "))
   }
+
+  @Test("text is cut by the website's count, never inside an emoji")
+  func clip() {
+    #expect(TasksNoteLimits.clip("hello", to: 10) == "hello")
+    #expect(TasksNoteLimits.clip("hello", to: 3) == "hel")
+    // 👍 is two UTF-16 units: it doesn't fit in one.
+    #expect(TasksNoteLimits.clip("a👍b", to: 2) == "a")
+    #expect(TasksNoteLimits.clip("a👍b", to: 3) == "a👍")
+  }
 }

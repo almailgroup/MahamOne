@@ -119,6 +119,17 @@ final class TasksRouter {
   /// A link inside a page: pushed, with Back to return.
   func push(_ page: TasksPage) { path.append(page) }
 
+  /// A link's page: a conversation opens over the messages list, so Back
+  /// returns to it, as the bell opens one.
+  func follow(_ page: TasksPage) {
+    if case .thread = page {
+      go(.messages)
+      path = [page]
+    } else {
+      go(page)
+    }
+  }
+
   func open(_ task: TaskItem) { opened = task }
 
   func create(in projectId: String?, status: TaskStatus = .todo) {
@@ -239,7 +250,7 @@ struct TasksShell: View {
     .onChange(of: suite.tasksLink, initial: true) { _, path in
       guard let path else { return }
       suite.tasksLink = nil
-      if let page = TasksPage(path: path) { router.go(page) }
+      if let page = TasksPage(path: path) { router.follow(page) }
       if let id = TasksPage.taskId(in: path) { open(task: id) }
     }
     #if DEBUG
@@ -288,9 +299,14 @@ struct TasksShell: View {
 /// A page of Maham Tasks.
 struct TasksPageView: View {
   let page: TasksPage
+  @Environment(AppModel.self) private var model
 
   var body: some View {
+    // A member who follows a link to Settings or Reports lands on the
+    // dashboard, as the website sends them (the database refuses their writes).
     switch page {
+    case .reports where !model.tasks.can.seesReports, .settings where !model.tasks.can.seesSettings:
+      TasksHomePage()
     case .home: TasksHomePage()
     case .today: TasksTodayPage()
     case .tasks(let filter): TasksBrowserPage(filter: filter)

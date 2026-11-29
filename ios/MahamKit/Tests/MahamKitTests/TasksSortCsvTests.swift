@@ -39,6 +39,9 @@ import Testing
     #expect(TasksCsv.cell("plain") == "plain")
     #expect(TasksCsv.cell("a, b") == "\"a, b\"")
     #expect(TasksCsv.cell("say \"hi\"") == "\"say \"\"hi\"\"\"")
+    // A website textarea sends CRLF, which Swift reads as one character.
+    #expect(TasksCsv.cell("one\r\ntwo") == "\"one\r\ntwo\"")
+    #expect(TasksCsv.cell("one\rtwo") == "\"one\rtwo\"")
     let csv = TasksCsv.tasks(
       [TaskItem(id: "x", title: "Pay rent", description: "line 1\nline 2", status: .todo, priority: .high)],
       header: [:], status: { $0.rawValue }, priority: { $0.rawValue }, assignees: { _ in ["Noor", "Omar"] },

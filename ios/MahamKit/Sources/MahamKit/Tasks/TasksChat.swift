@@ -173,7 +173,7 @@ extension TasksRepository {
   static func checked(_ body: String) throws -> String {
     let text = body.trimmingCharacters(in: .whitespacesAndNewlines)
     if text.isEmpty { throw TasksActionError("chat.emptyMessage") }
-    if text.count > TasksChatGrouping.maxLength { throw TasksActionError("chat.tooLong") }
+    if text.utf16.count > TasksChatGrouping.maxLength { throw TasksActionError("chat.tooLong") }
     return text
   }
 }

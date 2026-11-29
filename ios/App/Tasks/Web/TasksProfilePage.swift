@@ -277,7 +277,7 @@ struct TasksProfilePage: View {
       guard try await auth.isCurrentPassword(current) else {
         return model.show(TasksActionError("action.notCurrentPassword"))
       }
-      try await auth.updatePassword(password)
+      try await auth.updatePassword(password, clearsOneTimeFlag: true)
       current = ""
       password = ""
       confirmPassword = ""

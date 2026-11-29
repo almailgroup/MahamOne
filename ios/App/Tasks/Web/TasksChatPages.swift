@@ -237,6 +237,8 @@ struct TasksChatPage: View {
     } catch MahamError.offline {
       offline = true
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { model.show(error) }
       loaded = true
@@ -397,6 +399,8 @@ struct TasksMessagesPage: View {
       if next != conversations { conversations = next }
       failed = false
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       offline = (error as? MahamError) == .offline
       if !loaded { failed = true }
@@ -564,6 +568,8 @@ struct TasksThreadPage: View {
     } catch MahamError.offline {
       offline = true
       loaded = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       if !loaded { model.show(error) }
       loaded = true

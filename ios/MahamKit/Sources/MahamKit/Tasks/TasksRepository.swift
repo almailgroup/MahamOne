@@ -357,7 +357,7 @@ public struct TasksRepository: Sendable {
   {
     let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { throw MahamError.permission("Write something first.") }
-    guard text.count <= 5000 else { throw MahamError.permission("Keep a comment to 5000 characters.") }
+    guard text.utf16.count <= 5000 else { throw MahamError.permission("Keep a comment to 5000 characters.") }
     let rows: [TaskComment] = try await db.insert(
       "comments", schema: schema, [["task_id": taskId, "user_id": userId, "content": text]],
       returning: "id,task_id,user_id,content,created_at")

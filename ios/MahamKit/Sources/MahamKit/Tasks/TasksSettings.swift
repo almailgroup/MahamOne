@@ -60,7 +60,7 @@ public enum TasksHolidays {
   public static func problem(name: String, from: String, to: String) -> String? {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { return "holiday.nameRequired" }
-    if trimmed.count > 80 { return "holiday.nameTooLong" }
+    if trimmed.utf16.count > 80 { return "holiday.nameTooLong" }
     if !ISODates.isISODate(from) || !ISODates.isISODate(to) { return "holiday.badDate" }
     if to < from { return "holiday.endBeforeStart" }
     if days(from: from, to: to).count > maxDays { return "holiday.tooLong" }
@@ -160,7 +160,7 @@ extension TasksRepository {
   static func labelName(_ name: String) throws -> String {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { throw TasksActionError("label.nameRequired") }
-    if trimmed.count > TasksLabel.maxName { throw TasksActionError("label.nameTooLong") }
+    if trimmed.utf16.count > TasksLabel.maxName { throw TasksActionError("label.nameTooLong") }
     return trimmed
   }
 
@@ -179,7 +179,7 @@ extension TasksRepository {
   public func updateTemplate(_ id: String, name: String, dueInWorkingDays: Int?) async throws {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     if trimmed.isEmpty { throw TasksActionError("template.nameRequired") }
-    if trimmed.count > 80 { throw TasksActionError("template.nameTooLong") }
+    if trimmed.utf16.count > 80 { throw TasksActionError("template.nameTooLong") }
     struct Patch: Encodable {
       let name: String
       let due_in_working_days: Int?

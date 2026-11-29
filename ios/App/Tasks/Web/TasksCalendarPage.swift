@@ -200,6 +200,8 @@ struct TasksCalendarPage: View {
       page = TaskPage(tasks: kept, total: kept.count)
       undated = model.tasks.myTasks.filter { $0.dueAt == nil }.count
       offline = true
+    } catch is CancellationError {
+      // A newer load took over.
     } catch {
       failed = true
     }

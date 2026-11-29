@@ -135,7 +135,7 @@ extension TasksRepository {
   public func postStatusUpdate(_ projectId: String, status: String, body: String, by me: String) async throws {
     let words = body.trimmingCharacters(in: .whitespacesAndNewlines)
     if words.isEmpty { throw TasksActionError("health.bodyRequired") }
-    if words.count > 2000 { throw TasksActionError("health.bodyTooLong") }
+    if words.utf16.count > 2000 { throw TasksActionError("health.bodyTooLong") }
     guard TasksStatusUpdate.statuses.contains(status) else { throw TasksActionError("action.checkFields") }
     try await db.insert(
       "project_status_updates", schema: .tasks,
@@ -150,9 +150,9 @@ extension TasksRepository {
 
   static func checkedProject(_ name: String, _ description: String) throws -> (String, String?) {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (1...120).contains(trimmed.count) else { throw TasksActionError("action.checkFields") }
+    guard (1...120).contains(trimmed.utf16.count) else { throw TasksActionError("action.checkFields") }
     let words = description.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard words.count <= 2000 else { throw TasksActionError("action.checkFields") }
+    guard words.utf16.count <= 2000 else { throw TasksActionError("action.checkFields") }
     return (trimmed, words.isEmpty ? nil : words)
   }
 }
