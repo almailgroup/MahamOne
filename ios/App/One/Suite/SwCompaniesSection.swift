@@ -97,7 +97,7 @@ struct SwCompaniesSection: View {
 
 /// Joining with an invitation link (src/pages/account/invite.tsx): the link
 /// pasted here, what it invites to, and Accept, in the app.
-private struct SwJoinCard: View {
+struct SwJoinCard: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
