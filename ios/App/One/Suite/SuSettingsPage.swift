@@ -180,6 +180,11 @@ private struct SuSettingsSectionView: View {
         SuAppearanceSettings()
       case "cloud":
         SuCloudSettings()
+      case "data" where model.one.company != nil:
+        SuBackupSection()
+        ForEach(values.cards(path)) { card in
+          SuValuesCard(card.title, description: card.description, rows: card.rows)
+        }
       default:
         if SwSettings.native.contains(path) && model.one.company != nil {
           SwSettings.section(path)
@@ -640,7 +645,6 @@ struct SuSettingsValues {
 
   private var dataCards: [SuSettingsCard] {
     [
-      SuSettingsCard(t("Back up"), rows: []),
       SuSettingsCard(
         t("Import from a spreadsheet"),
         description: t("Bring in customers, products, opening balances and open invoices from CSV files."), rows: []),
