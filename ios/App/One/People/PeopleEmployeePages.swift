@@ -989,6 +989,9 @@ private struct PeLeaveTab: View {
                 )
                 .font(.web(14, .medium, tabular: true))
                 .foregroundStyle(palette.slate(900))
+                if settings.leaveReasonsOn && !reason.archived && employee.isCurrent {
+                  PwRecordLeaveButton(employeeId: employee.id, reason: reason)
+                }
               }
             })
           }

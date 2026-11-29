@@ -29,6 +29,8 @@ struct PwLeaveValues {
 struct PwRecordLeaveButton: View {
   var employeeId: String?
   var balance = false
+  /// "Add days": the days a reason with its own balance has (compensatory days), added or removed by hand.
+  var reason: PeLeaveReason?
   @Environment(AppModel.self) private var model
   @State private var open = false
   @State private var values = PwLeaveValues()
@@ -36,22 +38,34 @@ struct PwRecordLeaveButton: View {
   var body: some View {
     if PwKinds.can(PwKinds.leave) {
       button
-        .webDialog(
-          isPresented: $open, title: balance ? t("Set the leave balance") : t("Record leave"),
-          description: balance
-            ? t(
-              "Use an opening balance for staff who joined before you started here; it replaces what came before its date."
-            )
-            : t("Working days skip Fridays, Saturdays and public holidays.")
-        ) {
-          PwLeaveForm(employeeId: employeeId, balance: balance, values: $values) { open = false }
+        .webDialog(isPresented: $open, title: title, description: description) {
+          PwLeaveForm(employeeId: employeeId, balance: balance || reason != nil, reason: reason, values: $values) {
+            open = false
+          }
         }
     }
   }
 
+  private var title: String {
+    if let reason { return t("Add or remove days: {reason}", ["reason": reason.displayName]) }
+    return balance ? t("Set the leave balance") : t("Record leave")
+  }
+
+  private var description: String {
+    if reason != nil {
+      return t("Days added by hand, such as for work on a rest day. Leave of this reason is taken from them.")
+    }
+    return balance
+      ? t(
+        "Use an opening balance for staff who joined before you started here; it replaces what came before its date.")
+      : t("Working days skip Fridays, Saturdays and public holidays.")
+  }
+
   @ViewBuilder
   private var button: some View {
-    if balance {
+    if reason != nil {
+      WebButton(t("Add days"), icon: .plus, variant: .outline, size: .xs) { start() }
+    } else if balance {
       WebButton(t("Set the leave balance"), icon: .slidersHorizontal, variant: .outline, size: .sm) { start() }
     } else {
       WebButton(t("Record leave"), icon: .calendarPlus, size: .sm, haptic: .press) { start() }
@@ -61,7 +75,7 @@ struct PwRecordLeaveButton: View {
   /// The first current employee unless one is given; leave, or an opening balance.
   private func start() {
     let first = model.one.peEmployees.first(where: \.isCurrent)?.id ?? ""
-    values = PwLeaveValues(who: employeeId ?? first, kind: balance ? "opening" : "leave")
+    values = PwLeaveValues(who: employeeId ?? first, kind: reason != nil ? "adjustment" : balance ? "opening" : "leave")
     open = true
   }
 }
@@ -69,6 +83,8 @@ struct PwRecordLeaveButton: View {
 private struct PwLeaveForm: View {
   let employeeId: String?
   let balance: Bool
+  /// The reason whose own balance changes ("Add days").
+  let reason: PeLeaveReason?
   @Binding var values: PwLeaveValues
   let onDone: () -> Void
   @Environment(AppModel.self) private var model
@@ -78,7 +94,7 @@ private struct PwLeaveForm: View {
       if employeeId == nil {
         Field(t("Employee")) { Select(selection: $values.who, options: employees) }
       }
-      if balance {
+      if balance && reason == nil {
         Field(t("Change")) {
           Select(
             selection: $values.kind,
@@ -152,12 +168,13 @@ private struct PwLeaveForm: View {
     values.saving = true
     defer { values.saving = false }
     var record = PwPayroll.newLeaveRecord(companyId: companyId, employeeId: v.who, start: v.start)
-    record.set("type", .string(v.kind == "leave" ? (chosen?.base ?? v.type) : "annual"))
+    record.set("type", .string(v.kind == "leave" ? (chosen?.base ?? v.type) : (reason?.base ?? "annual")))
     record.set("kind", .string(v.kind))
     record.set("end", .string(v.kind == "leave" ? v.end : v.start))
     record.set("days", .number(v.kind == "leave" ? 0 : v.days))
     record.set("notes", .string(v.notes))
     if let chosen { record.set("reasonId", .string(chosen.id)) }
+    if v.kind != "leave", let reason { record.set("reasonId", .string(reason.id)) }
     let input = record
     let text = PwText.app
     let name = one.peEmployee(v.who)?.displayName ?? ""

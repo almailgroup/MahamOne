@@ -35,12 +35,10 @@ Nothing known missing.
 - Employees: departments (add, rename, merge, archive, Arabic names) and a department for the
   selected employees; Search all companies and the companies searched; photos for many
   employees and documents for many; the Documents card's add, renew and edit (reduced: in the
-  compliance register); a personnel file marked as the copy of a paper; Add days to a leave
-  balance; the Stateless (Bedoon) category, the review card and Drives for work on the form;
+  compliance register); a personnel file marked as the copy of a paper; the Stateless (Bedoon) category, the review card and Drives for work on the form;
   the export of every company's employees.
 - Payroll: Other deductions go to; opening leave balances from a spreadsheet; the pay run's
-  approval panel with its totals by department (reduced: on Approvals); the settlement's
-  Experience certificate and Edit the employee shortcuts.
+  approval panel with its totals by department (reduced: on Approvals).
 - Letters and costing: editing a draft; Attach the signed copy; Print selected; New template,
   the template editor's field chips and preview; Make quote, Cost sheet and the quote made from a
   costing; the rate card (fill from salaries, save, add a job title) and the default overhead and
