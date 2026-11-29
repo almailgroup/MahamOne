@@ -578,6 +578,9 @@ private struct SwAccountingFields: View {
         WebButton(t("Remove lock"), variant: .outline, size: .sm) { setSettings(["lockDate": .null]) }
       }
     }
+    SwBooksDashboardCard(draft: $draft)
+    SwLevyRatesCard(settings: settings) { setSettings($0) }
+    SwVatSettingsCard(draft: draft, settings: settings) { setSettings($0) }
   }
 
   private func monthName(_ month: Int) -> String {
