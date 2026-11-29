@@ -43,7 +43,26 @@ public struct MemberAccess: Sendable, Hashable {
   public let canApprove: Bool
 }
 
+/// A company the signed-in person owns (`owned_companies_overview`).
+public struct OwnedCompany: Sendable, Identifiable, Hashable {
+  public let id: String
+  public let name: String
+  public let members: Int
+  /// Approval requests waiting for a decision.
+  public let pendingApprovals: Int
+}
+
 extension SupabaseCloudAPI {
+  /// `ownedCompanies`: nil when the server doesn't have it yet.
+  public func ownedCompanies() async throws -> [OwnedCompany]? {
+    guard let answer = try await optionalCall("owned_companies_overview", [:]) else { return nil }
+    return Self.rows(answer).map { row in
+      OwnedCompany(
+        id: Self.text(row["company_id"]), name: Self.text(row["name"]),
+        members: Int(Self.int64(row["members"]) ?? 0), pendingApprovals: Int(Self.int64(row["pending_approvals"]) ?? 0))
+    }
+  }
+
   /// `role(value)`: a role this version knows; anything else is a viewer.
   private static func role(_ value: JSONValue?) -> MemberRole {
     MemberRole(rawValue: text(value)) ?? .viewer
