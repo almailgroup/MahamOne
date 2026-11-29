@@ -229,6 +229,7 @@ struct DcDesignCard: View {
   @Binding var doc: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @State private var previewing = false
 
   var body: some View {
     let branding = model.one.company?.obj("branding")
@@ -268,7 +269,20 @@ struct DcDesignCard: View {
             }
           }
         }
+        // The web's live preview beside the editor: on a phone, the document as it stands, on demand.
+        WebButton(t("Preview"), icon: .eye, variant: .outline, loading: previewing) { Task { await preview() } }
       }
+    }
+  }
+
+  private func preview() async {
+    guard !previewing else { return }
+    previewing = true
+    defer { previewing = false }
+    do {
+      FileViewer.show(try await DcPdf.make(model, type: type, doc: doc))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
     }
   }
 }

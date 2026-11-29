@@ -12,7 +12,7 @@ cloud).
 
 ## Books
 
-- Documents: the live preview while editing; a line's
+- Documents: a line's
   condition and serial number; the warehouse a line takes stock from or into, with the stock
   hint.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
