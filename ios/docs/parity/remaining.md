@@ -29,7 +29,7 @@ Nothing known missing.
 
 - Employees: a department for the selected employees; Search all companies and the companies searched; photos for many
   employees and documents for many; the Documents card's add, renew and edit (reduced: in the
-  compliance register); a personnel file marked as the copy of a paper; the Stateless (Bedoon) category, the review card and Drives for work on the form;
+  compliance register); a personnel file marked as the copy of a paper;
   the export of every company's employees.
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
