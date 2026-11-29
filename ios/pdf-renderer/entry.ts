@@ -49,6 +49,18 @@ import {
   SALARY_FILE_PRESETS,
 } from '@/lib/hr/salary-file';
 import { payRunTotals } from '@/lib/hr/payroll';
+import {
+  checkBalances,
+  csvStatement,
+  DATE_FORMATS,
+  detectDateFormats,
+  type CsvMapping,
+  type StatementLine,
+} from '@/lib/banking/statement';
+import { guessLayout, rememberedFormat, statementLayout, statementTable } from '@/lib/banking/layout';
+import { applyPreset, presetOf, STATEMENT_PRESETS, type StatementPreset } from '@/lib/banking/presets';
+import { readStatementFile } from '@/apps/books/features/banking/read-statement';
+import type { StatementFormat } from '@/db/types';
 import { currencyPrecision, toMinor } from '@/lib/money';
 
 interface DocumentInput {
@@ -245,6 +257,91 @@ function salaryFile(input: SalaryFileArgs) {
   };
 }
 
+/**
+ * A bank statement read as the web's import dialog reads it
+ * (apps/books/features/banking/import-dialog.tsx): the file's rows stay
+ * here between steps; each step answers what the dialog shows.
+ */
+let statementFile: { kind: StatementFormat['kind']; rows: string[][] } | { kind: 'ofx'; lines: StatementLine[] } | null =
+  null;
+
+interface StatementArgsIn {
+  op: 'read' | 'start' | 'mapping' | 'preset' | 'remember';
+  /** read: the file, as base64. */
+  base64?: string;
+  /** read: the account's remembered layout. */
+  saved?: StatementFormat | null;
+  preferDayFirst?: boolean;
+  start?: number;
+  mapping?: CsvMapping;
+  preset?: StatementPreset;
+}
+
+function statementView(start: number, mapping: CsvMapping, preferDayFirst: boolean) {
+  if (!statementFile || statementFile.kind === 'ofx') return null;
+  const rows = statementFile.rows;
+  const table = statementTable(rows, start);
+  const parsed = csvStatement(table, mapping);
+  const body = mapping.header ? table.slice(1) : table;
+  return {
+    start,
+    mapping,
+    preset: presetOf(mapping),
+    lines: parsed.lines,
+    skipped: parsed.skipped,
+    balances: checkBalances(parsed.lines),
+    // Totals and notes after the last line.
+    footer: rows.length - start - table.length,
+    width: Math.max(0, ...table.slice(0, 20).map((r) => r.length)),
+    first: table[0] ?? [],
+    dateFormats: detectDateFormats(
+      body.map((r) => r[mapping.date] ?? ''),
+      preferDayFirst,
+    ),
+  };
+}
+
+async function statement(input: StatementArgsIn) {
+  const preferDayFirst = input.preferDayFirst ?? true;
+  if (input.op === 'read') {
+    const bytes = Uint8Array.from(atob(input.base64 ?? ''), (c) => c.charCodeAt(0));
+    const content = await readStatementFile(bytes);
+    const words = {
+      formats: DATE_FORMATS.map((f) => ({ value: f.value, label: f.label })),
+      presets: STATEMENT_PRESETS,
+    };
+    if (content.kind === 'ofx') {
+      statementFile = { kind: 'ofx', lines: content.lines };
+      return { kind: 'ofx', lines: content.lines, balances: checkBalances(content.lines), ...words };
+    }
+    statementFile = { kind: content.kind, rows: content.rows };
+    const layout = statementLayout(content.rows, input.saved ?? undefined, preferDayFirst);
+    return {
+      kind: content.kind,
+      rowCount: content.rows.length,
+      // The rows offered as the start of the table.
+      head: content.rows.slice(0, 50),
+      remembered: layout.remembered,
+      ...words,
+      ...statementView(layout.start, layout.mapping, preferDayFirst),
+    };
+  }
+  if (!statementFile || statementFile.kind === 'ofx') throw new Error('No statement is open.');
+  if (input.op === 'start') {
+    const layout = guessLayout(statementFile.rows, input.start ?? 0, preferDayFirst);
+    return statementView(layout.start, layout.mapping, preferDayFirst);
+  }
+  if (input.op === 'preset') {
+    const table = statementTable(statementFile.rows, input.start ?? 0);
+    const mapping = applyPreset(table, input.mapping!, input.preset ?? 'signed');
+    return statementView(input.start ?? 0, mapping, preferDayFirst);
+  }
+  if (input.op === 'remember') {
+    return rememberedFormat(statementFile.kind, statementFile.rows, input.start ?? 0, input.mapping!);
+  }
+  return statementView(input.start ?? 0, input.mapping!, preferDayFirst);
+}
+
 async function run(
   kind: string,
   json: string,
@@ -255,12 +352,14 @@ async function run(
   texts?: ReturnType<typeof sendTexts>;
   message?: string;
   salaryFile?: ReturnType<typeof salaryFile>;
+  statement?: unknown;
   error?: string;
 }> {
   try {
     const input = JSON.parse(json) as unknown;
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
     if (kind === 'salaryFile') return { ok: true, salaryFile: salaryFile(input as SalaryFileArgs) };
+    if (kind === 'statement') return { ok: true, statement: await statement(input as StatementArgsIn) };
     if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
     if (kind === 'document') {

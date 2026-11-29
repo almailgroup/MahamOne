@@ -83,3 +83,13 @@ A pay run's Salary file (`App/One/People/PwSalaryFile.swift`) builds the file wi
 here (presets, columns in order, the month's format, the column names), the checks are the web's
 (IBANs, salary card numbers, the total against the salaries payable), and the CSV is written as
 the web writes it, then shared. "Use this layout next time" saves it with the payroll settings.
+
+## Importing a bank statement
+
+An account's Import statement (`App/One/Accounting/AwStatementImport.swift`) reads an Excel,
+CSV, OFX or QFX file with the web's own reader and parser in the bundled renderer
+(`mahamPdf.run('statement', …)`: `readStatementFile`, `statementLayout`, `guessLayout`,
+`applyPreset`, `csvStatement`, `checkBalances`, `rememberedFormat`). The file's rows stay in the
+renderer between steps; the start of the table, the columns, the date format and the way amounts
+are shown are chosen here as on the web, and the lines are saved by the ported `importStatement`,
+the layout remembered for the account when asked.

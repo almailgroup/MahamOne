@@ -211,6 +211,7 @@ struct AcBankAccountPage: View {
   @State private var tab = "match"
   @State private var transferring = false
   @State private var adding: JSONValue?
+  @State private var importing: JSONValue?
   @State private var matching: JSONValue?
 
   init(id: String) {
@@ -233,7 +234,8 @@ struct AcBankAccountPage: View {
           WebButton(t("Transfer"), icon: .arrowLeftRight, variant: .outline, size: .sm) { transferring = true }
         }
         if AwWrite.statementLines, access.accounting {
-          WebButton(t("Add statement lines"), icon: .listPlus, size: .sm) { adding = account.raw }
+          WebButton(t("Import statement"), icon: .fileUp, size: .sm) { importing = account.raw }
+          WebButton(t("Add statement lines"), icon: .listPlus, variant: .outline, size: .sm) { adding = account.raw }
         }
       }
     } content: {
@@ -244,6 +246,7 @@ struct AcBankAccountPage: View {
     }
     .awTransferDialog($transferring, accounts: transferAccounts(account), from: id)
     .awStatementLinesDialog($adding)
+    .awStatementImportDialog($importing)
     .awMatchDialog($matching)
   }
 

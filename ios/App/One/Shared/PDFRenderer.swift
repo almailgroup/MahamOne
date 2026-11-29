@@ -99,6 +99,17 @@ final class PDFRenderer {
     return try JSONDecoder().decode(JSONValue.self, from: data)
   }
 
+  /// A step of reading a bank statement as the web's import dialog reads it
+  /// (`readStatementFile`, `statementLayout`, `csvStatement`, `checkBalances`):
+  /// "read" a file (base64), then "start", "mapping", "preset" or "remember".
+  func statement(_ input: [String: JSONValue]) async throws -> JSONValue {
+    let answer = try await call("statement", .object(input))
+    guard let value = answer["statement"], let data = try? JSONSerialization.data(withJSONObject: value) else {
+      throw WriteFailure("Could not import the statement.")
+    }
+    return try JSONDecoder().decode(JSONValue.self, from: data)
+  }
+
   private func run(_ kind: String, _ input: JSONValue) async throws -> Made {
     let answer = try await call(kind, input)
     guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
@@ -111,7 +122,10 @@ final class PDFRenderer {
   private func call(_ kind: String, _ input: JSONValue) async throws -> [String: Any] {
     let view = try await ready()
     let json = String(decoding: try input.data(), as: UTF8.self)
-    let words = kind == "send" || kind == "salaryFile" ? "Something went wrong." : "Could not create the PDF."
+    let words =
+      kind == "statement"
+      ? "Could not import the statement."
+      : kind == "send" || kind == "salaryFile" ? "Something went wrong." : "Could not create the PDF."
     // The answer as JSON, to cross from the web view's call safely; never waited on for more than a minute.
     let data = try await RendererDiagnostics.within(60, view, words) { () async throws -> Data in
       let result = try await view.callAsyncJavaScript(
@@ -127,6 +141,10 @@ final class PDFRenderer {
           throw await RendererDiagnostics.failure("\(words) \(detail)", view)
         }
       #endif
+      // The web's own words for a file it can't read (an old .xls, a PDF).
+      if kind == "statement", let detail = (result as? [String: Any])?["error"] as? String, !detail.isEmpty {
+        throw WriteFailure(detail)
+      }
       throw await RendererDiagnostics.failure(words, view)
     }
     return answer
