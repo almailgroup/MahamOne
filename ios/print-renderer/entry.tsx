@@ -202,6 +202,28 @@ async function settled(timeout = 15000): Promise<void> {
   }
   await document.fonts.ready;
   await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
+  // What a page reads a moment later (a cheque's printer offset, text measured
+  // once its fonts are in) changes it again: wait until it holds still.
+  await quiet(start, timeout);
+}
+
+/** Until nothing on the page has changed for `ms`, or the time is up. */
+async function quiet(start: number, timeout: number, ms = 300): Promise<void> {
+  const root = document.getElementById('root');
+  if (!root) return;
+  let last = Date.now();
+  const observer = new MutationObserver(() => {
+    last = Date.now();
+  });
+  observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true });
+  try {
+    while (Date.now() - last < ms && Date.now() - start < timeout) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } finally {
+    observer.disconnect();
+  }
+  await document.fonts.ready;
 }
 
 async function run(
