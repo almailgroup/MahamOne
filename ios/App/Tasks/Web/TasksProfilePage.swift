@@ -1,5 +1,6 @@
 import CoreImage.CIFilterBuiltins
 import MahamKit
+import PhotosUI
 import SwiftUI
 
 /// Profile (profile/page.tsx): your name, your password, two-step sign-in,
@@ -20,6 +21,8 @@ struct TasksProfilePage: View {
   @State private var twoStepCode = ""
   @State private var twoStepBusy = false
   @State private var confirm: AwConfirm?
+  @State private var picture: PhotosPickerItem?
+  @State private var pictureBusy = false
 
   var body: some View {
     let me = model.tasks.me
@@ -48,18 +51,103 @@ struct TasksProfilePage: View {
     Card {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 12) {
-          AvatarView(profile: me, size: 48)
+          AvatarView(profile: me, size: 64)
           VStack(alignment: .leading, spacing: 2) {
             Text(me.displayName).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
             Text(me.email).font(.web(13)).foregroundStyle(palette.slate(500))
           }
         }
+        pictureControls(me)
         Field(tt("auth.fullName")) { TextInput(text: $name, contentType: .name) }
         Text(tt("profile.emailNote", ["email": me.email])).font(.web(12)).foregroundStyle(palette.slate(500))
         WebButton(tt("task.saveChanges"), loading: savingName) { Task { await saveName(me) } }
           .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines) == (me.fullName ?? ""))
       }
       .padding(16)
+    }
+  }
+
+  // MARK: Picture
+
+  /// avatar-upload.tsx: upload or change the picture, or remove it.
+  private func pictureControls(_ me: TasksProfile) -> some View {
+    let has = !(me.avatarURL ?? "").isEmpty
+    return VStack(alignment: .leading, spacing: 6) {
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        PhotosPicker(selection: $picture, matching: .images) {
+          HStack(spacing: 6) {
+            if pictureBusy {
+              ProgressView().controlSize(.small)
+            } else {
+              IconView(.camera, size: 14)
+            }
+            Text(has ? tt("avatar.change") : tt("avatar.upload"))
+          }
+          .font(.web(14, .medium))
+          .foregroundStyle(palette.slate(700))
+          .padding(.horizontal, 12)
+          .frame(height: 36)
+          .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+          .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(300)))
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
+        }
+        .disabled(pictureBusy)
+        if has {
+          WebButton(tt("avatar.remove"), icon: .trash2, variant: .ghost, size: .sm) {
+            Task { await setPicture(nil, me: me) }
+          }
+          .disabled(pictureBusy)
+        }
+      }
+      Text(tt("avatar.hint")).font(.web(12)).foregroundStyle(palette.slate(500))
+    }
+    .onChange(of: picture) { _, item in
+      guard let item else { return }
+      picture = nil
+      Task {
+        guard let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data),
+          let jpeg = Self.avatarJPEG(image)
+        else {
+          model.show(TasksActionError("avatar.badType"))
+          return
+        }
+        await setPicture(jpeg, me: me)
+      }
+    }
+  }
+
+  /// The picture as a square-ish JPEG no wider than 512 points' worth of
+  /// pixels: well under the bucket's 2 MB.
+  private static func avatarJPEG(_ image: UIImage) -> Data? {
+    let longest = max(image.size.width, image.size.height)
+    let scale = longest > 512 ? 512 / longest : 1
+    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+      image.draw(in: CGRect(origin: .zero, size: size))
+    }
+    return resized.jpegData(compressionQuality: 0.85)
+  }
+
+  private func setPicture(_ jpeg: Data?, me: TasksProfile) async {
+    guard let repo = model.tasks.repository, !pictureBusy else { return }
+    pictureBusy = true
+    defer { pictureBusy = false }
+    do {
+      if let jpeg {
+        let url = try await repo.uploadAvatar(userId: me.id, data: jpeg, mimeType: "image/jpeg", fileName: "avatar.jpg")
+        try await repo.setOwnAvatar(url, userId: me.id)
+        model.confirm(tt("avatar.updated"))
+      } else {
+        try await repo.setOwnAvatar("", userId: me.id)
+        model.confirm(tt("avatar.removed"))
+      }
+      Haptics.play(.success)
+      await model.tasks.refresh()
+    } catch {
+      model.show(error)
     }
   }
 

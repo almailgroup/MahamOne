@@ -37,6 +37,7 @@ missing or reduced:
 - Live updates. Chat, messages and lists read again every few seconds while open, rather than
   over the website's realtime connection; nobody's "is typing…" line or online roster shows.
 - The board's drag and drop (the phone lists stack by status; a task moves with its menu, Move
-  to, or its status field), milestones and the project timeline, and Waiting on (task
-  dependencies).
-- The Maham AI panel of the menu, and avatar pictures.
+  to, or its status field). Milestones, the project timeline and Waiting on (task
+  dependencies) are in the app since 29 November 2026.
+- The Maham AI panel of the menu. Avatar pictures show and can be changed from Profile since
+  29 November 2026.
