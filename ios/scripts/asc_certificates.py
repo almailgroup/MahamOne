@@ -8,9 +8,10 @@ key goes with the machine, so nobody can sign with it afterwards. Apple allows
 a few at a time: once the limit is reached, archiving fails with "Your account
 has reached the maximum number of certificates".
 
-A certificate counts as this workflow's only when Apple issued it (its
-notBefore) while one of this workflow's own signing jobs was running, by
-GitHub's record of the job's start and end. Certificates made at any other time (on
+A certificate counts as this workflow's only when Apple issued it while one
+of this workflow's own signing jobs was running, by GitHub's record of the
+job's start and end (Apple dates a certificate, its notBefore, ten minutes
+before it issues it). Certificates made at any other time (on
 someone's Mac, by another project's builds) are left alone, as is every
 distribution certificate.
 
@@ -32,10 +33,11 @@ import urllib.request
 APPLE = "https://api.appstoreconnect.apple.com/v1"
 DEVELOPMENT = {"DEVELOPMENT", "IOS_DEVELOPMENT"}
 WORKFLOW = "testflight.yml"
-# Apple's clock and GitHub's may differ a little; Xcode asks for the
-# certificate early in the archive.
-BEFORE = dt.timedelta(minutes=5)
-AFTER = dt.timedelta(minutes=5)
+# Apple dates a certificate ten minutes before it issues it: the ones this
+# workflow's runs made read 9 to 10 minutes before each archive started.
+BACKDATED = dt.timedelta(minutes=10)
+# Apple's clock and GitHub's may differ a little.
+MARGIN = dt.timedelta(minutes=4)
 
 
 def request(url: str, headers: dict, method: str = "GET") -> tuple[int, dict]:
@@ -96,7 +98,7 @@ def job_windows(now: dt.datetime) -> list[tuple[dt.datetime, dt.datetime, str]]:
                     if start is None:
                         continue
                     end = when(job.get("completed_at")) or now
-                    windows.append((start - BEFORE, end + AFTER, f"{run['run_number']}.{job.get('run_attempt', 1)}"))
+                    windows.append((start - MARGIN, end + MARGIN, f"{run['run_number']}.{job.get('run_attempt', 1)}"))
                 if len(jobs.get("jobs", [])) < 100:
                     break
                 jobs_page += 1
@@ -142,7 +144,7 @@ def main() -> int:
         if stamp is None:
             unknown += 1
             continue
-        run = made_by(stamp, windows)
+        run = made_by(stamp + BACKDATED, windows)
         if run:
             ours.append((item["id"], stamp, run))
         else:
