@@ -55,6 +55,8 @@ enum PwLetterIssue {
 
 /// `/people/letters?new=1`: a letter made from a template, for an employee.
 struct PwLetterFormPage: View {
+  /// A draft letter opened to change (the letter dialog's fields, editable while it is a draft).
+  @MainActor static var editing: String?
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var draft: PwDraft?
@@ -164,6 +166,15 @@ struct PwLetterFormPage: View {
   private func start() {
     guard !started else { return }
     started = true
+    if let id = Self.editing {
+      Self.editing = nil
+      if let stored = model.one.record(.employeeLetters, id), stored.str("status") == "draft" {
+        draft = PwDraft(stored)
+        savedId = id
+        changed = false
+        return
+      }
+    }
     // `?employee=`: opened from an employee's Letters, with them filled in.
     let employee = NewIntent.takeEmployee().flatMap { model.one.record(.employees, $0) != nil ? $0 : nil } ?? ""
     let kind = NewIntent.takeLetterKind()
@@ -544,6 +555,7 @@ struct PwLetterFooter: View {
   @Binding var busy: Bool
   let onClose: () -> Void
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
 
   var body: some View {
     switch stage {
@@ -573,6 +585,11 @@ struct PwLetterFooter: View {
     }
     if status == "draft" && PwLetterAccess.pending(one, letter.rid) == nil && PwLetterAccess.canDraft(one) {
       WebButton(t("Delete draft"), icon: .trash2, variant: .ghost) { stage = .delete }
+      WebButton(t("Edit"), icon: .pencil, variant: .outline) {
+        PwLetterFormPage.editing = letter.rid
+        onClose()
+        router.push(.newLetter)
+      }
       if PwLetterAccess.canIssue(one) {
         WebButton(t("Issue letter"), icon: .fileSignature) { if ready() { stage = .issue } }
       } else if PwLetterAccess.asks(one) {
