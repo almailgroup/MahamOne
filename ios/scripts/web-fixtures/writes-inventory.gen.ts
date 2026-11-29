@@ -36,6 +36,12 @@ import {
   voidStockEntry,
 } from '@/db/inventory';
 import { applyStockIssueRequest, issueStock, voidStockIssue } from '@/db/stock-issues';
+import {
+  addProductImages,
+  removeProductImage,
+  replaceProductImage,
+  setMainProductImage,
+} from '@/db/product-images';
 import { setCounterReserver } from '@/lib/numbering';
 
 const NOW = '2026-11-28T09:00:00.000Z';
@@ -1276,6 +1282,84 @@ it('inventory', async () => {
     },
     false,
   );
+
+  // Pictures of items (db/product-images.ts).
+  {
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDA==';
+    const pictured = async (count: number) => {
+      w = await books();
+      if (count > 0) {
+        await addProductImages(
+          w.paper.id,
+          Array.from({ length: count }, (_, i) => ({ name: `shelf ${i + 1}.png`, dataUrl: PNG })),
+        );
+      }
+    };
+    {
+      const input: Any = { action: 'addProductImages' };
+      await run('a first picture added to an item becomes its main one', input, async () => {
+        await pictured(0);
+        Object.assign(input, { productId: w.paper.id, images: [{ name: ' Front view.JPEG ', dataUrl: JPG }] });
+      }, async () => addProductImages(input.productId, input.images));
+    }
+    {
+      const input: Any = { action: 'addProductImages' };
+      await run('two pictures added after the item’s own and a file that dropped off its list', input, async () => {
+        await pictured(1);
+        await db.attachments.put({
+          id: 'stray-1', companyId: w.companyId, ownerId: w.paper.id, name: 'old.png', type: 'image/png',
+          size: 10, dataUrl: PNG, createdAt: '2026-10-01T08:00:00.000Z',
+        } as Any);
+        Object.assign(input, {
+          productId: w.paper.id,
+          images: [{ name: '', dataUrl: PNG }, { name: 'side', dataUrl: 'data:image/webp;base64,UklGRg==' }],
+        });
+      }, async () => addProductImages(input.productId, input.images));
+    }
+    {
+      const input: Any = { action: 'addProductImages' };
+      await run('refused: more than five pictures', input, async () => {
+        await pictured(4);
+        Object.assign(input, {
+          productId: w.paper.id,
+          images: [{ name: 'a.png', dataUrl: PNG }, { name: 'b.png', dataUrl: PNG }],
+        });
+      }, async () => addProductImages(input.productId, input.images));
+    }
+    {
+      const input: Any = { action: 'replaceProductImage' };
+      await run('a picture replaced keeps its place and its name', input, async () => {
+        await pictured(2);
+        const ids = (await db.products.get(w.paper.id))!.imageIds!;
+        Object.assign(input, { productId: w.paper.id, imageId: ids[1], dataUrl: JPG });
+      }, async () => replaceProductImage(input.productId, input.imageId, { dataUrl: input.dataUrl }));
+    }
+    {
+      const input: Any = { action: 'removeProductImage' };
+      await run('the main picture removed: the next one is the main one', input, async () => {
+        await pictured(3);
+        const ids = (await db.products.get(w.paper.id))!.imageIds!;
+        Object.assign(input, { productId: w.paper.id, imageId: ids[0] });
+      }, async () => removeProductImage(input.productId, input.imageId));
+    }
+    {
+      const input: Any = { action: 'removeProductImage' };
+      await run('the last picture removed: the item has none', input, async () => {
+        await pictured(1);
+        const ids = (await db.products.get(w.paper.id))!.imageIds!;
+        Object.assign(input, { productId: w.paper.id, imageId: ids[0] });
+      }, async () => removeProductImage(input.productId, input.imageId));
+    }
+    {
+      const input: Any = { action: 'setMainProductImage' };
+      await run('a picture made the main one', input, async () => {
+        await pictured(3);
+        const ids = (await db.products.get(w.paper.id))!.imageIds!;
+        Object.assign(input, { productId: w.paper.id, imageId: ids[2] });
+      }, async () => setMainProductImage(input.productId, input.imageId));
+    }
+  }
 
   // Delete and codes for every item.
   {

@@ -58,15 +58,19 @@ final class PrintRenderer {
     ])
     let view = try await ready()
     let json = String(decoding: try input.data(), as: UTF8.self)
-    let result = try await view.callAsyncJavaScript(
-      "return await globalThis.mahamPrint.run(input)", arguments: ["input": json], in: nil, contentWorld: .page)
+    let data = try await RendererDiagnostics.within(60, view, "Could not create the PDF.") { () async throws -> Data in
+      let result = try await view.callAsyncJavaScript(
+        "return await globalThis.mahamPrint.run(input)", arguments: ["input": json], in: nil, contentWorld: .page)
+      return try JSONSerialization.data(withJSONObject: result ?? NSNull(), options: .fragmentsAllowed)
+    }
+    let result = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
     guard let answer = result as? [String: Any], answer["ok"] as? Bool == true else {
       #if DEBUG
         if let detail = (result as? [String: Any])?["error"] as? String {
-          throw WriteFailure("Could not create the PDF. \(detail)")
+          throw await RendererDiagnostics.failure("Could not create the PDF. \(detail)", view)
         }
       #endif
-      throw WriteFailure("Could not create the PDF.")
+      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
     }
     let page = answer["page"] as? [String: Any]
     let data = Self.paginate(
@@ -113,6 +117,7 @@ final class PrintRenderer {
       let configuration = WKWebViewConfiguration()
       configuration.setURLSchemeHandler(files, forURLScheme: Self.scheme)
       configuration.websiteDataStore = .nonPersistent()
+      configuration.userContentController.addUserScript(RendererDiagnostics.script)
       // A phone's width, as the web lays out its print pages on screen; printing lays them out again on paper.
       let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 1100), configuration: configuration)
       // iOS pauses the scripts of a web view that is in no window: it sits in
@@ -133,7 +138,7 @@ final class PrintRenderer {
           return view
         }
       }
-      throw WriteFailure("Could not create the PDF.")
+      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
     }
     loading = task
     defer { loading = nil }

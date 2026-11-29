@@ -111,17 +111,23 @@ final class PDFRenderer {
   private func call(_ kind: String, _ input: JSONValue) async throws -> [String: Any] {
     let view = try await ready()
     let json = String(decoding: try input.data(), as: UTF8.self)
-    let result = try await view.callAsyncJavaScript(
-      "return await globalThis.mahamPdf.run(kind, input)", arguments: ["kind": kind, "input": json], in: nil,
-      contentWorld: .page)
+    let words = kind == "send" || kind == "salaryFile" ? "Something went wrong." : "Could not create the PDF."
+    // The answer as JSON, to cross from the web view's call safely; never waited on for more than a minute.
+    let data = try await RendererDiagnostics.within(60, view, words) { () async throws -> Data in
+      let result = try await view.callAsyncJavaScript(
+        "return await globalThis.mahamPdf.run(kind, input)", arguments: ["kind": kind, "input": json], in: nil,
+        contentWorld: .page)
+      return try JSONSerialization.data(withJSONObject: result ?? NSNull(), options: .fragmentsAllowed)
+    }
+    let result = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
     guard let answer = result as? [String: Any], answer["ok"] as? Bool == true else {
       #if DEBUG
         // The renderer's own words, to see what went wrong in a test build.
         if let detail = (result as? [String: Any])?["error"] as? String {
-          throw WriteFailure("Could not create the PDF. \(detail)")
+          throw await RendererDiagnostics.failure("\(words) \(detail)", view)
         }
       #endif
-      throw WriteFailure(kind == "send" || kind == "salaryFile" ? "Something went wrong." : "Could not create the PDF.")
+      throw await RendererDiagnostics.failure(words, view)
     }
     return answer
   }
@@ -142,6 +148,7 @@ final class PDFRenderer {
       let configuration = WKWebViewConfiguration()
       configuration.setURLSchemeHandler(files, forURLScheme: Self.scheme)
       configuration.websiteDataStore = .nonPersistent()
+      configuration.userContentController.addUserScript(RendererDiagnostics.script)
       let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
       // iOS pauses the scripts of a web view that is in no window: it sits in
       // the app's window, a point wide, unseen and untouchable.
@@ -162,7 +169,7 @@ final class PDFRenderer {
           return view
         }
       }
-      throw WriteFailure("Could not create the PDF.")
+      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
     }
     loading = task
     defer { loading = nil }

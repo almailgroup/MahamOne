@@ -96,6 +96,22 @@ enum IwPort {
       try InventoryWrites.saveItem(ctx, product, opening: start, reserved: reserved)
     case "deleteItem":
       try InventoryWrites.deleteItem(ctx, id: input["id"]?.string ?? "")
+    case "addProductImages":
+      try IwProductImages.add(
+        ctx, productId: input["productId"]?.string ?? "",
+        images: (input["images"]?.array ?? []).map {
+          IwProductImages.NewImage(name: $0["name"]?.string ?? "", dataUrl: $0["dataUrl"]?.string ?? "")
+        })
+    case "replaceProductImage":
+      try IwProductImages.replace(
+        ctx, productId: input["productId"]?.string ?? "", imageId: input["imageId"]?.string ?? "", name: nil,
+        dataUrl: input["dataUrl"]?.string ?? "")
+    case "removeProductImage":
+      try IwProductImages.remove(
+        ctx, productId: input["productId"]?.string ?? "", imageId: input["imageId"]?.string ?? "")
+    case "setMainProductImage":
+      try IwProductImages.setMain(
+        ctx, productId: input["productId"]?.string ?? "", imageId: input["imageId"]?.string ?? "")
     case "assignItemCodes":
       try InventoryWrites.assignItemCodes(ctx)
     case "recordStockEntry":
