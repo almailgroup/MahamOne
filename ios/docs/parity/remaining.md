@@ -25,3 +25,21 @@ Nothing known missing.
 ## Settings and the suite
 
 Nothing known missing.
+
+## Maham Tasks
+
+Since 29 November 2026 Maham Tasks in the app is drawn as tasks.mahamone.com is on a phone: the
+top bar, Today / Tasks / Home / My List / More, the menu with the projects, and Today, Tasks,
+Home, General tasks, projects, My List, Calendar, Team, Team chat, Messages, Reports, Settings,
+Profile, search and the task itself (form, steps, follow-up, comments, files, activity). Still
+missing or reduced:
+
+- Live updates. Chat, messages and lists read again every few seconds while open, rather than
+  over the website's realtime connection; nobody's "is typing…" line or online roster shows.
+- The board's drag and drop (the phone lists stack by status; a task moves with its menu, Move
+  to, or its status field), milestones and the project timeline, and Waiting on (task
+  dependencies).
+- Comment mentions (@ autocomplete and highlighting) and reactions.
+- Changes made offline: the app shows the copy kept on the iPhone, but saving needs a connection
+  (the website keeps moves, ticks and comments to send later).
+- The Maham AI panel of the menu, and avatar pictures.
