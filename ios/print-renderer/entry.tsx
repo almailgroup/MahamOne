@@ -168,13 +168,63 @@ async function run(
   }
 }
 
+/**
+ * Where the printed page breaks into sheets, in CSS pixels from the top, for
+ * a page laid out with the print styles at the paper's printable width: at
+ * every forced break (break-after or break-before: page, .print-page), and
+ * within a stretch taller than a sheet, before the row or block the sheet's
+ * end would cut through.
+ */
+function sheets(pageHeight: number): { y: number; height: number }[] {
+  const root = document.getElementById('root')!;
+  const top = root.getBoundingClientRect().top + window.scrollY;
+  // The last thing printed: a wrapper as tall as the screen adds no blank sheet.
+  let end = top;
+  for (const element of root.querySelectorAll<HTMLElement>('*')) {
+    const box = element.getBoundingClientRect();
+    if (box.height === 0 || box.width === 0) continue;
+    const own = [...element.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
+    if (own || ['IMG', 'SVG', 'HR', 'svg'].includes(element.tagName)) end = Math.max(end, box.bottom + window.scrollY);
+  }
+  const forced = new Set<number>([top, end]);
+  for (const element of root.querySelectorAll<HTMLElement>('*')) {
+    const style = getComputedStyle(element);
+    if (style.display === 'none') continue;
+    const box = element.getBoundingClientRect();
+    if (box.height === 0) continue;
+    if (style.breakAfter === 'page' || style.pageBreakAfter === 'always') forced.add(box.bottom + window.scrollY);
+    if (style.breakBefore === 'page' || style.pageBreakBefore === 'always') forced.add(box.top + window.scrollY);
+  }
+  const stops = [...forced].filter((y) => y >= top && y <= end).sort((a, b) => a - b);
+  const blocks = [...root.querySelectorAll<HTMLElement>('tr, p, li, h1, h2, h3, h4, img, header, footer, section')]
+    .map((element) => element.getBoundingClientRect())
+    .filter((box) => box.height > 0 && box.height < pageHeight)
+    .map((box) => ({ top: box.top + window.scrollY, bottom: box.bottom + window.scrollY }));
+  const out: { y: number; height: number }[] = [];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    let from = stops[i];
+    const to = stops[i + 1];
+    if (to - from < 1) continue;
+    while (to - from > pageHeight + 0.5) {
+      let cut = from + pageHeight;
+      // Never through a row or a block that fits on a sheet: the sheet ends above it.
+      const straddling = blocks.filter((b) => b.top < cut && b.bottom > cut && b.top > from + 1);
+      if (straddling.length) cut = Math.min(...straddling.map((b) => b.top));
+      out.push({ y: from, height: cut - from });
+      from = cut;
+    }
+    out.push({ y: from, height: to - from });
+  }
+  return out;
+}
+
 declare global {
   interface Window {
-    mahamPrint: { run: typeof run; ready: boolean };
+    mahamPrint: { run: typeof run; sheets: typeof sheets; ready: boolean };
   }
 }
 
-window.mahamPrint = { run, ready: true };
+window.mahamPrint = { run, sheets, ready: true };
 // Tells the app it is ready (App/One/Shared/RendererDiagnostics.swift).
 (
   globalThis as {

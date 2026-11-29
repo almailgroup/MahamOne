@@ -62,8 +62,10 @@ and the stock count sheet are pages the web prints from the browser. The app run
 pages: `ios/print-renderer` bundles them (with the web's styles and fonts) into
 `ios/App/Resources/PrintRenderer`, and `App/One/Shared/PrintRenderer.swift` hands a hidden web
 view the records the page reads (into an in-memory copy of the web's database), lets the page
-render, and lays it out on the paper its `@page` rule asks for with WebKit's printing, so the
-`print:` styles apply. The PDF opens in the iPhone's viewer, to print, share or save. Printing
+render with its print styles at the printable width of the paper its `@page` rule asks for,
+captures it whole (`createPDF`) and cuts it into sheets where the page breaks
+(`mahamPrint.sheets`: at forced page breaks, and never through a row). WebKit's own print layout
+(`UIPrintPageRenderer`) came out blank for a page drawn by a script, so it isn't used. The PDF opens in the iPhone's viewer, to print, share or save. Printing
 letters takes them off Letters to print, as on the web.
 
 Rebuild the bundle when the web's print pages change, from the repository root:

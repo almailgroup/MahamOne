@@ -40,12 +40,15 @@
 
     static func sales(company: Company) -> [String: [JSONValue]] {
       let c = company.id
-      let companyRecord = rec([
-        "id": c, "name": company.name, "currency": "KWD", "locale": "en-KW", "dateFormat": "dd/MM/yyyy",
-        "email": "hello@example.com", "phone": "+965 2200 0000", "registerExtras": true, "fileFinder": true,
-        "accounting": ["vat": ["registered": true]],
-        "createdAt": day(-400), "updatedAt": day(-2),
-      ])
+      // Every field a company made by setupCompany has (defaults, branding,
+      // numbering, …), so the web's PDF and print code sees a real one.
+      let companyRecord = Defaults.createCompany(
+        rec([
+          "id": c, "name": company.name, "currency": "KWD", "locale": "en-KW", "dateFormat": "dd/MM/yyyy",
+          "email": "hello@example.com", "phone": "+965 2200 0000", "registerExtras": true, "fileFinder": true,
+          "accounting": ["vat": ["registered": true]],
+          "createdAt": day(-400), "updatedAt": day(-2),
+        ]).object ?? [:])
       let clients = [
         contact("p-cl-1", c, "CL-001", "Blue Harbour Cafe", "مقهى الميناء الأزرق", customer: true),
         contact("p-cl-2", c, "CL-002", "Sandline Interiors", nil, customer: true),

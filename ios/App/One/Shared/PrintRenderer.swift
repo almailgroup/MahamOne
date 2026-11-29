@@ -8,8 +8,8 @@ import WebKit
 /// labels), bundled by ios/print-renderer into Resources/PrintRenderer and
 /// run on this iPhone, offline, in a web view that is never shown: the app
 /// hands over the records the page reads, the page renders as it does on the
-/// web, and its print styles lay it out on the paper it asks for. Nothing is
-/// fetched from the network (`maham-print://`).
+/// web with its print styles, and is cut into sheets of the paper it asks
+/// for. Nothing is fetched from the network (`maham-print://`).
 @MainActor
 final class PrintRenderer {
   static let shared = PrintRenderer()
@@ -80,9 +80,7 @@ final class PrintRenderer {
         "Could not create the PDF.", detail: "answered \(String(describing: result).prefix(300))", view)
     }
     let page = answer["page"] as? [String: Any]
-    // Let WebKit finish laying out what the page drew before printing it.
-    try? await Task.sleep(for: .milliseconds(300))
-    let printed = Self.paginate(
+    let printed = try await Self.capture(
       view, width: page?["width"] as? Double ?? 210, height: page?["height"] as? Double ?? 297,
       margin: page?["margin"] as? Double ?? 10)
     var fileName = name
@@ -93,28 +91,66 @@ final class PrintRenderer {
     return try AppFiles.write(printed.data, name: fileName, type: "application/pdf", key: key)
   }
 
-  /// The page laid out on its paper by WebKit's printing (the `print:` styles
-  /// apply), one PDF page a sheet. Sizes in millimetres.
-  private static func paginate(_ view: WKWebView, width: Double, height: Double, margin: Double) -> (
+  /// The page laid out with its print styles at the paper's printable width,
+  /// captured whole by WebKit (`createPDF`), then cut into sheets where the
+  /// page says it breaks (`mahamPrint.sheets`), each drawn on the paper at
+  /// its margins. Sizes in millimetres.
+  private static func capture(_ view: WKWebView, width: Double, height: Double, margin: Double) async throws -> (
     data: Data, pages: Int
   ) {
     let point = 72 / 25.4
+    let pixel = 96 / 25.4
+    let printable = (width: (width - 2 * margin) * pixel, height: (height - 2 * margin) * pixel)
+    let original = view.frame
+    view.mediaType = "print"
+    view.frame = CGRect(x: 0, y: 0, width: printable.width, height: max(original.height, 1100))
+    defer {
+      view.mediaType = nil
+      view.frame = original
+    }
+    try? await Task.sleep(for: .milliseconds(300))
+    let answer = try await view.evaluateJavaScript(
+      "JSON.stringify(globalThis.mahamPrint.sheets(\(printable.height)))") as? String
+    let sheets = (try? JSONSerialization.jsonObject(with: Data((answer ?? "[]").utf8)) as? [[String: Double]]) ?? []
+    let whole = try await view.pdf(configuration: WKPDFConfiguration())
+    guard let provider = CGDataProvider(data: whole as CFData), let document = CGPDFDocument(provider) else {
+      throw WriteFailure("Could not create the PDF.")
+    }
+    // The captured pages one above the other, as the page is (usually one tall page).
+    var parts: [(page: CGPDFPage, top: CGFloat, box: CGRect)] = []
+    var offset: CGFloat = 0
+    for index in 0..<document.numberOfPages {
+      guard let page = document.page(at: index + 1) else { continue }
+      let box = page.getBoxRect(.mediaBox)
+      parts.append((page, offset, box))
+      offset += box.height
+    }
+    guard let widest = parts.map(\.box.width).max(), widest > 0 else { throw WriteFailure("Could not create the PDF.") }
     let paper = CGRect(x: 0, y: 0, width: width * point, height: height * point)
     let inset = margin * point
-    let renderer = UIPrintPageRenderer()
-    renderer.addPrintFormatter(view.viewPrintFormatter(), startingAtPageAt: 0)
-    renderer.setValue(NSValue(cgRect: paper), forKey: "paperRect")
-    renderer.setValue(NSValue(cgRect: paper.insetBy(dx: inset, dy: inset)), forKey: "printableRect")
+    let scale = (width - 2 * margin) * point / widest
     let data = NSMutableData()
     UIGraphicsBeginPDFContextToData(data, paper, nil)
-    let pages = max(1, renderer.numberOfPages)
-    renderer.prepare(forDrawingPages: NSRange(location: 0, length: pages))
-    for index in 0..<pages {
+    let cuts = sheets.isEmpty ? [["y": 0, "height": Double(offset)]] : sheets
+    for sheet in cuts {
+      let y = CGFloat(sheet["y"] ?? 0)
+      let h = CGFloat(sheet["height"] ?? 0)
       UIGraphicsBeginPDFPage()
-      renderer.drawPage(at: index, in: UIGraphicsGetPDFContextBounds())
+      guard let context = UIGraphicsGetCurrentContext() else { continue }
+      context.saveGState()
+      context.clip(to: CGRect(x: inset, y: inset, width: paper.width - 2 * inset, height: h * scale))
+      for part in parts where part.top < y + h && part.top + part.box.height > y {
+        context.saveGState()
+        // Content `y` below the top of the capture lands at the top margin.
+        context.translateBy(x: inset, y: inset + (part.top - y + part.box.height) * scale)
+        context.scaleBy(x: scale, y: -scale)
+        context.drawPDFPage(part.page)
+        context.restoreGState()
+      }
+      context.restoreGState()
     }
     UIGraphicsEndPDFContext()
-    return (data as Data, renderer.numberOfPages)
+    return (data as Data, cuts.count)
   }
 
   /// The app's window, where the renderer's web view sits.
