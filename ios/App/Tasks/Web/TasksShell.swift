@@ -100,6 +100,8 @@ final class TasksRouter {
   var opened: TaskItem?
   /// A new task being made, in this project (nil: the general list).
   var creating: TaskCreation?
+  /// A page asked for search (the guide's "Try it").
+  var wantsSearch = false
   /// Bumped when what the pages show may have changed (a task saved, moved or deleted).
   private(set) var reloadTick = 0
 
@@ -202,6 +204,12 @@ struct TasksShell: View {
       }
     }
     .animation(WebMotion.fade, value: searchOpen)
+    .onChange(of: router.wantsSearch) { _, wants in
+      if wants {
+        router.wantsSearch = false
+        searchOpen = true
+      }
+    }
     .environment(router)
     .sheet(item: $router.opened, onDismiss: { router.reload() }) { task in
       TasksTaskPage(task: task)

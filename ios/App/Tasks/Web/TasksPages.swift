@@ -493,6 +493,7 @@ struct TasksHomePage: View {
           }
         }
       } else {
+        TasksGuideCard()
         if can.manages { attentionCard }
         tiles
         Text(tt("dash.inProgressNote", ["n": String(counts.inProgress)]))
@@ -772,6 +773,9 @@ struct TasksListPage: View {
   @State private var showsMembers = false
   @State private var editing = false
   @State private var confirm: AwConfirm?
+  /// General tasks: the board (0) or the follow-ups (1).
+  @State private var view = 0
+  @State private var followUps: [TaskItem] = []
 
   var body: some View {
     let can = model.tasks.can
@@ -814,8 +818,15 @@ struct TasksListPage: View {
           text: $query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
           leadingIcon: .search)
       }
+      if projectId == nil && loaded {
+        Segmented(
+          selection: $view,
+          options: [SegmentOption(0, tt("view.board")), SegmentOption(1, tt("view.followUps"), count: followUps.count)])
+      }
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
+      } else if view == 1 {
+        followUpList
       } else {
         ForEach(TaskStatus.allCases, id: \.self) { status in
           let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
@@ -920,6 +931,55 @@ struct TasksListPage: View {
     }
   }
 
+  /// Follow-ups (follow-up-list.tsx): due to chase, then coming up.
+  @ViewBuilder private var followUpList: some View {
+    let now = Date()
+    let due = followUps.filter { ($0.followUpAt ?? .distantFuture) <= now }
+    let later = followUps.filter { ($0.followUpAt ?? .distantFuture) > now }
+    if followUps.isEmpty {
+      WebEmptyState(
+        icon: .bellRing, title: tt("follow.emptyTitle"),
+        description: model.tasks.can.manages ? tt("follow.emptyManager") : tt("follow.emptyMember"))
+    } else {
+      if !due.isEmpty { followGroup(tt("follow.dueToChase"), due, now: now) }
+      if !later.isEmpty { followGroup(tt("follow.comingUp"), later, now: now) }
+    }
+  }
+
+  private func followGroup(_ title: String, _ items: [TaskItem], now: Date) -> some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+    return VStack(alignment: .leading, spacing: 0) {
+      Text(title).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+        .padding(.horizontal, 16).padding(.vertical, 12)
+      ForEach(items) { task in
+        Button {
+          Haptics.play(.tap)
+          router.open(task)
+        } label: {
+          HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(2)
+              Text(task.followUpNote?.isEmpty == false ? task.followUpNote! : tt("follow.noNote"))
+                .font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let at = task.followUpAt {
+              Text(TasksWhen.dateTime(at, now: now)).font(.web(12)).foregroundStyle(palette.slate(500))
+            }
+          }
+          .padding(.horizontal, 16).padding(.vertical, 12)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+        .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        .contextMenu { TasksTaskMenu(task: task) }
+      }
+    }
+    .background(palette.surface, in: shape)
+    .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+    .clipShape(shape)
+  }
+
   /// The pulse: how much is done, waiting on review and late.
   private var pulse: some View {
     let done = tasks.filter { $0.status == .done }.count
@@ -955,12 +1015,19 @@ struct TasksListPage: View {
         }
       } else {
         tasks = try await model.tasks.generalTasks()
+        if let repo = model.tasks.repository {
+          followUps = (try? await repo.followUps(generalOnly: true)) ?? followUps
+        }
       }
       failed = false
       offline = false
       loaded = true
     } catch MahamError.offline {
       tasks = model.tasks.myTasks.filter { $0.projectId == projectId }
+      if projectId == nil {
+        followUps = tasks.filter { $0.status != .done && $0.followUpAt != nil }
+          .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
+      }
       offline = true
       loaded = true
     } catch {
