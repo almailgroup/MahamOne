@@ -604,6 +604,11 @@ struct AcGeneralLedgerReport: View {
           selection: $accountId, options: accountOptions(books), placeholder: t("All accounts"),
           searchPlaceholder: t("Search accounts…"))
         AcRangePicker(preset: $preset, custom: $custom, options: AcPeriods.statement)
+        if !activity.isEmpty {
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(ledgerCsv(activity, shown: shown, format: format))
+          }
+        }
       }
       AcProblemsNotice(problems: books.problems)
       VStack(spacing: 2) {
@@ -631,6 +636,29 @@ struct AcGeneralLedgerReport: View {
       }
       Color.clear.frame(height: 8)
     }
+  }
+
+  /// The general ledger's `exportCsv`: each account's opening balance, then its lines.
+  private func ledgerCsv(_ activity: [AcAccountActivity], shown: AcRange, format: CompanyFormat) -> CsvExport {
+    let scale = pow(10, Double(Money.precision(format.currency)))
+    let major = { (minor: Int) -> CsvValue in .number(Double(minor) / scale) }
+    let headers = [t("Account"), t("Date"), t("Number"), t("Description"), t("Debit"), t("Credit"), t("Balance")]
+    var rows: [[CsvValue]] = []
+    for item in activity {
+      rows.append([
+        .text("\(item.account.code) \(localName(item.account.raw))"), .text(shown.from), .empty,
+        .text(t("Opening balance")), .empty, .empty, major(item.opening),
+      ])
+      for entry in item.lines {
+        let line = entry.line
+        rows.append([
+          .empty, .text(line.date), .text(line.number), .text(line.text),
+          line.amount > 0 ? major(line.amount) : .empty, line.amount < 0 ? major(-line.amount) : .empty,
+          major(entry.balance),
+        ])
+      }
+    }
+    return CsvExport(name: "general-ledger-\(shown.from)_\(shown.to)", headers: headers, rows: rows)
   }
 
   private func accountOptions(_ books: AcBooks) -> [ComboOption] {

@@ -41,6 +41,9 @@ struct AcSalesReport: View {
             AcRangePicker(preset: $preset, custom: $custom, options: rangeOptions)
           }
           Select(selection: currencyBinding(format), options: currencyOptions(format))
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(csv(code, range: range))
+          }
         }
       }
       switch kind {
@@ -49,6 +52,64 @@ struct AcSalesReport: View {
       case "sales": salesCard(code, range: range, format: format)
       default: paymentsCards(code, range: range, format: format)
       }
+    }
+  }
+
+  /// `exportCurrent`: the report on screen, with its total row.
+  private func csv(_ code: String, range: AcRange) -> CsvExport {
+    let one = model.one
+    let docs = one.records(.documents)
+    let clients = one.records(.clients)
+    let party = out ? t("Vendor") : t("Client")
+    let stamp = "\(range.from)_\(range.to)" == "0000-01-01_9999-12-31" ? "all" : "\(range.from)_\(range.to)"
+    switch kind {
+    case "aging":
+      let aging = AcReports.aging(docs, clients, currency: code, asOf: AcDate.today, type: out ? "bill" : "invoice")
+      let rows: [[CsvValue]] =
+        aging.rows.map { row in
+          [.text(contactName(row.clientId, fallback: row.clientName))] + row.buckets.map(CsvValue.number)
+            + [.number(row.total)]
+        } + [[.text(t("Total"))] + aging.totals.map(CsvValue.number) + [.number(aging.total)]]
+      return CsvExport(
+        name: CsvExport.dated(out ? "payables-aging" : "receivables-aging"),
+        headers: [party] + AcReports.agingBuckets.map { t($0) } + [t("Total")], rows: rows)
+    case "tax":
+      let tax = AcReports.tax(docs, clients, currency: code, range: range)
+      let rows: [[CsvValue]] =
+        tax.rows.map { [.text($0.name), .number($0.rate), .number($0.base), .number($0.tax)] }
+        + [[.text(t("Total")), .empty, .number(tax.net), .number(tax.tax)]]
+      return CsvExport(
+        name: "tax-summary-\(stamp)", headers: [t("Tax"), t("Rate %"), t("Taxable amount"), t("Tax amount")],
+        rows: rows)
+    case "sales":
+      let sales = AcReports.byContact(docs, clients, currency: code, range: range, type: out ? "bill" : "invoice")
+      let rows: [[CsvValue]] =
+        sales.rows.map { row in
+          [
+            .text(contactName(row.clientId, fallback: row.clientName)), .number(Double(row.invoices)),
+            .number(row.invoiced), .number(row.paid), .number(row.outstanding),
+          ]
+        } + [
+          [
+            .text(t("Total")), .number(Double(sales.invoices)), .number(sales.invoiced), .number(sales.paid),
+            .number(sales.outstanding),
+          ]
+        ]
+      return CsvExport(
+        name: "\(out ? "purchases-by-vendor" : "sales-by-client")-\(stamp)",
+        headers: [party, out ? t("Bills") : t("Invoices"), out ? t("Billed") : t("Invoiced"), t("Amount paid"), t("Outstanding")],
+        rows: rows)
+    default:
+      let report = AcReports.payments(one.records(.payments), currency: code, range: range, out: out)
+      let rows: [[CsvValue]] = report.list.map { payment in
+        [
+          .text(payment.str("date")), .text(payment.str("number")), .text(CtPayments.methodLabel(payment.str("method"))),
+          .text(payment.str("reference")), .number(payment.num("amount")),
+        ]
+      }
+      return CsvExport(
+        name: "\(out ? "payments-made" : "payments-received")-\(stamp)",
+        headers: [t("Date"), t("Number"), t("Method"), t("Reference"), t("Amount")], rows: rows)
     }
   }
 
