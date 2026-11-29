@@ -216,6 +216,16 @@ struct DcLineCard: View {
         DcTextField(text: $line.dcString("nameAr"), placeholder: t("Name in Arabic (optional)"))
       }
       DcTextArea(text: $line.dcString("description"), placeholder: t("Description (optional)"), lines: 1)
+      // Goods sold: their condition and serial number; a delivery note always takes the serial number.
+      if !priced {
+        miniField(t("Serial no.")) { serialInput }
+        if line["condition"] != nil { miniField(t("Condition")) { conditionSelect } }
+      } else if hasGoodsDetails {
+        HStack(alignment: .top, spacing: 8) {
+          miniField(t("Condition")) { conditionSelect }
+          miniField(t("Serial no.")) { serialInput }
+        }
+      }
       HStack(alignment: .top, spacing: 8) {
         miniField(t("Qty")) { DcAmountField(value: quantityBinding) }
         miniField(t("Unit")) { DcTextField(text: $line.dcString("unit"), placeholder: t("pcs, hrs…")) }
@@ -313,6 +323,9 @@ struct DcLineCard: View {
         .disabled(index >= count - 1)
       DropdownItem(t("Duplicate"), icon: .copy) { onDuplicate() }
       DropdownItem(t("Insert heading above"), icon: .heading) { onHeading() }
+      if line.str("kind") != "heading" && !context.type.isPurchase {
+        DropdownItem(goodsDetailsLabel, icon: .listPlus) { toggleGoodsDetails() }
+      }
       DropdownSeparator()
       DropdownItem(t("Remove"), icon: .trash2, danger: true) { onRemove() }
     }
@@ -337,6 +350,45 @@ struct DcLineCard: View {
         line = next
         onChange()
       })
+  }
+
+  // MARK: Condition and serial number
+
+  /// `hasGoodsDetails`: lines selling goods can carry their condition and serial number.
+  private var hasGoodsDetails: Bool {
+    line["condition"] != nil || (context.type.priced && line["serialNumber"] != nil)
+  }
+
+  private var goodsDetailsLabel: String {
+    context.type.priced
+      ? (hasGoodsDetails ? t("Remove condition and serial no.") : t("Add condition and serial no."))
+      : (hasGoodsDetails ? t("Remove condition") : t("Add condition"))
+  }
+
+  private func toggleGoodsDetails() {
+    if hasGoodsDetails {
+      line.set("condition", nil)
+      if context.type.priced { line.set("serialNumber", nil) }
+    } else {
+      line.set("condition", .null)
+      line.set("serialNumber", .string(line.str("serialNumber")))
+    }
+    onChange()
+  }
+
+  private var serialInput: some View {
+    TextInput(text: $line.dcString("serialNumber"), placeholder: t("Serial or IMEI number"))
+      .environment(\.layoutDirection, .leftToRight)
+      .accessibilityLabel(Text(t("Item {number} serial number", ["number": String(index + 1)])))
+  }
+
+  private var conditionSelect: some View {
+    Select(
+      selection: Binding(
+        get: { line["condition"]?.string ?? "" },
+        set: { line.set("condition", $0.isEmpty ? .null : .string($0)) }),
+      options: [SelectOption("", t("Not shown")), SelectOption("new", t("New")), SelectOption("used", t("Used"))])
+    .accessibilityLabel(Text(t("Item {number} condition", ["number": String(index + 1)])))
   }
 
   private var quantityBinding: Binding<Double> {
