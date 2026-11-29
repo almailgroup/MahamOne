@@ -132,6 +132,11 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
   public var labelIds: [String] = []
   /// The milestone of its project it counts towards.
   public var milestoneId: String?
+  /// Its steps, done and in all (`checklist:task_checklist_items(done)`), when read.
+  public var stepsDone = 0
+  public var stepsTotal = 0
+  /// How many open tasks it waits on (`waiting_on`), when read.
+  public var waitingOn = 0
 
   enum CodingKeys: String, CodingKey {
     case id, title, description, status, priority, position
@@ -147,6 +152,10 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     case assignees
     case labels
     case milestoneId = "milestone_id"
+    case checklist
+    case waitingOn = "waiting_on"
+    case stepsDone = "steps_done"
+    case stepsTotal = "steps_total"
   }
 
   private struct Assignment: Codable { let user_id: String }
@@ -195,6 +204,16 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
     milestoneId = try? c.decodeIfPresent(String.self, forKey: .milestoneId)
+    struct Step: Decodable { let done: Bool }
+    if let steps = try? c.decodeIfPresent([Step].self, forKey: .checklist) {
+      stepsTotal = steps.count
+      stepsDone = steps.filter(\.done).count
+    } else {
+      // The copy kept on the iPhone holds the counts themselves.
+      stepsTotal = (try? c.decodeIfPresent(Int.self, forKey: .stepsTotal)) ?? 0
+      stepsDone = (try? c.decodeIfPresent(Int.self, forKey: .stepsDone)) ?? 0
+    }
+    waitingOn = (try? c.decodeIfPresent(Int.self, forKey: .waitingOn)) ?? 0
     if let assigned = try? c.decodeIfPresent([Assignment].self, forKey: .assignees) {
       assigneeIds = assigned.map(\.user_id)
     } else if let ids = try? c.decodeIfPresent([String].self, forKey: .assignees) {
@@ -229,6 +248,9 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     try c.encode(assigneeIds, forKey: .assignees)
     try c.encode(labelIds, forKey: .labels)
     try c.encodeIfPresent(milestoneId, forKey: .milestoneId)
+    try c.encode(stepsDone, forKey: .stepsDone)
+    try c.encode(stepsTotal, forKey: .stepsTotal)
+    try c.encode(waitingOn, forKey: .waitingOn)
   }
 
   public var isDone: Bool { status == .done }

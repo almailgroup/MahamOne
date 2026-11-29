@@ -13,13 +13,25 @@ public struct TasksRepository: Sendable {
   static let taskColumns = "*,assignees:task_assignments(user_id)"
   /// With the labels (`LABELS_EMBED`), where the database has them.
   static let taskColumnsWithLabels = taskColumns + ",labels:task_labels(label_id)"
+  /// And the steps' count and how many open tasks it waits on
+  /// (`TASK_WITH_ASSIGNEES`: `checklist:task_checklist_items(done)`, `waiting_on`).
+  static let taskColumnsWithCounts = taskColumnsWithLabels + ",checklist:task_checklist_items(done),waiting_on"
 
-  /// A read with the labels, and again without them on a database that has none (`withLabels`).
+  /// A read with everything newer migrations add to a task, and again with
+  /// less on a database that is behind (`withLabels`): without the counts,
+  /// then without the labels too.
   func withLabels<Row>(_ read: (String) async throws -> Row) async throws -> Row {
+    func behind(_ code: String?) -> Bool {
+      code == "PGRST200" || code == "PGRST100" || code == "42P01" || code == "42703" || code == "42883"
+    }
     do {
-      return try await read(Self.taskColumnsWithLabels)
-    } catch MahamError.server(_, let code, _) where code == "PGRST200" || code == "PGRST100" || code == "42P01" {
-      return try await read(Self.taskColumns)
+      return try await read(Self.taskColumnsWithCounts)
+    } catch MahamError.server(_, let code, _) where behind(code) {
+      do {
+        return try await read(Self.taskColumnsWithLabels)
+      } catch MahamError.server(_, let code, _) where behind(code) {
+        return try await read(Self.taskColumns)
+      }
     }
   }
 

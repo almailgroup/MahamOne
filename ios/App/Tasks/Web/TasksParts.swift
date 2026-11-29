@@ -196,6 +196,29 @@ struct TasksTaskCard: View {
             IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
               .accessibilityLabel(Text(tt("task.repeats")))
           }
+          // ChecklistProgressBadge: the steps done of all.
+          if task.stepsTotal > 0 {
+            HStack(spacing: 4) {
+              IconView(.listChecks, size: 12)
+              Text("\(task.stepsDone)/\(task.stepsTotal)")
+            }
+            .font(.web(12, tabular: true))
+            .foregroundStyle(task.stepsDone == task.stepsTotal ? palette.slate(800) : palette.slate(500))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+              Text(tt("checklist.progress", ["done": String(task.stepsDone), "total": String(task.stepsTotal)])))
+          }
+          // WaitingBadge: it waits on open tasks.
+          if task.waitingOn > 0 && task.status != .done {
+            HStack(spacing: 4) {
+              IconView(.hourglass, size: 12)
+              Text(tt("dependency.waiting"))
+            }
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(ttn("dependency.waitingOnCount", task.waitingOn)))
+          }
           if waiting {
             Badge(tt("outbox.waiting"), tone: .amber)
           }
