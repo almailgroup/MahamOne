@@ -507,7 +507,13 @@ private struct PeEmployeeOverview: View {
 private struct PeDocumentsCard: View {
   let employee: PeEmployee
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  @State private var renewing: SwRenewing?
+  @State private var editing: SwDocDraft?
+
+  /// Who changes papers here: as the register lets them.
+  private var canEdit: Bool { SwAccess(model).edits && SwComplianceGate.documents }
 
   var body: some View {
     let one = model.one
@@ -528,6 +534,16 @@ private struct PeDocumentsCard: View {
         description: employee.isCurrent
           ? t("Reminders appear in Compliance before each expiry date.")
           : t("Not tracked any more: this employee has left."))
+      if canEdit {
+        HStack {
+          WebButton(t("Add document"), icon: .plus, variant: .outline, size: .sm) {
+            add(licenceMissing ? "driving_licence" : "health_insurance")
+          }
+          Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
+      }
       if entries.isEmpty && !licenceMissing {
         PeCardNote(t("No documents yet. Add the Civil ID, passport and residency on the employee’s form."), centered: true)
       } else {
@@ -535,7 +551,12 @@ private struct PeDocumentsCard: View {
           if licenceMissing {
             PeLineRow(
               title: t("Driving licence missing"), detail: t("Drives for work, but no driving licence is on file."),
-              trailing: { Badge(t("Missing"), tone: .red) })
+              trailing: {
+                Badge(t("Missing"), tone: .red)
+                if canEdit {
+                  WebButton(t("Add licence"), icon: .plus, variant: .outline, size: .xs) { add("driving_licence") }
+                }
+              })
           }
           ForEach(entries) { entry in
             PeLineRow(
@@ -547,9 +568,46 @@ private struct PeDocumentsCard: View {
                   PeExpiryBadge(info: PeCompliance.expiry(entry.expiryDate, entry.reminderDays, on: today))
                 }
               })
+            if canEdit {
+              HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if employee.isCurrent {
+                  WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .xs) { renew(entry) }
+                }
+                WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .xs) { edit(entry, records: records) }
+                  .accessibilityLabel(Text(t("Edit {document}", ["document": entry.displayTitle])))
+              }
+              .padding(.horizontal, 16)
+              .padding(.bottom, 8)
+            }
           }
         }
       }
+    }
+    .swRenewDialog($renewing, model: model)
+    .swDocumentDialog($editing, model: model)
+  }
+
+  /// A new paper for the employee (`add(type)`).
+  private func add(_ type: String) {
+    guard let companyId = model.one.companyId else { return }
+    editing = SwDocDraft.new(
+      companyId: companyId,
+      ["ownerType": "employee", "employeeId": .string(employee.id), "type": .string(type)])
+  }
+
+  /// The register's line for this paper, renewed with its fee (`RenewDialog`).
+  private func renew(_ entry: PeRegisterEntry) {
+    guard let line = SuRegister(model.one).entries.first(where: { $0.key == entry.key }) else { return }
+    renewing = SwRenewing(entry: line, owner: employee.displayName)
+  }
+
+  /// A stored paper in its form; one on the employee's own file on the employee's form.
+  private func edit(_ entry: PeRegisterEntry, records: [JSONValue]) {
+    if let id = entry.recordId, let record = records.first(where: { $0.rid == id }) {
+      editing = SwDocDraft(record, isNew: false)
+    } else {
+      router.push(.editEmployee(id: employee.id))
     }
   }
 

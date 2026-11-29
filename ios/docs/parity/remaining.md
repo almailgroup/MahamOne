@@ -25,8 +25,7 @@ Nothing known missing.
 ## Maham People
 
 - Employees: Search all companies and the companies searched; photos for many
-  employees and documents for many; the Documents card's add, renew and edit (reduced: in the
-  compliance register); the export of every company's employees.
+  employees and documents for many; the export of every company's employees.
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
 - Letters and costing: New template,
