@@ -337,9 +337,10 @@ private struct AwStatementImportDialog: ViewModifier {
     }
     let accountId = target.rid
     let fileName = state.name
+    let layout = format
     let result = await AwSave.run(model) { ctx, _ in
       try AwBanking.importStatement(
-        ctx, companyId: companyId, accountId: accountId, lines: lines, fileName: fileName, format: format)
+        ctx, companyId: companyId, accountId: accountId, lines: lines, fileName: fileName, format: layout)
     }
     guard let result else { return }
     model.confirm(
