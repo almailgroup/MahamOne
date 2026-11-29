@@ -241,6 +241,8 @@ struct PmRecurringForm: View {
 struct PmScheduleCard: View {
   @Binding var profile: JSONValue
   @Environment(AppModel.self) private var model
+  /// "New client" from the picker (`ContactPicker`'s create).
+  @State private var newContact: DcNewContact?
 
   var body: some View {
     let one = model.one
@@ -260,7 +262,9 @@ struct PmScheduleCard: View {
         Field(t("Client")) {
           Combobox(
             selection: clientBinding, options: PmUI.parties(one, out: false, chosen: profile.str("clientId")),
-            placeholder: t("Choose a client…"), searchPlaceholder: t("Search clients…"))
+            placeholder: t("Choose a client…"), searchPlaceholder: t("Search clients…"),
+            createLabel: DcWrite.contacts ? t("New client") : nil,
+            onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .customer) } : nil)
         }
         Field(t("Frequency")) {
           Select(selection: frequencyBinding, options: frequencies)
@@ -299,6 +303,13 @@ struct PmScheduleCard: View {
             isOn: activeBinding)
         }
       }
+    }
+    .sheet(item: $newContact) { request in
+      DcContactSheet(kind: request.kind, name: request.name) { saved in
+        clientBinding.wrappedValue = saved.rid
+      }
+      .environment(model)
+      .webTheme()
     }
   }
 

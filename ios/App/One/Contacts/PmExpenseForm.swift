@@ -205,6 +205,8 @@ struct PmExpenseSheet: View {
 struct PmExpenseFields: View {
   @Binding var draft: JSONValue
   @Environment(AppModel.self) private var model
+  /// "New vendor" from the picker (`ContactPicker`'s create).
+  @State private var newContact: DcNewContact?
 
   var body: some View {
     let one = model.one
@@ -240,7 +242,9 @@ struct PmExpenseFields: View {
       Field(t("Vendor"), optional: true) {
         Combobox(
           selection: vendorBinding, options: PmUI.parties(one, out: true, chosen: draft.str("vendorId")),
-          placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"))
+          placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"),
+          createLabel: DcWrite.contacts ? t("New vendor") : nil,
+          onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil)
       }
       if draft.text("vendorId") == nil {
         Field(t("Paid to"), optional: true) {
@@ -256,6 +260,13 @@ struct PmExpenseFields: View {
       Field(t("Notes"), optional: true) {
         DcTextArea(text: $draft.dcString("notes"), lines: 2)
       }
+    }
+    .sheet(item: $newContact) { request in
+      DcContactSheet(kind: request.kind, name: request.name) { saved in
+        vendorBinding.wrappedValue = saved.rid
+      }
+      .environment(model)
+      .webTheme()
     }
   }
 
