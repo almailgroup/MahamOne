@@ -104,3 +104,12 @@ the web (the company isn't among the person's cloud companies yet when it is wri
   once the cloud has the decision (`applyLetterRequest`).
 
 Approvers are the owner and the members the owner allowed (`approverOf(link)`).
+
+## Item pictures
+
+`MahamKit/Write/Inventory/IwProductImages.swift` ports `src/db/product-images.ts` (add, replace or
+rotate, remove, make main, at most five, files that dropped off the list shown again), checked by
+seven scenarios from the web. Log lines keep numbers as numbers (`ActivityMessage.numbers`), as
+the web keeps `{ count: 2 }`. `App/One/Inventory/InvItemPictures.swift` shows them in the item's
+dialog once the company turns item pictures on, and prepares a picture as the web does (at most
+1024 px, on white, JPEG 0.85; a quarter turn clockwise to rotate).
