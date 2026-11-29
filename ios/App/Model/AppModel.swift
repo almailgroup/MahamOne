@@ -193,6 +193,11 @@ final class AppModel {
     SystemSync.tasksChanged(tasks.myTasks, plan: tasks.plan, projects: tasks.projects)
   }
 
+  /// A newer session from the account's own settings (two-step turned on or off).
+  func adopt(_ newer: AuthSession) {
+    session = newer
+  }
+
   func sendPasswordReset(email: String) async throws {
     try await services?.auth.sendPasswordReset(email: email)
   }

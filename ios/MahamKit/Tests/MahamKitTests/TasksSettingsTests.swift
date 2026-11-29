@@ -40,3 +40,19 @@ import Testing
     #expect(try TasksRepository.labelName(" Bank ") == "Bank")
   }
 }
+
+/// Reminder settings (profile-actions.ts).
+@Suite struct TasksReminderPrefsTests {
+  @Test func whatsAppNumbersAreInternational() {
+    #expect(TasksReminderPrefs.isWhatsAppNumber("+96550000000"))
+    #expect(!TasksReminderPrefs.isWhatsAppNumber("96550000000"))
+    #expect(!TasksReminderPrefs.isWhatsAppNumber("+0655000000"))
+    #expect(!TasksReminderPrefs.isWhatsAppNumber("+12345"))
+  }
+
+  @Test func leadHoursAndCodes() {
+    #expect(TasksReminderPrefs.lead(0) == 1 && TasksReminderPrefs.lead(500) == 168 && TasksReminderPrefs.lead(24) == 24)
+    let code = TasksReminderPrefs.linkCode()
+    #expect(code.count == 8 && !code.contains("O") && !code.contains("0") && !code.contains("I") && !code.contains("1"))
+  }
+}

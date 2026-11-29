@@ -23,6 +23,7 @@ enum TasksPage: Hashable {
   case messages
   case reports
   case settings
+  case profile
   /// A private conversation.
   case thread(String)
   /// A note of My List.
@@ -51,6 +52,7 @@ enum TasksPage: Hashable {
     case "chat": self = .chat
     case "reports": self = .reports
     case "settings": self = .settings
+    case "profile": self = .profile
     case "messages": self = segments.count > 1 ? .thread(segments[1]) : .messages
     case "projects" where segments.count > 1: self = .project(segments[1])
     default: return nil
@@ -290,6 +292,7 @@ struct TasksPageView: View {
     case .thread(let id): TasksThreadPage(id: id)
     case .reports: TasksReportsPage()
     case .settings: TasksSettingsPage()
+    case .profile: TasksProfilePage()
     }
   }
 }
@@ -605,21 +608,31 @@ struct TasksDrawer: View {
   private var account: some View {
     let me = model.tasks.me
     return HStack(spacing: 10) {
-      if let me {
-        AvatarView(profile: me, size: 32)
-      }
-      VStack(alignment: .leading, spacing: 0) {
-        Text(me?.displayName ?? model.session?.user.email ?? "")
-          .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(900))
-          .lineLimit(1)
-        if let role = me?.role {
-          Text(tt("role.\(role.rawValue)"))
-            .font(.web(12))
-            .foregroundStyle(palette.slate(500))
+      Button {
+        Haptics.play(.selection)
+        go(.profile)
+      } label: {
+        HStack(spacing: 10) {
+          if let me {
+            AvatarView(profile: me, size: 32)
+          }
+          VStack(alignment: .leading, spacing: 0) {
+            Text(me?.displayName ?? model.session?.user.email ?? "")
+              .font(.web(14, .medium))
+              .foregroundStyle(palette.slate(900))
+              .lineLimit(1)
+            if let role = me?.role {
+              Text(tt("role.\(role.rawValue)"))
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+            }
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .contentShape(Rectangle())
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(tt("shell.profile")))
       WebButton(icon: .logOut, label: tt("shell.signOut"), variant: .ghost) { signingOut = true }
     }
     .confirmationDialog(tt("shell.signOut"), isPresented: $signingOut, titleVisibility: .visible) {

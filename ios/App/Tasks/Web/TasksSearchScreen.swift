@@ -148,6 +148,7 @@ struct TasksSearchScreen: View {
       Entry(id: "g:team", title: tt("nav.team"), icon: .users, action: .page(.team)),
       Entry(id: "g:chat", title: tt("nav.chat"), icon: .messagesSquare, action: .page(.chat)),
       Entry(id: "g:messages", title: tt("nav.messages"), icon: .send, action: .page(.messages)),
+      Entry(id: "g:profile", title: tt("shell.profile"), icon: .user, action: .page(.profile)),
     ]
     if can.seesReports {
       goTo.append(Entry(id: "g:reports", title: tt("nav.reports"), icon: .chartColumn, action: .page(.reports)))
