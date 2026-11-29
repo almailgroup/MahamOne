@@ -216,6 +216,8 @@ private struct TasksChatScaffold<Header: View>: View {
 private struct TasksChatPeopleSheet: View {
   let here: [String: Bool]
   let me: String
+  /// A person tapped: the list closes and their card opens.
+  let onPick: (TasksProfile) -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
@@ -232,6 +234,10 @@ private struct TasksChatPeopleSheet: View {
         VStack(spacing: 0) {
           ForEach(people) { person in
             let online = here[person.id] != nil
+            Button {
+              Haptics.play(.tap)
+              onPick(person)
+            } label: {
             HStack(spacing: 10) {
               AvatarView(profile: person, size: 32)
                 .overlay(alignment: .bottomTrailing) {
@@ -248,6 +254,9 @@ private struct TasksChatPeopleSheet: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
             .accessibilityElement(children: .combine)
           }
         }
@@ -269,6 +278,7 @@ private struct TasksChatPeopleSheet: View {
 /// Team chat: one room for the whole team.
 struct TasksChatPage: View {
   @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.palette) private var palette
   @State private var messages: [TasksChatMessage] = []
@@ -282,6 +292,7 @@ struct TasksChatPage: View {
   @State private var typingSaid = false
   @State private var typingIdle: Task<Void, Never>?
   @State private var showsPeople = false
+  @State private var person: TasksProfile?
 
   /// `TYPING_IDLE_MS`: after this long without a keystroke somebody has stopped typing.
   private static let typingIdle: Duration = .milliseconds(2500)
@@ -352,7 +363,18 @@ struct TasksChatPage: View {
       here = [:]
     }
     .sheet(isPresented: $showsPeople) {
-      TasksChatPeopleSheet(here: here, me: me).environment(model)
+      TasksChatPeopleSheet(here: here, me: me) { picked in
+        showsPeople = false
+        Task {
+          // After the list has gone: one sheet at a time.
+          try? await Task.sleep(for: .milliseconds(450))
+          person = picked
+        }
+      }
+      .environment(model)
+    }
+    .sheet(item: $person) { person in
+      TasksPersonSheet(profile: person).environment(model).environment(router)
     }
     .onChange(of: draft) { _, text in
       announceTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

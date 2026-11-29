@@ -194,6 +194,10 @@ struct TasksNotePage: View {
       }
     }
     .task { await load() }
+    .task(id: loaded ? me : "") {
+      guard loaded else { return }
+      await follow(me: me)
+    }
     // Autosave: 700ms after the title or body stop changing.
     .task(id: "\(title)\u{1}\(bodyText)") {
       guard loaded, title != saved.title || bodyText != saved.body else { return }
@@ -316,6 +320,34 @@ struct TasksNotePage: View {
   }
 
   // MARK: Reading and writing
+
+  /// A shared list's changes as teammates make them (use-note-stream.ts):
+  /// its lines, and its title and words when nothing here is unsaved.
+  private func follow(me: String) async {
+    guard let note, !note.sharedWith.isEmpty || note.userId != me, let live = model.tasks.live(),
+      let repo = model.tasks.repository
+    else { return }
+    let events = await live.subscribe(
+      "note:\(id)",
+      tables: [
+        RealtimeTable("personal_note_items", filter: "note_id=eq.\(id)"),
+        RealtimeTable("personal_notes", event: "UPDATE", filter: "id=eq.\(id)"),
+      ])
+    for await event in events {
+      guard case .change = event, let fresh = try? await repo.note(id: id) else { continue }
+      self.note = fresh
+      // Lines: each the server's, but the one being typed in keeps what is typed.
+      items = fresh.items.map { remote in
+        if remote.id == focusLine, let mine = items.first(where: { $0.id == remote.id }) { return mine }
+        return remote
+      }
+      if title == saved.title && bodyText == saved.body {
+        title = fresh.title
+        bodyText = fresh.body
+        saved = (fresh.title, fresh.body)
+      }
+    }
+  }
 
   private func load() async {
     guard let repo = model.tasks.repository else { return }
@@ -493,6 +525,13 @@ private struct TasksNoteLineRow: View {
     }
     .onChange(of: focus) { _, next in
       if next == item.id { focused = true }
+    }
+    // A teammate's edit, live: shown unless this line is being typed in
+    // (the typist's own save lands in a moment; note-editor.tsx's rule).
+    .onChange(of: item.content) { _, remote in
+      guard !focused, text == savedText, remote != text else { return }
+      text = remote
+      savedText = remote
     }
     .task(id: text) {
       guard text != savedText else { return }

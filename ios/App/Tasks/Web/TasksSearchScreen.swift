@@ -22,6 +22,10 @@ struct TasksSearchScreen: View {
     case openTask(String)
     case note(String)
     case thread(String)
+    /// The person's private conversation (the palette's people).
+    case message(TasksProfile)
+    /// The Getting started guide, back on the dashboard.
+    case guide
   }
 
   private struct Entry: Identifiable {
@@ -138,6 +142,7 @@ struct TasksSearchScreen: View {
     var actions: [Entry] = []
     if can.canCreate { actions.append(Entry(id: "a:task", title: tt("palette.newTask"), icon: .plus, action: .newTask)) }
     actions.append(Entry(id: "a:note", title: tt("palette.newNote"), icon: .stickyNote, action: .newNote))
+    actions.append(Entry(id: "a:guide", title: tt("palette.guide"), icon: .compass, action: .guide))
     var goTo = [
       Entry(id: "g:today", title: tt("nav.today"), icon: .sunrise, action: .page(.today)),
       Entry(id: "g:home", title: tt("nav.dashboard"), icon: .layoutDashboard, action: .page(.home)),
@@ -161,6 +166,15 @@ struct TasksSearchScreen: View {
       Entry(id: "f:today", title: tt("palette.dueToday"), icon: .calendarDays, action: .page(.tasks(.dueToday))),
       Entry(id: "f:review", title: tt("palette.inReview"), icon: .eye, action: .page(.tasks(.inReview))),
     ]
+    let me = model.tasks.me?.id
+    let people = model.tasks.team.filter { $0.id != me }
+      .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+      .map { person in
+        Entry(
+          id: "u:\(person.id)", title: person.displayName,
+          subtitle: person.jobTitle?.isEmpty == false ? person.jobTitle : person.email, icon: .messageSquare,
+          action: .message(person))
+      }
     let projects = model.tasks.projects.filter { $0.archivedAt == nil }.map {
       Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)))
     }
@@ -195,7 +209,8 @@ struct TasksSearchScreen: View {
     }
     for (id, label, entries) in [
       ("actions", "palette.group.actions", keep(actions)), ("goto", "palette.group.goTo", keep(goTo)),
-      ("filters", "palette.group.filters", keep(filters)), ("projects", "palette.group.projects", keep(projects)),
+      ("filters", "palette.group.filters", keep(filters)), ("people", "palette.group.people", keep(people)),
+      ("projects", "palette.group.projects", keep(projects)),
     ] where !entries.isEmpty {
       groups.append(ResultGroup(id: id, label: tt(label), entries: entries))
     }
@@ -261,6 +276,22 @@ struct TasksSearchScreen: View {
     case .thread(let id):
       router.go(.messages)
       router.push(.thread(id))
+    case .message(let person):
+      Task {
+        guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+        do {
+          let id = try await repo.startConversation(with: person.id, me: me.id)
+          router.go(.messages)
+          router.push(.thread(id))
+        } catch {
+          model.show(error)
+        }
+      }
+    case .guide:
+      // `/dashboard?guide=1`: shown again, its ticks kept.
+      if let me = model.tasks.me?.id { UserDefaults.standard.removeObject(forKey: "almail-guide-hidden:\(me)") }
+      router.go(.home)
+      router.reload()
     case .newNote:
       Task {
         guard let repo = model.tasks.repository, let me = model.tasks.me else { return }

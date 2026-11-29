@@ -666,6 +666,8 @@ struct TasksHomePage: View {
   @State private var mine: [TaskItem] = []
   @State private var late: [TaskItem] = []
   @State private var workload: [TasksWorkload] = []
+  /// A person from the workload, open over the page (workload-card.tsx's person menu).
+  @State private var person: TasksProfile?
   @State private var attention: [TasksAttentionItem]?
   @State private var attentionFailed = false
   @State private var loaded = false
@@ -709,6 +711,9 @@ struct TasksHomePage: View {
       }
     }
     .task(id: "\(router.reloadTick)-\(model.tasks.me?.id ?? "")") { await load() }
+    .sheet(item: $person) { person in
+      TasksPersonSheet(profile: person).environment(model).environment(router)
+    }
   }
 
   /// "Welcome back, {first name}", else Dashboard.
@@ -909,6 +914,14 @@ struct TasksHomePage: View {
                 .foregroundStyle(palette.slate(500))
             }
             .accessibilityElement(children: .combine)
+            .contentShape(Rectangle())
+            .onTapGesture {
+              guard let person else { return }
+              Haptics.play(.open)
+              self.person = person
+            }
+            .accessibilityAddTraits(person == nil ? [] : .isButton)
+            .accessibilityHint(Text(person.map { tt("person.open", ["name": $0.displayName]) } ?? ""))
           }
         }
         .padding(16)

@@ -231,18 +231,33 @@ struct TasksTaskMenu: View {
         Label(next == .done ? tt("swipe.done") : next == .inProgress ? tt("swipe.start") : tt("swipe.review"), systemImage: "arrow.forward.circle")
       }
     }
-    if task.status == .done && can.canComplete {
-      Button {
-        Task { await move(to: .todo) }
+    // "Move to" any status the person may (status-move-menu.tsx).
+    let others = TaskStatus.allCases.filter { can.canChangeStatus(task, to: $0) }
+    if !others.isEmpty {
+      Menu {
+        ForEach(others, id: \.self) { status in
+          Button(tt("status.\(status.rawValue)")) { Task { await move(to: status) } }
+        }
       } label: {
-        Label(tt("status.todo"), systemImage: "arrow.uturn.backward")
+        Label(tt("task.moveTo"), systemImage: "arrow.left.arrow.right")
       }
     }
+    // The due date's quick moves (reschedule-menu.tsx).
     if can.canPutOff(task) {
-      Button {
-        Task { await putOff() }
+      Menu {
+        let now = Date()
+        ForEach(TasksQuickDate.options(includeToday: Calendar.current.component(.hour, from: now) < 17), id: \.self) {
+          choice in
+          Button(tt(choice.key)) {
+            Task { await reschedule(to: choice.value(now: now, holidays: model.tasks.holidayDays)) }
+          }
+        }
+        if task.dueAt != nil {
+          Divider()
+          Button(tt("resched.clear"), role: .destructive) { Task { await reschedule(to: nil) } }
+        }
       } label: {
-        Label(tt("quick.nextWorkingDay"), systemImage: "sunrise")
+        Label(tt("resched.moveDueDate"), systemImage: "calendar")
       }
     }
     if can.canDelete {
@@ -282,15 +297,14 @@ struct TasksTaskMenu: View {
     }
   }
 
-  /// The next working day at 17:00, with Undo.
-  private func putOff() async {
+  /// A new due date (or none), with Undo.
+  private func reschedule(to when: Date?) async {
     let before = task.dueAt
-    let when = TasksWorkWeek.nextWorkingDay(after: Date(), holidays: model.tasks.holidayDays)
     do {
       _ = try await model.tasks.reschedule(task, to: when)
       Haptics.play(.change)
       model.confirm(
-        tt("resched.movedTo", ["when": TasksWhen.dateTime(when)]),
+        when.map { tt("resched.movedTo", ["when": TasksWhen.dateTime($0)]) } ?? tt("resched.cleared"),
         action: ToastAction(label: tt("common.undo")) {
           Task {
             do {

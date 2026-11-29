@@ -120,6 +120,7 @@
   "attach.dropHere": "أفلت الملفات هنا، أو انقر والصق لقطة شاشة",
   "attach.dropNow": "أفلت للإرفاق",
   "attach.empty": "لا توجد مرفقات بعد.",
+  "attach.fromPhotos": "الصور",
   "attach.label": "التسمية",
   "attach.labelPlaceholder": "مواصفات التصميم",
   "attach.limit": "حتى {limit} لكل ملف",
