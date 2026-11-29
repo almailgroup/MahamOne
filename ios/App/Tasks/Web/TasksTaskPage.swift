@@ -155,6 +155,7 @@ struct TasksTaskPage: View {
       dueField
       repeatField
       assigneesField
+      if can.manages && !model.tasks.labels.isEmpty { labelsField }
     }
   }
 
@@ -234,6 +235,42 @@ struct TasksTaskPage: View {
           .background(palette.slate(100), in: Capsule())
         }
         chip(tt("assign.to"), icon: .userPlus) { assigning = true }
+      }
+    }
+  }
+
+  /// Labels (managers): the ones on it, and a menu to add or take one off.
+  private var labelsField: some View {
+    Field(tt("label.title")) {
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        ForEach((draft.labelIds ?? []).compactMap { model.tasks.label($0) }) { label in
+          TasksLabelPill(label: label)
+        }
+        Menu {
+          ForEach(model.tasks.labels) { label in
+            let on = draft.labelIds?.contains(label.id) ?? false
+            Button {
+              var ids = draft.labelIds ?? []
+              if on { ids.removeAll { $0 == label.id } } else { ids.append(label.id) }
+              draft.labelIds = ids
+            } label: {
+              if on { Label(label.name, systemImage: "checkmark") } else { Text(label.name) }
+            }
+          }
+        } label: {
+          HStack(spacing: 4) {
+            IconView(.plus, size: 12)
+            Text(draft.labelIds?.isEmpty == false ? ttn("label.count", draft.labelIds!.count) : tt("label.none"))
+          }
+          .font(.web(12, .medium))
+          .foregroundStyle(palette.slate(700))
+          .padding(.horizontal, 10)
+          .frame(height: 30)
+          .background(palette.surface, in: Capsule())
+          .overlay(Capsule().strokeBorder(palette.slate(200)))
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
+        }
       }
     }
   }
@@ -589,6 +626,7 @@ struct TasksTaskPage: View {
     draft.description = template.description ?? ""
     draft.priority = template.priority
     draft.steps = Array(template.steps.prefix(50))
+    draft.labelIds = template.labelIds.filter { id in model.tasks.labels.contains { $0.id == id } }
     if let days = template.dueInWorkingDays {
       let holidays = model.tasks.holidayDays
       let day =
@@ -604,6 +642,10 @@ struct TasksTaskPage: View {
       templates = (try? await repo.templates()) ?? []
     }
     guard let current, let repo = model.tasks.repository else { return }
+    if let labels = try? await repo.labelIds(of: current.id) {
+      draft.labelIds = labels
+      self.current?.labelIds = labels
+    }
     async let steps = repo.checklist(taskId: current.id)
     async let comments = repo.comments(taskId: current.id)
     self.steps = (try? await steps) ?? []
@@ -739,7 +781,7 @@ struct TasksTaskPage: View {
   private func saveAsTemplate(_ task: TaskItem) async {
     guard let repo = model.tasks.repository else { return }
     do {
-      let name = try await repo.saveAsTemplate(task, steps: steps.map(\.content))
+      let name = try await repo.saveAsTemplate(task, steps: steps.map(\.content), labelIds: task.labelIds)
       Haptics.play(.success)
       model.confirm(tt("template.saved", ["name": name]))
     } catch {

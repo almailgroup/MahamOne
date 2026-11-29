@@ -313,12 +313,15 @@ struct TasksBrowserPage: View {
   @State private var chipInView: TaskFilter?
   /// The sort (nil: as the database lists them).
   @State private var sort: TasksSort?
+  /// Only tasks with this label (nil: any).
+  @State private var labelId: String?
 
   private var current: TaskFilter { shown ?? filter }
 
   var body: some View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let found = term.isEmpty ? page.tasks : page.tasks.filter { Self.matches($0, term) }
+    let searched = term.isEmpty ? page.tasks : page.tasks.filter { Self.matches($0, term) }
+    let found = labelId.map { id in searched.filter { $0.labelIds.contains(id) } } ?? searched
     let rows = sort?.apply(found, projectName: projectName) ?? found
     WebPage(spacing: 0, refresh: { await load() }) {
       TasksPageHeader(icon: .listFilter, title: tt("nav.tasks"), description: tt("browser.description"))
@@ -335,6 +338,7 @@ struct TasksBrowserPage: View {
             Badge(tt("browser.narrowToSeeRest", ["shown": String(page.tasks.count)]), tone: .amber)
           }
           Spacer(minLength: 0)
+          if !model.tasks.labels.isEmpty { labelMenu }
           sortMenu
           if !rows.isEmpty {
             WebButton(icon: .download, label: tt("browser.exportLabel"), variant: .outline, size: .iconSmall) {
@@ -425,6 +429,38 @@ struct TasksBrowserPage: View {
   /// The project's name, or General.
   private func projectName(_ id: String?) -> String {
     model.tasks.project(id)?.name ?? tt("common.general")
+  }
+
+  /// The label filter: "Any label" or one.
+  private var labelMenu: some View {
+    Menu {
+      Button(tt("label.any")) { labelId = nil }
+      ForEach(model.tasks.labels) { label in
+        Button {
+          Haptics.play(.selection)
+          labelId = label.id
+        } label: {
+          if labelId == label.id { Label(label.name, systemImage: "checkmark") } else { Text(label.name) }
+        }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        if let id = labelId, let label = model.tasks.label(id) {
+          Circle().fill(TasksLabelColour.color(label.colour)).frame(width: 8, height: 8)
+          Text(label.name).lineLimit(1)
+        } else {
+          Text(tt("label.filter"))
+        }
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
   }
 
   /// `TaskSortMenu`: each field ascending, then descending, then the board's order.

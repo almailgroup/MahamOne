@@ -11,6 +11,17 @@ public struct TasksRepository: Sendable {
 
   /// Tasks with the ids of everyone they're assigned to.
   static let taskColumns = "*,assignees:task_assignments(user_id)"
+  /// With the labels (`LABELS_EMBED`), where the database has them.
+  static let taskColumnsWithLabels = taskColumns + ",labels:task_labels(label_id)"
+
+  /// A read with the labels, and again without them on a database that has none (`withLabels`).
+  func withLabels<Row>(_ read: (String) async throws -> Row) async throws -> Row {
+    do {
+      return try await read(Self.taskColumnsWithLabels)
+    } catch MahamError.server(_, let code, _) where code == "PGRST200" || code == "PGRST100" || code == "42P01" {
+      return try await read(Self.taskColumns)
+    }
+  }
 
   public init(db: DatabaseClient) {
     self.db = db
@@ -68,24 +79,25 @@ public struct TasksRepository: Sendable {
 
   /// Every task of a project you can see, in board order.
   public func tasks(projectId: String) async throws -> [TaskItem] {
-    try await db.selectAll(
-      "tasks", schema: schema,
-      [
-        .select(Self.taskColumns), .eq("project_id", projectId), .isNull("deleted_at"),
-        .order("position"),
-      ])
+    try await withLabels { columns in
+      try await db.selectAll(
+        "tasks", schema: schema,
+        [.select(columns), .eq("project_id", projectId), .isNull("deleted_at"), .order("position")])
+    }
   }
 
   /// General tasks: assigned work that belongs to no project.
   public func generalTasks() async throws -> [TaskItem] {
-    try await db.selectAll(
-      "tasks", schema: schema,
-      [.select(Self.taskColumns), .isNull("project_id"), .isNull("deleted_at"), .order("position")])
+    try await withLabels { columns in
+      try await db.selectAll(
+        "tasks", schema: schema, [.select(columns), .isNull("project_id"), .isNull("deleted_at"), .order("position")])
+    }
   }
 
   public func task(id: String) async throws -> TaskItem? {
-    let rows: [TaskItem] = try await db.select(
-      "tasks", schema: schema, [.select(Self.taskColumns), .eq("id", id), .isNull("deleted_at")])
+    let rows: [TaskItem] = try await withLabels { columns in
+      try await db.select("tasks", schema: schema, [.select(columns), .eq("id", id), .isNull("deleted_at")])
+    }
     return rows.first
   }
 
@@ -170,6 +182,10 @@ public struct TasksRepository: Sendable {
         draft.assigneeIds.map { ["task_id": task.id, "user_id": $0] })
       task.assigneeIds = draft.assigneeIds
     }
+    if let labels = draft.labelIds, !labels.isEmpty {
+      try await db.insert("task_labels", schema: schema, labels.map { ["task_id": task.id, "label_id": $0] })
+      task.labelIds = labels
+    }
 
     let steps = draft.steps
       .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -232,7 +248,30 @@ public struct TasksRepository: Sendable {
     }
     try await syncAssignees(task: id, current: task.assigneeIds, wanted: draft.assigneeIds)
     task.assigneeIds = draft.assigneeIds
+    if let wanted = draft.labelIds {
+      let current = try await labelIds(of: id)
+      try await syncLabels(task: id, current: current, wanted: wanted)
+      task.labelIds = wanted
+    }
     return task
+  }
+
+  /// The labels on a task.
+  public func labelIds(of task: String) async throws -> [String] {
+    struct Row: Decodable { let label_id: String }
+    let rows: [Row] = try await db.select("task_labels", schema: schema, [.select("label_id"), .eq("task_id", task)])
+    return rows.map(\.label_id)
+  }
+
+  func syncLabels(task: String, current: [String], wanted: [String]) async throws {
+    let toAdd = wanted.filter { !current.contains($0) }
+    let toRemove = current.filter { !wanted.contains($0) }
+    if !toAdd.isEmpty {
+      try await db.insert("task_labels", schema: schema, toAdd.map { ["task_id": task, "label_id": $0] })
+    }
+    if !toRemove.isEmpty {
+      try await db.delete("task_labels", schema: schema, where: [.eq("task_id", task), .in("label_id", toRemove)])
+    }
   }
 
   func syncAssignees(task: String, current: [String], wanted: [String]) async throws {

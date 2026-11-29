@@ -128,6 +128,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
   public var createdAt: Date?
   public var updatedAt: Date?
   public var assigneeIds: [String]
+  /// The labels on it (`task_labels`), when they were read.
+  public var labelIds: [String] = []
 
   enum CodingKeys: String, CodingKey {
     case id, title, description, status, priority, position
@@ -141,9 +143,11 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     case createdAt = "created_at"
     case updatedAt = "updated_at"
     case assignees
+    case labels
   }
 
   private struct Assignment: Codable { let user_id: String }
+  private struct Labelled: Codable { let label_id: String }
 
   public init(
     id: String, projectId: String? = nil, title: String, description: String? = nil,
@@ -194,6 +198,11 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     } else {
       assigneeIds = []
     }
+    if let labelled = try? c.decodeIfPresent([Labelled].self, forKey: .labels) {
+      labelIds = labelled.map(\.label_id)
+    } else if let ids = try? c.decodeIfPresent([String].self, forKey: .labels) {
+      labelIds = ids
+    }
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -214,6 +223,7 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     try c.encodeIfPresent(createdAt, forKey: .createdAt)
     try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
     try c.encode(assigneeIds, forKey: .assignees)
+    try c.encode(labelIds, forKey: .labels)
   }
 
   public var isDone: Bool { status == .done }
@@ -322,6 +332,8 @@ public struct TaskDraft: Sendable, Equatable {
   public var dueAt: Date?
   public var projectId: String?
   public var assigneeIds: [String]
+  /// The labels to keep on it; nil leaves them as they are.
+  public var labelIds: [String]?
   public var steps: [String]
   public var repeatEvery: RepeatUnit?
   public var repeatInterval: Int
@@ -350,6 +362,8 @@ public struct TaskDraft: Sendable, Equatable {
       priority: task.priority, dueAt: task.dueAt, projectId: task.projectId,
       assigneeIds: task.assigneeIds, repeatEvery: task.repeatEvery,
       repeatInterval: task.repeatInterval)
+    // Left untouched (nil) until the task's labels are read for sure: a task
+    // read without them would otherwise lose its labels on saving.
   }
 
   /// The website's rules (maham-tasks/src/lib/validation.ts): a title of

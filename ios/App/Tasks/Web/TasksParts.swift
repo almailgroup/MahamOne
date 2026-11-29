@@ -145,6 +145,12 @@ struct TasksTaskCard: View {
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
           .lineLimit(1)
+        let labels = task.labelIds.compactMap { model.tasks.label($0) }
+        if !labels.isEmpty {
+          FlowLayout(spacing: 4, lineSpacing: 4) {
+            ForEach(labels) { label in TasksLabelPill(label: label) }
+          }
+        }
         FlowLayout(spacing: 8, lineSpacing: 6) {
           if !hidesStatus { TasksStatusBadge(status: task.status) }
           TasksPriorityBars(priority: task.priority, showsLabel: true)
@@ -334,5 +340,21 @@ struct TasksSectionCard: View {
     .background(amber && !tasks.isEmpty ? palette[.amber(50)] : palette.surface, in: shape)
     .overlay(shape.strokeBorder(amber && !tasks.isEmpty ? palette[.amber(200)] : palette.slate(200), lineWidth: 1))
     .clipShape(shape)
+  }
+}
+
+/// A label on a task: its coloured dot and name.
+struct TasksLabelPill: View {
+  let label: TasksLabel
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 4) {
+      Circle().fill(TasksLabelColour.color(label.colour)).frame(width: 6, height: 6)
+      Text(label.name).font(.web(11, .medium)).foregroundStyle(palette.slate(700)).lineLimit(1)
+    }
+    .padding(.horizontal, 6)
+    .padding(.vertical, 2)
+    .background(palette.slate(100), in: Capsule())
   }
 }

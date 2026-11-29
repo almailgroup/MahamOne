@@ -18,6 +18,8 @@ final class TasksStore {
   private(set) var notifications: [TaskNotification] = []
   /// The company's holidays ("2026-12-01"), for working days.
   private(set) var holidays: [TasksHoliday] = []
+  /// The labels tasks can carry.
+  private(set) var labels: [TasksLabel] = []
   var holidayDays: Set<String> { Set(holidays.map(\.day)) }
   private(set) var isLoading = false
   private(set) var loadedOnce = false
@@ -46,6 +48,8 @@ final class TasksStore {
     guard let id else { return nil }
     return team.first { $0.id == id }
   }
+
+  func label(_ id: String) -> TasksLabel? { labels.first { $0.id == id } }
 
   func project(_ id: String?) -> TasksProject? {
     guard let id else { return nil }
@@ -76,6 +80,7 @@ final class TasksStore {
       (myTasks, self.projects, self.team, self.notifications) = try await (tasks, projects, team, notifications)
       // Holidays only shape working days: without them, weekends still count.
       holidays = (try? await repo.holidays()) ?? holidays
+      labels = (try? await repo.labels()) ?? labels
       saveCache()
       SystemSync.tasksChanged(myTasks, plan: plan, projects: self.projects)
     } catch MahamError.notInTasks {
@@ -95,6 +100,7 @@ final class TasksStore {
     team = []
     notifications = []
     holidays = []
+    labels = []
     loadedOnce = false
   }
 

@@ -197,9 +197,11 @@ extension TasksRepository {
   public static let pageSize = 500
 
   private func page(_ filters: [Query], order: [Query]) async throws -> TaskPage {
-    let query = [.select(Self.taskColumns), .isNull("deleted_at")] + filters + order + [.limit(Self.pageSize)]
-    let (rows, total): ([TaskItem], Int?) = try await db.selectCounted("tasks", schema: .tasks, query)
-    return TaskPage(tasks: rows, total: total ?? rows.count)
+    try await withLabels { columns in
+      let query = [.select(columns), .isNull("deleted_at")] + filters + order + [.limit(Self.pageSize)]
+      let (rows, total): ([TaskItem], Int?) = try await db.selectCounted("tasks", schema: .tasks, query)
+      return TaskPage(tasks: rows, total: total ?? rows.count)
+    }
   }
 
   /// `getOpenTasks`: every open task the person can see (the whole team's for
