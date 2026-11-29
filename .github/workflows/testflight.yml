@@ -28,6 +28,9 @@ on:
 
 permissions:
   contents: read
+  # To read this workflow's own earlier runs (when each signed), so only the
+  # certificates those runs made are revoked.
+  actions: read
 
 concurrency:
   group: testflight
@@ -103,12 +106,15 @@ jobs:
 
       # Each run signs on a fresh Mac, where Xcode makes a new development
       # certificate whose private key leaves with the machine. Apple allows a
-      # few at a time, so the ones earlier runs made (named after GitHub's
-      # Macs, "Mac-<digits>") are revoked first; nothing else is touched.
+      # few at a time, so the ones earlier runs made are revoked first: only
+      # development certificates Apple issued while one of this workflow's
+      # signing jobs was running. Nothing else is touched, and no names are
+      # printed (the repository is public).
       - name: Revoke the development certificates earlier runs made
         if: inputs.upload
         env:
           REVOKE: 'true'
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           "$RUNNER_TEMP/venv/bin/python" ios/scripts/asc_certificates.py
 
