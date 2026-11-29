@@ -268,6 +268,11 @@ struct CtPaymentPage: View {
           router.push(.contact(copy.contactKind, id: clientId))
         }
       }
+      if let payment, printable(payment) {
+        WebButton(t("Print cheque"), icon: .printer, variant: .outline, size: .sm) {
+          router.push(.chequePrint(id: payment.rid))
+        }
+      }
       if let payment, payment.str("method") != "credit_note" {
         CtVoucherButtons(input: CtVoucher.payment(payment, one: model.one))
       }
@@ -285,6 +290,18 @@ struct CtPaymentPage: View {
       }
     }
     .modifier(PmChequeDialogs(payment: payment, state: cheques))
+  }
+
+  /// `printable`: a cheque issued, once the company prints cheques, on a bank with a layout, that prints
+  /// now or after a leaf is marked spoiled.
+  private func printable(_ payment: JSONValue) -> Bool {
+    let one = model.one
+    guard one.company?["chequePrinting"]?.bool == true, payment.str("direction") == "out", PmUI.payments,
+      PmUI.edits(model), let cheque = payment.obj("cheque")
+    else { return false }
+    let saved = one.records(.chequeLayouts).filter { $0.str("companyId") == one.companyId ?? "" }
+    let hasLayout = PmChequePrint.layoutFor(cheque.str("bank"), saved: saved, companyId: one.companyId ?? "") != nil
+    return hasLayout && PmChequePrint.printableAfterLeaf(PmChequePrint.printRefusal(payment))
   }
 
   private func subtitle(_ payment: JSONValue, copy: CtPaymentCopy) -> String {

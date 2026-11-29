@@ -14,7 +14,7 @@ struct InvLabelsPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
-  @State private var layout = InvLabels.rememberedLayout()
+  @State private var layout = InvLabelSheets.rememberedLayout()
   @State private var offsetX = 0.0
   @State private var offsetY = 0.0
   @State private var copies = 1.0
@@ -27,8 +27,8 @@ struct InvLabelsPage: View {
 
   var body: some View {
     let inventory = InvInventoryCache.inventory(model.one)
-    let chosen = InvLabels.items(inventory.products, ids: ids)
-    let spec = InvLabels.layouts[layout] ?? InvLabels.layouts[InvLabels.defaultLayout]!
+    let chosen = InvLabelSheets.items(inventory.products, ids: ids)
+    let spec = InvLabelSheets.layouts[layout] ?? InvLabelSheets.layouts[InvLabelSheets.defaultLayout]!
     let path = path(spec)
     let nothing = !testPage && chosen.coded == 0
     WebPage {
@@ -51,8 +51,8 @@ struct InvLabelsPage: View {
           VStack(alignment: .leading, spacing: 16) {
             Segmented(
               selection: Binding(get: { layout }, set: { choose($0) }),
-              options: InvLabels.order.compactMap { id in
-                InvLabels.layouts[id].map { SegmentOption(id, t($0.name)) }
+              options: InvLabelSheets.order.compactMap { id in
+                InvLabelSheets.layouts[id].map { SegmentOption(id, t($0.name)) }
               })
             Field(t("Copies of each")) {
               IwNumberField(value: $copies, allowNegative: false)
@@ -130,17 +130,17 @@ struct InvLabelsPage: View {
   // MARK: Options
 
   /// The address the web's page reads its options from.
-  private func path(_ spec: InvLabels.Layout) -> String {
+  private func path(_ spec: InvLabelSheets.Layout) -> String {
     var items: [URLQueryItem] = []
     if let ids, !ids.isEmpty { items.append(URLQueryItem(name: "ids", value: ids.joined(separator: ","))) }
     items.append(URLQueryItem(name: "layout", value: layout))
     if !showPrice { items.append(URLQueryItem(name: "price", value: "0")) }
-    items.append(URLQueryItem(name: "copies", value: Money.jsString(InvLabels.copies(copies))))
+    items.append(URLQueryItem(name: "copies", value: Money.jsString(InvLabelSheets.copies(copies))))
     if spec.rows > 1 {
-      items.append(URLQueryItem(name: "start", value: Money.jsString(InvLabels.start(start, spec))))
+      items.append(URLQueryItem(name: "start", value: Money.jsString(InvLabelSheets.start(start, spec))))
     }
-    items.append(URLQueryItem(name: "x", value: Money.jsString(InvLabels.offset(offsetX))))
-    items.append(URLQueryItem(name: "y", value: Money.jsString(InvLabels.offset(offsetY))))
+    items.append(URLQueryItem(name: "x", value: Money.jsString(InvLabelSheets.offset(offsetX))))
+    items.append(URLQueryItem(name: "y", value: Money.jsString(InvLabelSheets.offset(offsetY))))
     if testPage { items.append(URLQueryItem(name: "test", value: "1")) }
     var parts = URLComponents()
     parts.path = "/products/labels"
@@ -150,18 +150,18 @@ struct InvLabelsPage: View {
 
   private func choose(_ next: String) {
     layout = next
-    InvLabels.rememberLayout(next)
+    InvLabelSheets.rememberLayout(next)
     loadOffset()
   }
 
   private func loadOffset() {
-    let offset = InvLabels.rememberedOffset(layout)
+    let offset = InvLabelSheets.rememberedOffset(layout)
     offsetX = offset.x
     offsetY = offset.y
   }
 
   private func storeOffset() {
-    InvLabels.rememberOffset(layout, x: InvLabels.offset(offsetX), y: InvLabels.offset(offsetY))
+    InvLabelSheets.rememberOffset(layout, x: InvLabelSheets.offset(offsetX), y: InvLabelSheets.offset(offsetY))
   }
 
   // MARK: Printing
@@ -196,7 +196,7 @@ struct InvLabelsPage: View {
 
 /// The web's label layouts and what this device remembers
 /// (`src/apps/books/features/inventory/item-labels.ts`, the page's `remembered`).
-enum InvLabels {
+enum InvLabelSheets {
   struct Layout {
     let name: String
     let columns: Int

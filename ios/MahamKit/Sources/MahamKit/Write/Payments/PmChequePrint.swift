@@ -169,6 +169,25 @@ public enum PmChequePrint {
     ])
   }
 
+  /// `layoutFor(bank, saved, companyId)`: the layout a cheque on `bank` prints with: the company's own
+  /// (the one changed last, should two devices have made one), else the built-in one.
+  public static func layoutFor(_ bank: String, saved: [JSONValue], companyId: String) -> JSONValue? {
+    let code = WebJS.trim(bank).uppercased()
+    let own = saved.filter { !WebJS.truthy($0["archived"]) && WebJS.trim($0.dcText("bank")).uppercased() == code }
+      .sorted { WebJS.less($1.dcText("updatedAt"), $0.dcText("updatedAt")) }.first
+    return own ?? presetLayout(code, companyId: companyId)
+  }
+
+  /// `layoutBanks(saved)`: the built-in banks, then any other the company made a layout for.
+  public static func layoutBanks(_ saved: [JSONValue]) -> [String] {
+    var banks = presetBanks
+    for layout in saved where !WebJS.truthy(layout["archived"]) {
+      let code = WebJS.trim(layout.dcText("bank")).uppercased()
+      if !banks.contains(code) { banks.append(code) }
+    }
+    return banks
+  }
+
   /// `LAYOUT_FIELDS`, in the order they are shown.
   public static let layoutFields = ["date", "payee", "wordsLine1", "wordsLine2", "figures", "crossing"]
 

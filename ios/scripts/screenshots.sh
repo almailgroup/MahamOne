@@ -33,7 +33,8 @@
 # Exits 1 if a case failed.
 set -uo pipefail
 
-# name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits) | what it shows | launch arguments
+# name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits;
+#   "seconds~label~seconds" also waits before the tap) | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
   "home-light-en||Home, light, English|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
@@ -85,9 +86,13 @@ CASES=(
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "labels-light-en|~45|Item labels, laid out by the web's labels page|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
-  "labels-print-light-en|Print~45|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
+  "labels-print-light-en|40~Print~20|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
   "products-print-light-en|Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "item-qr-light-en|Mesh office chair~3|An item's QR code, with Print label|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
+  "cheque-print-light-en|~45|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
+  "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
+  "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
+  "cheque-test-light-en|~45|The Burgan Bank layout's test print, with this printer's nudges|$P -MahamRoute /cheques/test-print?bank=BRGN -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
@@ -205,6 +210,11 @@ for entry in "${CASES[@]}"; do
   else
     sleep "${first_settle:-$SETTLE}"
     first_settle=
+    if [[ $tap =~ ^([0-9]+)~(.+)$ ]]; then
+      # "seconds~label~seconds": a wait before the tap too (a button that waits on a PDF the page draws).
+      sleep "${BASH_REMATCH[1]}"
+      tap="${BASH_REMATCH[2]}"
+    fi
     if [[ $tap == ~* ]]; then
       # "~seconds": no tap, only a wait (a page that draws a PDF as it opens).
       sleep "${tap#~}"

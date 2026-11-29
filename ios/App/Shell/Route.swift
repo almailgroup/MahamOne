@@ -136,6 +136,10 @@ enum Route: Hashable, Sendable {
   /// `/cheques`, `/cheques/layouts`
   case cheques
   case chequeLayouts
+  /// `/payments-made/:id/cheque`: a cheque issued printed on its leaf
+  case chequePrint(id: String)
+  /// `/cheques/test-print?bank=`
+  case chequeTestPrint(bank: String)
   /// `/expenses`; `/expenses?new=1` opens a new expense
   case expenses
   case newExpense
@@ -258,6 +262,10 @@ extension Route {
         edit: { .editContact(kind, id: $0) }) ?? .notFound(bare)
       return
     }
+    if first == "payments-made", s.count == 3, s[2] == "cheque" {
+      self = .chequePrint(id: s[1])
+      return
+    }
     if let direction = PaymentDirection(rawValue: first) {
       self = Route.documentRoute(
         s, list: .payments(direction), new: .newPayment(direction), view: { .payment(direction, id: $0) },
@@ -283,6 +291,7 @@ extension Route {
       case ("recurring", let id?, _, 2): .recurringInvoice(id: id)
       case ("cheques", nil, _, 1): .cheques
       case ("cheques", "layouts"?, _, 2): .chequeLayouts
+      case ("cheques", "test-print"?, _, 2): .chequeTestPrint(bank: Route.queryList(raw, "bank").first ?? "BRGN")
       case ("expenses", nil, _, 1): isNew ? .newExpense : .expenses
       case ("products", nil, _, 1): isNew ? .newProduct : .products
       case ("products", "labels"?, _, 2): .itemLabels(ids: Route.queryList(raw, "ids"))
@@ -389,6 +398,8 @@ extension Route {
     case .recurringInvoice(let id): "/recurring/\(id)"
     case .cheques: "/cheques"
     case .chequeLayouts: "/cheques/layouts"
+    case .chequePrint(let id): "/payments-made/\(id)/cheque"
+    case .chequeTestPrint(let bank): "/cheques/test-print?bank=\(bank)"
     case .expenses, .newExpense: "/expenses"
     case .products, .newProduct: "/products"
     case .itemLabels(let ids): ids.isEmpty ? "/products/labels" : "/products/labels?ids=\(ids.joined(separator: ","))"
@@ -473,6 +484,8 @@ extension Route {
     case .recurringInvoice: "Recurring invoice"
     case .cheques: "Cheques"
     case .chequeLayouts: "Cheques"
+    case .chequePrint: "Print cheque"
+    case .chequeTestPrint: "Test print"
     case .expenses: "Expenses"
     case .newExpense: "Record expense"
     case .products: "Products & services"

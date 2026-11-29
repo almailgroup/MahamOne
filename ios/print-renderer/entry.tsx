@@ -23,6 +23,10 @@ import PayrollSummaryPage from '@/apps/people/pages/payroll/summary';
 import SettlementPrintPage from '@/apps/people/pages/payroll/settlement-print';
 import ChequePrintPage from '@/apps/books/pages/cheques/cheque-print';
 import ChequeRegisterPrintPage from '@/apps/books/pages/cheques/print';
+import ChequeTestPrintPage from '@/apps/books/pages/cheques/test-print';
+import { canvasMeasure } from '@/apps/books/features/cheques/cheque-leaf';
+import { layoutFor } from '@/lib/cheque-layouts';
+import { chequeFace, chequePayee, fitFace, printedText, printRefusal } from '@/lib/cheque-print';
 import StockCountPrintPage from '@/apps/books/pages/inventory/count-print';
 import ItemLabelsPrintPage from '@/apps/books/pages/products/item-labels-print';
 import { ReportDocument } from '@/apps/books/features/reports/report-document';
@@ -110,6 +114,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/payroll/settlements/:id/print', element: <SettlementPrintPage /> },
   { path: '/payments-made/:id/cheque', element: <ChequePrintPage /> },
   { path: '/cheques/print', element: <ChequeRegisterPrintPage /> },
+  { path: '/cheques/test-print', element: <ChequeTestPrintPage /> },
   { path: '/inventory/count/print', element: <StockCountPrintPage /> },
   { path: '/products/labels', element: <ItemLabelsPrintPage /> },
   { path: '/print/report', element: <ReportPrintPage /> },
@@ -257,13 +262,77 @@ function sheets(pageHeight: number): { y: number; height: number }[] {
   return out;
 }
 
+/**
+ * What the cheque print page works out for a cheque, from the records the
+ * last `run` handed over: the layout it prints with, why it can't print
+ * (`printRefusal`), whether each field fits on the leaf as the page measures
+ * it, and the text a print records (`printedText`). The app shows the
+ * page's notes and saves the print with it.
+ */
+async function chequeInfo(paymentId: string): Promise<unknown> {
+  const payment = await db.payments.get(paymentId);
+  if (!payment?.cheque) return { found: false };
+  const refusal = printRefusal(payment);
+  const vendor = payment.clientId ? ((await db.clients.get(payment.clientId)) ?? null) : null;
+  const saved = await db.chequeLayouts.where('companyId').equals(payment.companyId).toArray();
+  const layout = layoutFor(payment.cheque.bank, saved, payment.companyId);
+  if (!layout) return { found: true, refusal, layout: null };
+  // The fonts the leaf is measured with (useMeasureText).
+  const load = (weight: number, family: string, text?: string) =>
+    document.fonts.load(`${weight} 16px ${family}`, text).catch(() => []);
+  await Promise.all([
+    load(500, "'Inter Variable'"),
+    load(700, "'Inter Variable'"),
+    load(500, "'IBM Plex Sans Arabic'", 'عربي'),
+    load(700, "'IBM Plex Sans Arabic'", 'عربي'),
+  ]);
+  await document.fonts.ready;
+  const face = chequeFace(
+    {
+      amount: payment.amount,
+      date: payment.cheque.date,
+      payee: chequePayee(payment.cheque, vendor, layout.wordsLanguage),
+    },
+    layout,
+    { crossed: Boolean(payment.cheque.crossed) },
+  );
+  const fit = fitFace(face, layout, canvasMeasure());
+  return {
+    found: true,
+    refusal,
+    layout: {
+      id: layout.id,
+      bank: layout.bank,
+      name: layout.name,
+      nameAr: layout.nameAr ?? null,
+      version: layout.version,
+      calibrated: layout.calibrated,
+      crossing: Boolean(layout.fields.crossing),
+    },
+    payee: face.payee,
+    fit: {
+      fits: fit.fits,
+      words: fit.words.fits,
+      payee: fit.payee.fits,
+      figures: fit.figures.fits,
+      date: fit.date.fits,
+    },
+    text: printedText(face, fit.words.lines, layout),
+  };
+}
+
 declare global {
   interface Window {
-    mahamPrint: { run: typeof run; sheets: typeof sheets; ready: boolean };
+    mahamPrint: {
+      run: typeof run;
+      sheets: typeof sheets;
+      chequeInfo: typeof chequeInfo;
+      ready: boolean;
+    };
   }
 }
 
-window.mahamPrint = { run, sheets, ready: true };
+window.mahamPrint = { run, sheets, chequeInfo, ready: true };
 // Tells the app it is ready (App/One/Shared/RendererDiagnostics.swift).
 (
   globalThis as {

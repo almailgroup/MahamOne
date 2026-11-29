@@ -24,6 +24,8 @@ final class PrintRenderer {
     case letters, payslips, payrollSummary, settlement, cheque, chequeRegister, countSheet, labels
     /// The items list printed (`ItemListPrint`): the product list or the price list.
     case itemList
+    /// A cheque layout's test print (`/cheques/test-print`).
+    case chequeTest
     /// A report the app worked out, handed over as the web's `ReportModel`.
     case report
 
@@ -36,6 +38,7 @@ final class PrintRenderer {
       case .cheque: [.payments, .clients, .chequeLayouts]
       case .chequeRegister: [.payments, .clients, .securityCheques]
       case .countSheet, .labels, .itemList: [.products, .warehouses, .stockMovements]
+      case .chequeTest: [.chequeLayouts]
       case .report: []
       }
     }
@@ -43,12 +46,17 @@ final class PrintRenderer {
 
   /// The page at `path` (the web's route, with its query), printed to a PDF
   /// file named `name`, from the company's records the page reads.
-  func pdf(_ model: AppModel, page: Page, path: String, name: String, key: String, extra: JSONValue? = nil)
-    async throws -> URL
-  {
+  /// `overrides` replaces a table the page reads with rows of the app's own
+  /// (what this device keeps in the web's `meta`, a record as it would be
+  /// printed); nothing of it is saved.
+  func pdf(
+    _ model: AppModel, page: Page, path: String, name: String, key: String, extra: JSONValue? = nil,
+    overrides: [String: [JSONValue]] = [:]
+  ) async throws -> URL {
     let one = model.one
     var tables: [String: JSONValue] = ["companies": .array(one.company.map { [$0] } ?? [])]
     for kind in page.tables { tables[kind.rawValue] = .array(one.records(kind)) }
+    for (table, rows) in overrides { tables[table] = .array(rows) }
     // The person's link, as the web's pages read it (`db.syncState`): their role and what they may see.
     if let link = one.pwLink, let companyId = one.companyId {
       var state: [String: JSONValue] = [
@@ -91,6 +99,19 @@ final class PrintRenderer {
       fileName = name.replacingOccurrences(of: ".pdf", with: " [\(printed.pages) p].pdf")
     #endif
     return try AppFiles.write(printed.data, name: fileName, type: "application/pdf", key: key)
+  }
+
+  /// What a function of the bundle answers (`mahamPrint.<name>(argument)`), about the records the last
+  /// `pdf` handed over: the cheque print page's notes and the text a print records (`chequeInfo`).
+  func answer(_ name: String, _ argument: String) async throws -> JSONValue {
+    let view = try await ready()
+    let data = try await RendererDiagnostics.within(30, view, "Could not create the PDF.") { () async throws -> Data in
+      let result = try await view.callAsyncJavaScript(
+        "return JSON.stringify(await globalThis.mahamPrint[name](argument))",
+        arguments: ["name": name, "argument": argument], in: nil, contentWorld: .page)
+      return Data(((result as? String) ?? "null").utf8)
+    }
+    return try JSONValue.parse(data)
   }
 
   /// The page laid out with its print styles at the paper's printable width,

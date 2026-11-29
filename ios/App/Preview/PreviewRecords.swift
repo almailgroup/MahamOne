@@ -45,7 +45,7 @@
       let companyRecord = Defaults.createCompany(
         rec([
           "id": c, "name": company.name, "currency": "KWD", "locale": "en-KW", "dateFormat": "dd/MM/yyyy",
-          "email": "hello@example.com", "phone": "+965 2200 0000", "registerExtras": true, "fileFinder": true,
+          "email": "hello@example.com", "phone": "+965 2200 0000", "registerExtras": true, "fileFinder": true, "chequePrinting": true,
           "accounting": ["vat": ["registered": true]],
           "createdAt": day(-400), "updatedAt": day(-2),
         ]).object ?? [:])
