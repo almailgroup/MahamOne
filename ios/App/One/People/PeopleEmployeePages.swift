@@ -1,4 +1,5 @@
 import MahamKit
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -401,7 +402,7 @@ private struct PeEmployeeHeader: View {
       }
       .buttonStyle(.plain)
       HStack(alignment: .center, spacing: 16) {
-        PeAvatar(name: employee.displayName, size: 72, image: PePhotos.image(model.one, id: employee.photoId))
+        PePhotoEditor(employee: employee)
         VStack(alignment: .leading, spacing: 6) {
           Text(employee.displayName)
             .webText(.pageTitle)
@@ -1783,5 +1784,130 @@ private struct PePostedSettlement: View {
         }
       }
     }
+  }
+}
+
+/// The employee's photo (`EmployeePhotoEditor`): tap to change it, take one or remove it.
+private struct PePhotoEditor: View {
+  let employee: PeEmployee
+  @Environment(AppModel.self) private var model
+  @State private var picking = false
+  @State private var item: PhotosPickerItem?
+  @State private var camera = false
+  @State private var confirm: DcConfirm?
+
+  var body: some View {
+    let avatar = PeAvatar(name: employee.displayName, size: 72, image: PePhotos.image(model.one, id: employee.photoId))
+    Group {
+      if PwKinds.can(PwKinds.employee) {
+        Menu {
+          Button(employee.photoId == nil ? t("Add a photo") : t("Change photo"), systemImage: "photo") { picking = true }
+          if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            Button(t("Take a photo"), systemImage: "camera") { camera = true }
+          }
+          if employee.photoId != nil {
+            Button(t("Remove photo"), systemImage: "trash", role: .destructive) { askRemove() }
+          }
+        } label: {
+          avatar
+        }
+        .accessibilityLabel(Text(t("Photo of {name}", ["name": employee.displayName])))
+      } else {
+        avatar
+      }
+    }
+    .photosPicker(isPresented: $picking, selection: $item, matching: .images)
+    .onChange(of: item) { _, picked in
+      guard let picked else { return }
+      Task {
+        let data = try? await picked.loadTransferable(type: Data.self)
+        item = nil
+        guard let data, let image = UIImage(data: data) else {
+          model.toast = Toast(kind: .error, message: t("Could not save the photo."))
+          return
+        }
+        await save(image)
+      }
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let image { Task { await save(image) } }
+      }
+      .ignoresSafeArea()
+    }
+    .dcConfirm($confirm)
+  }
+
+  /// `photoFromFile`: a square from the picture, at most 512 px, as JPEG; portraits keep the top.
+  static func photo(_ image: UIImage, size: CGFloat = 512) -> String? {
+    guard let cg = image.normalizedCGImage else { return nil }
+    let width = CGFloat(cg.width)
+    let height = CGFloat(cg.height)
+    let side = min(width, height)
+    let sx = (width - side) / 2
+    let sy = height > width ? (height - side) * 0.15 : 0
+    guard let crop = cg.cropping(to: CGRect(x: sx.rounded(), y: sy.rounded(), width: side, height: side)) else {
+      return nil
+    }
+    let out = max(1, min(size, side))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let jpeg = UIGraphicsImageRenderer(size: CGSize(width: out, height: out), format: format).jpegData(
+      withCompressionQuality: 0.85
+    ) { context in
+      UIColor.white.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: out, height: out))
+      UIImage(cgImage: crop).draw(in: CGRect(x: 0, y: 0, width: out, height: out))
+    }
+    return CloudFiles.dataURL(jpeg, type: "image/jpeg")
+  }
+
+  private func save(_ image: UIImage) async {
+    guard let dataUrl = Self.photo(image) else {
+      model.toast = Toast(kind: .error, message: t("Could not save the photo."))
+      return
+    }
+    let id = employee.id
+    do {
+      try await model.one.write { ctx in
+        try PwEmployees.setPhoto(ctx, employeeId: id, name: "photo", dataUrl: dataUrl)
+      }
+      model.confirm(t("Photo saved"))
+    } catch {
+      DcWrite.fail(model, error)
+    }
+  }
+
+  private func askRemove() {
+    let id = employee.id
+    let model = self.model
+    confirm = DcConfirm(
+      title: t("Remove the photo of {name}?", ["name": employee.displayName]), description: "",
+      confirmLabel: t("Remove"), danger: true
+    ) {
+      Task { @MainActor in
+        do {
+          try await model.one.write { ctx in PwEmployees.removePhoto(ctx, employeeId: id) }
+          model.confirm(t("Photo removed"))
+        } catch {
+          DcWrite.fail(model, error)
+        }
+      }
+    }
+  }
+}
+
+extension UIImage {
+  /// The picture upright, as pixels (photos from the camera carry a rotation).
+  fileprivate var normalizedCGImage: CGImage? {
+    if imageOrientation == .up, let cgImage { return cgImage }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let pixels = CGSize(width: size.width * scale, height: size.height * scale)
+    return UIGraphicsImageRenderer(size: pixels, format: format).image { _ in
+      draw(in: CGRect(origin: .zero, size: pixels))
+    }.cgImage
   }
 }
