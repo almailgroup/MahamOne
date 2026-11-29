@@ -1,4 +1,5 @@
 import MahamKit
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -78,10 +79,10 @@ final class PrintRenderer {
       throw await RendererDiagnostics.failure("Could not create the PDF.", view)
     }
     let page = answer["page"] as? [String: Any]
-    let data = Self.paginate(
+    let pdfData = Self.paginate(
       view, width: page?["width"] as? Double ?? 210, height: page?["height"] as? Double ?? 297,
       margin: page?["margin"] as? Double ?? 10)
-    return try AppFiles.write(data, name: name, type: "application/pdf", key: key)
+    return try AppFiles.write(pdfData, name: name, type: "application/pdf", key: key)
   }
 
   /// The page laid out on its paper by WebKit's printing (the `print:` styles
