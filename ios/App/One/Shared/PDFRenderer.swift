@@ -51,11 +51,25 @@ final class PDFRenderer {
       "printedOn": .string(ISODates.today()),
     ]
     if let language { input["language"] = .string(language) }
-    let answer = try await call("statement", .object(input))
+    let answer = try await call("contactStatement", .object(input))
     guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
       throw WriteFailure("Could not create the PDF.")
     }
     return (Made(data: data, name: answer["name"] as? String ?? "statement.pdf"), answer["message"] as? String ?? "")
+  }
+
+  /// Statements of account for every customer with a balance, in one PDF
+  /// (`downloadAll` of the receivables report): `items` are each client's
+  /// documents, payments and currency.
+  func statements(
+    side: String, items: [JSONValue], from: String, to: String, language: String, company: JSONValue
+  ) async throws -> Made {
+    try await run(
+      "statements",
+      .object([
+        "side": .string(side), "items": .array(items), "from": .string(from), "to": .string(to),
+        "language": .string(language), "printedOn": .string(ISODates.today()), "company": company,
+      ]))
   }
 
   /// What the web's send dialogs start with: the email's recipient, subject

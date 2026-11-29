@@ -359,6 +359,9 @@ struct AcReceivablesReport: View {
   @State private var period = "last-month"
   @State private var custom = AcDate.presetRange("last-month", AcDate.today)
   @State private var side = "customer"
+  /// The statements' language (`statementLanguageFor({ language: null }, company.language)`).
+  @State private var language: String?
+  @State private var downloading = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -415,9 +418,22 @@ struct AcReceivablesReport: View {
         )
         .font(.web(14))
         .foregroundStyle(palette.slate(500))
+        Select(
+          selection: Binding(get: { statementLanguage }, set: { language = $0 }),
+          options: [
+            SelectOption("ar-en", t("Arabic and English")), SelectOption("ar", t("Arabic")),
+            SelectOption("en", t("English")),
+          ]
+        )
+        .accessibilityLabel(Text(t("Statement language")))
         if !rows.isEmpty {
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(statementsCsv(rows, range: range))
+          FlowLayout(spacing: 8) {
+            WebButton(t("Download all as one PDF"), icon: .download, size: .sm, loading: downloading) {
+              Task { await downloadAll(rows, range: range) }
+            }
+            WebButton(t("Export CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+              CsvExport.share(statementsCsv(rows, range: range))
+            }
           }
         }
       }
@@ -432,6 +448,38 @@ struct AcReceivablesReport: View {
           statementRow(rows[index].client, rows[index].statement, format: format)
         }
       }
+    }
+  }
+
+  private var statementLanguage: String {
+    if let language { return language }
+    let pick = model.one.company?.str("language") ?? ""
+    return ["ar", "en", "ar-en"].contains(pick) ? pick : "ar-en"
+  }
+
+  /// `downloadAll`: every statement shown, in one PDF, made by the web's own code.
+  private func downloadAll(_ rows: [(client: JSONValue, statement: AcStatement)], range: AcRange) async {
+    guard !downloading else { return }
+    downloading = true
+    defer { downloading = false }
+    let records = grouped()
+    let format = model.one.format
+    let items: [JSONValue] = rows.map { row in
+      .object([
+        "client": row.client, "documents": .array(records.documents[row.client.rid] ?? []),
+        "payments": .array(records.payments[row.client.rid] ?? []),
+        "currency": .string(row.client.text("currency") ?? format.currency),
+      ])
+    }
+    do {
+      let made = try await PDFRenderer.shared.statements(
+        side: "customer", items: items, from: range.from, to: range.to, language: statementLanguage,
+        company: model.one.company ?? .null)
+      let url = try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statements")
+      FileViewer.show(url)
+      model.toast = Toast(kind: .success, message: tp(rows.count, "{count} statement ready", "{count} statements ready"))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
     }
   }
 

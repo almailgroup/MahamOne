@@ -185,6 +185,35 @@ async function renderStatement(input: StatementArgs) {
   };
 }
 
+interface StatementsArgs {
+  side: StatementSide;
+  from: string;
+  to: string;
+  language: StatementLanguage;
+  printedOn: string;
+  company: Company;
+  /** Each client's documents and payments, in the report's order. */
+  items: { client: Client; documents: InvoiceDocument[]; payments: Payment[]; currency: string }[];
+}
+
+/**
+ * Statements of account for every customer with a balance, in one PDF
+ * (src/apps/books/pages/reports/receivables.tsx, `downloadAll`).
+ */
+async function renderStatements(input: StatementsArgs) {
+  const { side, from, to, language, printedOn, company } = input;
+  const models = input.items
+    .map(({ client, documents, payments, currency }) => ({
+      client,
+      statement: buildStatement({ side, documents, payments, from, to, currency }),
+    }))
+    .filter((r) => r.statement.closing !== 0)
+    .map((r) => buildStatementModel(r.statement, company, r.client, { language, printedOn }));
+  if (models.length === 0) throw new Error('No statements to print.');
+  const blob = await renderStatementPdf(models);
+  return { base64: await base64(blob), name: `Statements ${from} to ${to}.pdf` };
+}
+
 /**
  * A payment's receipt or payment voucher, or an expense's payment voucher
  * (src/apps/books/pages/payments/voucher.tsx): its PDF and file name.
@@ -360,7 +389,8 @@ async function run(
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
     if (kind === 'salaryFile') return { ok: true, salaryFile: salaryFile(input as SalaryFileArgs) };
     if (kind === 'statement') return { ok: true, statement: await statement(input as StatementArgsIn) };
-    if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
+    if (kind === 'contactStatement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
+    if (kind === 'statements') return { ok: true, ...(await renderStatements(input as StatementsArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
     if (kind === 'document') {
       const document = input as DocumentInput;
