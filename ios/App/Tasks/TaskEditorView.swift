@@ -310,11 +310,7 @@ struct TaskEditorView: View {
     guard !prepared else { return }
     prepared = true
     if editing == nil {
-      // Yours unless you say otherwise, as on the website.
-      if draft.assigneeIds.isEmpty, let me = model.tasks.me {
-        draft.assigneeIds = [me.id]
-        initial.assigneeIds = [me.id]
-      }
+      // Nobody until someone is chosen, as on the website.
       Task {
         try? await Task.sleep(for: .milliseconds(450))
         focus = .title

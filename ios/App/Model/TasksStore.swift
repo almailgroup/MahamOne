@@ -36,6 +36,8 @@ final class TasksStore {
   var plan: DayPlan { DayPlan(tasks: myTasks) }
   var unreadCount: Int { notifications.filter(\.isUnread).count }
   var canManage: Bool { me?.role.canManage ?? false }
+  /// What this person may do (a member until the profile is known).
+  var can: TasksPermissions { TasksPermissions(role: me?.role ?? .member, userId: me?.id ?? "") }
 
   func profile(_ id: String?) -> TasksProfile? {
     guard let id else { return nil }
@@ -148,18 +150,14 @@ final class TasksStore {
     return updated
   }
 
-  /// Done, or In Review when Done is a manager's to give (the database's
-  /// review gate refuses the assignee's own Done).
+  /// Done: a manager's or an admin's to give (the database's review gate).
+  /// A member's swipe or tap moves their task on instead (`TasksPermissions.forward`).
   @discardableResult
   func complete(_ task: TaskItem) async throws -> TaskItem {
-    do {
-      return try await setStatus(task, to: .done)
-    } catch MahamError.permission {
-      guard task.status != .inReview else { throw MahamError.permission("A manager marks this done.") }
-      return try await setStatus(task, to: .inReview)
-    } catch MahamError.server(_, let code, _) where code == "42501" || code == "P0001" {
-      return try await setStatus(task, to: .inReview)
+    guard can.canComplete else {
+      throw MahamError.permission(tt("kanban.doneGate"))
     }
+    return try await setStatus(task, to: .done)
   }
 
   @discardableResult

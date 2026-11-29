@@ -181,10 +181,13 @@ private struct TaskBoardScreen: View {
         }
       }
     }
-    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-    ToolbarItem(placement: .topBarTrailing) {
-      Button("New task", systemImage: "plus") { showingNewTask = true }
-        .buttonStyle(.glassProminent)
+    // Only managers and admins make tasks (the database refuses a member's).
+    if model.tasks.can.canCreate {
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
+      ToolbarItem(placement: .topBarTrailing) {
+        Button("New task", systemImage: "plus") { showingNewTask = true }
+          .buttonStyle(.glassProminent)
+      }
     }
   }
 
@@ -253,18 +256,20 @@ private struct TaskBoardScreen: View {
     guard task.status != status else { return false }
     // The database enforces this too; refusing here keeps the card from
     // jumping into Done and snapping back.
-    if !model.tasks.canManage {
+    let can = model.tasks.can
+    if !can.canComplete {
       if status == .done {
-        model.show(
-          MahamError.permission(
-            String(localized: "Only a manager or admin can mark a task done. Move it to In Review instead.")))
+        model.show(MahamError.permission(tt("kanban.doneGate")))
         return false
       }
       if task.isDone {
-        model.show(
-          MahamError.permission(String(localized: "Only a manager or admin can reopen a completed task.")))
+        model.show(MahamError.permission(tt("kanban.reopenGate")))
         return false
       }
+    }
+    if !can.canChangeStatus(task, to: status) {
+      model.show(MahamError.permission(tt("db.detailsManagerOnly")))
+      return false
     }
     guard let index = tasks.firstIndex(where: { $0.id == task.id }) else { return false }
     let last = tasks.filter { $0.status == status && $0.id != task.id }.map(\.position).max() ?? 0
