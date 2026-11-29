@@ -49,7 +49,7 @@ struct InvStockCountPage: View {
       } else {
         sheetCard(items, inventory: inventory, warehouse: warehouse, format: format)
         if counting {
-          Text(t("Counts typed here are kept in this browser until you post them."))
+          Text(t("Counts typed here are kept on this iPhone until you post them."))
             .font(.web(12))
             .foregroundStyle(palette.slate(500))
             .padding(.top, 12)

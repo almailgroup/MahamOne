@@ -642,7 +642,7 @@ struct SuSettingsValues {
       SuSettingsCard(
         t("Import data"),
         description: t(
-          "Bring your records over from a spreadsheet or another accounting system. Files are read in this browser and never uploaded."
+          "Bring your records over from a spreadsheet or another accounting system. Files are read on this iPhone and never uploaded."
         ), rows: [])
     ]
   }
