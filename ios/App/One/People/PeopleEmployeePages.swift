@@ -716,7 +716,6 @@ private struct PePersonnelFileCard: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    let format = model.one.format
     let files = model.one.records(.attachments)
       .filter { $0.str("ownerId") == employee.id && $0.rid != employee.photoId }
       .sorted { $0.str("createdAt") > $1.str("createdAt") }
@@ -727,17 +726,32 @@ private struct PePersonnelFileCard: View {
       if files.isEmpty && !PwKinds.can(PwKinds.employee) {
         PeCardNote(t("No files yet."))
       } else {
-        AttachmentEditor(
-          ownerId: employee.id, emptyText: files.isEmpty ? t("No files yet.") : nil,
-          editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [],
-          describe: { file in PwCopyTags.label(file, papers, format: format, letters: letterNumbers) },
-          onTag: SwAccess.can(.attachments, .renewals) ? { file in tagging = Rec(file) } : nil)
+        editor(empty: files.isEmpty)
       }
     }
     .sheet(item: $tagging) { file in
       PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
         .presentationDetents([.medium, .large])
     }
+  }
+
+  private func editor(empty: Bool) -> AttachmentEditor {
+    let format: CompanyFormat = model.one.format
+    let papers: [SuEntry] = self.papers
+    let letters: [String: String] = letterNumbers
+    let describe: @MainActor (JSONValue) -> String = { file in
+      PwCopyTags.label(file, papers, format: format, letters: letters)
+    }
+    var onTag: (@MainActor (JSONValue) -> Void)?
+    if SwAccess.can(.attachments, .renewals) {
+      let tag: Binding<Rec?> = $tagging
+      onTag = { file in tag.wrappedValue = Rec(file) }
+    }
+    var excluding: Set<String> = []
+    if let photo = employee.photoId { excluding.insert(photo) }
+    return AttachmentEditor(
+      ownerId: employee.id, emptyText: empty ? t("No files yet.") : nil, editable: PwKinds.can(PwKinds.employee),
+      excluding: excluding, describe: describe, onTag: onTag)
   }
 
   /// The employee's letters' numbers, for their signed copies.
