@@ -12,8 +12,7 @@ cloud).
 
 ## Books
 
-- Dashboard: the Overview layout (its period, cards, watchlist and hidden cards).
-- Spreadsheet import (`/settings/import`) and a stock count's Import counts.
+Nothing known missing.
 
 ## Inventory
 
@@ -21,7 +20,7 @@ Nothing known missing.
 
 ## Maham People
 
-- Payroll: opening leave balances from a spreadsheet.
+Nothing known missing.
 
 ## Settings and the suite
 

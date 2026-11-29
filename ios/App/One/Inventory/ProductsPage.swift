@@ -49,6 +49,10 @@ struct InvProductsPage: View {
             }
           }
         }
+        WebButton(t("Import"), icon: .upload, variant: .outline) {
+          SwImportRequest.kind = .products
+          router.push(.settings(section: "import"))
+        }
         if IwGate.items && IwGate.edits(model) {
           WebButton(t("New item"), icon: .plus, haptic: .press) { newItem("service") }
         }
@@ -86,6 +90,10 @@ struct InvProductsPage: View {
             FlowLayout(spacing: 8, lineSpacing: 8) {
               WebButton(t("New item"), icon: .plus) { newItem("service") }
               WebButton(t("New stock item"), icon: .boxes, variant: .outline) { newItem("stock") }
+              WebButton(t("Import from a spreadsheet"), icon: .upload, variant: .outline) {
+                SwImportRequest.kind = .products
+                router.push(.settings(section: "import"))
+              }
             }
           }
         }

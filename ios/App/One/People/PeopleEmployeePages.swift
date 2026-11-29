@@ -60,6 +60,12 @@ private struct PeEmployeesView: View {
         if !shown.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
         }
+        if !employees.isEmpty {
+          WebButton(t("Import"), icon: .fileUp, variant: .outline) {
+            SwImportRequest.kind = .employees
+            router.push(.settings(section: "import"))
+          }
+        }
         if !employees.isEmpty && PwKinds.can(PwKinds.bulkFiles) {
           WebButton(t("Add documents"), icon: .filePlus2, variant: .outline) { bulk = .documents }
           WebButton(t("Add photos"), icon: .imagePlus, variant: .outline) { bulk = .photos }
@@ -76,8 +82,14 @@ private struct PeEmployeesView: View {
             description: t(
               "Add your staff to track Civil IDs, residencies and work permits, and to estimate end-of-service pay.")
           ) {
-            if PwKinds.can(PwKinds.employee) {
-              WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+              if PwKinds.can(PwKinds.employee) {
+                WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
+              }
+              WebButton(t("Import from a spreadsheet"), icon: .fileUp, variant: .outline) {
+                SwImportRequest.kind = .employees
+                router.push(.settings(section: "import"))
+              }
             }
           }
         }

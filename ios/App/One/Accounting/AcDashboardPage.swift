@@ -161,14 +161,21 @@ struct AcDashboardPage: View {
     let format = one.format
     let figures = AcDashboardFigures.build(one)
     WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
-        Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
+      VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
+          Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
+        }
+        AcLayoutPicker()
       }
       AcSetupChecklist()
       AcPayrollNote()
       keyFigures(figures, format: format)
-      AcReceivablesCard(figures: figures)
+      if AcOverviewLayout.isOverview(one) {
+        AcOverviewSection(figures: figures)
+      } else {
+        AcReceivablesCard(figures: figures)
+      }
       AcAttentionCard(figures: figures)
       AcChequesCard(figures: figures)
       AcLowStockCard()
