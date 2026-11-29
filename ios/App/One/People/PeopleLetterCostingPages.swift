@@ -12,6 +12,8 @@ import SwiftUI
 struct PeLetterRows: View {
   let letters: [JSONValue]
   var showEmployee = true
+  /// The letters ticked to print (Letters to print); nil where nothing is picked.
+  var selected: Binding<Set<String>>?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var open: JSONValue?
@@ -28,6 +30,29 @@ struct PeLetterRows: View {
       ForEach(letters.map(Rec.init)) { record in
         let letter = record.raw
         let status = letter.str("status")
+        HStack(spacing: 0) {
+          if let selected {
+            let id = letter.rid
+            let on = selected.wrappedValue.contains(id)
+            Button {
+              Haptics.play(.selection)
+              if on { selected.wrappedValue.remove(id) } else { selected.wrappedValue.insert(id) }
+            } label: {
+              ZStack {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                  .fill(on ? palette.primarySolid : palette.surface)
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                  .strokeBorder(on ? palette.primarySolid : palette.slate(300), lineWidth: 1)
+                if on { IconView(.check, size: 14).foregroundStyle(Color.white) }
+              }
+              .frame(width: 20, height: 20)
+              .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 8)
+            .accessibilityLabel(Text(t("Select {name}", ["name": letter.text("number") ?? t("Draft")])))
+            .accessibilityAddTraits(on ? .isSelected : [])
+          }
         PeLineRow(
           title: letter.text("number") ?? t("Draft"), detail: detail(letter, one: one),
           detail2: format.date(letter.text("issuedOn") ?? String(letter.str("createdAt").prefix(10))),
@@ -40,6 +65,7 @@ struct PeLetterRows: View {
             stage = .view
             showing = true
           })
+        }
       }
     }
     .webDialog(isPresented: $showing, title: dialogTitle, description: dialogDescription(one)) {
@@ -226,6 +252,8 @@ private struct PeLettersView: View {
   /// The tab chosen; empty until one is, when the web's choice stands.
   @State private var tab = ""
   @State private var query = ""
+  /// Letters ticked on To print (`selected`).
+  @State private var selected: Set<String> = []
 
   var body: some View {
     let one = model.one
@@ -250,7 +278,12 @@ private struct PeLettersView: View {
         VStack(alignment: .leading, spacing: 24) {
           ListCard {
             Segmented(
-              selection: Binding(get: { chosen }, set: { tab = $0 }),
+              selection: Binding(
+                get: { chosen },
+                set: {
+                  selected = []
+                  tab = $0
+                }),
               options: [
                 SegmentOption("print", t("To print"), count: counts["print"]),
                 SegmentOption("drafts", t("Drafts"), count: counts["drafts"]),
@@ -258,9 +291,10 @@ private struct PeLettersView: View {
               ])
             TextInput(text: $query, placeholder: t("Search by name or number"), leadingIcon: .search)
             if chosen == "print" && !shown.isEmpty {
-              let ids = shown.map(\.rid)
+              let picked = shown.map(\.rid).filter(selected.contains)
+              let ids = picked.isEmpty ? shown.map(\.rid) : picked
               PrintPageButton(
-                title: t("Print all"), size: .md, page: .letters,
+                title: picked.isEmpty ? t("Print all") : t("Print selected"), size: .md, page: .letters,
                 path: "/people/letters/print?ids=\(ids.joined(separator: ","))", name: "Letters"
               ) {
                 // Printed: they leave Letters to print (`markLettersPrinted`).
@@ -271,7 +305,7 @@ private struct PeLettersView: View {
             if shown.isEmpty {
               PeLettersEmpty(tab: chosen)
             } else {
-              PeLetterRows(letters: shown)
+              PeLetterRows(letters: shown, selected: chosen == "print" ? $selected : nil)
             }
           }
           if canSwitch { PeLettersSwitch(on: true, canSwitch: true) }
