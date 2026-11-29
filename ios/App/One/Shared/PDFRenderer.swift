@@ -80,6 +80,25 @@ final class PDFRenderer {
       whatsapp: texts["whatsapp"] as? [String: String] ?? [:])
   }
 
+  /// The bank's salary transfer file of a pay run as the web's dialog builds
+  /// it (`buildSalaryFile`), with what the dialog shows: the layout used,
+  /// the file, the salaries payable, the presets, columns and month formats.
+  /// `preset`: a preset picked; else `layout`, else the company's saved one.
+  func salaryFile(
+    run: JSONValue, settings: JSONValue, layout: JSONValue?, preset: String?, currency: String, reference: String
+  ) async throws -> JSONValue {
+    var input: [String: JSONValue] = [
+      "run": run, "settings": settings, "currency": .string(currency), "reference": .string(reference),
+    ]
+    if let layout { input["layout"] = layout }
+    if let preset { input["preset"] = .string(preset) }
+    let answer = try await call("salaryFile", .object(input))
+    guard let value = answer["salaryFile"], let data = try? JSONSerialization.data(withJSONObject: value) else {
+      throw WriteFailure("Something went wrong.")
+    }
+    return try JSONDecoder().decode(JSONValue.self, from: data)
+  }
+
   private func run(_ kind: String, _ input: JSONValue) async throws -> Made {
     let answer = try await call(kind, input)
     guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
@@ -102,7 +121,7 @@ final class PDFRenderer {
           throw WriteFailure("Could not create the PDF. \(detail)")
         }
       #endif
-      throw WriteFailure(kind == "send" ? "Something went wrong." : "Could not create the PDF.")
+      throw WriteFailure(kind == "send" || kind == "salaryFile" ? "Something went wrong." : "Could not create the PDF.")
     }
     return answer
   }

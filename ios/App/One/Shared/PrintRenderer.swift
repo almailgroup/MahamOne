@@ -155,7 +155,7 @@ struct PrintPageButton: View {
   let path: String
   /// The file's name, without ".pdf".
   let name: String
-  var printed: (() async -> Void)?
+  var printed: (@MainActor () async -> Void)?
   @Environment(AppModel.self) private var model
   @State private var busy = false
 

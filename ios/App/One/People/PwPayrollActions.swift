@@ -45,6 +45,7 @@ struct PwPayRunActions: View {
   @State private var dialog: Dialog?
   @State private var confirming: Confirming?
   @State private var busy = false
+  @State private var salaryFile: PwSalaryFileState?
 
   enum Dialog: Identifiable {
     case line, payDate, pay, ask
@@ -62,6 +63,24 @@ struct PwPayRunActions: View {
         buttons(run)
       }
       .modifier(PwPayRunDialogs(run: run, dialog: $dialog))
+      .webDialog(
+        isPresented: Binding(get: { salaryFile != nil }, set: { if !$0 { salaryFile = nil } }),
+        title: t("Salary transfer file"),
+        description: t(
+          "Upload it to your bank’s corporate service to pay the salaries. Banks use different layouts: ask yours and set the columns to match."
+        )
+      ) {
+        if let salaryFile { PwSalaryFileBody(run: run, state: salaryFile) }
+      } footer: {
+        WebButton(t("Cancel"), variant: .outline) { salaryFile = nil }
+        WebButton(t("Download file"), icon: .download, loading: salaryFile?.busy == true) {
+          guard let state = salaryFile else { return }
+          Task {
+            if await PwSalaryFile.save(model, run: run, state: state) { salaryFile = nil }
+          }
+        }
+        .disabled(!PwSalaryFile.ready(salaryFile?.result))
+      }
       .modifier(PwPayRunConfirms(run: run, confirming: $confirming, busy: $busy))
     }
   }
@@ -75,10 +94,12 @@ struct PwPayRunActions: View {
     case "approved":
       payslipsButton(run)
       registerButton(run)
+      salaryFileButton
       approvedButtons
     case "paid":
       payslipsButton(run)
       registerButton(run)
+      salaryFileButton
       paidButtons
     default: EmptyView()
     }
@@ -89,6 +110,13 @@ struct PwPayRunActions: View {
     PrintPageButton(
       title: t("Payslips"), page: .payslips, path: "/payroll/runs/\(run.rid)/payslips",
       name: "Payslips \(run.str("period"))")
+  }
+
+  /// "Salary file": the bank's salary transfer file.
+  private var salaryFileButton: some View {
+    WebButton(t("Salary file"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+      salaryFile = PwSalaryFileState()
+    }
   }
 
   /// "Register by department" (`/payroll/runs/:id/summary`).

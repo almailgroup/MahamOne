@@ -75,3 +75,11 @@ npx tsc -p ios/print-renderer/tsconfig.json
 
 Not here yet: printing a cheque on its leaf and item labels, whose pages are adjusted by hand
 on the web (layout, offsets, copies) before printing.
+
+## The bank's salary file
+
+A pay run's Salary file (`App/One/People/PwSalaryFile.swift`) builds the file with the web's own
+`buildSalaryFile` in the bundled renderer (`mahamPdf.run('salaryFile', …)`): the layout is chosen
+here (presets, columns in order, the month's format, the column names), the checks are the web's
+(IBANs, salary card numbers, the total against the salaries payable), and the CSV is written as
+the web writes it, then shared. "Use this layout next time" saves it with the payroll settings.

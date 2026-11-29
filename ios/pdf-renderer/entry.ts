@@ -29,7 +29,27 @@ import {
   statementFileName,
   statementMessage,
 } from '@/apps/books/features/statements/export';
-import type { Client, Company, DocumentLanguage, InvoiceDocument, Payment } from '@/db/types';
+import type {
+  Client,
+  Company,
+  DocumentLanguage,
+  InvoiceDocument,
+  Payment,
+  PayRun,
+  PayrollSettings,
+  SalaryFileLayout,
+} from '@/db/types';
+import {
+  buildSalaryFile,
+  formatSalaryPeriod,
+  presetLayout,
+  salaryFileCivilId,
+  SALARY_FILE_COLUMN_ORDER,
+  SALARY_FILE_COLUMNS,
+  SALARY_FILE_PRESETS,
+} from '@/lib/hr/salary-file';
+import { payRunTotals } from '@/lib/hr/payroll';
+import { currencyPrecision, toMinor } from '@/lib/money';
 
 interface DocumentInput {
   doc: RenderableDocument & { templateId?: string | null };
@@ -168,6 +188,63 @@ async function renderVoucher(input: VoucherInput) {
 }
 
 /** Called by the app with the input as JSON: `{ ok, base64, name }` or `{ ok: false, error }`. */
+interface SalaryFileArgs {
+  run: PayRun;
+  settings: PayrollSettings;
+  /** The layout chosen; the company's saved one when absent. */
+  layout?: SalaryFileLayout | null;
+  /** A preset picked: its layout. */
+  preset?: string | null;
+  currency: string;
+  /** `t('Salaries {period}')` in the interface language. */
+  reference: string;
+}
+
+/**
+ * The bank's salary transfer file of a pay run, as the web's dialog builds
+ * it (features/payroll/salary-file-dialog.tsx), with what the dialog shows.
+ */
+function salaryFile(input: SalaryFileArgs) {
+  const { run, settings } = input;
+  const precision = currencyPrecision(input.currency);
+  const layout = input.preset
+    ? presetLayout(input.preset)
+    : (input.layout ?? settings.salaryFile ?? presetLayout('wps'));
+  const file = buildSalaryFile(
+    run.lines.map((l) => ({
+      employeeId: l.employeeId,
+      employeeNumber: l.number,
+      civilId: salaryFileCivilId(l),
+      nameEn: l.name,
+      nameAr: l.nameAr,
+      iban: l.iban,
+      accountNumber: l.accountNumber ?? '',
+      amount: l.net,
+    })),
+    {
+      layout,
+      period: run.period,
+      currency: input.currency,
+      precision,
+      pamFileNumber: settings.pamFileNumber,
+      reference: input.reference,
+    },
+  );
+  const payable = toMinor(payRunTotals(run.lines, precision).net, precision);
+  return {
+    layout,
+    file,
+    payable,
+    precision,
+    presets: SALARY_FILE_PRESETS.map((p) => ({ id: p.id, label: p.label })),
+    columns: SALARY_FILE_COLUMN_ORDER.map((c) => ({ id: c, label: SALARY_FILE_COLUMNS[c].label })),
+    periods: (['yyyymm', 'yyyy-mm', 'mm/yyyy'] as const).map((f) => ({
+      id: f,
+      label: formatSalaryPeriod(run.period, f),
+    })),
+  };
+}
+
 async function run(
   kind: string,
   json: string,
@@ -177,11 +254,13 @@ async function run(
   name?: string;
   texts?: ReturnType<typeof sendTexts>;
   message?: string;
+  salaryFile?: ReturnType<typeof salaryFile>;
   error?: string;
 }> {
   try {
     const input = JSON.parse(json) as unknown;
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
+    if (kind === 'salaryFile') return { ok: true, salaryFile: salaryFile(input as SalaryFileArgs) };
     if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
     if (kind === 'document') {
