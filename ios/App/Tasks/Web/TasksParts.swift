@@ -349,6 +349,8 @@ struct TasksSectionCard: View {
   var seeAll: TasksPage?
   var amber = false
   var hidesStatus = false
+  /// The board: its cards can be dragged to another status's list.
+  var draggable = false
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
 
@@ -369,7 +371,21 @@ struct TasksSectionCard: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       ForEach(tasks) { task in
-        TasksTaskCard(task: task, hidesStatus: hidesStatus)
+        if draggable {
+          TasksTaskCard(task: task, hidesStatus: hidesStatus)
+            .draggable(task.id) {
+              Text(task.title)
+                .font(.web(14, .medium))
+                .foregroundStyle(palette.slate(900))
+                .lineLimit(2)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: 280, alignment: .leading)
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+            }
+        } else {
+          TasksTaskCard(task: task, hidesStatus: hidesStatus)
+        }
       }
     }
     .background(amber && !tasks.isEmpty ? palette[.amber(50)] : palette.surface, in: shape)

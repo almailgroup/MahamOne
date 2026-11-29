@@ -242,13 +242,14 @@ struct TasksTimelineChart: View {
         .frame(width: 80)
         .offset(x: x(layout.today) - 40)
       ForEach(Array(layout.lanes.enumerated()), id: \.offset) { index, lane in
-        laneView(lane, width: width, x: x)
+        laneView(lane, width: width)
           .offset(y: Self.tickHeight + CGFloat(index) * (Self.labelHeight + 4 + Self.laneHeight + Self.laneGap))
       }
     }
   }
 
-  private func laneView(_ lane: TasksTimeline.Lane, width: CGFloat, x: (Double) -> CGFloat) -> some View {
+  private func laneView(_ lane: TasksTimeline.Lane, width: CGFloat) -> some View {
+    func x(_ fraction: Double) -> CGFloat { CGFloat(anchor(fraction)) * width }
     let late = lane.state == .late
     let name = lane.milestone?.title ?? tt("timeline.loose")
     let rtl = direction == .rightToLeft

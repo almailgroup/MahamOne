@@ -985,6 +985,8 @@ struct TasksListPage: View {
     return 0
   }()
   @State private var followUps: [TaskItem] = []
+  /// The list a dragged card is over.
+  @State private var dropTarget: TaskStatus?
 
   var body: some View {
     let can = model.tasks.can
@@ -1048,7 +1050,30 @@ struct TasksListPage: View {
           let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
           let label = tt("status.\(status.rawValue)")
           VStack(alignment: .leading, spacing: 4) {
-            TasksSectionCard(title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true)
+            TasksSectionCard(
+              title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
+              draggable: project?.archivedAt == nil
+            )
+            // The board's drag and drop (kanban-board.tsx): a card dropped on
+            // another status's list moves there, as far as the person may.
+            .overlay {
+              if dropTarget == status {
+                RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+                  .strokeBorder(palette.primary(400), lineWidth: 2)
+                  .allowsHitTesting(false)
+              }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+              guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
+              Task { await drop(task, on: status) }
+              return true
+            } isTargeted: { over in
+              if over {
+                dropTarget = status
+              } else if dropTarget == status {
+                dropTarget = nil
+              }
+            }
             // The column's "+" (`kanban.addTo`): a new task with this status.
             if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
               Button {
@@ -1113,6 +1138,43 @@ struct TasksListPage: View {
         .contentShape(Rectangle())
     }
     .accessibilityLabel(Text(tt("project.actions")))
+  }
+
+  /// A card dropped on a status's list: moved there, with Undo, if the
+  /// person may (only a manager moves a task into or out of Done).
+  private func drop(_ task: TaskItem, on status: TaskStatus) async {
+    dropTarget = nil
+    guard task.status != status else { return }
+    guard model.tasks.can.canChangeStatus(task, to: status) else {
+      Haptics.play(.error)
+      model.show(
+        TasksActionError(
+          task.status == .done ? "kanban.reopenGate" : status == .done ? "kanban.doneGate" : "db.noPermission"))
+      return
+    }
+    let before = (status: task.status, position: task.position)
+    do {
+      _ = try await model.tasks.setStatus(task, to: status)
+      Haptics.play(status == .done ? .success : .change)
+      let undo =
+        status == .done && task.repeatEvery != nil
+        ? nil
+        : ToastAction(label: tt("common.undo")) {
+          Task {
+            do {
+              _ = try await model.tasks.move(task, to: before.status, position: before.position)
+              router.reload()
+            } catch {
+              model.show(error)
+            }
+          }
+        }
+      model.confirm(
+        tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]), action: undo)
+      await load()
+    } catch {
+      model.show(error)
+    }
   }
 
   private func archive(_ project: TasksProject, _ archived: Bool) async {
