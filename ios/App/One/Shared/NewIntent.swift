@@ -15,6 +15,19 @@ enum NewIntent {
     self.method = method
   }
 
+  private static var items: [(productId: String, quantity: Double)] = []
+
+  /// The items a new purchase order starts with, and how many of each (the low stock report's order).
+  static func start(vendor: String?, items: [(productId: String, quantity: Double)]) {
+    client = vendor
+    self.items = items
+  }
+
+  static func takeItems() -> [(productId: String, quantity: Double)] {
+    defer { items = [] }
+    return items
+  }
+
   private static var employee: String?
 
   /// The employee a new letter or an issue of items is for (`?employee=`).

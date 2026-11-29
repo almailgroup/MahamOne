@@ -818,7 +818,15 @@ struct AcInventoryReport: View {
             title: t("No stock items yet"),
             description: t(
               "Mark the goods you keep as stock items. Bills bring them in, invoices take them out, and the cost of sales follows."
-            ))
+            )
+          ) {
+            if IwGate.items && IwGate.edits(model) {
+              WebButton(t("New stock item")) {
+                IwIntent.newItem(kind: "stock")
+                router.push(.newProduct)
+              }
+            }
+          }
         }
       } else {
         switch report {
@@ -1184,7 +1192,19 @@ struct AcInventoryReport: View {
     } else {
       ForEach(groups.indices, id: \.self) { index in
         ListCard {
-          Text(vendorName(groups[index].vendor)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+          HStack(spacing: 8) {
+            Text(vendorName(groups[index].vendor)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
+            Spacer(minLength: 0)
+            if DcWrite.documents && DcWrite.edits(model) {
+              WebButton(t("Create purchase order"), icon: .shoppingCart, variant: .outline, size: .sm) {
+                let group = groups[index]
+                NewIntent.start(
+                  vendor: group.vendor.isEmpty ? nil : group.vendor,
+                  items: group.items.map { ($0.rid, suggested($0, levels[$0.rid]?.quantity ?? 0)) })
+                router.push(.newPurchaseDocument(.purchaseOrder))
+              }
+            }
+          }
         } rows: {
           ForEach(groups[index].items.map(Rec.init)) { record in
             let onHand = levels[record.id]?.quantity ?? 0

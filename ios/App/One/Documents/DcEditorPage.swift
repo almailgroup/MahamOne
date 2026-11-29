@@ -155,9 +155,14 @@ struct DcEditorPage: View {
       let kind = type
       // `?client=`: opened from a contact, with the contact filled in.
       let client = NewIntent.take().client.flatMap { one.record(.clients, $0) }
+      // The low stock report's order: its items, with the suggested quantities.
+      let ordered = NewIntent.takeItems().compactMap { item in
+        one.record(.products, item.productId).map { (product: $0, quantity: item.quantity) }
+      }
       do {
         let draft = try await one.write { ctx in
-          DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
+          let draft = DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
+          return kind.isPurchase && !ordered.isEmpty ? DcEditorPage.ordering(ctx, draft, ordered) : draft
         }
         doc = draft
         original = draft
@@ -181,6 +186,33 @@ struct DcEditorPage: View {
     guard let expense else { return draft }
     let items = draft.list("items").map { DcDocuments.applying($0, [("accountId", .string(expense.rid))]) }
     return DcDocuments.applying(draft, [("items", .array(items))])
+  }
+
+  /// A new purchase with a line for each item ordered, as the bill editor picks an item
+  /// (its names, unit, code and cost price) with the quantity asked for.
+  nonisolated static func ordering(
+    _ ctx: WriteContext, _ draft: JSONValue, _ ordered: [(product: JSONValue, quantity: Double)]
+  ) -> JSONValue {
+    let blank = draft.list("items").first ?? DcDocuments.newLine(id: "")
+    let lines: [JSONValue] = ordered.map { item in
+      let product = item.product
+      let sku = product.str("sku").trimmingCharacters(in: .whitespacesAndNewlines)
+      let cost = product.num("costPrice")
+      return DcDocuments.applying(
+        blank,
+        [
+          ("id", .string(ctx.shortId())),
+          ("productId", .string(product.rid)),
+          ("name", product["name"]),
+          ("nameAr", .string(product.str("nameAr"))),
+          ("unit", product["unit"]),
+          ("unitId", product["unitId"]),
+          ("sku", sku.isEmpty ? Optional<JSONValue>.none : JSONValue.string(sku)),
+          ("unitPrice", cost != 0 ? JSONValue.number(cost) : blank["unitPrice"]),
+          ("quantity", .number(item.quantity)),
+        ])
+    }
+    return DcDocuments.applying(draft, [("items", .array(lines))])
   }
 
   /// The number a new document would get (`suggestNumber`), shown until it has one.
