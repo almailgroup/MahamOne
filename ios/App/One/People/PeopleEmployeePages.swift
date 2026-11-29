@@ -1795,9 +1795,11 @@ private struct PePhotoEditor: View {
   @State private var item: PhotosPickerItem?
   @State private var camera = false
   @State private var confirm: DcConfirm?
+  @State private var loaded: UIImage?
 
   var body: some View {
-    let avatar = PeAvatar(name: employee.displayName, size: 72, image: PePhotos.image(model.one, id: employee.photoId))
+    let avatar = PeAvatar(
+      name: employee.displayName, size: 72, image: PePhotos.image(model.one, id: employee.photoId) ?? loaded)
     Group {
       if PwKinds.can(PwKinds.employee) {
         Menu {
@@ -1815,6 +1817,10 @@ private struct PePhotoEditor: View {
       } else {
         avatar
       }
+    }
+    .task(id: employee.photoId) {
+      loaded = nil
+      loaded = await PePhotos.load(model, id: employee.photoId)
     }
     .photosPicker(isPresented: $picking, selection: $item, matching: .images)
     .onChange(of: item) { _, picked in

@@ -652,8 +652,25 @@ enum PeContactLinks {
   }
 }
 
-/// A photo kept as a data URL in an attachment.
+/// A photo kept as a data URL in an attachment, or in the cloud.
 enum PePhotos {
+  /// Photos fetched from the cloud, by attachment id and content.
+  @MainActor private static var cache: [String: UIImage] = [:]
+
+  /// The photo on this iPhone, else downloaded once (`attachmentContent`).
+  @MainActor
+  static func load(_ model: AppModel, id: String?) async -> UIImage? {
+    guard let id, let file = model.one.record(.attachments, id) else { return nil }
+    if let here = image(model.one, id: id) { return here }
+    let key = "\(id)-\(file.str("contentHash"))"
+    if let cached = cache[key] { return cached }
+    guard let content = try? await model.one.fileContent(file), let image = UIImage(data: content.data) else {
+      return nil
+    }
+    cache[key] = image
+    return image
+  }
+
   @MainActor
   static func image(_ one: OneData, id: String?) -> UIImage? {
     guard let id, let file = one.record(.attachments, id), let url = file.text("dataUrl"),
