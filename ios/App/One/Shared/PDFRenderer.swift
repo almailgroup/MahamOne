@@ -96,9 +96,22 @@ final class PDFRenderer {
       "return await globalThis.mahamPdf.run(kind, input)", arguments: ["kind": kind, "input": json], in: nil,
       contentWorld: .page)
     guard let answer = result as? [String: Any], answer["ok"] as? Bool == true else {
+      #if DEBUG
+        // The renderer's own words, to see what went wrong in a test build.
+        if let detail = (result as? [String: Any])?["error"] as? String {
+          throw WriteFailure("Could not create the PDF. \(detail)")
+        }
+      #endif
       throw WriteFailure(kind == "send" ? "Something went wrong." : "Could not create the PDF.")
     }
     return answer
+  }
+
+  /// The app's window, where the renderer's web view sits.
+  private static func window() -> UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
   }
 
   /// The web view with the renderer loaded (once; kept for the next PDF).
@@ -110,13 +123,19 @@ final class PDFRenderer {
       let configuration = WKWebViewConfiguration()
       configuration.setURLSchemeHandler(files, forURLScheme: Self.scheme)
       configuration.websiteDataStore = .nonPersistent()
-      let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 16, height: 16), configuration: configuration)
+      let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
+      // iOS pauses the scripts of a web view that is in no window: it sits in
+      // the app's window, a point wide, unseen and untouchable.
+      view.alpha = 0.01
+      view.isUserInteractionEnabled = false
+      view.accessibilityElementsHidden = true
+      Self.window()?.insertSubview(view, at: 0)
       guard let url = URL(string: "\(Self.scheme)://renderer/index.html") else {
         throw WriteFailure("Could not create the PDF.")
       }
       view.load(URLRequest(url: url))
-      // The script says when it is there.
-      for _ in 0..<300 {
+      // The script says when it is there (the first time takes a few seconds).
+      for _ in 0..<600 {
         try await Task.sleep(for: .milliseconds(50))
         if let ready = try? await view.evaluateJavaScript("Boolean(globalThis.mahamPdf && globalThis.mahamPdf.ready)")
           as? Bool, ready

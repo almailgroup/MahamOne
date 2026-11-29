@@ -78,8 +78,8 @@ CASES=(
   "recurring-new-light-en||New recurring invoice|$P -MahamRoute /recurring/new -MahamScheme light -MahamLanguage en"
   "expense-new-light-ar||Recording an expense, Arabic|$P -MahamRoute /expenses?new=1 -MahamScheme light -MahamLanguage ar"
   "setup-light-en||Add a company|$P -MahamRoute /setup -MahamScheme light -MahamLanguage en"
-  "invoice-pdf-light-en|Download PDF~8|An invoice's PDF, made on the iPhone by the web's renderer|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
-  "invoice-pdf-light-ar|تنزيل PDF~8|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
+  "invoice-pdf-light-en|Download PDF~20|An invoice's PDF, made on the iPhone by the web's renderer|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
+  "invoice-pdf-light-ar|تنزيل PDF~20|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
