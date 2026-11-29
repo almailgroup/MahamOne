@@ -311,12 +311,15 @@ struct TasksBrowserPage: View {
   @State private var offline = false
   /// The chip scrolled into view.
   @State private var chipInView: TaskFilter?
+  /// The sort (nil: as the database lists them).
+  @State private var sort: TasksSort?
 
   private var current: TaskFilter { shown ?? filter }
 
   var body: some View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let rows = term.isEmpty ? page.tasks : page.tasks.filter { Self.matches($0, term) }
+    let found = term.isEmpty ? page.tasks : page.tasks.filter { Self.matches($0, term) }
+    let rows = sort?.apply(found, projectName: projectName) ?? found
     WebPage(spacing: 0, refresh: { await load() }) {
       TasksPageHeader(icon: .listFilter, title: tt("nav.tasks"), description: tt("browser.description"))
       if offline { TasksOfflineNote().padding(.bottom, 16) }
@@ -332,6 +335,12 @@ struct TasksBrowserPage: View {
             Badge(tt("browser.narrowToSeeRest", ["shown": String(page.tasks.count)]), tone: .amber)
           }
           Spacer(minLength: 0)
+          sortMenu
+          if !rows.isEmpty {
+            WebButton(icon: .download, label: tt("browser.exportLabel"), variant: .outline, size: .iconSmall) {
+              export(rows)
+            }
+          }
         }
         .padding(.bottom, 12)
       }
@@ -411,6 +420,68 @@ struct TasksBrowserPage: View {
     .padding(.horizontal, -16)
     .contentMargins(.horizontal, 16, for: .scrollContent)
     .accessibilityLabel(Text(tt("browser.filters")))
+  }
+
+  /// The project's name, or General.
+  private func projectName(_ id: String?) -> String {
+    model.tasks.project(id)?.name ?? tt("common.general")
+  }
+
+  /// `TaskSortMenu`: each field ascending, then descending, then the board's order.
+  private var sortMenu: some View {
+    Menu {
+      ForEach(TasksSort.Key.allCases, id: \.self) { key in
+        Button {
+          Haptics.play(.selection)
+          sort = TasksSort.next(sort, key)
+        } label: {
+          if sort?.key == key {
+            Label(tt(key.labelKey), systemImage: sort?.ascending == true ? "arrow.up" : "arrow.down")
+          } else {
+            Text(tt(key.labelKey))
+          }
+        }
+      }
+      if sort != nil {
+        Button(tt("table.boardOrder")) { sort = nil }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        IconView(.arrowUpDown, size: 14)
+        Text(
+          sort.map {
+            tt(
+              "sort.current",
+              ["field": tt($0.key.labelKey), "direction": tt($0.ascending ? "sort.ascending" : "sort.descending")])
+          } ?? tt("sort.label")
+        )
+        .lineLimit(1)
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+  }
+
+  /// `tasksToCsv`, shared from the iPhone: "<filter> Tasks-2026-11-29.csv".
+  private func export(_ rows: [TaskItem]) {
+    let header = ["title", "project", "status", "priority", "due", "assignees", "created", "description"]
+      .reduce(into: [String: String]()) { $0[$1] = tt("csv.\($1)") }
+    let csv = TasksCsv.tasks(
+      rows, header: header, status: { tt("status.\($0.rawValue)") }, priority: { tt("priority.\($0.rawValue)") },
+      assignees: { model.tasks.assignees(of: $0).map(\.displayName) }, projectName: projectName)
+    let name = TasksCsv.filename("\(tt(current.key)) Tasks")
+    do {
+      let url = try AppFiles.write(Data(csv.utf8), name: name, type: "text/csv", key: "export-\(UUID().uuidString)")
+      Presenter.share(url, text: "") { _ in }
+    } catch {
+      model.show(error)
+    }
   }
 
   /// `matchesQuery`: the title or the description holds the words, ignoring case.

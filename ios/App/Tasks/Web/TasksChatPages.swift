@@ -172,7 +172,11 @@ private struct TasksChatScaffold<Header: View>: View {
       .padding(.bottom, 12)
       .scrollTargetLayout()
     }
-    .defaultScrollAnchor(.bottom)
+    // A short transcript starts at the top; a long one opens at its end and
+    // stays there as messages come.
+    .defaultScrollAnchor(.top, for: .alignment)
+    .defaultScrollAnchor(.bottom, for: .initialOffset)
+    .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition(id: $bottom, anchor: .bottom)
     .scrollDismissesKeyboard(.interactively)
     .contentMargins(.top, ShellMetrics.topBar, for: .scrollContent)
@@ -196,6 +200,7 @@ struct TasksChatPage: View {
   @Environment(\.scenePhase) private var scenePhase
   @State private var messages: [TasksChatMessage] = []
   @State private var loaded = false
+  @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
 
@@ -208,7 +213,10 @@ struct TasksChatPage: View {
       placeholder: tt("chat.placeholder"), draft: $draft, sending: sending,
       onSend: { Task { await send() } }
     ) {
-      TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
+      VStack(alignment: .leading, spacing: 0) {
+        TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
+        if offline { TasksOfflineNote().padding(.bottom, 12) }
+      }
     }
     .task(id: scenePhase == .active) {
       guard scenePhase == .active else { return }
@@ -224,6 +232,10 @@ struct TasksChatPage: View {
     do {
       let next = try await repo.teamMessages()
       if next != messages { messages = next }
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      offline = true
       loaded = true
     } catch {
       if !loaded { model.show(error) }
@@ -268,6 +280,7 @@ struct TasksMessagesPage: View {
   @State private var conversations: [TasksConversation] = []
   @State private var loaded = false
   @State private var failed = false
+  @State private var offline = false
   @State private var picking = false
 
   var body: some View {
@@ -278,7 +291,10 @@ struct TasksMessagesPage: View {
       }
       if !loaded {
         if failed {
-          WebEmptyState(icon: .triangleAlert, title: tt("error.title"), description: tt("error.body")) {
+          WebEmptyState(
+            icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+            description: offline ? tt("offline.body") : tt("error.body")
+          ) {
             WebButton(tt("error.retry"), variant: .outline) { Task { await load() } }
           }
         } else {
@@ -382,6 +398,7 @@ struct TasksMessagesPage: View {
       failed = false
       loaded = true
     } catch {
+      offline = (error as? MahamError) == .offline
       if !loaded { failed = true }
     }
   }
@@ -472,6 +489,7 @@ struct TasksThreadPage: View {
   @State private var partner: TasksConversation?
   @State private var loaded = false
   @State private var missing = false
+  @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
 
@@ -515,6 +533,7 @@ struct TasksThreadPage: View {
           }
         }
         .padding(.bottom, 8)
+        if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
     }
     .task(id: scenePhase == .active) {
@@ -539,8 +558,12 @@ struct TasksThreadPage: View {
       }
       let arrived = next.last?.id != messages.last?.id
       if next != messages { messages = next }
+      offline = false
       loaded = true
       if arrived { try? await repo.markConversationRead(id, userId: me.id) }
+    } catch MahamError.offline {
+      offline = true
+      loaded = true
     } catch {
       if !loaded { model.show(error) }
       loaded = true

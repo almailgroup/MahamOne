@@ -120,6 +120,10 @@ CASES=(
   "tasks-task-light-en||Maham Tasks: a task, as a manager sees it|$P -MahamDepartment tasks -MahamRoute /today?task=preview-task-1 -MahamScheme light -MahamLanguage en"
   "tasks-team-light-ar||Maham Tasks: Team, Arabic|$P -MahamDepartment tasks -MahamRoute /team -MahamScheme light -MahamLanguage ar"
   "tasks-chat-light-en||Maham Tasks: Team chat|$P -MahamDepartment tasks -MahamRoute /chat -MahamScheme light -MahamLanguage en"
+  "tasks-reports-light-en||Maham Tasks: Reports|$P -MahamDepartment tasks -MahamRoute /reports -MahamScheme light -MahamLanguage en"
+  "tasks-settings-light-en||Maham Tasks: Settings (holidays, labels, templates)|$P -MahamDepartment tasks -MahamRoute /settings -MahamScheme light -MahamLanguage en"
+  "tasks-profile-light-ar||Maham Tasks: Profile, Arabic|$P -MahamDepartment tasks -MahamRoute /profile -MahamScheme light -MahamLanguage ar"
+  "tasks-project-light-en||Maham Tasks: a project with its status and members|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001 -MahamScheme light -MahamLanguage en"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
