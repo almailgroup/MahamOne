@@ -328,3 +328,103 @@ struct PwDepartmentsSheet: View {
     .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
   }
 }
+
+// MARK: Copies of papers (#18)
+
+/// What a file of the personnel file is a copy of, in words (`copyTagLabel`), or a letter's signed copy.
+@MainActor
+enum PwCopyTags {
+  static func label(_ file: JSONValue, _ papers: [SuEntry], format: CompanyFormat) -> String {
+    let key = file.str("docKey")
+    guard !key.isEmpty, let entry = papers.first(where: { $0.key == key }) else { return "" }
+    let title = SuCompliance.title(entry)
+    if let until = file.text("validUntil") {
+      return t("{document}, valid until {date}", ["document": title, "date": format.date(until)])
+    }
+    return title
+  }
+}
+
+/// `CopyTagDialog`: "This file is the…" copy of one of the employee's papers, valid until a date.
+struct PwCopyTagSheet: View {
+  let file: JSONValue
+  let papers: [SuEntry]
+  let onClose: () -> Void
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var key = ""
+  @State private var validUntil = ""
+  @State private var saving = false
+  @State private var loaded = false
+
+  var body: some View {
+    let format = model.one.format
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          Text(
+            t(
+              "Mark a scan as the copy of one of the employee’s papers. A renewed paper is no longer “New copy missing” once a file valid until its new expiry is marked as it."
+            )
+          )
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+          .fixedSize(horizontal: false, vertical: true)
+          Text(file.str("name")).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+          Field(t("Copy of")) {
+            Select(
+              selection: Binding(
+                get: { key },
+                set: { next in
+                  if next != file.str("docKey"), let chosen = papers.first(where: { $0.key == next }) {
+                    validUntil = chosen.expiryDate ?? ""
+                  }
+                  key = next
+                }),
+              options: [SelectOption("", t("Nothing in particular"))]
+                + papers.map { entry in
+                  SelectOption(
+                    entry.key,
+                    entry.expiryDate.map {
+                      t("{document}, expires {date}", ["document": SuCompliance.title(entry), "date": format.date($0)])
+                    } ?? SuCompliance.title(entry))
+                })
+          }
+          if !key.isEmpty {
+            Field(t("Valid until"), hint: t("The expiry date printed on the paper.")) {
+              DateField(value: $validUntil)
+            }
+          }
+          HStack(spacing: 8) {
+            WebButton(t("Cancel"), variant: .outline) { onClose() }
+            WebButton(t("Save"), loading: saving) { Task { await save() } }
+          }
+          .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(20)
+      }
+      .navigationTitle(t("This file is the…"))
+      .navigationBarTitleDisplayMode(.inline)
+    }
+    .onAppear {
+      guard !loaded else { return }
+      loaded = true
+      key = file.str("docKey")
+      validUntil = file.text("validUntil") ?? papers.first { $0.key == key }?.expiryDate ?? ""
+    }
+  }
+
+  private func save() async {
+    saving = true
+    defer { saving = false }
+    let id = file.rid
+    let tag = key.isEmpty ? nil : SwCopyTag(docKey: key, validUntil: validUntil.isEmpty ? nil : validUntil)
+    do {
+      try await model.one.write { ctx in try SwRenewals.markNewCopy(ctx, fileId: id, tag: tag) }
+      model.toast = Toast(kind: .success, message: t("File saved"))
+      onClose()
+    } catch {
+      DcWrite.fail(model, error)
+    }
+  }
+}

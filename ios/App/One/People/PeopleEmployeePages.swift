@@ -712,6 +712,7 @@ struct PeFigureLine: View {
 /// The personnel file: copies of the contract, work permit and Civil ID (art. 80).
 private struct PePersonnelFileCard: View {
   let employee: PeEmployee
+  @State private var tagging: Rec?
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -728,9 +729,28 @@ private struct PePersonnelFileCard: View {
       } else {
         AttachmentEditor(
           ownerId: employee.id, emptyText: files.isEmpty ? t("No files yet.") : nil,
-          editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [])
+          editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [],
+          describe: { file in PwCopyTags.label(file, papers, format: format) },
+          onTag: SwAccess.can(.attachments, .renewals) ? { file in tagging = Rec(file) } : nil)
       }
     }
+    .sheet(item: $tagging) { file in
+      PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
+        .presentationDetents([.medium, .large])
+    }
+  }
+
+  /// The employee's papers a file may be a copy of (#18).
+  private var papers: [SuEntry] {
+    let one = model.one
+    let settings = one.record(.peopleSettings, one.companyId ?? "") ?? one.records(.peopleSettings).first
+    let days = SuCompliance.normalizeReminderDays(settings?["reminderDays"])
+    let byType = SuCompliance.reminderDaysByType(settings?["reminderDaysByType"])
+    let records = one.records(.complianceDocuments).filter {
+      $0.str("employeeId") == employee.id && !$0.flag("archived")
+    }
+    return SuCompliance.employeeEntries(employee.raw, days: days, byType: byType)
+      + records.map { SuCompliance.recordEntry($0, days: days, byType: byType) }
   }
 }
 

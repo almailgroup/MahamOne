@@ -43,6 +43,10 @@ struct AttachmentEditor: View {
   var editable = true
   /// Files shown elsewhere (an employee's photo).
   var excluding: Set<String> = []
+  /// A line under a file's name (what paper it is a copy of).
+  var describe: (@MainActor (JSONValue) -> String)?
+  /// "This file is the…": marks a file as the copy of a paper.
+  var onTag: (@MainActor (JSONValue) -> Void)?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var photo: PhotosPickerItem?
@@ -59,7 +63,21 @@ struct AttachmentEditor: View {
       }
       ForEach(files.map(Rec.init)) { record in
         HStack(spacing: 0) {
-          AttachmentRow(file: record.raw)
+          VStack(alignment: .leading, spacing: 0) {
+            AttachmentRow(file: record.raw)
+            if let text = describe?(record.raw), !text.isEmpty {
+              Text(text)
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+            }
+          }
+          if canEdit, let onTag {
+            WebButton(icon: .tag, label: t("This file is the…"), variant: .ghost, size: .iconSmall) {
+              onTag(record.raw)
+            }
+          }
           if canEdit {
             WebButton(
               icon: .x, label: t("Remove {name}", ["name": record.raw.str("name")]), variant: .ghost, size: .iconSmall
