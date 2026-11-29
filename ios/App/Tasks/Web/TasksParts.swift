@@ -116,6 +116,8 @@ struct TasksTaskCard: View {
   let task: TaskItem
   /// Leave the status badge out (a list of that status already says it).
   var hidesStatus = false
+  /// Choosing tasks (a manager's bulk actions): a tap ticks the card instead of opening it.
+  var selection: Binding<Set<String>>?
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -124,12 +126,23 @@ struct TasksTaskCard: View {
     let project = model.tasks.project(task.projectId)
     let people = model.tasks.assignees(of: task)
     let late = TasksWhen.overdue(task)
+    let chosen = selection?.wrappedValue.contains(task.id) ?? false
     Button {
-      Haptics.play(.tap)
-      router.open(task)
+      if let selection {
+        Haptics.play(.selection)
+        if chosen { selection.wrappedValue.remove(task.id) } else { selection.wrappedValue.insert(task.id) }
+      } else {
+        Haptics.play(.tap)
+        router.open(task)
+      }
     } label: {
       VStack(alignment: .leading, spacing: 6) {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+          if selection != nil {
+            IconView(chosen ? .checkSquare : .square, size: 18)
+              .foregroundStyle(chosen ? palette.primary(600) : palette.slate(400))
+              .accessibilityHidden(true)
+          }
           Text(task.title)
             .font(.web(14, .medium))
             .foregroundStyle(task.status == .done ? palette.slate(500) : palette.slate(900))
@@ -174,8 +187,10 @@ struct TasksTaskCard: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+    .background(chosen ? palette.primary(50) : Color.clear)
     .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
-    .contextMenu { TasksTaskMenu(task: task) }
+    .contextMenu { if selection == nil { TasksTaskMenu(task: task) } }
+    .accessibilityAddTraits(chosen ? .isSelected : [])
   }
 }
 

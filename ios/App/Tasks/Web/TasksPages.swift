@@ -315,6 +315,9 @@ struct TasksBrowserPage: View {
   @State private var sort: TasksSort?
   /// Only tasks with this label (nil: any).
   @State private var labelId: String?
+  /// Bulk actions (managers): the tasks chosen, while choosing.
+  @State private var choosing = false
+  @State private var chosen: Set<String> = []
 
   private var current: TaskFilter { shown ?? filter }
 
@@ -338,6 +341,14 @@ struct TasksBrowserPage: View {
             Badge(tt("browser.narrowToSeeRest", ["shown": String(page.tasks.count)]), tone: .amber)
           }
           Spacer(minLength: 0)
+          if model.tasks.can.manages && !rows.isEmpty {
+            WebButton(choosing ? tt("common.cancel") : tt("table.select"), variant: .ghost, size: .sm) {
+              withAnimation(WebMotion.fade) {
+                choosing.toggle()
+                chosen = []
+              }
+            }
+          }
           if !model.tasks.labels.isEmpty { labelMenu }
           sortMenu
           if !rows.isEmpty {
@@ -365,7 +376,7 @@ struct TasksBrowserPage: View {
         let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
         LazyVStack(spacing: 0) {
           ForEach(rows) { task in
-            TasksTaskCard(task: task)
+            TasksTaskCard(task: task, selection: choosing ? $chosen : nil)
           }
         }
         .padding(.top, -1)
@@ -376,6 +387,9 @@ struct TasksBrowserPage: View {
     }
     .task(id: "\(current.rawValue)-\(router.reloadTick)") { await load() }
     .onChange(of: filter) { _, next in shown = next }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if choosing && !chosen.isEmpty { bulkBar(rows.filter { chosen.contains($0.id) }) }
+    }
   }
 
   /// The chips (`TASK_FILTERS`), each with its count; the active one primary.
@@ -429,6 +443,81 @@ struct TasksBrowserPage: View {
   /// The project's name, or General.
   private func projectName(_ id: String?) -> String {
     model.tasks.project(id)?.name ?? tt("common.general")
+  }
+
+  /// "{n} selected", Move to, Delete, Clear selection (task-table.tsx's bulk bar).
+  private func bulkBar(_ tasks: [TaskItem]) -> some View {
+    StickyActions {
+      Text(ttn("count.selected", tasks.count)).font(.web(13, .medium)).foregroundStyle(palette.slate(700))
+      Spacer(minLength: 0)
+      Menu {
+        ForEach(TaskStatus.allCases, id: \.self) { status in
+          Button(tt("status.\(status.rawValue)")) { Task { await move(tasks, to: status) } }
+            .disabled(status == .done && !model.tasks.can.canComplete)
+        }
+      } label: {
+        Text(tt("task.moveTo")).font(.web(14, .medium)).padding(.horizontal, 12).frame(minHeight: 40)
+      }
+      WebButton(tt("common.delete"), icon: .trash2, variant: .outline) { Task { await delete(tasks) } }
+      WebButton(icon: .x, label: tt("bulk.clearSelection")) { chosen = [] }
+    }
+  }
+
+  private func move(_ tasks: [TaskItem], to status: TaskStatus) async {
+    let start = (Date().timeIntervalSince1970 * 1000).rounded()
+    var failed = 0
+    for (index, task) in tasks.enumerated() {
+      do {
+        _ = try await model.tasks.move(task, to: status, position: start + Double(index))
+      } catch {
+        failed += 1
+      }
+    }
+    finish()
+    if failed > 0 {
+      model.toast = Toast(kind: .error, message: tt("table.partialFail", ["tasks": ttn("count.tasks", failed)]))
+    } else {
+      Haptics.play(.success)
+      model.confirm(
+        tt("table.movedTo", ["tasks": ttn("count.tasks", tasks.count), "status": tt("status.\(status.rawValue)")]))
+    }
+  }
+
+  private func delete(_ tasks: [TaskItem]) async {
+    var gone: [TaskItem] = []
+    for task in tasks {
+      if (try? await model.tasks.trash(task)) != nil { gone.append(task) }
+    }
+    finish()
+    if gone.count < tasks.count {
+      model.toast = Toast(
+        kind: .error, message: tt("table.partialFail", ["tasks": ttn("count.tasks", tasks.count - gone.count)]))
+    }
+    guard !gone.isEmpty else { return }
+    Haptics.play(.warning)
+    model.confirm(
+      tt("table.deleted", ["tasks": ttn("count.tasks", gone.count)]),
+      action: ToastAction(label: tt("common.undo")) {
+        Task {
+          var back = 0
+          for task in gone {
+            if (try? await model.tasks.repository?.restore(task.id)) != nil { back += 1 }
+          }
+          await model.tasks.refresh()
+          router.reload()
+          if back == gone.count {
+            model.confirm(tt("table.restored", ["tasks": ttn("count.tasks", back)]))
+          } else {
+            model.toast = Toast(kind: .error, message: tt("table.restoredFailed", ["n": String(gone.count - back)]))
+          }
+        }
+      })
+  }
+
+  private func finish() {
+    choosing = false
+    chosen = []
+    router.reload()
   }
 
   /// The label filter: "Any label" or one.
