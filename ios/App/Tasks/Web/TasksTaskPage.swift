@@ -447,12 +447,13 @@ struct TasksTaskPage: View {
       Segmented(
         selection: $tab,
         options: [
-          SegmentOption(0, tt("task.comments"), count: comments.count), SegmentOption(1, tt("task.activity")),
+          SegmentOption(0, tt("task.comments"), count: comments.count), SegmentOption(2, tt("task.files")),
+          SegmentOption(1, tt("task.activity")),
         ])
-      if tab == 0 {
-        commentsPanel(task)
-      } else {
-        activityPanel
+      switch tab {
+      case 0: commentsPanel(task)
+      case 2: TasksFilesPanel(task: task)
+      default: activityPanel
       }
     }
   }

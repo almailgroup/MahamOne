@@ -1,0 +1,214 @@
+import MahamKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A task's Files (attachment-panel.tsx): upload files or a photo, add a
+/// link, and the list, the newest first. A file opens on the iPhone; a link
+/// opens where it points. The uploader or a manager can remove one.
+struct TasksFilesPanel: View {
+  let task: TaskItem
+  @Environment(AppModel.self) private var model
+  @Environment(\.openURL) private var openURL
+  @Environment(\.palette) private var palette
+  @State private var files: [TasksAttachment]?
+  @State private var failed = false
+  @State private var picking = false
+  @State private var camera = false
+  @State private var linking = false
+  @State private var linkName = ""
+  @State private var linkURL = ""
+  @State private var uploading = false
+  @State private var opening: String?
+
+  private var canAttach: Bool { model.tasks.can.canAttach(task) }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      if canAttach {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(tt("attach.upload"), icon: .upload, variant: .outline, size: .sm, loading: uploading) {
+            picking = true
+          }
+          if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            WebButton(tt("attach.takePhoto"), icon: .camera, variant: .outline, size: .sm) { camera = true }
+          }
+          WebButton(tt("attach.addLink"), icon: .link2, variant: .outline, size: .sm) { linking.toggle() }
+        }
+        Text(tt("attach.limit", ["limit": limitText])).font(.web(12)).foregroundStyle(palette.slate(500))
+        if linking {
+          VStack(alignment: .leading, spacing: 8) {
+            Field(tt("attach.label")) { TextInput(text: $linkName, placeholder: tt("attach.labelPlaceholder")) }
+            Field(tt("attach.url")) {
+              TextInput(text: $linkURL, placeholder: "https://", keyboard: .URL, contentType: .URL)
+            }
+            HStack(spacing: 8) {
+              Spacer(minLength: 0)
+              WebButton(tt("common.cancel"), variant: .outline, size: .sm) { linking = false }
+              WebButton(tt("attach.addLink"), size: .sm) { Task { await addLink() } }
+            }
+          }
+          .padding(12)
+          .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+        }
+      }
+      if failed {
+        Text(tt("attach.loadFailed")).font(.web(13)).foregroundStyle(palette.slate(500))
+      } else if let files {
+        if files.isEmpty {
+          Text(tt("attach.empty")).font(.web(13)).foregroundStyle(palette.slate(500))
+        }
+        ForEach(files) { file in row(file) }
+      } else {
+        Spinner()
+      }
+    }
+    .task { await load() }
+    .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+      if case .success(let urls) = result { Task { await upload(urls) } }
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let data = image?.jpegData(compressionQuality: 0.85) {
+          Task { await send(name: "\(tt("attach.takePhoto")) \(TasksWorkWeek.isoDay(Date())).jpg", data: data, type: "image/jpeg") }
+        }
+      }
+      .ignoresSafeArea()
+    }
+  }
+
+  private var limitText: String {
+    ByteCountFormatter.string(fromByteCount: Int64(TasksAttachments.maxBytes), countStyle: .file)
+  }
+
+  private func row(_ file: TasksAttachment) -> some View {
+    let link = file.kind == "link"
+    let mine = file.uploadedBy == model.tasks.me?.id
+    return Button {
+      Haptics.play(.tap)
+      Task { await open(file) }
+    } label: {
+      HStack(spacing: 10) {
+        IconView(link ? .link2 : file.isImage ? .imageIcon : .fileText, size: 16)
+          .foregroundStyle(palette.slate(500))
+          .frame(width: 32, height: 32)
+          .background(palette.slate(100), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(file.name).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+          Text(
+            link
+              ? TasksAttachments.host(file.url ?? "")
+              : file.sizeBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? ""
+          )
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if opening == file.id {
+          ProgressView().controlSize(.small)
+        } else {
+          IconView(.externalLink, size: 14).foregroundStyle(palette.slate(400))
+        }
+      }
+      .padding(.vertical, 4)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .contextMenu {
+      if mine || model.tasks.can.manages {
+        Button(role: .destructive) {
+          Task { await remove(file) }
+        } label: {
+          Label(tt("common.delete"), systemImage: "trash")
+        }
+      }
+    }
+  }
+
+  private func load() async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      files = try await repo.attachments(taskId: task.id)
+      failed = false
+    } catch {
+      failed = files == nil
+    }
+  }
+
+  private func upload(_ urls: [URL]) async {
+    for url in urls {
+      let access = url.startAccessingSecurityScopedResource()
+      defer { if access { url.stopAccessingSecurityScopedResource() } }
+      guard let data = try? Data(contentsOf: url) else {
+        model.show(TasksActionError("attach.uploadFailed"))
+        continue
+      }
+      let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+      await send(name: url.lastPathComponent, data: data, type: type)
+    }
+  }
+
+  private func send(name: String, data: Data, type: String?) async {
+    guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    if data.count > TasksAttachments.maxBytes {
+      model.toast = Toast(
+        kind: .error,
+        message: tt(
+          "attach.tooBig",
+          ["name": name, "size": ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file), "limit": limitText]))
+      return
+    }
+    uploading = true
+    defer { uploading = false }
+    do {
+      try await repo.attachFile(taskId: task.id, name: name, data: data, mimeType: type, by: me.id)
+      Haptics.play(.success)
+      await load()
+    } catch let refusal as TasksActionError where refusal.key == "attach.uploadFailed" {
+      model.toast = Toast(kind: .error, message: tt("attach.uploadFailed", ["name": name]))
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func addLink() async {
+    guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    do {
+      try await repo.attachLink(taskId: task.id, name: linkName, url: linkURL, by: me.id)
+      linkName = ""
+      linkURL = ""
+      linking = false
+      await load()
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func open(_ file: TasksAttachment) async {
+    if file.kind == "link" {
+      // Maham's own sites never open from the app.
+      if let text = file.url, let url = URL(string: text), !MahamLinks.isMaham(url) { openURL(url) }
+      return
+    }
+    guard let repo = model.tasks.repository, opening == nil else { return }
+    opening = file.id
+    defer { opening = nil }
+    do {
+      let data = try await repo.attachmentData(file)
+      let url = try AppFiles.write(data, name: file.name, type: file.mimeType ?? "", key: "tasks-\(file.id)")
+      FileViewer.show(url)
+    } catch {
+      model.show(error)
+    }
+  }
+
+  private func remove(_ file: TasksAttachment) async {
+    guard let repo = model.tasks.repository else { return }
+    do {
+      try await repo.deleteAttachment(file)
+      files?.removeAll { $0.id == file.id }
+    } catch {
+      model.show(error)
+    }
+  }
+}
