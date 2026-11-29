@@ -55,6 +55,16 @@ struct WritePaymentsTests {
     #expect(PmPlaceholders.locale("fr", companyLocale: "en-KW") == "fr")
   }
 
+  @Test func theNextLeafFollowsTheWeb() {
+    #expect(PmChequePrint.nextLeafNumber(" 000123 ") == "000124")
+    #expect(PmChequePrint.nextLeafNumber("000999") == "001000")
+    #expect(PmChequePrint.nextLeafNumber("999") == "1000")
+    #expect(PmChequePrint.nextLeafNumber("A-12") == "A-13")
+    #expect(PmChequePrint.nextLeafNumber("ABC") == "")
+    #expect(PmChequePrint.nextLeafNumber("99999999999999999999") == "100000000000000000000")
+    #expect(PmChequePrint.chequeDate("2026-10-12") == "12/10/2026")
+  }
+
   @Test func paymentLinksAreChecked() {
     #expect(PmMethods.isValidLink(" https://pay.myfatoorah.com/abc "))
     #expect(PmMethods.isValidLink("http://localhost:3000/pay"))
@@ -78,6 +88,12 @@ enum PaymentScenario {
     return DcLink(
       userId: link["userId"]?.string ?? "", role: MemberRole(rawValue: link["role"]?.string ?? "") ?? .owner,
       approver: link["approver"]?.bool ?? false)
+  }
+
+  /// The company's cloud features, for a company kept in the cloud (`input.cloud`).
+  static func features(_ input: JSONValue) -> SwCloud? {
+    guard let cloud = WebJS.present(input["cloud"]) else { return nil }
+    return SwCloud(features: (cloud["features"]?.array ?? []).compactMap(\.string))
   }
 
   /// The web's `ChequeAsk` as the port takes it.
@@ -130,6 +146,20 @@ enum PaymentScenario {
       try PmPayments.setPaymentLink(
         ctx, documentId: id, provider: given?["provider"]?.string, url: given?["url"]?.string,
         expiresAt: given?["expiresAt"]?.string)
+    case "recordChequePrintAttempt":
+      try PmChequePrint.recordAttempt(ctx, paymentId: id)
+    case "recordChequePrinted":
+      try PmChequePrint.recordPrinted(
+        ctx, paymentId: id, layoutId: input["layoutId"]?.string ?? "", text: input["text"] ?? .null,
+        crossed: input["crossed"]?.bool ?? false)
+    case "recordSpoiledLeaf":
+      try PmChequePrint.recordSpoiledLeaf(
+        ctx, paymentId: id, reason: input["reason"]?.string ?? "", nextNumber: input["nextNumber"]?.string ?? "",
+        text: WebJS.present(input["text"]))
+    case "saveChequeLayout":
+      try PmChequePrint.saveLayout(ctx, input["layout"] ?? .null, cloud: features(input))
+    case "archiveChequeLayout":
+      try PmChequePrint.archiveLayout(ctx, id: id, cloud: features(input))
     case "depositCheque":
       try PmCheques.deposit(ctx, paymentId: id, date: date, bankAccountId: input["bankAccountId"]?.string)
     case "clearCheque":

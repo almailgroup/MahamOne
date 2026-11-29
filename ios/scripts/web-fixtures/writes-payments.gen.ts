@@ -37,6 +37,14 @@ import { applyApproval, cancelApproval, carryOutDecided, decideApproval, expireP
 import { addAttachment, createExpense, deleteExpense, saveExpense } from '@/db/purchases';
 import { generateDueInvoices, issueNow } from '@/db/recurring';
 import { createFromTransaction, importStatement } from '@/db/banking';
+import {
+  archiveChequeLayout,
+  recordChequePrintAttempt,
+  recordChequePrinted,
+  recordSpoiledLeaf,
+  saveChequeLayout,
+} from '@/db/cheque-print';
+import { presetLayout } from '@/lib/cheque-layouts';
 
 const NOW = '2026-11-28T09:00:00.000Z';
 const OWNER = { userId: 'u-owner', userName: 'Sample Owner' };
@@ -1998,6 +2006,262 @@ it('payments', async () => {
   // Unused helpers kept for scenarios to come.
   void ensurePaymentAccount;
   void other;
+
+  // ------------------------------------------------------------------ cheques printed on their leaves
+
+  const printing = (c: Any) => {
+    c.chequePrinting = true;
+  };
+  const TEXT = { date: '15/11/2026', payee: 'Gulf Contracting', words: ['أربعمائة وثمانون دينارا'], figures: '**480.000**', layoutVersion: 1 };
+
+  {
+    const input: Any = { action: 'recordChequePrintAttempt' };
+    await run('a cheque sent to the printer is logged', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      input.id = p.id;
+    }, () => recordChequePrintAttempt(input.id));
+  }
+
+  {
+    const input: Any = { action: 'recordChequePrinted', layoutId: 'preset-BRGN', crossed: true, text: { ...TEXT, crossing: 'يصرف للمستفيد الأول / A/C Payee Only' } };
+    await run('a cheque printed is recorded with its leaf, crossed', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      input.id = p.id;
+    }, () => recordChequePrinted(input.id, { layout: { id: input.layoutId }, text: input.text, crossed: input.crossed }));
+  }
+
+  {
+    const input: Any = { action: 'recordChequePrinted', layoutId: 'layout-own', crossed: false, text: { ...TEXT, payee: 'Made-up Supplies' } };
+    await run('a cheque printed to the vendor’s name keeps the vendor, not crossed', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480), {}, { drawer: '', bank: 'brgn ' }));
+      await db.payments.put({ ...p, cheque: { ...p.cheque, crossed: true } });
+      input.id = p.id;
+    }, () => recordChequePrinted(input.id, { layout: { id: input.layoutId }, text: input.text, crossed: input.crossed }));
+  }
+
+  {
+    const input: Any = { action: 'recordChequePrinted', layoutId: 'preset-BRGN', crossed: false, text: TEXT };
+    await run('a print is not recorded while cheque printing is off', input, async () => {
+      w = await kuwait();
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      input.id = p.id;
+    }, () => recordChequePrinted(input.id, { layout: { id: input.layoutId }, text: input.text, crossed: input.crossed }));
+  }
+
+  {
+    const input: Any = { action: 'recordChequePrinted', layoutId: 'preset-BRGN', crossed: false, text: TEXT };
+    await run('a cheque printed is not recorded twice', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await recordChequePrinted(p.id, { layout: { id: 'preset-BRGN' }, text: TEXT, crossed: false });
+      input.id = p.id;
+    }, () => recordChequePrinted(input.id, { layout: { id: input.layoutId }, text: input.text, crossed: input.crossed }));
+  }
+
+  {
+    const input: Any = { action: 'recordChequePrinted', layoutId: 'preset-BRGN', crossed: false, text: TEXT };
+    await run('a cheque in dollars is not printed', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await db.payments.put({ ...p, currency: 'USD' });
+      input.id = p.id;
+    }, () => recordChequePrinted(input.id, { layout: { id: input.layoutId }, text: input.text, crossed: input.crossed }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed wrongly', nextNumber: ' 000124 ', text: TEXT };
+    await run('a misprint spoils its leaf and the cheque moves to the next, its reference too', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber, text: input.text }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: '', nextNumber: '000124', text: TEXT };
+    await run('a misprint with no reason given is recorded as spoiled', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480), { reference: 'INV-9' }));
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber, text: input.text }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed again', nextNumber: '000124' };
+    await run('printing again spoils the printed leaf and takes the print off', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await recordChequePrinted(p.id, { layout: { id: 'preset-BRGN' }, text: TEXT, crossed: true });
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed again', nextNumber: '000122' };
+    await run('a spoiled leaf’s number is refused as the next', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await db.payments.put({ ...p, cheque: { ...p.cheque, spoiledLeaves: [{ number: '000122 ', at: NOW, reason: 'Misprint' }] } });
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed wrongly', nextNumber: '000200', text: TEXT };
+    await run('the next leaf recorded on another payment is refused', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await savePayment(chequeFor(w, await issue(w, 'bill', 20), { reference: '000200' }, { number: '000200' }));
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber, text: input.text }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed wrongly', nextNumber: '000201', text: TEXT };
+    await run('a leaf spoiled on another payment is refused as the next', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      other = await savePayment(chequeFor(w, await issue(w, 'bill', 20), { reference: '000202' }, { number: '000202' }));
+      await db.payments.put({ ...other, cheque: { ...other.cheque, spoiledLeaves: [{ number: '000201', at: NOW, reason: 'Misprint' }] } });
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber, text: input.text }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: '', nextNumber: '000131' };
+    await run('a cheque on a leaf already spoiled only moves to the next', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480), { reference: '000130' }, { number: '000130' }));
+      await db.payments.put({ ...p, cheque: { ...p.cheque, spoiledLeaves: [{ number: '000130', at: NOW, reason: 'Changed on another device after printing' }] } });
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed wrongly', nextNumber: '   ', text: TEXT };
+    await run('the next leaf needs a number', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber, text: input.text }));
+  }
+
+  {
+    const input: Any = { action: 'recordSpoiledLeaf', reason: 'Printed again', nextNumber: '000124' };
+    await run('a cheque that cleared has no leaf to spoil', input, async () => {
+      w = await kuwait(printing);
+      p = await savePayment(chequeFor(w, await issue(w, 'bill', 480)));
+      await clearCheque(p.id, { date: '2026-11-16' });
+      input.id = p.id;
+    }, () => recordSpoiledLeaf(input.id, { reason: input.reason, nextNumber: input.nextNumber }));
+  }
+
+  // ------------------------------------------------------------------ cheque layouts
+
+  const moved = (layout: Any, x: number) => ({ ...layout, fields: { ...layout.fields, date: { ...layout.fields.date, x } } });
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a built-in layout saved becomes the company’s own, a version up and checked', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...moved(presetLayout('BRGN', w.companyId), 126), name: ' Burgan Bank ', nameAr: ' بنك برقان ', calibrated: true };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a built-in layout saved unchanged keeps its version', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...presetLayout('KFHO', w.companyId), nameAr: '  ', bank: 'kfho ' };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a checked layout moved again is no longer checked', input, async () => {
+      w = await kuwait(printing);
+      const own = await saveChequeLayout({ ...moved(presetLayout('BRGN', w.companyId), 126), calibrated: true });
+      input.layout = { ...moved(own, 124), calibrated: true };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a layout only renamed keeps its version and its check', input, async () => {
+      w = await kuwait(printing);
+      const own = await saveChequeLayout({ ...moved(presetLayout('BRGN', w.companyId), 126), calibrated: true });
+      input.layout = { ...own, name: 'Burgan (office printer)' };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a layout for a bank without a built-in one starts at version 1', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...presetLayout('BRGN', w.companyId), id: 'layout-nbok', bank: 'NBOK', name: 'National Bank of Kuwait' };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a leaf smaller than a cheque is refused', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...presetLayout('BRGN', w.companyId), size: { width: 90, height: 82 } };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a field outside the leaf is refused', input, async () => {
+      w = await kuwait(printing);
+      input.layout = moved(presetLayout('BRGN', w.companyId), 150);
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a layout moved more than 15 mm is refused', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...presetLayout('BRGN', w.companyId), offset: { x: 0, y: -16 } };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('a layout without a name is refused', input, async () => {
+      w = await kuwait(printing);
+      input.layout = { ...presetLayout('BRGN', w.companyId), name: '  ' };
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout' };
+    await run('layouts are not saved while cheque printing is off', input, async () => {
+      w = await kuwait();
+      input.layout = presetLayout('BRGN', w.companyId);
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'saveChequeLayout', cloud: { features: [] } };
+    await run('a cloud company’s layout waits for the latest database script', input, async () => {
+      w = await kuwait(printing);
+      await link(w, OWNER, 'owner');
+      input.layout = moved(presetLayout('BRGN', w.companyId), 126);
+    }, () => saveChequeLayout(input.layout));
+  }
+
+  {
+    const input: Any = { action: 'archiveChequeLayout' };
+    await run('a company layout put away: the built-in one prints again', input, async () => {
+      w = await kuwait(printing);
+      const own = await saveChequeLayout(moved(presetLayout('BRGN', w.companyId), 126));
+      input.id = own.id;
+    }, () => archiveChequeLayout(input.id));
+  }
 
   writeFixtures('payments', out);
 });
