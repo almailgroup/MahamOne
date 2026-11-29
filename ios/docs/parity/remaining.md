@@ -15,7 +15,6 @@ cloud).
 - Documents: a document's own template and colour; the live preview while editing; a line's
   condition and serial number; the warehouse a line takes stock from or into, with the stock
   hint; the quotes list's Quote design shortcut and a quote's Manpower costing link.
-- Contacts: the retentions tab's actions (edit, release, clearance certificates, undo).
 - Recurring and expenses: the template of the invoices a schedule makes; New client or vendor
   from the pickers; the next invoice's preview.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in

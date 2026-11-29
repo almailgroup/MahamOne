@@ -139,6 +139,22 @@ enum DocumentScenario {
       try DcApprovals.requestApproval(
         ctx, kind: input["kind"]?.string ?? "", subject: input["subject"] ?? .null, proposal: input["proposal"],
         reason: input["reason"]?.string ?? "", byName: input["byName"]?.string, link: cloud)
+    case "releaseRetention":
+      try DcRetention.release(
+        ctx, documentId: id, date: input["date"]?.string ?? "", amount: input["amount"]?.double ?? 0,
+        basis: input["basis"]?.string ?? "", reference: input["reference"]?.string ?? "")
+    case "undoRetentionRelease":
+      try DcRetention.undo(ctx, documentId: id, releaseId: input["releaseId"]?.string ?? "")
+    case "saveCertificate":
+      let file = input["file"].flatMap { f -> SwFile? in
+        guard f.object != nil else { return nil }
+        return SwFile(name: f["name"]?.string ?? "", type: f["type"]?.string ?? "", dataUrl: f["dataUrl"]?.string ?? "")
+      }
+      try DcRetention.saveCertificate(
+        ctx, clientId: input["clientId"]?.string ?? "", input["certificate"] ?? .null, file: file)
+    case "removeCertificate":
+      DcRetention.removeCertificate(
+        ctx, clientId: input["clientId"]?.string ?? "", certificateId: input["certificateId"]?.string ?? "")
     default:
       Issue.record("Unknown action \(input["action"]?.string ?? "")")
     }

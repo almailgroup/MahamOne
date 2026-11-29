@@ -215,8 +215,10 @@ for entry in "${CASES[@]}"; do
     sleep "${first_settle:-$SETTLE}"
     first_settle=
     # Taps one after another are separated by ">" ("Payslips~2>A4~70").
-    IFS='>' read -r -a steps <<< "$tap"
-    for step in "${steps[@]}"; do
+    steps=()
+    [ -n "$tap" ] && IFS='>' read -r -a steps <<< "$tap"
+    # macOS's bash 3.2 calls an empty array unset under `set -u`.
+    for step in ${steps[@]+"${steps[@]}"}; do
       if [[ $step =~ ^([0-9]+)~(.+)$ ]]; then
         # "seconds~label~seconds": a wait before the tap too (a button that waits on a PDF the page draws).
         sleep "${BASH_REMATCH[1]}"

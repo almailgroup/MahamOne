@@ -410,8 +410,14 @@ struct CtStatementAging: View {
 /// the clearance certificates and what was released.
 struct CtRetentionPanel: View {
   let data: CtContactData
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  @State private var sheet: CtRetentionSheet?
+  @State private var confirm: AwConfirm?
+
+  /// Releases, undoing them and the certificates change with the books.
+  private var canEdit: Bool { DcWrite.documents && DcWrite.edits(model) }
 
   var body: some View {
     let retained = self.retained
@@ -424,6 +430,10 @@ struct CtRetentionPanel: View {
         t("Held back"),
         description: held.isEmpty ? nil : t("Total held: {amount}", ["amount": totals(held)])
       ) {
+        if canEdit && !held.isEmpty {
+          WebButton(t("Release all"), size: .sm) { sheet = .release(held) }
+        }
+      } rows: {
         if held.isEmpty {
           WebEmptyState(
             title: t("Nothing is held back"),
@@ -442,6 +452,10 @@ struct CtRetentionPanel: View {
           ? t("Certificates this vendor gave you. While one is valid, new bills hold nothing back.")
           : t("Certificates you gave this client. While one is valid, new invoices hold nothing back.")
       ) {
+        if canEdit {
+          WebButton(t("Add"), icon: .plus, variant: .outline, size: .sm) { sheet = .certificate(nil) }
+        }
+      } rows: {
         if certificates.isEmpty {
           CtEmptyText(t("No certificates yet."))
         } else {
@@ -455,6 +469,59 @@ struct CtRetentionPanel: View {
           ForEach(releases) { release in
             releaseRow(release)
           }
+        }
+      }
+    }
+    .sheet(item: $sheet) { which in
+      switch which {
+      case .certificate(let certificate):
+        CtCertificateSheet(clientId: data.contact.rid, certificate: certificate) { sheet = nil }
+          .presentationDetents([.large])
+      case .release(let docs):
+        CtReleaseSheet(client: data.contact, docs: docs) { sheet = nil }
+          .presentationDetents([.medium, .large])
+      }
+    }
+    .awConfirm($confirm)
+  }
+
+  private func undo(_ item: CtRelease) {
+    let docId = item.doc.rid
+    let releaseId = item.release.rid
+    let number = item.doc.str("number")
+    confirm = AwConfirm(
+      title: t("Undo this release?"),
+      description: t("A reversing entry holds the amount back again. The release stays in the history."),
+      confirmLabel: t("Undo release")
+    ) {
+      Task {
+        let words = Localization.translator
+        do {
+          try await model.one.write { ctx in
+            try DcRetention.undo(ctx, documentId: docId, releaseId: releaseId, tr: words)
+          }
+          model.toast = Toast(kind: .success, message: t("Retention release on {number} undone", ["number": number]))
+        } catch {
+          DcWrite.fail(model, error)
+        }
+      }
+    }
+  }
+
+  private func remove(_ certificate: JSONValue) {
+    let clientId = data.contact.rid
+    let id = certificate.rid
+    let number = certificate.str("number")
+    confirm = AwConfirm(
+      title: t("Remove certificate {number}?", ["number": number]),
+      description: t("Releases made with it keep its number."), confirmLabel: t("Remove"), danger: true
+    ) {
+      Task {
+        do {
+          try await model.one.write { ctx in DcRetention.removeCertificate(ctx, clientId: clientId, certificateId: id) }
+          model.toast = Toast(kind: .success, message: t("Clearance certificate {number} removed", ["number": number]))
+        } catch {
+          DcWrite.fail(model, error)
         }
       }
     }
@@ -521,6 +588,11 @@ struct CtRetentionPanel: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        if canEdit {
+          WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
+            router.push(.editContact(data.kind, id: data.contact.rid))
+          }
+        }
       }
       .padding(16)
     }
@@ -549,14 +621,22 @@ struct CtRetentionPanel: View {
     let kind = CtContacts.retentionKindLabel(doc.text("retentionKind") ?? data.contact.text("retentionKind"))
     let age = days > 0 ? tp(days, "{count} day", "{count} days") : t("Today")
     let route = data.route(of: doc)
-    return ListRow(
-      title: doc.str("number"),
-      subtitle: [data.format.date(doc.text("issueDate")), age, percent, kind].filter { !$0.isEmpty }
-        .joined(separator: " · "),
-      amount: data.format.money(CtContacts.heldRetention(doc), doc.text("currency")),
-      action: {
-        if let route { router.push(route) }
-      })
+    return VStack(alignment: .leading, spacing: 0) {
+      ListRow(
+        title: doc.str("number"),
+        subtitle: [data.format.date(doc.text("issueDate")), age, percent, kind].filter { !$0.isEmpty }
+          .joined(separator: " · "),
+        amount: data.format.money(CtContacts.heldRetention(doc), doc.text("currency")),
+        action: {
+          if let route { router.push(route) }
+        })
+      if canEdit {
+        WebButton(t("Release"), variant: .outline, size: .sm) { sheet = .release([doc]) }
+          .padding(.horizontal, 16)
+          .padding(.bottom, 12)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+      }
+    }
   }
 
   private func certificateRow(_ certificate: JSONValue) -> some View {
@@ -567,17 +647,40 @@ struct CtRetentionPanel: View {
         t("{from} to {to}", ["from": data.format.date(certificate.text("issueDate")), "to": data.format.date(expiry)])
       } ?? t("Issued {date}", ["date": data.format.date(certificate.text("issueDate"))])
     let line = [dates, certificate.str("notes")].filter { !$0.isEmpty }.joined(separator: " · ")
-    return CtListRow(
-      title: certificate.str("number"), subtitle: line,
-      badges: {
-        if valid {
-          Badge(t("Valid"), tone: .green)
-        } else if notYet {
-          Badge(t("Not valid yet"), tone: .amber)
-        } else {
-          Badge(t("Expired"), tone: .red)
+    let scan = model.one.records(.attachments).first { $0.str("ownerId") == certificate.rid }
+    return VStack(alignment: .leading, spacing: 0) {
+      CtListRow(
+        title: certificate.str("number"), subtitle: line,
+        badges: {
+          if valid {
+            Badge(t("Valid"), tone: .green)
+          } else if notYet {
+            Badge(t("Not valid yet"), tone: .amber)
+          } else {
+            Badge(t("Expired"), tone: .red)
+          }
+        })
+      if scan != nil || canEdit {
+        HStack(spacing: 4) {
+          if let scan {
+            WebButton(t("Scan"), icon: .paperclip, variant: .ghost, size: .sm) { model.openFile(scan) }
+          }
+          Spacer(minLength: 0)
+          if canEdit {
+            WebButton(
+              icon: .pencil, label: t("Edit certificate {number}", ["number": certificate.str("number")]),
+              variant: .ghost, size: .iconSmall
+            ) { sheet = .certificate(certificate) }
+            WebButton(
+              icon: .trash2, label: t("Remove certificate {number}", ["number": certificate.str("number")]),
+              variant: .ghost, size: .iconSmall
+            ) { remove(certificate) }
+          }
         }
-      })
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+      }
+    }
   }
 
   private func releaseRow(_ item: CtRelease) -> some View {
@@ -587,13 +690,21 @@ struct CtRetentionPanel: View {
       release.str("basis") == "certificate"
       ? t("Certificate {number}", ["number": reference]) : (reference.isEmpty ? t("Handover") : reference)
     let undone = release.text("reversedOn")
-    return CtListRow(
-      title: item.doc.str("number"),
-      subtitle: [data.format.date(release.text("date")), basis].joined(separator: " · "),
-      amount: data.format.money(release.num("amount"), item.doc.text("currency")), amountMuted: undone != nil,
-      badges: {
-        if let undone { Badge(t("Undone {date}", ["date": data.format.date(undone)]), tone: .slate) }
-      })
+    return VStack(alignment: .leading, spacing: 0) {
+      CtListRow(
+        title: item.doc.str("number"),
+        subtitle: [data.format.date(release.text("date")), basis].joined(separator: " · "),
+        amount: data.format.money(release.num("amount"), item.doc.text("currency")), amountMuted: undone != nil,
+        badges: {
+          if let undone { Badge(t("Undone {date}", ["date": data.format.date(undone)]), tone: .slate) }
+        })
+      if undone == nil && canEdit {
+        WebButton(t("Undo"), variant: .ghost, size: .sm) { undo(item) }
+          .padding(.horizontal, 12)
+          .padding(.bottom, 8)
+          .frame(maxWidth: .infinity, alignment: .trailing)
+      }
+    }
   }
 }
 
