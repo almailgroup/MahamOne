@@ -22,12 +22,11 @@ Nothing known missing.
 
 ## Maham People
 
-- Employees: photos for many employees and documents for many; switching another company on or
-  off for the search across companies (the open one is switched in the app).
+- Employees: switching another company on or off for the search across companies (the open one
+  is switched in the app).
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
 
 ## Settings and the suite
 
-- The AI assistant (Ask AI on every page) and its Test the connection.
-- A renewed paper's missing new copy in Home's Needs attention.
+Nothing known missing.

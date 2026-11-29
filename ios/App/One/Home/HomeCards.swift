@@ -109,10 +109,22 @@ enum HomeAlerts {
         }
       }
       let info = SuCompliance.expiry(expiry, entry.reminderDays, on: today)
-      guard let daysLeft = info.daysLeft, info.status != .valid else { continue }
-      let expired = info.status == .expired
+      guard let daysLeft = info.daysLeft else { continue }
       let owner = register.owner(entry)
       let title = [SuCompliance.title(entry), owner].filter { !$0.isEmpty }.joined(separator: " · ")
+      let route: Route = people && entry.employeeId != nil ? .employee(id: entry.employeeId ?? "") : .complianceDocuments
+      if info.status == .valid {
+        // Renewed without its new copy (#18), once the company asks for it.
+        guard let copy = register.newCopies[entry.key] else { continue }
+        alerts.append(
+          HomeAlert(
+            topic: .documents, key: "documents:\(entry.key):\(expiry):noscan", date: copy.due,
+            daysLeft: -days(copy.due, today), red: false, title: title, status: t("New copy missing"),
+            detail: t("Renewed until {date}. Upload the new copy in the app.", ["date": format.date(expiry)]),
+            amount: "", route: route))
+        continue
+      }
+      let expired = info.status == .expired
       alerts.append(
         HomeAlert(
           topic: .documents, key: "documents:\(entry.key):\(expiry):\(expired ? "expired" : "soon")", date: expiry,
@@ -121,8 +133,7 @@ enum HomeAlerts {
           detail: expired
             ? "\(t("Expired on {date}", ["date": format.date(expiry)])) · \(daysText(daysLeft))"
             : t("Expires on {date}", ["date": format.date(expiry)]),
-          amount: "",
-          route: people && entry.employeeId != nil ? .employee(id: entry.employeeId ?? "") : .complianceDocuments))
+          amount: "", route: route))
     }
     return alerts
   }

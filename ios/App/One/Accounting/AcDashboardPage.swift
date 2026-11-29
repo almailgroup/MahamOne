@@ -165,6 +165,7 @@ struct AcDashboardPage: View {
         Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
         Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
       }
+      AcSetupChecklist()
       AcPayrollNote()
       keyFigures(figures, format: format)
       AcReceivablesCard(figures: figures)
@@ -859,5 +860,111 @@ struct AcActivityCard: View {
     if local == AcDate.today { return t("Today at {time}", ["time": clock]) }
     if local == AcDate.addDays(AcDate.today, -1) { return t("Yesterday at {time}", ["time": clock]) }
     return model.one.format.date(local)
+  }
+}
+
+/// "Finish setting up" (`checklist` of the dashboard): the first steps not
+/// done yet, until they are or the person hides them on this iPhone.
+struct AcSetupChecklist: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var hiddenFor: String?
+
+  private struct Step {
+    let done: Bool
+    let label: String
+    let to: String
+  }
+
+  var body: some View {
+    let one = model.one
+    let companyId = one.companyId ?? ""
+    let steps = steps(one)
+    let remaining = steps.filter { !$0.done }
+    if !remaining.isEmpty && !dismissed(companyId) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 12) {
+          ring(done: steps.count - remaining.count, total: steps.count)
+          VStack(alignment: .leading, spacing: 0) {
+            Text(t("Finish setting up")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            Text(tp(remaining.count, "{count} step left", "{count} steps left"))
+              .font(.web(12))
+              .foregroundStyle(palette.slate(600))
+          }
+          Spacer(minLength: 0)
+          WebButton(icon: .x, label: t("Hide the setup steps"), variant: .ghost, size: .iconSmall) {
+            UserDefaults.standard.set("1", forKey: key(companyId))
+            hiddenFor = companyId
+          }
+        }
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          ForEach(remaining, id: \.to) { step in
+            Button {
+              Haptics.play(.tap)
+              router.push(path: step.to)
+            } label: {
+              HStack(spacing: 6) {
+                Text(step.label).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
+                IconView(.arrowRight, size: 14).foregroundStyle(palette.slate(400)).flipsForRightToLeftLayoutDirection(true)
+              }
+              .padding(.horizontal, 12)
+              .frame(minHeight: 44)
+              .background(palette.surface, in: Capsule())
+              .overlay(Capsule().stroke(palette.slate(200), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+          }
+        }
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
+      .background(palette.primary(50).opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.primary(100), lineWidth: 1))
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(Text(t("Finish setting up")))
+    }
+  }
+
+  private func key(_ companyId: String) -> String { "checklist-dismissed:\(companyId)" }
+
+  private func dismissed(_ companyId: String) -> Bool {
+    hiddenFor == companyId || UserDefaults.standard.string(forKey: key(companyId)) == "1"
+  }
+
+  private func steps(_ one: OneData) -> [Step] {
+    let company = one.company
+    let branding = company?.obj("branding")
+    let hasClients = one.records(.clients).contains { $0["isCustomer"]?.bool != false }
+    let hasInvoices = one.records(.documents).contains { $0.str("type") == "invoice" }
+    let imported = one.records(.activities).contains { activity in
+      (activity.text("messageKey") ?? activity.str("message")).hasSuffix(" imported")
+    }
+    return [
+      Step(
+        done: !(branding?.str("logo") ?? "").isEmpty && !(branding?.str("stamp") ?? "").isEmpty,
+        label: t("Add your logo and stamp"), to: "/settings/company"),
+      Step(
+        done: !(company?.obj("payment")?.str("bankDetails") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          .isEmpty, label: t("Add your bank and IBAN"), to: "/settings/payments"),
+      Step(done: hasClients, label: t("Add your first client"), to: "/clients/new"),
+      Step(done: hasInvoices, label: t("Create your first invoice"), to: "/invoices/new"),
+      Step(done: imported || hasInvoices, label: t("Import your data"), to: "/settings/import"),
+    ]
+  }
+
+  /// `ProgressRing`: the steps done of all, round.
+  private func ring(done: Int, total: Int) -> some View {
+    ZStack {
+      Circle().stroke(palette.primary(100), lineWidth: 3.5)
+      Circle()
+        .trim(from: 0, to: total > 0 ? CGFloat(done) / CGFloat(total) : 0)
+        .stroke(palette.primary(600), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+      Text(verbatim: "\(done)/\(total)").font(.web(12, .semibold, tabular: true)).foregroundStyle(palette.primary(800))
+    }
+    .frame(width: 34, height: 34)
+    .padding(3)
+    .accessibilityHidden(true)
   }
 }

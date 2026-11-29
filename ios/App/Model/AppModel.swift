@@ -43,6 +43,8 @@ final class AppModel {
   let one: OneData
   /// The team's changes not read yet (the Updates bell).
   let changes = ChangeFeedStore()
+  /// The AI assistant's conversation, on this iPhone only.
+  let ai = AIAssistantStore()
 
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.

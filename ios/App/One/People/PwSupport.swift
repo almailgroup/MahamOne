@@ -31,6 +31,8 @@ enum PeopleWriteArea {
 @MainActor
 enum PwKinds {
   static let employee: [RecordKind] = [.employees, .companies, .activities, .employeeLetters]
+  /// Files and photos for many employees: their files, licences in the register and the log.
+  static let bulkFiles: [RecordKind] = [.employees, .attachments, .complianceDocuments, .activities]
   static let employeeDelete: [RecordKind] = [
     .employees, .attachments, .activities, .renewals, .complianceDocuments, .employeeLetters, .expenses,
   ]

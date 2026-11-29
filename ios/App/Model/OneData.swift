@@ -315,6 +315,10 @@ final class OneData {
   /// Who is signed in, for the feed of the team's changes.
   var userId: String? { author?.id }
 
+  /// The company's never-send values on this iPhone (Civil IDs, IBANs,
+  /// salaries…), hidden in what is typed to the AI assistant.
+  var aiKnownValues: [AIKnownValue] { mirror.map { AIKnownValues.values(in: $0) } ?? [] }
+
   /// The Supabase client, for the Edge Functions (Settings → Email alerts).
   var database: DatabaseClient? { services?.db }
 

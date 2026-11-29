@@ -11,6 +11,7 @@ struct SearchScreen: View {
   let onClose: () -> Void
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var query = ""
   @FocusState private var focused: Bool
@@ -77,6 +78,23 @@ struct SearchScreen: View {
             ForEach(section.entries) { entry in
               row(entry, highlighted: entry.id == sections.first?.entries.first?.id)
             }
+          }
+          // Last, whatever was found: Ask AI with what was typed (never the first result).
+          if AIAssistant.available(model) {
+            Text(t("AI assistant"))
+              .font(.web(12, .semibold))
+              .foregroundStyle(palette.slate(500))
+              .padding(.horizontal, 12)
+              .padding(.top, 12)
+              .padding(.bottom, 6)
+              .accessibilityAddTraits(.isHeader)
+            let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            row(
+              SearchEntry(
+                id: "ai:ask", kind: .action, title: t("Ask AI…"), subtitle: asked.isEmpty ? nil : asked, to: "",
+                icon: .sparkles, terms: "", boost: 0),
+              highlighted: false
+            )
           }
         }
         .padding(8)
@@ -174,6 +192,12 @@ struct SearchScreen: View {
   }
 
   private func choose(_ entry: SearchEntry) {
+    if entry.id == "ai:ask" {
+      let asked = query
+      onClose()
+      model.ai.open(question: asked)
+      return
+    }
     var recent = savedRecent.split(separator: "\n").map(String.init).filter { $0 != entry.id }
     recent.insert(entry.id, at: 0)
     savedRecent = recent.prefix(8).joined(separator: "\n")

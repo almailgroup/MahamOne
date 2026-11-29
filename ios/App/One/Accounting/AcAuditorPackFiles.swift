@@ -232,17 +232,32 @@ enum AcAuditorPackFiles {
       row[index] += minor
       byClient[client] = row
     }
-    let rows = order.enumerated().map { offset, id -> (Int, AcAgingRowMinor) in
-      let buckets = byClient[id] ?? [0, 0, 0, 0, 0]
-      return (offset, AcAgingRowMinor(clientId: id, clientName: names[id] ?? "—", buckets: buckets, total: buckets.reduce(0, +)))
+    var unsorted: [AcAgingRowMinor] = []
+    for id in order {
+      let buckets: [Int] = byClient[id] ?? [0, 0, 0, 0, 0]
+      var total = 0
+      for value in buckets { total += value }
+      unsorted.append(AcAgingRowMinor(clientId: id, clientName: names[id] ?? "—", buckets: buckets, total: total))
     }
-    .sorted { a, b in a.1.total == b.1.total ? a.0 < b.0 : a.1.total > b.1.total }
-    .map(\.1)
-    let totals = (0..<5).map { i in rows.reduce(0) { $0 + $1.buckets[i] } }
-    let aged = totals.reduce(0, +)
+    // Largest first; a tie keeps the order they came in.
+    let rows: [AcAgingRowMinor] = unsorted.indices
+      .sorted { (a: Int, b: Int) -> Bool in
+        let x = unsorted[a].total
+        let y = unsorted[b].total
+        return x == y ? a < b : x > y
+      }
+      .map { unsorted[$0] }
+    var totals: [Int] = [0, 0, 0, 0, 0]
+    for row in rows {
+      for i in 0..<5 { totals[i] += row.buckets[i] }
+    }
+    var aged = 0
+    for value in totals { aged += value }
     let accountType = type == "invoice" ? "asset_receivable" : "liability_payable"
-    let trade = Set(books.accounts.filter { $0.type == accountType }.map(\.id))
-    let balance = books.lines.filter { $0.date <= asOf && trade.contains($0.accountId) }.reduce(0) { $0 + $1.amount }
+    var trade = Set<String>()
+    for account in books.accounts where account.type == accountType { trade.insert(account.id) }
+    var balance = 0
+    for line in books.lines where line.date <= asOf && trade.contains(line.accountId) { balance += line.amount }
     let owedInBooks = type == "invoice" ? balance : -balance
     return Aging(rows: rows, totals: totals, unapplied: owedInBooks - aged, total: owedInBooks)
   }

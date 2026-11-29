@@ -31,6 +31,8 @@ private struct PeEmployeesView: View {
   /// Employees ticked for a department (`selected`); nil while not choosing.
   @State private var selecting: Set<String>?
   @State private var assigning = false
+  /// "Add documents" or "Add photos", open.
+  @State private var bulk: PwBulkKind?
 
   var body: some View {
     let one = model.one
@@ -58,10 +60,15 @@ private struct PeEmployeesView: View {
         if !shown.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
         }
+        if !employees.isEmpty && PwKinds.can(PwKinds.bulkFiles) {
+          WebButton(t("Add documents"), icon: .filePlus2, variant: .outline) { bulk = .documents }
+          WebButton(t("Add photos"), icon: .imagePlus, variant: .outline) { bulk = .photos }
+        }
         if PwKinds.can(PwKinds.employee) {
           WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
         }
       }
+      .sheet(item: $bulk) { kind in PwBulkFilesSheet(kind: kind) }
       if employees.isEmpty {
         Card {
           WebEmptyState(
@@ -1977,7 +1984,7 @@ private struct PePostedSettlement: View {
 }
 
 /// The employee's photo (`EmployeePhotoEditor`): tap to change it, take one or remove it.
-private struct PePhotoEditor: View {
+struct PePhotoEditor: View {
   let employee: PeEmployee
   @Environment(AppModel.self) private var model
   @State private var picking = false

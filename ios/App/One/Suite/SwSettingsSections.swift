@@ -606,16 +606,46 @@ private struct SwAccountingFields: View {
 
 // MARK: AI assistant
 
-/// Settings → AI assistant: the owner or an admin switches it on or off, at once.
+/// Settings → AI assistant (src/pages/settings/ai.tsx): the company's
+/// switch for Ask AI on every page, saved at once by the owner or an admin;
+/// what the assistant is sent; and a test of the connection to the service.
 private struct SwAiSettings: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
   @State private var busy = false
 
   var body: some View {
-    let on = model.one.company?["ai"]?["on"] == .bool(true)
-    SwSettingsCard(t("AI assistant")) {
-      Switch(t("Use the AI assistant"), isOn: Binding(get: { on }, set: { change($0) }))
-        .disabled(!SwAccess(model).switchesApps || !SwAccess.can(.companies) || busy)
+    let one = model.one
+    let on = one.company?["ai"]?["on"] == .bool(true)
+    let name = one.company.map { localName($0) } ?? ""
+    let link = one.syncState
+    let signedIn = link.map { $0.userId == one.userId && one.userId != nil } ?? false
+    let removed = link?.status == .removed
+    let manager = SwAccess(model).switchesApps
+    VStack(alignment: .leading, spacing: 24) {
+      SwSettingsCard(
+        t("AI assistant"),
+        description: t(
+          "Answers questions about using Maham One, on every page, for everyone in {company}.", ["company": name])
+      ) {
+        Switch(
+          t("Use the AI assistant"),
+          description: t(
+            "Everyone in {company} sees an Ask AI button at the bottom of every page (Ctrl J or ⌘J opens it too), on each device once it syncs. It explains how to do things in the app; it doesn’t do them.",
+            ["company": name]),
+          isOn: Binding(get: { on }, set: { change($0) })
+        )
+        .disabled(!manager || !signedIn || removed || !SwAccess.can(.companies) || busy)
+        if !signedIn {
+          Text(t("Sign in to use the AI assistant.")).font(.web(14)).foregroundStyle(palette.slate(600))
+        } else if !manager {
+          Text(t("Only the owner or an admin turns the AI assistant on or off."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+        }
+      }
+      SwAiWhatIsSent()
+      SwAiConnectionTest()
     }
   }
 
@@ -623,10 +653,103 @@ private struct SwAiSettings: View {
     guard let company = model.one.company else { return }
     busy = true
     Task {
-      await SwSave.run(model, done: t("Settings saved")) { ctx in
+      await SwSave.run(model, done: on ? t("AI assistant turned on") : t("AI assistant turned off")) { ctx in
         SwCompany.save(ctx, SwCompany.withAiSwitch(company, on: on))
       }
       busy = false
+    }
+  }
+}
+
+/// "What the AI assistant sees", in plain words.
+private struct SwAiWhatIsSent: View {
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    SwSettingsCard(
+      t("What the AI assistant sees"), description: t("Kept short on purpose, for this first version.")
+    ) {
+      VStack(alignment: .leading, spacing: 10) {
+        point(
+          t(
+            "Only what you type in the chat, with the name of the app and page you are on, your role and the app’s language. It doesn’t see your records, documents or what is in a form."
+          ))
+        point(
+          t(
+            "Questions go through Maham One’s own AI service to Google Gemini, under Google’s paid-tier terms: Google doesn’t use them to improve its products."
+          ))
+        point(
+          t(
+            "The conversation stays on this iPhone only while the app is open: it is gone when the app is closed or New chat is pressed, and it is never synced."
+          ))
+      }
+      Text(
+        t("Don’t paste Civil IDs, IBANs, salaries or other personal details into the chat. Describe the case instead.")
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.amber(900)])
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: 8))
+    }
+  }
+
+  private func point(_ text: String) -> some View {
+    HStack(alignment: .top, spacing: 10) {
+      IconView(.shieldCheck, size: 16).foregroundStyle(palette[.emerald(600)]).padding(.top, 2)
+      Text(text).font(.web(14)).foregroundStyle(palette.slate(700)).fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
+/// "Connection": GET /health of the AI service, from this iPhone.
+private struct SwAiConnectionTest: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var testing = false
+  @State private var result: (ok: Bool, text: String)?
+
+  var body: some View {
+    SwSettingsCard(t("Connection"), description: t("Checks that this device reaches the AI service.")) {
+      WebButton(t("Test the connection"), variant: .outline, loading: testing) { Task { await test() } }
+      if let result {
+        HStack(spacing: 8) {
+          IconView(result.ok ? .circleCheck : .xCircle, size: 16)
+          Text(result.text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.web(14))
+        .foregroundStyle(result.ok ? palette[.emerald(800)] : palette[.red(700)])
+      } else {
+        Text(t("Nothing is asked of the AI: this only checks the service answers."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      }
+    }
+  }
+
+  private func test() async {
+    testing = true
+    result = nil
+    defer { testing = false }
+    do {
+      let model = try await withThrowingTaskGroup(of: String?.self) { group in
+        group.addTask { [ai = self.model.ai] in try await ai.health() }
+        group.addTask {
+          try await Task.sleep(for: .seconds(15))
+          throw AIError(.network)
+        }
+        let first = try await group.next() ?? nil
+        group.cancelAll()
+        return first
+      }
+      result = (
+        true,
+        model.map { t("Connected. The AI service answers with {model}.", ["model": $0]) }
+          ?? t("Connected. The AI service answers.")
+      )
+    } catch {
+      result = (false, AIAssistant.message(error))
     }
   }
 }
