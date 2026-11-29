@@ -240,6 +240,13 @@ private struct PePayRunView: View {
         PePayLineDetail(line: line, rules: run.rules, format: format, precision: p)
       }
     } footer: {
+      // A pay run past its draft prints the employee's own payslip (line-dialog.tsx).
+      if let line = openLine, let run, run.status != "draft" {
+        PrintPageButton(
+          title: t("Payslip"), size: .md, page: .payslips,
+          path: "/payroll/runs/\(run.id)/payslips?employee=\(line.employeeId)",
+          name: "Payslip \(run.period) \(line.displayName)", paperSizes: true)
+      }
       WebButton(t("Close"), variant: .outline) { showingLine = false }
     }
   }

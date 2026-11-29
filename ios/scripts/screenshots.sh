@@ -34,7 +34,8 @@
 set -uo pipefail
 
 # name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits;
-#   "seconds~label~seconds" also waits before the tap) | what it shows | launch arguments
+#   "seconds~label~seconds" also waits before the tap; ">" between taps made one after another)
+#   | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
   "home-light-en||Home, light, English|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
@@ -81,7 +82,8 @@ CASES=(
   "setup-light-en||Add a company|$P -MahamRoute /setup -MahamScheme light -MahamLanguage en"
   "invoice-pdf-light-en|Download PDF~70|An invoice's PDF, made on the iPhone by the web's renderer|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
   "invoice-pdf-light-ar|تنزيل PDF~70|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
-  "payslips-light-en|Payslips~70|Payslips printed by the web's print page, on the iPhone|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
+  "payslips-light-en|Payslips~2>A4~70|Payslips printed by the web's print page, on the iPhone|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
+  "payslip-paper-light-en|Payslips~2|Payslips ask for A4 or A5 first, as the web's print page does|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
   "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
@@ -90,10 +92,10 @@ CASES=(
   "products-print-light-en|Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "item-qr-light-en|Mesh office chair~3|An item's QR code, with Print label|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "client-more-light-en|More actions~3|A client's More menu: new records for them, archive, delete|$P -MahamRoute /clients/p-cl-1 -MahamScheme light -MahamLanguage en"
-  "cheque-print-light-en|~45|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
+  "cheque-print-light-en|~70|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
   "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
   "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
-  "cheque-test-light-en|~45|The Burgan Bank layout's test print, with this printer's nudges|$P -MahamRoute /cheques/test-print?bank=BRGN -MahamScheme light -MahamLanguage en"
+  "cheque-test-light-en|~70|The Burgan Bank layout's test print, with this printer's nudges|$P -MahamRoute /cheques/test-print?bank=BRGN -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
@@ -211,26 +213,32 @@ for entry in "${CASES[@]}"; do
   else
     sleep "${first_settle:-$SETTLE}"
     first_settle=
-    if [[ $tap =~ ^([0-9]+)~(.+)$ ]]; then
-      # "seconds~label~seconds": a wait before the tap too (a button that waits on a PDF the page draws).
-      sleep "${BASH_REMATCH[1]}"
-      tap="${BASH_REMATCH[2]}"
-    fi
-    if [[ $tap == ~* ]]; then
-      # "~seconds": no tap, only a wait (a page that draws a PDF as it opens).
-      sleep "${tap#~}"
-    elif [ -n "$tap" ]; then
-      if [ -z "$AXE" ]; then
-        result="drawer only"
-        echo "  AXe isn't installed: no tap on \"$tap\"."
-      elif "$AXE" tap --label "${tap%%~*}" --wait-timeout 5 --udid "$UDID" > /dev/null; then
-        # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
-        if [[ $tap == *~* ]]; then sleep "${tap##*~}"; else sleep 1.5; fi
-      else
-        result="drawer only"
-        echo "  The tap on \"$tap\" failed."
+    # Taps one after another are separated by ">" ("Payslips~2>A4~70").
+    IFS='>' read -r -a steps <<< "$tap"
+    for step in "${steps[@]}"; do
+      if [[ $step =~ ^([0-9]+)~(.+)$ ]]; then
+        # "seconds~label~seconds": a wait before the tap too (a button that waits on a PDF the page draws).
+        sleep "${BASH_REMATCH[1]}"
+        step="${BASH_REMATCH[2]}"
       fi
-    fi
+      if [[ $step == ~* ]]; then
+        # "~seconds": no tap, only a wait (a page that draws a PDF as it opens).
+        sleep "${step#~}"
+      elif [ -n "$step" ]; then
+        if [ -z "$AXE" ]; then
+          result="drawer only"
+          echo "  AXe isn't installed: no tap on \"$step\"."
+          break
+        elif "$AXE" tap --label "${step%%~*}" --wait-timeout 5 --udid "$UDID" > /dev/null; then
+          # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
+          if [[ $step == *~* ]]; then sleep "${step##*~}"; else sleep 1.5; fi
+        else
+          result="drawer only"
+          echo "  The tap on \"$step\" failed."
+          break
+        fi
+      fi
+    done
     xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" > /dev/null 2>&1 || result=failed
   fi
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1

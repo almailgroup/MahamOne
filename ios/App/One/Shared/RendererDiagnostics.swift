@@ -1,5 +1,6 @@
 import MahamKit
 import Synchronization
+import UIKit
 import WebKit
 
 /// What a bundled renderer's web view says went wrong (its errors and
@@ -110,5 +111,30 @@ final class RendererReadiness: NSObject, @preconcurrency WKScriptMessageHandler 
       }
     }
     return ready
+  }
+}
+
+/// Where a renderer's hidden web view sits: the app's key window, behind everything.
+@MainActor
+enum RendererWindow {
+  private static func keyWindow() -> UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.flatMap(\.windows).first { $0.isKeyWindow && !$0.isHidden }
+  }
+
+  /// Puts the web view in the app's key window, waiting for one: a page opened
+  /// as the app starts (from a link) asks before the window is shown, and
+  /// iOS pauses the scripts of a web view outside a window on screen.
+  static func host(_ view: WKWebView) async {
+    for _ in 0..<100 {
+      if let window = keyWindow() {
+        if view.window !== window {
+          view.removeFromSuperview()
+          window.insertSubview(view, at: 0)
+        }
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(100))
+    }
   }
 }

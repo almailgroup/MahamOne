@@ -109,7 +109,7 @@ struct PwPayRunActions: View {
   private func payslipsButton(_ run: JSONValue) -> some View {
     PrintPageButton(
       title: t("Payslips"), page: .payslips, path: "/payroll/runs/\(run.rid)/payslips",
-      name: "Payslips \(run.str("period"))")
+      name: "Payslips \(run.str("period"))", paperSizes: true)
   }
 
   /// "Salary file": the bank's salary transfer file.
@@ -123,7 +123,7 @@ struct PwPayRunActions: View {
   private func registerButton(_ run: JSONValue) -> some View {
     PrintPageButton(
       title: t("Register by department"), icon: .layoutList, page: .payrollSummary,
-      path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))")
+      path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))", paperSizes: true)
   }
 
   @ViewBuilder

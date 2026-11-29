@@ -154,16 +154,12 @@ final class PDFRenderer {
     return answer
   }
 
-  /// The app's window, where the renderer's web view sits.
-  private static func window() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-  }
-
   /// The web view with the renderer loaded (once; kept for the next PDF).
   private func ready() async throws -> WKWebView {
-    if let webView { return webView }
+    if let webView {
+      await RendererWindow.host(webView)
+      return webView
+    }
     if let loading { return try await loading.value }
     let files = self.files
     let task = Task { @MainActor () throws -> WKWebView in
@@ -179,12 +175,11 @@ final class PDFRenderer {
       view.alpha = 1
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
-      Self.window()?.insertSubview(view, at: 0)
+      await RendererWindow.host(view)
       guard let url = URL(string: "\(Self.scheme)://renderer/index.html") else {
         throw WriteFailure("Could not create the PDF.")
       }
       view.load(URLRequest(url: url))
-      // The script says when it is there (the first time takes a few seconds).
       // The script says when it is there (the first time takes a few seconds).
       if await readiness.wait(view, global: "mahamPdf") { return view }
       throw await RendererDiagnostics.failure(

@@ -176,16 +176,12 @@ final class PrintRenderer {
     return (data as Data, cuts.count)
   }
 
-  /// The app's window, where the renderer's web view sits.
-  private static func window() -> UIWindow? {
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-    return scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first
-  }
-
   /// The web view with the print pages loaded (once; kept for the next print).
   private func ready() async throws -> WKWebView {
-    if let webView { return webView }
+    if let webView {
+      await RendererWindow.host(webView)
+      return webView
+    }
     if let loading { return try await loading.value }
     let files = self.files
     let task = Task { @MainActor () throws -> WKWebView in
@@ -203,7 +199,7 @@ final class PrintRenderer {
       view.alpha = 1
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
-      Self.window()?.insertSubview(view, at: 0)
+      await RendererWindow.host(view)
       guard let url = URL(string: "\(Self.scheme)://renderer/index.html") else {
         throw WriteFailure("Could not create the PDF.")
       }
@@ -237,24 +233,39 @@ struct PrintPageButton: View {
   var printed: (@MainActor () async -> Void)?
   /// What the page prints that the app worked out (a report's model).
   var extra: (@MainActor () -> JSONValue)?
+  /// The paper asked for first, A4 or A5 (the payroll pages' `?size=`).
+  var paperSizes = false
   @Environment(AppModel.self) private var model
   @State private var busy = false
+  @State private var choosing = false
 
   var body: some View {
     WebButton(title, icon: icon, variant: variant, size: size, loading: busy) {
       guard !busy else { return }
-      busy = true
-      Task { @MainActor in
-        defer { busy = false }
-        do {
-          let file = FileNames.fileName([name], "pdf", fallback: "print")
-          let url = try await PrintRenderer.shared.pdf(
-            model, page: page, path: path, name: file, key: "print-\(path)", extra: extra?())
-          FileViewer.show(url)
-          await printed?()
-        } catch {
-          model.toast = Toast(kind: .error, message: DcPdf.message(error))
-        }
+      if paperSizes { choosing = true } else { make(path) }
+    }
+    .confirmationDialog(t("Paper size"), isPresented: $choosing, titleVisibility: .visible) {
+      Button("A4") { make(sized("A4")) }
+      Button("A5") { make(sized("A5")) }
+    }
+  }
+
+  private func sized(_ paper: String) -> String {
+    path + (path.contains("?") ? "&" : "?") + "size=\(paper)"
+  }
+
+  private func make(_ path: String) {
+    busy = true
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        let file = FileNames.fileName([name], "pdf", fallback: "print")
+        let url = try await PrintRenderer.shared.pdf(
+          model, page: page, path: path, name: file, key: "print-\(path)", extra: extra?())
+        FileViewer.show(url)
+        await printed?()
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
     }
   }
