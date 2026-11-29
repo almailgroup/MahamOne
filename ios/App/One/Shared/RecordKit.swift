@@ -143,6 +143,25 @@ extension String {
 
 // MARK: A list page
 
+/// The chip the next list opens on (`/invoices?status=overdue`), taken by
+/// the first list that has it.
+@MainActor
+enum ListChipRequest {
+  static var next: String?
+
+  /// The `status` of a web address, if it has one.
+  static func ask(_ path: String) {
+    next = Route.queryList(path, "status").first
+  }
+
+  /// The chip asked for, once, when the list has it.
+  static func take(from chips: [ListChip]) -> String? {
+    guard let wanted = next else { return nil }
+    next = nil
+    return chips.contains { $0.id == wanted } ? wanted : nil
+  }
+}
+
 /// A filter chip of a list: its key, label and how many records it holds.
 struct ListChip: Identifiable, Hashable {
   let id: String
@@ -264,6 +283,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
       }
     }
     .onChange(of: chip) { _, _ in shown = 50 }
+    .onAppear { if let asked = ListChipRequest.take(from: chips) { chip = asked } }
     .onChange(of: query) { _, _ in shown = 50 }
   }
 

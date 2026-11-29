@@ -60,9 +60,10 @@ struct AcLayoutPicker: View {
 /// `Overview`: the period, and the cards this person shows.
 struct AcOverviewSection: View {
   let figures: AcDashboardFigures
+  /// Kept by the dashboard, whose Invoiced vs collected follows the period.
+  @Binding var prefs: DashboardPrefs?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
-  @State private var prefs: DashboardPrefs?
 
   var body: some View {
     let one = model.one
@@ -286,7 +287,7 @@ private struct AcAgingSummaryCard: View {
 
 /// `AGING_BUCKETS`.
 enum AcOverviewBuckets {
-  static let labels = ["Current", "1–30 days", "31–60 days", "61–90 days", "Over 90 days"]
+  static let labels = AcReports.agingBuckets
 }
 
 // MARK: Charts
@@ -558,7 +559,9 @@ private struct AcWatchlistCard: View {
 
   var body: some View {
     let format = model.one.format
-    let accounts = model.one.acBooks.accounts.filter { !$0.archived && !watched.contains($0.id) }
+    // Accounts that are gone are dropped when the list next changes.
+    let kept = watched.filter { id in rows.contains { $0.account.id == id } }
+    let accounts = model.one.acBooks.accounts.filter { !$0.archived && !kept.contains($0.id) }
     Card {
       AcOverviewHeader(title: t("Watchlist"), description: description, hide: hide)
       VStack(alignment: .leading, spacing: 10) {
@@ -586,16 +589,16 @@ private struct AcWatchlistCard: View {
             WebButton(
               icon: .x, label: t("Remove {name} from the watchlist", ["name": localName(row.account.name, row.account.nameAr)]),
               variant: .ghost, size: .iconSmall
-            ) { onChange(watched.filter { $0 != row.account.id }) }
+            ) { onChange(kept.filter { $0 != row.account.id }) }
           }
         }
-        if watched.count >= BooksOverview.watchlistSize {
+        if rows.count >= BooksOverview.watchlistSize {
           Text(t("The watchlist holds {count} accounts. Remove one to add another.", ["count": String(BooksOverview.watchlistSize)]))
             .font(.web(12))
             .foregroundStyle(palette.slate(500))
         } else {
           Combobox(
-            selection: Binding<String?>(get: { nil }, set: { id in if let id { onChange(watched + [id]) } }),
+            selection: Binding<String?>(get: { nil }, set: { id in if let id { onChange(kept + [id]) } }),
             options: accounts.map { account in
               ComboOption(
                 value: account.id, label: localName(account.name, account.nameAr), detail: account.code,
