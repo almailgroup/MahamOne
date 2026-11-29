@@ -19,7 +19,15 @@ import {
   documentPaymentLink,
   emailValues,
 } from '@/apps/books/features/documents/send-values';
-import type { Client, Company, DocumentLanguage, InvoiceDocument } from '@/db/types';
+import { buildStatement, type StatementSide } from '@/lib/statements';
+import { buildStatementModel } from '@/pdf/statement/model';
+import { renderStatementPdf } from '@/pdf/statement/render';
+import type { StatementLanguage } from '@/pdf/statement/words';
+import {
+  statementFileName,
+  statementMessage,
+} from '@/apps/books/features/statements/export';
+import type { Client, Company, DocumentLanguage, InvoiceDocument, Payment } from '@/db/types';
 
 interface DocumentInput {
   doc: RenderableDocument & { templateId?: string | null };
@@ -105,6 +113,44 @@ function sendTexts(input: SendInput) {
   };
 }
 
+interface StatementArgs {
+  side: StatementSide;
+  documents: InvoiceDocument[];
+  payments: Payment[];
+  from: string;
+  to: string;
+  currency: string;
+  company: Company;
+  client: Client;
+  language?: StatementLanguage;
+  printedOn: string;
+}
+
+/** `statementLanguageFor(client, company.language)` (statement-panel.tsx). */
+function statementLanguageFor(client: Pick<Client, 'language'>, companyLanguage: string) {
+  const pick = client.language ?? companyLanguage;
+  return pick === 'ar' || pick === 'en' || pick === 'ar-en' ? pick : 'ar-en';
+}
+
+/**
+ * A contact's statement (src/apps/books/features/statements/statement-panel.tsx):
+ * built from their documents and payments as the web builds it, its PDF, its
+ * file name and the WhatsApp message sent with it.
+ */
+async function renderStatement(input: StatementArgs) {
+  const { side, documents, payments, from, to, currency, company, client } = input;
+  const statement = buildStatement({ side, documents, payments, from, to, currency });
+  const language = input.language ?? statementLanguageFor(client, company.language);
+  const blob = await renderStatementPdf([
+    buildStatementModel(statement, company, client, { language, printedOn: input.printedOn }),
+  ]);
+  return {
+    base64: await base64(blob),
+    name: `${statementFileName(client, statement)}.pdf`,
+    message: statementMessage(statement, company, client, language),
+  };
+}
+
 /** Called by the app with the input as JSON: `{ ok, base64, name }` or `{ ok: false, error }`. */
 async function run(
   kind: string,
@@ -114,11 +160,13 @@ async function run(
   base64?: string;
   name?: string;
   texts?: ReturnType<typeof sendTexts>;
+  message?: string;
   error?: string;
 }> {
   try {
     const input = JSON.parse(json) as unknown;
     if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
+    if (kind === 'statement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
     if (kind === 'document') {
       const document = input as DocumentInput;
       // `pdfFileName(title, client name)` (src/pdf/client.ts).

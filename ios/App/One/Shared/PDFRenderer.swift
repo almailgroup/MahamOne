@@ -31,6 +31,26 @@ final class PDFRenderer {
     return try await run("document", input)
   }
 
+  /// A contact's statement as the web makes it: its PDF, its file name and
+  /// the WhatsApp message sent with it (`language`: "ar-en", "ar" or "en";
+  /// nil for the contact's own).
+  func statement(
+    side: String, documents: [JSONValue], payments: [JSONValue], from: String, to: String, currency: String,
+    company: JSONValue, client: JSONValue, language: String?
+  ) async throws -> (made: Made, message: String) {
+    var input: [String: JSONValue] = [
+      "side": .string(side), "documents": .array(documents), "payments": .array(payments), "from": .string(from),
+      "to": .string(to), "currency": .string(currency), "company": company, "client": client,
+      "printedOn": .string(ISODates.today()),
+    ]
+    if let language { input["language"] = .string(language) }
+    let answer = try await call("statement", .object(input))
+    guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
+      throw WriteFailure("Could not create the PDF.")
+    }
+    return (Made(data: data, name: answer["name"] as? String ?? "statement.pdf"), answer["message"] as? String ?? "")
+  }
+
   /// What the web's send dialogs start with: the email's recipient, subject
   /// and body from the company's templates, the client's phone, and the
   /// WhatsApp message in each language ("both", "en", "ar").
