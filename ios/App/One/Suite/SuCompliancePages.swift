@@ -97,6 +97,17 @@ struct SuComplianceCalendarPage: View {
     WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
       SuComplianceHeader(current: .complianceCalendar, extras: register.extras)
         .padding(.bottom, -24)
+      if SwAccess(model).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          WebButton(t("Settings"), icon: .settings2, variant: .outline, size: .sm) {
+            router.push(.settings(section: "compliance"))
+          }
+          WebButton(t("Add document"), icon: .filePlus2, size: .sm) {
+            adding = SwDocDraft.new(companyId: companyId, [:])
+          }
+        }
+        .padding(.bottom, -8)
+      }
       if suLoading(model, empty: register.company == nil) {
         SuLoadingCard()
       } else {
@@ -814,6 +825,7 @@ struct SuVehiclesPage: View {
   @State private var list = "current"
   @State private var editing: SwVehicleDraft?
   @State private var paper: SwDocDraft?
+  @State private var renewing: SwRenewing?
   @State private var linking = false
 
   var body: some View {
@@ -844,12 +856,15 @@ struct SuVehiclesPage: View {
       } else {
         SuVehicleList(
           register: register, list: $list, onEdit: { editing = SwVehicleDraft($0, isNew: false) },
-          onAddPaper: { addPaper($0, register: register) })
+          onAddPaper: { addPaper($0, register: register) },
+          onPaper: { doc in paper = SwDocDraft(doc, isNew: false) },
+          onRenew: { entry, owner in renewing = SwRenewing(entry: entry, owner: owner) })
         unlinkedNote(register)
       }
     }
     .swVehicleDialog($editing, model: model)
     .swDocumentDialog($paper, model: model)
+    .swRenewDialog($renewing, model: model)
   }
 
   /// A paper for a vehicle: its registration to start with.
@@ -891,6 +906,8 @@ private struct SuVehicleList: View {
   @Binding var list: String
   let onEdit: (JSONValue) -> Void
   let onAddPaper: (JSONValue) -> Void
+  let onPaper: (JSONValue) -> Void
+  let onRenew: (SuEntry, String) -> Void
 
   var body: some View {
     let archivedCount = register.vehicles.filter { $0.flag("archived") }.count
@@ -922,7 +939,9 @@ private struct SuVehicleList: View {
       SuNoMatch(t("Every vehicle is archived."))
     } else {
       ForEach(vehicles.map(Rec.init)) { record in
-        SuVehicleRow(vehicle: record.raw, register: register, onEdit: onEdit, onAddPaper: onAddPaper)
+        SuVehicleRow(
+          vehicle: record.raw, register: register, onEdit: onEdit, onAddPaper: onAddPaper, onPaper: onPaper,
+          onRenew: onRenew)
       }
     }
   }
@@ -934,6 +953,9 @@ private struct SuVehicleRow: View {
   let register: SuRegister
   let onEdit: (JSONValue) -> Void
   let onAddPaper: (JSONValue) -> Void
+  /// A paper changed in the register's form (`Edit {document}`).
+  let onPaper: (JSONValue) -> Void
+  let onRenew: (SuEntry, String) -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -1016,7 +1038,21 @@ private struct SuVehicleRow: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      SuExpiryBadge(info: info)
+      VStack(alignment: .trailing, spacing: 6) {
+        SuExpiryBadge(info: info)
+        HStack(spacing: 4) {
+          if SwAccess(model).edits && SwComplianceGate.renews(entry) {
+            WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .xs) {
+              onRenew(entry, vehicle.str("plate"))
+            }
+            .accessibilityLabel(Text(t("Renew {document}", ["document": SuCompliance.title(entry)])))
+          }
+          if SwAccess(model).edits && SwComplianceGate.documents {
+            WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .xs) { onPaper(doc) }
+              .accessibilityLabel(Text(t("Edit {document}", ["document": SuCompliance.title(entry)])))
+          }
+        }
+      }
     }
   }
 }
