@@ -198,6 +198,41 @@ final class OneData {
     return result
   }
 
+  /// "Add company", as the web's setup page does it: the company is made
+  /// in the cloud (`create_company`), its records are built here by the
+  /// port of `setupCompany` (MahamKit `SwCompanySetup`) into a new copy on
+  /// this iPhone, and every one of them waits to be uploaded (`startUpload`).
+  /// Opening the company then sends them. Throws the cloud's error when it
+  /// can't be made; nothing is kept here then.
+  func createCompany(setup: JSONValue, taxes: [JSONValue], userId: String) async throws -> Company {
+    guard let services else { throw SyncWriteError.refused("Something went wrong. Try again in a moment.") }
+    let id = MahamKit.newId()
+    let name = SwText.trim(setup["name"]?.string)
+    let api = SupabaseCloudAPI(db: services.db)
+    try await api.createCompany(id: id, name: name)
+    // The company isn't in the cloud's list of this person's companies yet:
+    // its first log line names nobody, as on the web.
+    let context = WriteContext(companyId: id, userId: nil, role: .owner, records: { _ in [:] })
+    SwCompanySetup.setupCompany(context, setup: setup, taxes: taxes, id: id)
+    let changes = context.changes
+    let directory = Self.directory(userId: userId, companyId: id)
+    let state = SyncState(
+      companyId: id, userId: userId, role: .owner, status: .uploading, name: name, total: changes.count)
+    let made = try Mirror.create(directory: directory, state: state)
+    var configuration = SyncConfiguration()
+    configuration.writableKinds = OneWritable.kinds
+    // An engine that is never started: it queues the records; the one that
+    // opens the company sends them.
+    let engine = SyncEngine(mirror: made, api: api, userId: userId, configuration: configuration)
+    do {
+      _ = try await engine.perform(group: changes)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
+    return Company(id: id, name: name, role: .owner, members: 1)
+  }
+
   /// A kind of record this app may save yet.
   static func canWrite(_ kind: RecordKind) -> Bool {
     OneWritable.kinds.contains(kind.rawValue)

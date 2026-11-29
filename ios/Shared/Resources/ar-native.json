@@ -7,5 +7,11 @@
   "Open the form": "فتح النموذج",
   "Open vendor": "فتح المورد",
   "Related documents": "المستندات المرتبطة",
-  "This form opens from Maham One on the web": "يُفتح هذا النموذج من مهام ون على الويب"
+  "This form opens from Maham One on the web": "يُفتح هذا النموذج من مهام ون على الويب",
+  "Change logo": "تغيير الشعار",
+  "Could not read that image.": "تعذّرت قراءة هذه الصورة.",
+  "Enter a valid email address.": "أدخل بريدًا إلكترونيًا صحيحًا.",
+  "Invoice {number} sent": "تم إرسال الفاتورة {number}",
+  "Security cheque {number}": "شيك الضمان {number}",
+  "This screen is coming in the next update.": "هذه الشاشة قادمة في التحديث القادم."
 }

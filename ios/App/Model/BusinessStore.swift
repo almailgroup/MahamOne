@@ -118,6 +118,16 @@ final class BusinessStore {
     selectedCompanyId = company.id
   }
 
+  /// A company just made here ("Add company"): listed and opened at once,
+  /// before the cloud's list is asked again.
+  func added(_ company: Company) {
+    if !companies.contains(where: { $0.id == company.id }) {
+      companies.append(company)
+      services?.cache.save(companies, as: "companies")
+    }
+    selectedCompanyId = company.id
+  }
+
   func refreshCompany() async {
     guard let one = services?.one, let id = company?.id else { return }
     isLoading = true

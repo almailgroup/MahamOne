@@ -77,6 +77,7 @@ CASES=(
   "payment-view-light-en||A cheque payment made, with its actions|$P -MahamRoute /payments-made/p-pay-3 -MahamScheme light -MahamLanguage en"
   "recurring-new-light-en||New recurring invoice|$P -MahamRoute /recurring/new -MahamScheme light -MahamLanguage en"
   "expense-new-light-ar||Recording an expense, Arabic|$P -MahamRoute /expenses?new=1 -MahamScheme light -MahamLanguage ar"
+  "setup-light-en||Add a company|$P -MahamRoute /setup -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )

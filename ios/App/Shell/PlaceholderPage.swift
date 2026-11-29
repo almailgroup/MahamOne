@@ -11,6 +11,8 @@ struct RouteView: View {
       HomePage()
     case .notFound:
       NotFoundPage()
+    case .setup:
+      SwSetupPage()
     case .salesDocuments(let kind):
       DocumentListPage(type: DocType(kind))
     case .salesDocument(let kind, let id):

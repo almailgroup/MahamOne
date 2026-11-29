@@ -71,6 +71,16 @@ same number. A `WriteContext` body is synchronous, so the app does the same in t
 | Compliance and settings | `Suite/` (Sw…) | `writes-suite.gen.ts` | 91 |
 | People and payroll | `People/` (Pw…) | `writes-people.gen.ts` | 126 |
 | Payments, cheques, expenses, recurring | `Payments/` (Pm…) | `writes-payments.gen.ts` | 142 |
+| Add company (`setupCompany`, chart templates) | `Suite/SwCompanySetup.swift` | `writes-company.gen.ts` | 14 |
 
 The web numbers payments, expenses and recurring invoices on the device (no
 `reserve_number`), so their ports do too.
+
+## Add company
+
+`OneData.createCompany` does what the web's setup page and `startUpload` do: `create_company`
+in the cloud, then the port of `setupCompany` builds the company, its tax rates, its chart of
+accounts (`SwChartTemplates`, generated from `src/lib/accounting/charts.ts` by
+`writes-company.gen.ts`) and its first log line into a new copy on the iPhone with the status
+`uploading`; opening the company sends every record. Its first log line names nobody, as on
+the web (the company isn't among the person's cloud companies yet when it is written).
