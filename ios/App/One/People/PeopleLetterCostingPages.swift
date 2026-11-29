@@ -434,6 +434,8 @@ struct PeLetterTemplatesPage: View {
 private struct PeLetterTemplatesView: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// A template being made (`templatePath('new')`), not saved yet.
+  @State private var creating: Rec?
 
   var body: some View {
     let one = model.one
@@ -445,7 +447,14 @@ private struct PeLetterTemplatesView: View {
         t("Letter templates"),
         description: t(
           "The wording of each kind of letter. Fields in braces are filled from the employee’s record; the text itself is the company’s, in Arabic and English."
-        ), breadcrumb: t("Letters"), onBreadcrumb: { router.back() })
+        ), breadcrumb: t("Letters"), onBreadcrumb: { router.back() }
+      ) {
+        if one.pePeopleSettings.letters && PwKinds.can(PwKinds.templates) && PwLetters.canDraft(one.pwLink) {
+          WebButton(t("New template"), icon: .plus) {
+            creating = Rec(PwLetters.newTemplate(companyId: one.companyId ?? "", kind: "custom"))
+          }
+        }
+      }
       if !one.pePeopleSettings.letters {
         Card {
           WebEmptyState(
@@ -458,6 +467,21 @@ private struct PeLetterTemplatesView: View {
         VStack(alignment: .leading, spacing: 24) {
           PeTemplateList(title: t("Templates"), templates: active)
           if !archived.isEmpty { PeTemplateList(title: t("Archived"), templates: archived) }
+        }
+      }
+    }
+    .sheet(item: $creating) { record in
+      NavigationStack {
+        ScrollView {
+          PwTemplateEditor(template: record.raw, creating: true) { creating = nil }
+            .padding(16)
+        }
+        .navigationTitle(t("New template"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(t("Cancel")) { creating = nil }
+          }
         }
       }
     }

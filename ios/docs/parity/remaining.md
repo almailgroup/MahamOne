@@ -28,8 +28,7 @@ Nothing known missing.
   off for the search across companies (the open one is switched in the app).
 - Payroll: opening leave balances from a spreadsheet; the pay run's
   approval panel with its totals by department (reduced: on Approvals).
-- Letters and costing: New template,
-  the template editor's field chips and preview; Make quote, Cost sheet and the quote made from a
+- Letters and costing: Make quote, Cost sheet and the quote made from a
   costing; the rate card (fill from salaries, save, add a job title) and the default overhead and
   margin.
 
