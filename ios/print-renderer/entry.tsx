@@ -175,3 +175,9 @@ declare global {
 }
 
 window.mahamPrint = { run, ready: true };
+// Tells the app it is ready (App/One/Shared/RendererDiagnostics.swift).
+(
+  globalThis as {
+    webkit?: { messageHandlers?: { mahamReady?: { postMessage: (message: string) => void } } };
+  }
+).webkit?.messageHandlers?.mahamReady?.postMessage('ready');

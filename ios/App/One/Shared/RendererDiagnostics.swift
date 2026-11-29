@@ -82,3 +82,33 @@ private final class TimeoutBox<T: Sendable>: Sendable {
     continuation?.resume(with: result)
   }
 }
+
+/// The renderer's page says it is ready (`webkit.messageHandlers.mahamReady`):
+/// the app waits for that word rather than only asking the page.
+@MainActor
+final class RendererReadiness: NSObject, @preconcurrency WKScriptMessageHandler {
+  private(set) var ready = false
+  /// What the last question to the page answered, or why it failed (test builds show it).
+  var lastAnswer = "none"
+
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    if message.body as? String == "ready" { ready = true }
+  }
+
+  /// Waits until the page says it is ready, or `global` answers true; false after `seconds`.
+  func wait(_ view: WKWebView, global: String, seconds: Double = 60) async -> Bool {
+    let steps = Int(seconds * 20)
+    for _ in 0..<steps {
+      if ready { return true }
+      try? await Task.sleep(for: .milliseconds(50))
+      do {
+        let said = try await view.evaluateJavaScript("String(Boolean(globalThis.\(global) && globalThis.\(global).ready))")
+        lastAnswer = String(describing: said)
+        if said as? String == "true" { return true }
+      } catch {
+        lastAnswer = String(String(describing: error).prefix(200))
+      }
+    }
+    return ready
+  }
+}

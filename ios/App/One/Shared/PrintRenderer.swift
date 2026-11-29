@@ -125,6 +125,8 @@ final class PrintRenderer {
       configuration.setURLSchemeHandler(files, forURLScheme: Self.scheme)
       configuration.websiteDataStore = .nonPersistent()
       configuration.userContentController.addUserScript(RendererDiagnostics.script)
+      let readiness = RendererReadiness()
+      configuration.userContentController.add(readiness, name: "mahamReady")
       // A phone's width, as the web lays out its print pages on screen; printing lays them out again on paper.
       let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 1100), configuration: configuration)
       // iOS pauses the scripts of a web view that is in no window: it sits in
@@ -137,16 +139,11 @@ final class PrintRenderer {
         throw WriteFailure("Could not create the PDF.")
       }
       view.load(URLRequest(url: url))
-      // The script says when it is there (the first time takes a few seconds). Read as text: the
-      // answer as a Bool doesn't come through on every system.
-      for _ in 0..<1200 {
-        try await Task.sleep(for: .milliseconds(50))
-        let said = (try? await view.evaluateJavaScript(
-          "String(Boolean(globalThis.mahamPrint && globalThis.mahamPrint.ready))")) as? String
-        if said == "true" { return view }
-      }
+      // The script says when it is there (the first time takes a few seconds).
+      if await readiness.wait(view, global: "mahamPrint") { return view }
       throw await RendererDiagnostics.failure(
-        "Could not create the PDF.", detail: "the renderer never said it was ready", view)
+        "Could not create the PDF.", detail: "the renderer never said it was ready; last answer \(readiness.lastAnswer)",
+        view)
     }
     loading = task
     defer { loading = nil }
