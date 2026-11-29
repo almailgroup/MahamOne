@@ -14,6 +14,9 @@ struct CtStatementPanel: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var period = "this-month"
+  /// A custom period's dates (`statementRange('this-month')` to start with).
+  @State private var customFrom = ""
+  @State private var customTo = ""
   @State private var currency = ""
   @State private var language: String?
   @State private var busy: String?
@@ -25,7 +28,7 @@ struct CtStatementPanel: View {
   var body: some View {
     let currencies = self.currencies
     let chosen = currencies.contains(currency) ? currency : (currencies.first ?? data.companyCurrency)
-    let range = CtStatements.range(period, today: data.today)
+    let range = currentRange
     let statement = CtStatements.build(
       side: data.copy.side, documents: data.docs, payments: data.allPayments, from: range.from, to: range.to,
       currency: chosen)
@@ -33,6 +36,12 @@ struct CtStatementPanel: View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 12) {
         Segmented(selection: $period, options: periods, small: true)
+        if period == "custom" {
+          HStack(alignment: .top, spacing: 12) {
+            Field(t("From")) { DateField(value: customBinding(\.from), required: true) }
+            Field(t("To")) { DateField(value: customBinding(\.to), required: true) }
+          }
+        }
         if currencies.count > 1 {
           Field(t("Currency")) {
             Select(
@@ -192,7 +201,29 @@ struct CtStatementPanel: View {
       SegmentOption("last-month", t("Last month")),
       SegmentOption("this-quarter", t("This quarter")),
       SegmentOption("this-year", t("This year")),
+      SegmentOption("custom", t("Custom")),
     ]
+  }
+
+  /// `statementRange(period, today, custom)`: a custom period keeps the dates given, the earlier first.
+  private var currentRange: CtRange {
+    guard period == "custom" else { return CtStatements.range(period, today: data.today) }
+    let month = CtStatements.range("this-month", today: data.today)
+    let from = customFrom.isEmpty ? month.from : customFrom
+    let to = customTo.isEmpty ? month.to : customTo
+    return from <= to ? CtRange(from: from, to: to) : CtRange(from: to, to: from)
+  }
+
+  private func customBinding(_ side: KeyPath<CtRange, String>) -> Binding<String> {
+    let month = CtStatements.range("this-month", today: data.today)
+    let from = side == \CtRange.from
+    return Binding(
+      get: { from ? (customFrom.isEmpty ? month.from : customFrom) : (customTo.isEmpty ? month.to : customTo) },
+      set: { value in
+        // A required date: cleared, it keeps the last one.
+        guard !value.isEmpty else { return }
+        if from { customFrom = value } else { customTo = value }
+      })
   }
 
   /// The contact's own currency first, then the others its documents are in.

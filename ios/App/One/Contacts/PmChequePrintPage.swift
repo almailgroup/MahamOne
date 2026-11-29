@@ -363,7 +363,7 @@ struct PmChequePrintPage: View {
     do {
       try await model.one.write { ctx in
         try PmChequePrint.recordAttempt(ctx, paymentId: paymentId)
-        return .null
+        return JSONValue.null
       }
     } catch {
       DcWrite.fail(model, error)

@@ -89,6 +89,7 @@ CASES=(
   "labels-print-light-en|40~Print~20|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
   "products-print-light-en|Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "item-qr-light-en|Mesh office chair~3|An item's QR code, with Print label|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
+  "client-more-light-en|More actions~3|A client's More menu: new records for them, archive, delete|$P -MahamRoute /clients/p-cl-1 -MahamScheme light -MahamLanguage en"
   "cheque-print-light-en|~45|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
   "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
   "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
