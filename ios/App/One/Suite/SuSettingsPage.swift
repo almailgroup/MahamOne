@@ -115,28 +115,29 @@ struct SuSettingsPage: View {
 private struct SuSettingsTabs: View {
   @Binding var current: String
   @Environment(\.palette) private var palette
+  /// The section the row is scrolled to: only this row moves, never the page around it.
+  @State private var shown: String?
 
   var body: some View {
-    ScrollViewReader { proxy in
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 4) {
-          ForEach(SuSettings.items) { item in
-            tab(item).id(item.path)
-          }
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(spacing: 4) {
+        ForEach(SuSettings.items) { item in
+          tab(item).id(item.path)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 2)
       }
-      .padding(.horizontal, -16)
-      .onChange(of: current) { _, path in
-        withAnimation(WebMotion.standard) { proxy.scrollTo(path, anchor: .center) }
-      }
-      // On opening, once the row is laid out: right to left, a scroll asked
-      // for before then is lost and the open section stays out of sight.
-      .task {
-        try? await Task.sleep(for: .milliseconds(60))
-        proxy.scrollTo(current, anchor: .center)
-      }
+      .scrollTargetLayout()
+      .padding(.horizontal, 16)
+      .padding(.vertical, 2)
+    }
+    .scrollPosition(id: $shown, anchor: .center)
+    .padding(.horizontal, -16)
+    .onChange(of: current) { _, path in
+      withAnimation(WebMotion.standard) { shown = path }
+    }
+    // On opening, once the row is laid out (right to left, an earlier one is lost).
+    .task {
+      try? await Task.sleep(for: .milliseconds(60))
+      shown = current
     }
   }
 

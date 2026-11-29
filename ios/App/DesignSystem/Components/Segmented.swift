@@ -34,20 +34,8 @@ struct Segmented<Value: Hashable>: View {
   var body: some View {
     ViewThatFits(in: .horizontal) {
       track
-      ScrollViewReader { proxy in
-        ScrollView(.horizontal, showsIndicators: false) {
-          track
-        }
+      SegmentedScroller(selection: selection) { track }
         .clipShape(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-        .onChange(of: selection) { _, value in
-          withAnimation(WebMotion.standard) { proxy.scrollTo(value, anchor: .center) }
-        }
-        // On opening, once laid out (right to left, an earlier scroll is lost).
-        .task {
-          try? await Task.sleep(for: .milliseconds(60))
-          proxy.scrollTo(selection, anchor: .center)
-        }
-      }
     }
   }
 
@@ -57,6 +45,8 @@ struct Segmented<Value: Hashable>: View {
         segment(option).id(option.value)
       }
     }
+    // The segments a scrolling row can be scrolled to (nothing when it fits).
+    .scrollTargetLayout()
     .padding(4)
     .background(palette.slate(100), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
     .fixedSize()
@@ -93,5 +83,26 @@ struct Segmented<Value: Hashable>: View {
     }
     .buttonStyle(PressedFill(radius: WebRadius.sm, color: .slate(200)))
     .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+}
+
+/// A row of segments too long for its place: it scrolls sideways to the
+/// chosen one when it changes and when the page opens (once laid out: right
+/// to left, an earlier scroll is lost). Only the row moves, never the page.
+private struct SegmentedScroller<Value: Hashable, Content: View>: View {
+  let selection: Value
+  @ViewBuilder let content: () -> Content
+  @State private var shown: Value?
+
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) { content() }
+      .scrollPosition(id: $shown, anchor: .center)
+      .onChange(of: selection) { _, value in
+        withAnimation(WebMotion.standard) { shown = value }
+      }
+      .task {
+        try? await Task.sleep(for: .milliseconds(60))
+        shown = selection
+      }
   }
 }
