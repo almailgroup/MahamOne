@@ -385,7 +385,9 @@ enum Presenter {
   }
 
   /// Mail with the PDF attached; `done(true)` when it was sent.
-  static func mail(to: [String], subject: String, body: String, attachment: URL, done: @escaping (Bool) -> Void) {
+  static func mail(
+    to: [String], subject: String, body: String, attachment: URL, done: @escaping @MainActor (Bool) -> Void
+  ) {
     let controller = MFMailComposeViewController()
     controller.setToRecipients(to)
     controller.setSubject(subject)
@@ -400,10 +402,13 @@ enum Presenter {
   }
 
   /// The share sheet with the file (and the message); `done(true)` when it went somewhere.
-  static func share(_ url: URL, text: String, done: @escaping (Bool) -> Void) {
+  static func share(_ url: URL, text: String, done: @escaping @MainActor (Bool) -> Void) {
     let items: [Any] = text.isEmpty ? [url] : [url, text]
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-    controller.completionWithItemsHandler = { _, completed, _, _ in done(completed) }
+    // UIKit calls it on the main thread.
+    controller.completionWithItemsHandler = { _, completed, _, _ in
+      MainActor.assumeIsolated { done(completed) }
+    }
     if let popover = controller.popoverPresentationController, let view = top?.view {
       popover.sourceView = view
       popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
@@ -413,8 +418,8 @@ enum Presenter {
 
   @MainActor
   private final class MailDelegate: NSObject, @preconcurrency MFMailComposeViewControllerDelegate {
-    let done: (Bool) -> Void
-    init(done: @escaping (Bool) -> Void) {
+    let done: @MainActor (Bool) -> Void
+    init(done: @escaping @MainActor (Bool) -> Void) {
       self.done = done
       super.init()
     }
