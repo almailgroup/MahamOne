@@ -80,15 +80,24 @@ final class PrintRenderer {
         "Could not create the PDF.", detail: "answered \(String(describing: result).prefix(300))", view)
     }
     let page = answer["page"] as? [String: Any]
-    let pdfData = Self.paginate(
+    // Let WebKit finish laying out what the page drew before printing it.
+    try? await Task.sleep(for: .milliseconds(300))
+    let printed = Self.paginate(
       view, width: page?["width"] as? Double ?? 210, height: page?["height"] as? Double ?? 297,
       margin: page?["margin"] as? Double ?? 10)
-    return try AppFiles.write(pdfData, name: name, type: "application/pdf", key: key)
+    var fileName = name
+    #if DEBUG
+      // How many sheets WebKit laid out, in the viewer's title of a test build.
+      fileName = name.replacingOccurrences(of: ".pdf", with: " [\(printed.pages) p].pdf")
+    #endif
+    return try AppFiles.write(printed.data, name: fileName, type: "application/pdf", key: key)
   }
 
   /// The page laid out on its paper by WebKit's printing (the `print:` styles
   /// apply), one PDF page a sheet. Sizes in millimetres.
-  private static func paginate(_ view: WKWebView, width: Double, height: Double, margin: Double) -> Data {
+  private static func paginate(_ view: WKWebView, width: Double, height: Double, margin: Double) -> (
+    data: Data, pages: Int
+  ) {
     let point = 72 / 25.4
     let paper = CGRect(x: 0, y: 0, width: width * point, height: height * point)
     let inset = margin * point
@@ -105,7 +114,7 @@ final class PrintRenderer {
       renderer.drawPage(at: index, in: UIGraphicsGetPDFContextBounds())
     }
     UIGraphicsEndPDFContext()
-    return data as Data
+    return (data as Data, renderer.numberOfPages)
   }
 
   /// The app's window, where the renderer's web view sits.
@@ -129,9 +138,10 @@ final class PrintRenderer {
       configuration.userContentController.add(readiness, name: "mahamReady")
       // A phone's width, as the web lays out its print pages on screen; printing lays them out again on paper.
       let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 1100), configuration: configuration)
-      // iOS pauses the scripts of a web view that is in no window: it sits in
-      // the app's window, behind everything, unseen and untouchable.
-      view.alpha = 0.01
+      // iOS pauses the scripts of a web view that is in no window, and prints
+      // nothing of one it sees as transparent: it sits in the app's window,
+      // opaque but behind everything, unseen and untouchable.
+      view.alpha = 1
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
       Self.window()?.insertSubview(view, at: 0)

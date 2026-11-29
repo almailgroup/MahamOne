@@ -86,6 +86,13 @@ struct DcPdfButtons: View {
       do {
         then(try await DcPdf.make(model, type: type, doc: doc))
       } catch {
+        #if DEBUG
+          // A test build says what failed, even when it isn't the renderer's own failure.
+          if !(error is WriteFailure) {
+            model.toast = Toast(kind: .error, message: "\(DcPdf.message(error)) (\(String(describing: error).prefix(200)))")
+            return
+          }
+        #endif
         model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
     }

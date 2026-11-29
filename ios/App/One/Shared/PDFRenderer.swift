@@ -113,7 +113,10 @@ final class PDFRenderer {
   private func run(_ kind: String, _ input: JSONValue) async throws -> Made {
     let answer = try await call(kind, input)
     guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
-      throw WriteFailure("Could not create the PDF.")
+      throw await RendererDiagnostics.failure(
+        "Could not create the PDF.",
+        detail: "no PDF in the answer: \(answer.keys.sorted()), \((answer["base64"] as? String)?.count ?? -1) characters",
+        webView)
     }
     return Made(data: data, name: answer["name"] as? String ?? "document.pdf")
   }
@@ -173,7 +176,7 @@ final class PDFRenderer {
       let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1, height: 1), configuration: configuration)
       // iOS pauses the scripts of a web view that is in no window: it sits in
       // the app's window, a point wide, unseen and untouchable.
-      view.alpha = 0.01
+      view.alpha = 1
       view.isUserInteractionEnabled = false
       view.accessibilityElementsHidden = true
       Self.window()?.insertSubview(view, at: 0)
