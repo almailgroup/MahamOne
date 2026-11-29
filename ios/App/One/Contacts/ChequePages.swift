@@ -77,9 +77,15 @@ struct CtChequesPage: View {
       PmAddSecurityButton(state: securityActions)
     } else if PmUI.payments && PmUI.edits(model) {
       if tab == "issued" {
-        WebButton(t("Record cheque issued"), icon: .plus, haptic: .press) { router.push(.newPayment(.made)) }
+        WebButton(t("Record cheque issued"), icon: .plus, haptic: .press) {
+          NewIntent.start(method: "cheque")
+          router.push(.newPayment(.made))
+        }
       } else {
-        WebButton(t("Record cheque received"), icon: .plus, haptic: .press) { router.push(.newPayment(.received)) }
+        WebButton(t("Record cheque received"), icon: .plus, haptic: .press) {
+          NewIntent.start(method: "cheque")
+          router.push(.newPayment(.received))
+        }
       }
     }
   }

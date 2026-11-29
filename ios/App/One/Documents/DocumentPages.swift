@@ -209,6 +209,16 @@ enum DocRules {
   }
 
   /// A status chip holds a status (`matches`).
+  /// The documents with a change waiting for an approver (`db.approvals`, pending, on documents).
+  @MainActor
+  static func waiting(_ one: OneData) -> Set<String> {
+    let companyId = one.companyId ?? ""
+    return Set(
+      one.records(.approvals).filter {
+        $0.str("companyId") == companyId && $0.str("status") == "pending" && $0.str("subjectTbl") == "documents"
+      }.map { $0.str("subjectId") })
+  }
+
   static func matches(_ chip: String, _ status: String) -> Bool {
     switch chip {
     case "all": true
@@ -248,9 +258,13 @@ struct DocumentListPage: View {
     let format = one.format
     let docs = documents
     let today = DocRules.today
+    let waiting = DocRules.waiting(one)
     RecordListPage(
-      title: t(type.plural), records: docs.map(Rec.init), chips: chips(docs, today: today),
-      chipFilter: { record, chip in DocRules.matches(chip, DocRules.displayStatus(record.raw, today: today)) },
+      title: t(type.plural), records: docs.map(Rec.init), chips: chips(docs, today: today, waiting: waiting),
+      chipFilter: { record, chip in
+        chip == "approval"
+          ? waiting.contains(record.id) : DocRules.matches(chip, DocRules.displayStatus(record.raw, today: today))
+      },
       searchPlaceholder: type.isPurchase ? t("Search number, vendor, reference…") : t("Search number, client, PO…"),
       searchText: { record in
         let doc = record.raw
@@ -264,7 +278,7 @@ struct DocumentListPage: View {
       emptyIcon: type.icon, emptyTitle: t(type.emptyTitle),
       export: { visible in csv(visible.map(\.raw), today: today) }
     ) { record in
-      DocumentRow(doc: record.raw, type: type, format: format)
+      DocumentRow(doc: record.raw, type: type, format: format, waiting: waiting.contains(record.id))
     } footer: { visible in
       DocumentListFooter(docs: visible.map(\.raw), type: type, format: format, today: today)
     }
@@ -305,14 +319,23 @@ struct DocumentListPage: View {
       .sorted(by: DocRules.newestFirst)
   }
 
-  /// The chips with their counts.
-  private func chips(_ docs: [JSONValue], today: String) -> [ListChip] {
+  /// The chips with their counts; Waiting for approval once the company's rules ask approvers about
+  /// this type, or one of its documents waits for one.
+  private func chips(_ docs: [JSONValue], today: String, waiting: Set<String>) -> [ListChip] {
     let statuses = docs.map { DocRules.displayStatus($0, today: today) }
-    return type.chips.map { chip in
+    var chips = type.chips.map { chip in
       var counted = chip
       if chip.id != "all" { counted.count = statuses.filter { DocRules.matches(chip.id, $0) }.count }
       return counted
     }
+    let ruled = (model.one.company?["approvalRules"]?["documentTypes"]?.array ?? []).contains(.string(type.rawValue))
+    let held = docs.filter { waiting.contains($0.rid) }.count
+    if ruled || held > 0 {
+      var chip = ListChip("approval", t("Waiting for approval"))
+      chip.count = held
+      chips.append(chip)
+    }
+    return chips
   }
 }
 
@@ -321,6 +344,8 @@ struct DocumentRow: View {
   let doc: JSONValue
   let type: DocType
   let format: CompanyFormat
+  /// A change to it waits for an approver.
+  var waiting = false
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
@@ -337,6 +362,7 @@ struct DocumentRow: View {
       if type == .salesOrder, let delivery = doc.text("deliveryStatus"), delivery != "not_delivered" {
         Badge(status: StatusMeta.delivery(delivery))
       }
+      if waiting { Badge(t("Waiting for approval"), tone: .amber) }
     } action: {
       router.push(type.route(doc.rid))
     }
@@ -468,6 +494,7 @@ struct DocumentPage: View {
       }
     } content: {
       if let doc {
+        SuDocumentApprovals(docId: doc.rid)
         InfoCard(t("Summary"), rows: summary(doc, status: status, format: format, currency: currency))
         DocumentLinesCard(doc: doc, type: type, format: format, currency: currency)
         TextCard(title: t("Introduction"), text: doc.text("intro"))

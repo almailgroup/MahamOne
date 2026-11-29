@@ -209,6 +209,9 @@ struct DcEditorForm: View {
       if doc.str("status") == "draft", let label = sendLabel {
         WebButton(label, variant: .outline, loading: saving == "sent") { onSave("sent") }
       }
+      WebButton(t("Save and download PDF"), icon: .fileText, variant: .outline, loading: saving == "download") {
+        onSave("download")
+      }
       WebButton(t("Save"), icon: .save, loading: saving == "save") { onSave("save") }
     }
   }

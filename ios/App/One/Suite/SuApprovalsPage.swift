@@ -139,7 +139,7 @@ struct SuApprovalsPage: View {
 
 /// One request: what is asked and about what, its state, who asked and
 /// when, why, the fields it changes, and the decision.
-private struct SuRequestCard: View {
+struct SuRequestCard: View {
   let request: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -291,5 +291,33 @@ private struct SuChangesTable: View {
     if let text = raw.string { return ISODates.isISODate(text) ? format.date(text) : text }
     if let number = raw.double { return Money.jsString(number) }
     return t("Changed")
+  }
+}
+
+/// `DocumentApprovals`: on a document's page, its latest approval request (waiting, rejected or approved),
+/// to decide or take back there as on Approvals.
+struct SuDocumentApprovals: View {
+  let docId: String
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let latest = model.one.records(.approvals).filter { $0.str("subjectId") == docId }
+      .sorted { $0.str("requestedAt") > $1.str("requestedAt") }.first
+    if let latest, ["pending", "rejected", "approved"].contains(latest.str("status")) {
+      let pending = latest.str("status") == "pending"
+      Card {
+        CardHeader(pending ? t("Waiting for approval") : t("Approval request"))
+        CardBody {
+          SuRequestCard(request: latest)
+        }
+      }
+      .overlay {
+        if pending {
+          RoundedRectangle(cornerRadius: WebRadius.xl).stroke(palette[.amber(500)].opacity(0.4), lineWidth: 1)
+        }
+      }
+      .accessibilityLabel(Text(t("Approval request")))
+    }
   }
 }

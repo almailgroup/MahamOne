@@ -153,8 +153,12 @@ struct DcEditorPage: View {
     } else {
       guard let company = one.company else { return }
       let kind = type
+      // `?client=`: opened from a contact, with the contact filled in.
+      let client = NewIntent.take().client.flatMap { one.record(.clients, $0) }
       do {
-        let draft = try await one.write { ctx in DcEditorPage.newDraft(ctx, company: company, type: kind) }
+        let draft = try await one.write { ctx in
+          DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
+        }
         doc = draft
         original = draft
       } catch {
@@ -167,8 +171,10 @@ struct DcEditorPage: View {
   }
 
   /// `draftDocument`, with the bill editor's expense account on each line.
-  nonisolated static func newDraft(_ ctx: WriteContext, company: JSONValue, type: DocType) -> JSONValue {
-    let draft = DcDocuments.draftDocument(ctx, company: company, type: type.rawValue, client: nil)
+  nonisolated static func newDraft(_ ctx: WriteContext, company: JSONValue, type: DocType, client: JSONValue? = nil)
+    -> JSONValue
+  {
+    let draft = DcDocuments.draftDocument(ctx, company: company, type: type.rawValue, client: client)
     guard type.isPurchase else { return draft }
     let companyId = company.rid
     let expense = ctx.all("accounts") { $0.str("companyId") == companyId && $0.str("role") == "expense" }.first
@@ -351,6 +357,16 @@ struct DcEditorPage: View {
       model.confirm(DcWrite.savedText(type, number: issued.str("number")))
       original = self.doc
       finish(issued)
+      // "Save and download PDF": the document's page, with its PDF.
+      if intent == "download" {
+        do {
+          let url = try await DcPdf.make(model, type: type, doc: issued)
+          FileViewer.show(url)
+          if let notice = DcPdf.draftNotice(type, issued) { model.toast = Toast(kind: .success, message: notice) }
+        } catch {
+          model.toast = Toast(kind: .error, message: DcPdf.message(error))
+        }
+      }
     } catch let approval as DcApprovalRequired {
       // Kept for approvers: asked why, then sent for approval.
       if approval.kind != nil {

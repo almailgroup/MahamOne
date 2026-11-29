@@ -63,6 +63,10 @@ struct PmOpenDoc: Identifiable {
 struct PmPaymentFormPage: View {
   let direction: PaymentDirection
   let id: String?
+  /// `METHODS`: the ways of paying a new payment may start with (`?method=`).
+  static let methods: Set<String> = [
+    "bank_transfer", "knet", "cash", "wamd", "cheque", "link", "card", "bnpl", "cod", "other",
+  ]
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var payment: JSONValue?
@@ -203,13 +207,23 @@ struct PmPaymentFormPage: View {
     }
     guard let company = one.company, let companyId = one.companyId else { return }
     let side = self.side
+    // `?client=` and `?method=`: opened from a contact or the cheque register.
+    let intent = NewIntent.take()
+    let clientId = intent.client ?? ""
+    let client = clientId.isEmpty ? nil : one.record(.clients, clientId)
+    let wanted = intent.method ?? ""
+    let method = PmPaymentFormPage.methods.contains(wanted) ? wanted : "bank_transfer"
+    let currency = client?["currency"].flatMap { $0.isNull ? nil : $0 } ?? company["currency"] ?? .null
+    let cheque: JSONValue =
+      method == "cheque"
+      ? PmPayments.newCheque(today: ISODates.today(), [("drawer", .string(client?.str("name") ?? ""))]) : .null
     do {
       let fresh = try await one.write { ctx in
         PmPayments.createPayment(
           ctx, companyId: companyId,
           [
-            ("direction", .string(side)), ("clientId", ""), ("currency", company["currency"] ?? "KWD"),
-            ("method", "bank_transfer"), ("cheque", .null),
+            ("direction", .string(side)), ("clientId", .string(clientId)), ("currency", currency),
+            ("method", .string(method)), ("cheque", cheque),
           ])
       }
       payment = fresh

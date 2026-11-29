@@ -1,4 +1,5 @@
 import MahamKit
+import MessageUI
 import SwiftUI
 
 // Payments received and payments made (`src/apps/books/pages/payments/list.tsx`,
@@ -276,6 +277,9 @@ struct CtPaymentPage: View {
       if let payment, payment.str("method") != "credit_note" {
         CtVoucherButtons(input: CtVoucher.payment(payment, one: model.one))
       }
+      if let payment, shown == .received, !payment.flag("voided") {
+        WebButton(t("Email receipt"), icon: .mail, variant: .outline, size: .sm) { emailReceipt(payment) }
+      }
       if let payment {
         PmPaymentActions(payment: payment, state: cheques)
       }
@@ -302,6 +306,34 @@ struct CtPaymentPage: View {
     let saved = one.records(.chequeLayouts).filter { $0.str("companyId") == one.companyId ?? "" }
     let hasLayout = PmChequePrint.layoutFor(cheque.str("bank"), saved: saved, companyId: one.companyId ?? "") != nil
     return hasLayout && PmChequePrint.printableAfterLeaf(PmChequePrint.printRefusal(payment))
+  }
+
+  /// `receipt`: an email to the client from the company's payment template (Settings → Emails).
+  private func emailReceipt(_ payment: JSONValue) {
+    let one = model.one
+    let format = one.format
+    let company = one.company ?? .null
+    let client = payment.text("clientId").flatMap { one.record(.clients, $0) }
+    let contacts = client?["contacts"]?.array ?? []
+    let contact = contacts.first { $0["primary"]?.bool == true } ?? contacts.first
+    let email = contact?.text("email") ?? client?.text("email") ?? ""
+    let values: [String: String] = [
+      "client": client?.str("name") ?? "",
+      "contact": contact?.text("name") ?? client?.text("name") ?? "there",
+      "number": payment.str("number"),
+      "amount": format.money(payment.num("amount"), payment.text("currency")),
+      "balance": "", "issueDate": format.date(payment.text("date")), "dueDate": "",
+      "company": company.str("name"), "paymentLink": "",
+    ]
+    let template = company["emailTemplates"]?["payment"]
+    let subject = CtEmail.fill(template?.str("subject") ?? "", values)
+    let body = CtEmail.fill(template?.str("body") ?? "", values)
+    let to = email.isEmpty ? [] : [email]
+    if MFMailComposeViewController.canSendMail() {
+      Presenter.mail(to: to, subject: subject, body: body, attachment: nil) { _ in }
+    } else if let url = CtEmail.mailto(to: to, subject: subject, body: body) {
+      UIApplication.shared.open(url)
+    }
   }
 
   private func subtitle(_ payment: JSONValue, copy: CtPaymentCopy) -> String {
@@ -525,5 +557,44 @@ struct CtVoucherButtons: View {
         model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
     }
+  }
+}
+
+/// An email's texts (src/lib/email.ts).
+enum CtEmail {
+  /// `fillTemplate(template, values)`: each `{key}` given replaced, three or more line breaks made two, trimmed.
+  static func fill(_ template: String, _ values: [String: String]) -> String {
+    var out = ""
+    var rest = Substring(template)
+    while let open = rest.firstIndex(of: "{") {
+      out += rest[..<open]
+      let after = rest[rest.index(after: open)...]
+      if let close = after.firstIndex(of: "}") {
+        let key = String(after[..<close])
+        let word = !key.isEmpty && key.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII || $0 == "_" }
+        if word, let value = values[key] {
+          out += value
+          rest = after[after.index(after: close)...]
+          continue
+        }
+      }
+      out += "{"
+      rest = after
+    }
+    out += rest
+    while out.contains("\n\n\n") { out = out.replacingOccurrences(of: "\n\n\n", with: "\n\n") }
+    return out.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  /// `mailtoLink`: line breaks as CRLF.
+  static func mailto(to: [String], subject: String, body: String) -> URL? {
+    var parts = URLComponents()
+    parts.scheme = "mailto"
+    parts.path = to.joined(separator: ",")
+    parts.queryItems = [
+      URLQueryItem(name: "subject", value: subject),
+      URLQueryItem(name: "body", value: body.replacingOccurrences(of: "\n", with: "\r\n")),
+    ]
+    return parts.url
   }
 }

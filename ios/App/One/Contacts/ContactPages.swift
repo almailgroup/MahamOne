@@ -312,6 +312,9 @@ struct CtContactPage: View {
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var deleting = false
+  @State private var busy = false
 
   var body: some View {
     let one = model.one
@@ -328,10 +331,10 @@ struct CtContactPage: View {
     } actions: {
       if DcWrite.documents && DcWrite.edits(model) {
         if shown == .vendor {
-          WebButton(t("New bill"), icon: .plus, size: .sm) { router.push(.newPurchaseDocument(.bill)) }
+          WebButton(t("New bill"), icon: .plus, size: .sm) { open(.newPurchaseDocument(.bill)) }
         } else {
-          WebButton(t("New quote"), variant: .outline, size: .sm) { router.push(.newSalesDocument(.quote)) }
-          WebButton(t("New invoice"), icon: .plus, size: .sm) { router.push(.newSalesDocument(.invoice)) }
+          WebButton(t("New quote"), variant: .outline, size: .sm) { open(.newSalesDocument(.quote)) }
+          WebButton(t("New invoice"), icon: .plus, size: .sm) { open(.newSalesDocument(.invoice)) }
         }
       }
       if DcWrite.contacts && DcWrite.edits(model) {
@@ -342,10 +345,101 @@ struct CtContactPage: View {
           DcCreditHoldButton(contact: contact)
         }
       }
+      if let contact, DcWrite.edits(model) {
+        more(contact, copy: copy)
+      }
     } content: {
       if let contact {
         CtContactBody(data: CtContactData(contact: contact, kind: shown, one: one))
       }
+    }
+    .webDialog(
+      isPresented: $deleting, title: t("Delete {name}?", ["name": contact?.str("name") ?? ""]),
+      description: t("This cannot be undone. Contacts with documents, payments or expenses can only be archived.")
+    ) {
+      EmptyView()
+    } footer: {
+      WebButton(t("Cancel"), variant: .outline) { deleting = false }
+      WebButton(t("Delete"), variant: .danger, loading: busy) { Task { await remove(copy) } }
+    }
+  }
+
+  /// A new record for this contact (`?client=`).
+  private func open(_ route: Route, method: String? = nil) {
+    NewIntent.start(client: id, method: method)
+    router.push(route)
+  }
+
+  /// The More menu: other new records for the contact, then Archive or Restore, and Delete.
+  @ViewBuilder
+  private func more(_ contact: JSONValue, copy: CtContactCopy) -> some View {
+    let vendor = copy.vendor
+    let documents = DcWrite.documents
+    let contacts = DcWrite.contacts
+    if documents || PmUI.payments || PmUI.expenses || contacts {
+      DropdownMenu(alignment: .end, name: t("More actions")) {
+        IconView(.moreHorizontal).foregroundStyle(palette.slate(600))
+      } items: {
+        if documents {
+          DropdownItem(vendor ? t("New vendor credit") : t("New credit note"), icon: .plus) {
+            open(vendor ? .newPurchaseDocument(.vendorCredit) : .newSalesDocument(.credit))
+          }
+          if !vendor {
+            DropdownItem(t("New sales order"), icon: .plus) { open(.newSalesDocument(.salesOrder)) }
+          }
+        }
+        if PmUI.payments {
+          DropdownItem(t("Record payment"), icon: .plus) { open(.newPayment(copy.paymentDirection)) }
+        }
+        if vendor, PmUI.expenses {
+          DropdownItem(t("Record expense"), icon: .plus) { open(.newExpense) }
+        }
+        if contacts {
+          DropdownSeparator()
+          DropdownItem(
+            contact.flag("archived") ? t("Restore") : t("Archive"),
+            icon: contact.flag("archived") ? .archiveRestore : .archive
+          ) { Task { await toggleArchive(contact, copy: copy) } }
+          DropdownItem(t("Delete"), icon: .trash2, danger: true) { deleting = true }
+        }
+      }
+    }
+  }
+
+  /// `toggleArchive`: saved as the contact form saves it.
+  private func toggleArchive(_ contact: JSONValue, copy: CtContactCopy) async {
+    let archived = contact.flag("archived")
+    var next = contact
+    next.set("archived", .bool(!archived))
+    let input = next
+    do {
+      try await model.one.write { ctx in try DcRecords.saveClient(ctx, input) }
+      model.toast = Toast(
+        kind: .success,
+        message: archived
+          ? (copy.vendor ? t("Vendor restored") : t("Client restored"))
+          : (copy.vendor ? t("Vendor archived") : t("Client archived")))
+    } catch {
+      DcWrite.fail(model, error)
+    }
+  }
+
+  /// `remove`: refused while documents, payments or expenses name the contact.
+  private func remove(_ copy: CtContactCopy) async {
+    busy = true
+    defer { busy = false }
+    let contactId = id
+    do {
+      try await model.one.write { ctx in
+        try DcRecords.deleteClient(ctx, id: contactId)
+        return JSONValue.null
+      }
+      deleting = false
+      model.toast = Toast(kind: .success, message: copy.vendor ? t("Vendor deleted") : t("Client deleted"))
+      router.go(.contacts(copy.kind))
+    } catch {
+      deleting = false
+      DcWrite.fail(model, error)
     }
   }
 
@@ -546,7 +640,10 @@ struct CtContactBody: View {
           Text(t("Nothing here yet."))
             .font(.web(14))
             .foregroundStyle(palette.slate(500))
-          WebButton(t("Create one"), variant: .ghost, size: .sm) { router.push(shown.newRoute) }
+          WebButton(t("Create one"), variant: .ghost, size: .sm) {
+            NewIntent.start(client: data.contact.rid)
+            router.push(shown.newRoute)
+          }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
@@ -597,6 +694,7 @@ struct CtContactBody: View {
     if data.payments.isEmpty {
       WebEmptyState(title: t("No payments yet.")) {
         WebButton(t("Record payment"), icon: .plus, variant: .outline, size: .sm) {
+          NewIntent.start(client: data.contact.rid)
           router.push(.newPayment(data.copy.paymentDirection))
         }
       }

@@ -145,12 +145,17 @@ struct DcSendSheets: ViewModifier {
   let state: DcSendState
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
 
   func body(content: Content) -> some View {
     content
       .webDialog(isPresented: emailShown, title: emailTitle, description: emailDescription) {
         emailFields
       } footer: {
+        WebButton(t("Copy text"), icon: .copy, variant: .ghost) {
+          UIPasteboard.general.string = "\(state.subject)\n\n\(state.body)"
+          model.toast = Toast(kind: .success, message: t("Email text copied"))
+        }
         WebButton(t("Cancel"), variant: .outline) { state.mode = nil }
         WebButton(t("Share PDF"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
         WebButton(t("Email with PDF"), icon: .mail, loading: state.busy == "mail") { email() }
@@ -161,6 +166,10 @@ struct DcSendSheets: ViewModifier {
       ) {
         whatsappFields
       } footer: {
+        WebButton(t("Copy text"), icon: .copy, variant: .ghost) {
+          UIPasteboard.general.string = state.text
+          model.toast = Toast(kind: .success, message: t("Message copied"))
+        }
         WebButton(t("Cancel"), variant: .outline) { state.mode = nil }
         WebButton(t("Share PDF"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
         WebButton(t("Open WhatsApp"), icon: .messageCircle) { openWhatsApp() }
@@ -195,6 +204,31 @@ struct DcSendSheets: ViewModifier {
     ) {
       TextInput(text: $state.to, keyboard: .emailAddress, contentType: .emailAddress)
         .environment(\.layoutDirection, .leftToRight)
+    }
+    // The contact's other people with an email, added with a tap.
+    let people = (doc?.text("clientId").flatMap { model.one.record(.clients, $0) }?["contacts"]?.array ?? [])
+      .filter { !($0.text("email") ?? "").isEmpty }
+    if people.count > 1 {
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        ForEach(Array(people.enumerated()), id: \.offset) { _, person in
+          let address = person.str("email")
+          Button {
+            Haptics.play(.tap)
+            if !state.to.contains(address) {
+              state.to = [state.to, address].filter { !$0.isEmpty }.joined(separator: ", ")
+            }
+          } label: {
+            Text("+ \(person.text("name") ?? address)")
+              .font(.web(12))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 10)
+              .padding(.vertical, 4)
+              .background(palette.slate(100), in: Capsule())
+              .frame(minHeight: 44)
+          }
+          .buttonStyle(.plain)
+        }
+      }
     }
     Field(t("Subject")) { TextInput(text: $state.subject) }
     Field(t("Message")) { DcTextArea(text: $state.body, lines: 8) }
@@ -386,13 +420,13 @@ enum Presenter {
 
   /// Mail with the PDF attached; `done(true)` when it was sent.
   static func mail(
-    to: [String], subject: String, body: String, attachment: URL, done: @escaping @MainActor (Bool) -> Void
+    to: [String], subject: String, body: String, attachment: URL?, done: @escaping @MainActor (Bool) -> Void
   ) {
     let controller = MFMailComposeViewController()
     controller.setToRecipients(to)
     controller.setSubject(subject)
     controller.setMessageBody(body, isHTML: false)
-    if let data = try? Data(contentsOf: attachment) {
+    if let attachment, let data = try? Data(contentsOf: attachment) {
       controller.addAttachmentData(data, mimeType: "application/pdf", fileName: attachment.lastPathComponent)
     }
     let delegate = MailDelegate(done: done)
