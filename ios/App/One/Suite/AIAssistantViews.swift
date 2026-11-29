@@ -426,14 +426,15 @@ private struct AIAnswerMarkdown: View {
               Text(inline(cell)).font(.web(12, .semibold)).padding(.horizontal, 8).padding(.vertical, 6)
             }
           }
-          .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
+          // A line under each row, across every column.
+          Rectangle().fill(palette.slate(200)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
           ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
             GridRow {
               ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                 Text(inline(cell)).font(.web(12)).padding(.horizontal, 8).padding(.vertical, 6)
               }
             }
-            .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+            Rectangle().fill(palette.slate(100)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
           }
         }
       }
@@ -499,7 +500,7 @@ private enum AIAnswerInline {
       if let href, let url = URL(string: href) {
         part.link = url
         part.foregroundColor = link
-        part.underlineStyle = .single
+        part.underlineStyle = Text.LineStyle.single
       }
       return part
     case .strong(let children):
