@@ -302,7 +302,7 @@ struct AIAssistantPanel: View {
       return .handled
     }
     // Another of Maham's sites never opens the website; another https site opens in the browser.
-    if let host = url.host?.lowercased(), host.hasSuffix(".mahamone.com") { return .discarded }
+    if MahamLinks.isMaham(url) { return .discarded }
     return url.scheme == "https" ? .systemAction : .discarded
   }
 }

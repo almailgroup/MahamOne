@@ -7,10 +7,23 @@ import SwiftUI
 /// the browser, as the web opens it in a new tab.
 @MainActor
 enum MahamLinks {
+  /// The host, lower case, without the trailing dots a name may end with ("mahamone.com.").
+  static func host(_ url: URL) -> String {
+    var name = url.host?.lowercased() ?? ""
+    while name.hasSuffix(".") { name.removeLast() }
+    return name
+  }
+
+  /// One of Maham's own sites (mahamone.com and every name under it).
+  static func isMaham(_ url: URL) -> Bool {
+    let name = Self.host(url)
+    return name == "mahamone.com" || name.hasSuffix(".mahamone.com")
+  }
+
   /// The page of Maham One an address is of (`#/invoices/…`, `/invoices/…`), or nil for another site.
   static func path(_ url: URL) -> String? {
-    let host = url.host?.lowercased() ?? ""
-    guard url.scheme == nil || host == "mahamone.com" || host == "www.mahamone.com" else { return nil }
+    let name = Self.host(url)
+    guard url.scheme == nil || name == "mahamone.com" || name == "www.mahamone.com" else { return nil }
     var path = url.fragment.map { $0.hasPrefix("/") ? $0 : "/" + $0 } ?? url.path
     if path.isEmpty { path = "/" }
     if let query = url.query, url.fragment == nil { path += "?" + query }
@@ -19,7 +32,7 @@ enum MahamLinks {
 
   /// Maham Tasks' own site.
   static func isTasks(_ url: URL) -> Bool {
-    url.host?.lowercased() == "tasks.mahamone.com"
+    Self.host(url) == "tasks.mahamone.com"
   }
 
   /// Opens a company link: in the app when it is Maham's, else in the browser.
@@ -33,7 +46,7 @@ enum MahamLinks {
     } else if let path = path(url) {
       before()
       router.go(path: path)
-    } else if let host = url.host?.lowercased(), host.hasSuffix(".mahamone.com") {
+    } else if isMaham(url) {
       // Another of Maham's sites: never the website from the app.
       return
     } else {

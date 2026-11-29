@@ -185,7 +185,8 @@ struct PmChequePrintPage: View {
       WebButton(t("Print cheque"), icon: .printer, size: .md, loading: printing) {
         Task { await print(payment, number: number) }
       }
-      .disabled(blocked || preview == nil)
+      // Only the leaf as it is now (crossed or not) prints: never a preview still being made again.
+      .disabled(blocked || preview == nil || preview?.key != renderKey(payment))
     }
     if info != nil, layout == nil {
       PmPrintNote(
@@ -344,10 +345,13 @@ struct PmChequePrintPage: View {
         key: "cheque-\(id)",
         overrides: ["payments": [printed(payment)], "meta": layout.map { PmChequeOffsets.meta($0) } ?? []])
       let answer = try await PrintRenderer.shared.answer("chequeInfo", id)
+      // Another render started meanwhile (the cheque crossed, a layout saved): its leaf is the one kept.
+      guard !Task.isCancelled, key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
       info = PmChequeInfo(raw: answer)
       preview = (key, url)
       failed = nil
     } catch {
+      if Task.isCancelled { return }
       failed = DcPdf.message(error)
     }
   }
@@ -356,7 +360,8 @@ struct PmChequePrintPage: View {
 
   /// Every print is logged (`recordChequePrintAttempt`), then asked about.
   private func print(_ payment: JSONValue, number: String) async {
-    guard let url = preview?.url, !printing else { return }
+    guard let preview, preview.key == renderKey(payment), !printing else { return }
+    let url = preview.url
     printing = true
     defer { printing = false }
     let paymentId = id

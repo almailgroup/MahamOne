@@ -38,13 +38,14 @@ struct HomeAlert: Identifiable {
     }
   }
 
-  static func page(_ topic: Topic) -> Route {
+  /// `TOPIC_PAGES`: where the whole list of a topic is.
+  static func page(_ topic: Topic) -> String {
     switch topic {
-    case .documents: .complianceDocuments
-    case .deadlines: .complianceCalendar
-    case .cheques: .cheques
-    case .bills: .purchaseDocuments(.bill)
-    case .invoices: .salesDocuments(.invoice)
+    case .documents: "/compliance/documents"
+    case .deadlines: Route.complianceCalendar.path
+    case .cheques: "/cheques"
+    case .bills: "/bills?status=unpaid"
+    case .invoices: "/invoices?status=overdue"
     }
   }
 }
@@ -309,7 +310,7 @@ struct NeedsAttentionCard: View {
     let count = alerts.filter { $0.topic == topic }.count
     return Button {
       Haptics.play(.tap)
-      router.go(HomeAlert.page(topic))
+      router.go(path: HomeAlert.page(topic))
     } label: {
       HStack(spacing: 6) {
         Text(HomeAlert.label(topic)).foregroundStyle(palette.slate(700))
@@ -385,9 +386,9 @@ struct AtAGlanceCard: View {
     Card {
       CardHeader(t("At a glance"))
       VStack(spacing: 0) {
-        row(.handCoins, t("Owed to you"), format.money(open("invoice")), to: .report("aging"), first: true)
-        row(.receipt, t("Bills to pay"), format.money(open("bill")), to: .purchaseDocuments(.bill), first: false)
-        row(.walletCards, t("Cheques in hand"), format.money(inHand), to: .cheques, first: false)
+        row(.handCoins, t("Owed to you"), format.money(open("invoice")), to: "/reports/aging", first: true)
+        row(.receipt, t("Bills to pay"), format.money(open("bill")), to: "/bills?status=unpaid", first: false)
+        row(.walletCards, t("Cheques in hand"), format.money(inHand), to: "/cheques", first: false)
       }
       .padding(.horizontal, 20)
       .padding(.bottom, 8)
@@ -426,10 +427,10 @@ struct AtAGlanceCard: View {
     return NSDecimalNumber(decimal: rounded).doubleValue
   }
 
-  private func row(_ icon: Icon, _ label: String, _ value: String, to route: Route, first: Bool) -> some View {
+  private func row(_ icon: Icon, _ label: String, _ value: String, to path: String, first: Bool) -> some View {
     Button {
       Haptics.play(.tap)
-      router.go(route)
+      router.go(path: path)
     } label: {
       HStack(spacing: 12) {
         IconView(icon, size: 16).foregroundStyle(palette.slate(400))
