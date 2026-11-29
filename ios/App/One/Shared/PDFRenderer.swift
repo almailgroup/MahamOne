@@ -72,6 +72,15 @@ final class PDFRenderer {
       ]))
   }
 
+  /// `PreviewDialog` of the templates page: a design with the company's details and sample items.
+  func templatePreview(company: JSONValue, type: String, language: String, templateId: String) async throws -> Made {
+    try await run(
+      "templatePreview",
+      .object([
+        "company": company, "type": .string(type), "language": .string(language), "templateId": .string(templateId),
+      ]))
+  }
+
   /// What the web's send dialogs start with: the email's recipient, subject
   /// and body from the company's templates, the client's phone, and the
   /// WhatsApp message in each language ("both", "en", "ar").

@@ -15,8 +15,6 @@ cloud).
 - Documents: the warehouse a line takes stock from or into, with the stock hint.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
   the app).
-- Templates: changing each type's design and the settings on every document; Preview with my
-  details and Use as default.
 - Dashboard: the Overview layout (its period, cards, watchlist and hidden cards) and the Finish
   setting up checklist.
 - Spreadsheet import (`/settings/import`) and a stock count's Import counts.

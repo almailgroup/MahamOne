@@ -62,6 +62,8 @@ import { applyPreset, presetOf, STATEMENT_PRESETS, type StatementPreset } from '
 import { readStatementFile } from '@/apps/books/features/banking/read-statement';
 import type { StatementFormat } from '@/db/types';
 import { currencyPrecision, toMinor } from '@/lib/money';
+import { sampleClient, sampleCompany, sampleDocument } from '@/pdf/sample';
+import { isAddressEmpty } from '@/lib/geo';
 
 interface DocumentInput {
   doc: RenderableDocument & { templateId?: string | null };
@@ -99,6 +101,36 @@ async function renderDocument(input: DocumentInput): Promise<string> {
   const { element, fonts } = createPdfElement(model, input.templateId ?? documentTemplate(doc, company));
   registerFonts(fonts, resolveFontUrl);
   return base64(await pdf(element).toBlob());
+}
+
+interface TemplatePreviewInput {
+  company: Company;
+  type: 'invoice' | 'quote' | 'credit';
+  language: DocumentLanguage;
+  templateId: string;
+}
+
+/**
+ * `PreviewDialog` (src/apps/books/pages/templates.tsx): a template with the
+ * company's own details (sample ones where it has none) and sample items.
+ */
+async function renderTemplatePreview(input: TemplatePreviewInput): Promise<string> {
+  const company = input.company;
+  const sample = sampleCompany();
+  const c: Company = {
+    ...company,
+    nameAr: company.nameAr || (company.name ? '' : sample.nameAr),
+    address: isAddressEmpty(company.address) ? sample.address : company.address,
+    email: company.email || sample.email,
+    phone: company.phone || sample.phone,
+    payment:
+      company.payment?.bankDetails || company.payment?.paymentLink ? company.payment : sample.payment,
+  };
+  const client = sampleClient(c.id);
+  // A quote shows the company's introduction, as new quotes get it.
+  const intro = input.type === 'quote' ? (c.defaults?.quoteIntro ?? '') : '';
+  const doc = sampleDocument(c, client, input.type, { currency: c.currency, intro }, input.language);
+  return renderDocument({ doc, company: c, client, templateId: input.templateId, language: input.language });
 }
 
 interface SendInput {
@@ -392,6 +424,14 @@ async function run(
     if (kind === 'contactStatement') return { ok: true, ...(await renderStatement(input as StatementArgs)) };
     if (kind === 'statements') return { ok: true, ...(await renderStatements(input as StatementsArgs)) };
     if (kind === 'voucher') return { ok: true, ...(await renderVoucher(input as VoucherInput)) };
+    if (kind === 'templatePreview') {
+      const preview = input as TemplatePreviewInput;
+      return {
+        ok: true,
+        base64: await renderTemplatePreview(preview),
+        name: fileName([preview.templateId, 'preview'], 'pdf', 'preview'),
+      };
+    }
     if (kind === 'document') {
       const document = input as DocumentInput;
       // `pdfFileName(title, client name)` (src/pdf/client.ts).
