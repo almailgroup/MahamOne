@@ -24,7 +24,8 @@ struct TasksGuideCard: View {
       holidays: model.tasks.holidays.count, teamSize: model.tasks.team.count, projects: model.tasks.projects.count)
     let items = TasksGuide.items(role: role, facts: facts, ticked: ticked)
     let done = items.filter(\.done).count
-    Group {
+    // A stack, not a Group: an empty Group never appears, and its task would never run.
+    VStack(spacing: 0) {
       if !hidden && done < items.count {
         Card {
           CardHeader(

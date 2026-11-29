@@ -14,6 +14,7 @@ struct TasksReportsPage: View {
   @State private var missing = false
   @State private var loading = true
   @State private var failed = false
+  @State private var offline = false
   @State private var bucketsAsTable = false
   @State private var peopleAsTable = false
 
@@ -36,7 +37,10 @@ struct TasksReportsPage: View {
         peopleCard(report)
         projectsCard(report)
       } else if failed {
-        WebEmptyState(icon: .triangleAlert, title: tt("error.title"), description: tt("error.body")) {
+        WebEmptyState(
+          icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+          description: offline ? tt("offline.body") : tt("error.body")
+        ) {
           WebButton(tt("error.retry"), variant: .outline) { Task { await load() } }
         }
       } else {
@@ -305,6 +309,7 @@ struct TasksReportsPage: View {
       }
       failed = false
     } catch {
+      offline = (error as? MahamError) == .offline
       failed = true
     }
   }
