@@ -128,6 +128,7 @@ CASES=(
   "tasks-timeline-dark-ar||Maham Tasks: a project's timeline in Arabic, dark|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme dark -MahamLanguage ar -MahamScroll 0.45"
   "tasks-timeline-cards-light-en||Maham Tasks: a project's milestone cards|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
+  "tasks-assistant-light-en|Maham AI~2|Maham Tasks: the Maham AI panel|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
 

@@ -119,6 +119,13 @@ final class TasksStore {
     }
   }
 
+  /// The bell's list again (a notification arrived live).
+  func refreshNotifications() async {
+    guard let repo, me != nil, let fresh = try? await repo.notifications() else { return }
+    notifications = fresh
+    saveCache()
+  }
+
   func reset() {
     if let liveClient { Task { await liveClient.stop() } }
     liveClient = nil

@@ -34,11 +34,16 @@ Home, General tasks, projects, My List, Calendar, Team, Team chat, Messages, Rep
 Profile, search and the task itself (form, steps, follow-up, comments, files, activity). Still
 missing or reduced:
 
-- Live updates. Chat, messages and lists read again every few seconds while open, rather than
-  over the website's realtime connection; nobody's "is typing…" line or online roster shows.
+- Live updates come over the same realtime connection as the website's since 29 November 2026:
+  team chat (new and removed messages, how many are online, who is typing), private messages
+  (and the other person typing), a task's comments, task lists and the bell. The pages still
+  read again every few seconds too. The chat's column of who is online (a wide-screen layout on
+  the website) is shown as a count.
 - Since 29 November 2026 the app also has milestones, the project timeline, Waiting on (task
   dependencies), and the board's drag and drop: on a project's or the general board, a card
   dragged onto another status's list moves there (the phone lists stack by status, as the
   website's do on a phone), within the same rules as the website's board.
-- The Maham AI panel of the menu. Avatar pictures show and can be changed from Profile since
-  29 November 2026.
+- Maham AI (the menu's panel) is in the app since 29 November 2026. It asks the model through
+  Maham One's AI service with the person's own sign-in (the website's Worker key never reaches a
+  phone) and answers from the website's built-in rules when that can't be reached; voice
+  dictation is left out. Avatar pictures show and can be changed from Profile.

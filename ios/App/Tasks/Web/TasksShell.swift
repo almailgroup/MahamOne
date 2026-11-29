@@ -160,6 +160,9 @@ struct TasksShell: View {
   @State private var drawerOpen = false
   @State private var inboxOpen = false
   @State private var searchOpen = false
+  /// Maham AI, and its conversation (kept while the panel is closed).
+  @State private var assistantOpen = false
+  @State private var assistant = TasksAssistantChat()
 
   var body: some View {
     @Bindable var router = router
@@ -203,7 +206,12 @@ struct TasksShell: View {
           .accessibilityLabel(Text(t("Close")))
           .accessibilityAddTraits(.isButton)
         HStack(spacing: 0) {
-          TasksDrawer(onClose: { open(drawer: false) })
+          TasksDrawer(
+            onClose: { open(drawer: false) },
+            onAssistant: {
+              open(drawer: false)
+              assistantOpen = true
+            })
           Spacer(minLength: 0)
         }
         .ignoresSafeArea(edges: .vertical)
@@ -241,9 +249,17 @@ struct TasksShell: View {
         .environment(model)
         .environment(router)
     }
+    .sheet(isPresented: $assistantOpen) {
+      TasksAssistantPanel(chat: assistant)
+        .environment(model)
+        .environment(router)
+        .presentationDragIndicator(.visible)
+    }
     .task {
       if !model.tasks.loadedOnce { await model.tasks.refresh() }
     }
+    // Tasks changed by teammates and new notifications, as they happen.
+    .modifier(TasksLiveUpdates(router: router))
     // Back in the app: changes kept offline go now.
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await model.tasks.flushOutbox() } }
@@ -474,6 +490,8 @@ struct TasksTabBar: View {
 /// its projects, newest first; the signed-in person at the bottom.
 struct TasksDrawer: View {
   let onClose: () -> Void
+  /// Maham AI, from the foot of the menu as on the website.
+  var onAssistant: () -> Void = {}
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(SuiteState.self) private var suite
@@ -568,6 +586,10 @@ struct TasksDrawer: View {
         .padding(.bottom, 16)
       }
       .scrollBounceBehavior(.basedOnSize)
+
+      TasksAssistantLauncher(action: onAssistant)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
 
       account
         .padding(.horizontal, 12)
