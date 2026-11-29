@@ -127,6 +127,13 @@ it up once; after that a new TestFlight build is one button.
    anyone in your App Store Connect team, and turn on automatic
    distribution. Each new build then reaches them by itself.
 
+Each run signs on a fresh Mac, where Xcode makes a new development
+certificate that only that machine could use. Apple allows a few at a time,
+so before archiving the workflow revokes the ones earlier runs made (named
+after GitHub's Macs, `Mac-` and digits; `ios/scripts/asc_certificates.py`).
+Certificates made on your own Mac, and distribution certificates, are never
+touched.
+
 ### Each new build
 
 1. In the repository, go to Actions → **TestFlight** → **Run workflow** →
