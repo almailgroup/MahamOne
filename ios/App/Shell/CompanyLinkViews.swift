@@ -42,6 +42,8 @@ enum MahamLinks {
     guard let url = URL(string: text) else { return }
     if isTasks(url) {
       before()
+      let query = url.query.map { "?" + $0 } ?? ""
+      suite.tasksLink = url.path + query
       suite.department = .tasks
     } else if let path = path(url) {
       before()

@@ -87,6 +87,12 @@ public struct TasksProjectHealth: Decodable, Sendable, Equatable {
   }
 }
 
+/// A company holiday (`company_holidays`): its day ("2026-12-01") and name.
+public struct TasksHoliday: Decodable, Sendable, Equatable, Hashable {
+  public var day: String
+  public var name: String
+}
+
 /// The Tasks page's chips (`TASK_FILTERS`, maham-tasks/src/lib/task-filters.ts), in order.
 public enum TaskFilter: String, CaseIterable, Sendable, Identifiable {
   case todo, pending
@@ -114,6 +120,57 @@ public enum TaskFilter: String, CaseIterable, Sendable, Identifiable {
 
   /// The line under the page's title for the filter (`filter.*.blurb`).
   public var blurbKey: String { "filter.\(rawValue == "due_today" ? "dueToday" : rawValue).blurb" }
+}
+
+extension TaskFilter {
+  /// The filter as `getTasksForFilter` asks the database, for a list kept on
+  /// the iPhone (offline, or preview mode).
+  public func matches(_ task: TaskItem, now: Date, zone: TimeZone) -> Bool {
+    let day = TasksDays.bounds(now, in: zone)
+    switch self {
+    case .todo, .inProgress, .inReview, .done: return task.status.rawValue == rawValue
+    case .pending: return task.status != .done
+    case .dueToday:
+      guard task.status != .done, let due = task.dueAt else { return false }
+      return due >= day.start && due < day.end
+    case .overdue:
+      guard task.status != .done, let due = task.dueAt else { return false }
+      return due < now
+    case .all: return true
+    }
+  }
+
+  /// The tasks the filter keeps, the soonest due first and the undated last
+  /// (`order("due_at")`, nulls last).
+  public func apply(_ tasks: [TaskItem], now: Date, zone: TimeZone) -> [TaskItem] {
+    tasks.filter { matches($0, now: now, zone: zone) }.sorted(by: TasksOrder.dueFirst)
+  }
+}
+
+extension TaskCounts {
+  /// `task_counts(tz)` counted over a list kept on the iPhone.
+  public init(tasks: [TaskItem], now: Date, zone: TimeZone) {
+    self.init()
+    total = tasks.count
+    done = tasks.filter { $0.status == .done }.count
+    todo = tasks.filter { $0.status == .todo }.count
+    inProgress = tasks.filter { $0.status == .inProgress }.count
+    inReview = tasks.filter { $0.status == .inReview }.count
+    overdue = tasks.filter { TaskFilter.overdue.matches($0, now: now, zone: zone) }.count
+    dueToday = tasks.filter { TaskFilter.dueToday.matches($0, now: now, zone: zone) }.count
+  }
+}
+
+public enum TasksOrder {
+  /// Due soonest first; undated last; then by title.
+  public static func dueFirst(_ a: TaskItem, _ b: TaskItem) -> Bool {
+    switch (a.dueAt, b.dueAt) {
+    case let (x?, y?) where x != y: return x < y
+    case (.some, .none): return true
+    case (.none, .some): return false
+    default: return a.title.localizedCompare(b.title) == .orderedAscending
+    }
+  }
 }
 
 /// The first and last instants of a day in the reader's time zone (`dayBoundsIn`).
@@ -214,6 +271,18 @@ extension TasksRepository {
   /// `workload_counts()`.
   public func workload() async throws -> [TasksWorkload] {
     try await db.rpc("workload_counts", schema: .tasks, NoParams())
+  }
+
+  /// `getHolidays`: the company's holidays from a month ago to a little over a year ahead, by day.
+  public func holidays(now: Date = Date(), calendar: Calendar = .current) async throws -> [TasksHoliday] {
+    let from = calendar.date(byAdding: .day, value: -31, to: now) ?? now
+    let to = calendar.date(byAdding: .day, value: 400, to: now) ?? now
+    return try await db.select(
+      "company_holidays", schema: .tasks,
+      [
+        .select("day,name"), .gte("day", TasksWorkWeek.isoDay(from, calendar: calendar)),
+        .lte("day", TasksWorkWeek.isoDay(to, calendar: calendar)), .order("day"),
+      ])
   }
 
   /// `project_health()`.

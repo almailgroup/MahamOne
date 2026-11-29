@@ -112,6 +112,11 @@ CASES=(
   "ai-settings-light-en||The AI assistant's settings|$P -MahamRoute /settings/ai -MahamScheme light -MahamLanguage en"
   "stock-count-light-en||A stock count, with Import counts|$P -MahamRoute /inventory/count -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
+  "tasks-home-light-en||Maham Tasks: Home, the tiles and workload|$P -MahamDepartment tasks -MahamRoute /dashboard -MahamScheme light -MahamLanguage en"
+  "tasks-browser-light-ar||Maham Tasks: Tasks with its filters, Arabic|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage ar"
+  "tasks-general-dark-en||Maham Tasks: General tasks by status, dark|$P -MahamDepartment tasks -MahamRoute /general -MahamScheme dark -MahamLanguage en"
+  "tasks-mylist-light-en||Maham Tasks: My List|$P -MahamDepartment tasks -MahamRoute /my-list -MahamScheme light -MahamLanguage en"
+  "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
 

@@ -16,6 +16,9 @@ final class TasksStore {
   private(set) var projects: [TasksProject] = []
   private(set) var team: [TasksProfile] = []
   private(set) var notifications: [TaskNotification] = []
+  /// The company's holidays ("2026-12-01"), for working days.
+  private(set) var holidays: [TasksHoliday] = []
+  var holidayDays: Set<String> { Set(holidays.map(\.day)) }
   private(set) var isLoading = false
   private(set) var loadedOnce = false
 
@@ -71,6 +74,8 @@ final class TasksStore {
       async let team = repo.team()
       async let notifications = repo.notifications()
       (myTasks, self.projects, self.team, self.notifications) = try await (tasks, projects, team, notifications)
+      // Holidays only shape working days: without them, weekends still count.
+      holidays = (try? await repo.holidays()) ?? holidays
       saveCache()
       SystemSync.tasksChanged(myTasks, plan: plan, projects: self.projects)
     } catch MahamError.notInTasks {
@@ -89,8 +94,12 @@ final class TasksStore {
     projects = []
     team = []
     notifications = []
+    holidays = []
     loadedOnce = false
   }
+
+  /// The repository for pages that read their own lists.
+  var repository: TasksRepository? { repo }
 
   // MARK: Reading on demand
 

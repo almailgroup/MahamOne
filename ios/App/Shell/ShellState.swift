@@ -89,6 +89,8 @@ final class SuiteState {
   var roleKnown = false
   var layout: SuiteLayout = .classic
   var flags = NavFlags()
+  /// A Maham Tasks address to open there ("/tasks?filter=overdue"), from a link.
+  var tasksLink: String?
 
   private let defaults: UserDefaults
 

@@ -274,6 +274,10 @@ final class AppModel {
   // MARK: Messages
 
   func show(_ error: Error) {
+    if let refusal = error as? TasksActionError {
+      toast = Toast(kind: .error, message: tt(refusal.key))
+      return
+    }
     let message = (error as? MahamError)?.message ?? error.localizedDescription
     if (error as? MahamError) == .sessionExpired {
       Task { await signOut() }
