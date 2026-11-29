@@ -39,8 +39,13 @@ struct Segmented<Value: Hashable>: View {
           track
         }
         .clipShape(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-        .onChange(of: selection, initial: true) { _, value in
+        .onChange(of: selection) { _, value in
           withAnimation(WebMotion.standard) { proxy.scrollTo(value, anchor: .center) }
+        }
+        // On opening, once laid out (right to left, an earlier scroll is lost).
+        .task {
+          try? await Task.sleep(for: .milliseconds(60))
+          proxy.scrollTo(selection, anchor: .center)
         }
       }
     }
