@@ -166,8 +166,9 @@ struct PwLetterFormPage: View {
     started = true
     // `?employee=`: opened from an employee's Letters, with them filled in.
     let employee = NewIntent.takeEmployee().flatMap { model.one.record(.employees, $0) != nil ? $0 : nil } ?? ""
+    let kind = NewIntent.takeLetterKind()
     let usable = PwLetterAccess.templates(model.one).filter { !$0.flag("archived") }
-    guard let first = usable.first else { return }
+    guard let first = usable.first(where: { kind != nil && $0.str("kind") == kind }) ?? usable.first else { return }
     draft = PwDraft(PwLetters.draftFromTemplate(first, employeeId: employee, language: first.str("language")))
   }
 

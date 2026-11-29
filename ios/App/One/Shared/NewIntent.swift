@@ -29,13 +29,23 @@ enum NewIntent {
   }
 
   private static var employee: String?
+  private static var letterKind: String?
 
-  /// The employee a new letter or an issue of items is for (`?employee=`).
-  static func start(employee: String) { self.employee = employee }
+  /// The employee a new letter or an issue of items is for (`?employee=`), and the
+  /// kind of letter to start from (`?letter=`: its first template of that kind).
+  static func start(employee: String, letterKind: String? = nil) {
+    self.employee = employee
+    self.letterKind = letterKind
+  }
 
   static func takeEmployee() -> String? {
     defer { employee = nil }
     return employee
+  }
+
+  static func takeLetterKind() -> String? {
+    defer { letterKind = nil }
+    return letterKind
   }
 
   static func take() -> (client: String?, method: String?) {

@@ -1777,10 +1777,19 @@ private struct PePostedSettlement: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
-      PrintPageButton(
-        title: t("Settlement sheet"), page: .settlement, path: "/payroll/settlements/\(settlement.id)/print",
-        name: "Final settlement \(employee.displayName)", paperSizes: true
-      )
+      FlowLayout(spacing: 8) {
+        PrintPageButton(
+          title: t("Settlement sheet"), page: .settlement, path: "/payroll/settlements/\(settlement.id)/print",
+          name: "Final settlement \(employee.displayName)", paperSizes: true
+        )
+        // `/employees/:id?tab=letters&letter=experience_certificate`: a new letter of that kind for them.
+        if PwLetterAccess.canDraft(model.one) {
+          WebButton(t("Experience certificate"), icon: .mails, variant: .outline, size: .sm) {
+            NewIntent.start(employee: employee.id, letterKind: "experience_certificate")
+            router.push(.newLetter)
+          }
+        }
+      }
       .padding(.top, 8)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
