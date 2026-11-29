@@ -312,7 +312,7 @@ public struct PwLink: Sendable, Equatable {
       features: row.pwList("features").compactMap(\.string))
   }
 
-  var rolesPermissions: Roles.Permissions {
+  public var rolesPermissions: Roles.Permissions {
     Roles.readPermissions(.object(["apps": .object((permissions ?? [:]).mapValues { .string($0) })]))
   }
 

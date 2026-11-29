@@ -201,7 +201,10 @@ struct SuRequestCard: View {
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
       }
-      if request.str("status") == "approved" && !model.one.decisionUnsent(request.rid).unsent {
+      // Not on a pay run's: approved is its normal state until the run is posted.
+      if request.str("status") == "approved" && !Roles.isPayrollApproval(request)
+        && !model.one.decisionUnsent(request.rid).unsent
+      {
         Text(
           t(
             "Approved, but not carried out yet on this device. Carry it out again, or reject it if it can’t be carried out."

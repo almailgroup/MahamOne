@@ -136,7 +136,7 @@ struct PwPayRunActions: View {
       WebButton(t("Pay date"), icon: .calendarDays, variant: .outline, size: .sm) { dialog = .payDate }
     }
     if needsApproval(run) {
-      if PwKinds.can(PwKinds.approvals) {
+      if PwKinds.can(PwKinds.approvals) && canAsk(run) {
         WebButton(t("Ask for approval"), icon: .send, size: .sm) { dialog = .ask }
       }
     } else if PwKinds.can(PwKinds.posting) {
@@ -163,6 +163,22 @@ struct PwPayRunActions: View {
   }
 
   /// With salary approval on, someone other than the owner sends the run first.
+  /// `canAsk`: sent (again) only by someone who may post pay runs, not the
+  /// owner, and when no request waits for, or approved, the run as it is.
+  private func canAsk(_ run: JSONValue) -> Bool {
+    let one = model.one
+    guard let link = one.pwLink, link.role != .owner, run.str("status") == "draft",
+      Roles.canPostPayroll(link.role, link.rolesPermissions)
+    else { return false }
+    let requests = one.records(.approvals).filter { $0.str("subjectId") == runId && Roles.isPayrollApproval($0) }
+    if case .request(let status, _, let current) = PwApprovals.state(run, requests), current,
+      status == "pending" || status == "approved"
+    {
+      return false
+    }
+    return true
+  }
+
   private func needsApproval(_ run: JSONValue) -> Bool {
     let one = model.one
     let requests = one.records(.approvals).filter { $0.str("subjectId") == runId }
