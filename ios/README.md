@@ -129,10 +129,11 @@ it up once; after that a new TestFlight build is one button.
 
 Each run signs on a fresh Mac, where Xcode makes a new development
 certificate that only that machine could use. Apple allows a few at a time,
-so before archiving the workflow revokes the ones earlier runs made (named
-after GitHub's Macs, `Mac-` and digits; `ios/scripts/asc_certificates.py`).
-Certificates made on your own Mac, and distribution certificates, are never
-touched.
+so before archiving the workflow revokes the ones earlier runs made: the
+development certificates Apple issued while one of the workflow's own signing
+jobs was running (`ios/scripts/asc_certificates.py`). Certificates made at any
+other time (on your own Mac, by another project's builds) and distribution
+certificates are never touched.
 
 ### Each new build
 
