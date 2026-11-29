@@ -26,12 +26,15 @@ enum RendererDiagnostics {
     return "url \(view.url?.absoluteString ?? "none"), loading \(view.isLoading), \(answer ?? "no answer")"
   }
 
-  /// A test build's failure with the page's words; the plain message otherwise.
-  static func failure(_ message: String, _ view: WKWebView?) async -> WriteFailure {
+  /// A test build's failure with what went wrong and the page's words; the plain message otherwise.
+  static func failure(_ message: String, detail: String? = nil, _ view: WKWebView?) async -> WriteFailure {
     #if DEBUG
-      if let view { return WriteFailure("\(message) [\(await describe(view))]") }
+      let said = detail.map { " (\($0))" } ?? ""
+      if let view { return WriteFailure("\(message)\(said) [\(await describe(view))]") }
+      return WriteFailure(message + said)
+    #else
+      return WriteFailure(message)
     #endif
-    return WriteFailure(message)
   }
 
   /// `work`, or a failure after `seconds` (a renderer that never answers:
@@ -43,12 +46,19 @@ enum RendererDiagnostics {
     return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
       box.start(continuation)
       Task { @MainActor in
-        do { box.finish(.success(try await work())) } catch { box.finish(.failure(error)) }
+        do {
+          box.finish(.success(try await work()))
+        } catch let failure as WriteFailure {
+          box.finish(.failure(failure))
+        } catch {
+          // The web view's own error (a script that threw, an answer it can't hand over).
+          box.finish(.failure(await Self.failure(message, detail: String(String(describing: error).prefix(300)), view)))
+        }
       }
       Task { @MainActor in
         try? await Task.sleep(for: .seconds(seconds))
         guard box.waiting else { return }
-        box.finish(.failure(await failure("\(message) (no answer after \(Int(seconds)) s)", view)))
+        box.finish(.failure(await failure(message, detail: "no answer after \(Int(seconds)) s", view)))
       }
     }
   }

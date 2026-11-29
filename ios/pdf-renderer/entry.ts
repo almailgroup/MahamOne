@@ -370,6 +370,8 @@ async function run(
     }
     return { ok: false, error: `Unknown PDF: ${kind}` };
   } catch (error) {
+    // Kept by the app's diagnostics in test builds.
+    console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }

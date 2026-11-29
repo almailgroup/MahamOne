@@ -8,6 +8,11 @@ name: iOS screenshots
 # kept 7 days, and the run's summary lists them.
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Only the cases whose name matches this regular expression (empty: all)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -86,6 +91,7 @@ jobs:
         working-directory: ios
         env:
           DEVICE: ${{ steps.sim.outputs.udid }}
+          ONLY: ${{ inputs.only }}
         run: |
           xcrun simctl bootstatus "$DEVICE" -b
           # The simulator's window, for the taps (harmless if it doesn't open).

@@ -162,6 +162,8 @@ async function run(
     await settled();
     return { ok: true, text: element.innerText.slice(0, 2000), page: pageRule() };
   } catch (error) {
+    // Kept by the app's diagnostics in test builds.
+    console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
 }

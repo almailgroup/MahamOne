@@ -73,10 +73,11 @@ final class PrintRenderer {
     guard let answer = result as? [String: Any], answer["ok"] as? Bool == true else {
       #if DEBUG
         if let detail = (result as? [String: Any])?["error"] as? String {
-          throw await RendererDiagnostics.failure("Could not create the PDF. \(detail)", view)
+          throw await RendererDiagnostics.failure("Could not create the PDF.", detail: detail, view)
         }
       #endif
-      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
+      throw await RendererDiagnostics.failure(
+        "Could not create the PDF.", detail: "answered \(String(describing: result).prefix(300))", view)
     }
     let page = answer["page"] as? [String: Any]
     let pdfData = Self.paginate(
@@ -144,7 +145,8 @@ final class PrintRenderer {
           return view
         }
       }
-      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
+      throw await RendererDiagnostics.failure(
+        "Could not create the PDF.", detail: "the renderer never said it was ready", view)
     }
     loading = task
     defer { loading = nil }

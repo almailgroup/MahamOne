@@ -138,14 +138,15 @@ final class PDFRenderer {
       #if DEBUG
         // The renderer's own words, to see what went wrong in a test build.
         if let detail = (result as? [String: Any])?["error"] as? String {
-          throw await RendererDiagnostics.failure("\(words) \(detail)", view)
+          throw await RendererDiagnostics.failure(words, detail: detail, view)
         }
       #endif
       // The web's own words for a file it can't read (an old .xls, a PDF).
       if kind == "statement", let detail = (result as? [String: Any])?["error"] as? String, !detail.isEmpty {
         throw WriteFailure(detail)
       }
-      throw await RendererDiagnostics.failure(words, view)
+      throw await RendererDiagnostics.failure(
+        words, detail: "answered \(String(describing: result).prefix(300))", view)
     }
     return answer
   }
@@ -187,7 +188,8 @@ final class PDFRenderer {
           return view
         }
       }
-      throw await RendererDiagnostics.failure("Could not create the PDF.", view)
+      throw await RendererDiagnostics.failure(
+        "Could not create the PDF.", detail: "the renderer never said it was ready", view)
     }
     loading = task
     defer { loading = nil }
