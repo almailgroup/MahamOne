@@ -17,6 +17,12 @@ enum TasksPage: Hashable {
   case myList
   case general
   case project(String)
+  case calendar
+  case team
+  case chat
+  case messages
+  /// A private conversation.
+  case thread(String)
   /// A note of My List.
   case note(String)
 
@@ -38,6 +44,10 @@ enum TasksPage: Hashable {
       self = .tasks(filter ?? .all)
     case "my-list": self = .myList
     case "general": self = .general
+    case "calendar": self = .calendar
+    case "team": self = .team
+    case "chat": self = .chat
+    case "messages": self = segments.count > 1 ? .thread(segments[1]) : .messages
     case "projects" where segments.count > 1: self = .project(segments[1])
     default: return nil
     }
@@ -113,6 +123,7 @@ struct TasksShell: View {
   @State private var router = TasksRouter()
   @State private var drawerOpen = false
   @State private var inboxOpen = false
+  @State private var searchOpen = false
 
   var body: some View {
     @Bindable var router = router
@@ -132,7 +143,7 @@ struct TasksShell: View {
         }
       }
       .overlay(alignment: .top) {
-        TasksTopBar(onInbox: { inboxOpen = true })
+        TasksTopBar(onInbox: { inboxOpen = true }, onSearch: { searchOpen = true })
       }
       .background(palette.page.ignoresSafeArea())
 
@@ -163,7 +174,14 @@ struct TasksShell: View {
         .transition(.move(edge: .leading))
         .zIndex(4)
       }
+
+      if searchOpen {
+        TasksSearchScreen(onClose: { withAnimation(WebMotion.fade) { searchOpen = false } })
+          .transition(.opacity)
+          .zIndex(5)
+      }
     }
+    .animation(WebMotion.fade, value: searchOpen)
     .environment(router)
     .sheet(item: $router.opened, onDismiss: { router.reload() }) { task in
       NavigationStack {
@@ -242,6 +260,11 @@ struct TasksPageView: View {
     case .general: TasksListPage(projectId: nil)
     case .project(let id): TasksListPage(projectId: id)
     case .note(let id): TasksNotePage(id: id)
+    case .calendar: TasksCalendarPage()
+    case .team: TasksTeamPage()
+    case .chat: TasksChatPage()
+    case .messages: TasksMessagesPage()
+    case .thread(let id): TasksThreadPage(id: id)
     }
   }
 }
@@ -253,6 +276,7 @@ struct TasksPageView: View {
 /// the notifications and the app switcher (back to Maham One).
 struct TasksTopBar: View {
   let onInbox: () -> Void
+  let onSearch: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(ShellChrome.self) private var chrome
@@ -282,6 +306,9 @@ struct TasksTopBar: View {
       .buttonStyle(.plain)
       .layoutPriority(-1)
       Spacer(minLength: 0)
+      if !model.tasks.notInTasks {
+        WebButton(icon: .search, label: tt("shell.search"), variant: .ghost, haptic: .open, action: onSearch)
+      }
       LanguageSwitch()
       if !model.tasks.notInTasks { TasksBell(onOpen: onInbox) }
       AppSwitcherButton()
@@ -395,6 +422,7 @@ struct TasksDrawer: View {
   @Environment(\.layoutDirection) private var direction
   @State private var signingOut = false
   @State private var iPhoneSettings = false
+  @State private var unreadMessages = 0
 
   var body: some View {
     let shape = CornerShape.sides(topEnd: WebRadius.xxl, bottomEnd: WebRadius.xxl, direction: direction)
@@ -431,9 +459,28 @@ struct TasksDrawer: View {
           VStack(spacing: 2) {
             row(.layoutDashboard, tt("nav.dashboard"), .home, current)
             row(.sunrise, tt("nav.today"), .today, current)
+            row(.calendarDays, tt("nav.calendar"), .calendar, current)
             row(.listFilter, tt("nav.tasks"), .tasks(.all), current)
             row(.listChecks, tt("nav.myList"), .myList, current)
             row(.clipboardList, tt("nav.general"), .general, current)
+            row(.users, tt("nav.team"), .team, current)
+            row(.messagesSquare, tt("nav.chat"), .chat, current)
+            DrawerRow(
+              icon: .send, label: tt("nav.messages"),
+              active: Self.inMessages(current)
+            ) {
+              if unreadMessages > 0 {
+                Text(unreadMessages > 99 ? "99+" : String(unreadMessages))
+                  .font(.web(11, .semibold, tabular: true))
+                  .foregroundStyle(.white)
+                  .padding(.horizontal, 6)
+                  .frame(minWidth: 20, minHeight: 20)
+                  .background(palette.primarySolid, in: Capsule())
+              }
+            } action: {
+              Haptics.play(.selection)
+              go(.messages)
+            }
           }
 
           projects(current)
@@ -472,6 +519,17 @@ struct TasksDrawer: View {
     }
     .sheet(isPresented: $iPhoneSettings) {
       SettingsView().systemDesign().environment(model)
+    }
+    .task {
+      unreadMessages = (try? await model.tasks.repository?.unreadDirectCount()) ?? unreadMessages
+    }
+  }
+
+  /// Messages, or a conversation from it.
+  private static func inMessages(_ page: TasksPage) -> Bool {
+    switch page {
+    case .messages, .thread: true
+    default: false
     }
   }
 

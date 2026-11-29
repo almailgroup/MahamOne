@@ -1,0 +1,270 @@
+import MahamKit
+import SwiftUI
+
+/// Maham Tasks' search (command-palette.tsx): pages, filters, actions and
+/// projects filter as you type; from two characters, tasks, comments, files
+/// and notes are searched too.
+struct TasksSearchScreen: View {
+  let onClose: () -> Void
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+  @State private var query = ""
+  @State private var results = TasksSearchResults()
+  @State private var searching = false
+  @FocusState private var focused: Bool
+
+  private enum Action {
+    case page(TasksPage)
+    case newTask
+    case newNote
+    case task(TaskItem)
+    case openTask(String)
+    case note(String)
+    case thread(String)
+  }
+
+  private struct Entry: Identifiable {
+    let id: String
+    let title: String
+    var subtitle: String?
+    let icon: Icon
+    let action: Action
+  }
+
+  private struct ResultGroup: Identifiable {
+    let id: String
+    let label: String
+    let entries: [Entry]
+  }
+
+  var body: some View {
+    let groups = self.groups
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        IconView(.search, size: 20).foregroundStyle(palette.slate(400))
+        ZStack(alignment: .leading) {
+          if query.isEmpty {
+            Text(tt("palette.placeholder")).foregroundStyle(palette.slate(400)).lineLimit(1).allowsHitTesting(false)
+          }
+          TextField("", text: $query)
+            .accessibilityLabel(Text(tt("shell.search")))
+            .focused($focused)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .submitLabel(.go)
+            .onSubmit {
+              if let first = groups.first?.entries.first { run(first.action) }
+            }
+        }
+        .font(.web(16))
+        .foregroundStyle(palette.slate(900))
+        Button {
+          Haptics.play(.close)
+          onClose()
+        } label: {
+          Text(tt("common.cancel"))
+            .font(.web(14, .medium))
+            .foregroundStyle(palette.primary(700))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+        }
+        .buttonStyle(.webGlass(.rounded(WebRadius.md)))
+        .padding(.trailing, -8)
+      }
+      .padding(.horizontal, 16)
+      .frame(minHeight: 56)
+      .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
+
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 0) {
+          if searching && groups.isEmpty {
+            Spinner(tt("palette.searching")).frame(maxWidth: .infinity).padding(.vertical, 24)
+          } else if groups.isEmpty {
+            Text(tt("palette.noMatch", ["query": query.trimmingCharacters(in: .whitespacesAndNewlines)]))
+              .font(.web(14))
+              .foregroundStyle(palette.slate(500))
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 24)
+          }
+          ForEach(groups) { group in
+            Text(group.label)
+              .font(.web(12, .semibold))
+              .foregroundStyle(palette.slate(500))
+              .padding(.horizontal, 12)
+              .padding(.top, 12)
+              .padding(.bottom, 6)
+              .accessibilityAddTraits(.isHeader)
+            ForEach(group.entries) { entry in
+              row(entry, highlighted: entry.id == groups.first?.entries.first?.id)
+            }
+          }
+          if searching && !groups.isEmpty {
+            Spinner(tt("palette.searching")).padding(12)
+          }
+        }
+        .padding(8)
+      }
+      .scrollDismissesKeyboard(.interactively)
+    }
+    .background(palette.surface.ignoresSafeArea())
+    .task { focused = true }
+    // Content search, 250ms after typing stops.
+    .task(id: query) {
+      let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard TasksSearchText.isSearchable(term), let repo = model.tasks.repository else {
+        results = TasksSearchResults()
+        searching = false
+        return
+      }
+      searching = true
+      try? await Task.sleep(for: .milliseconds(250))
+      guard !Task.isCancelled else { return }
+      let found = await repo.searchEverything(term)
+      guard !Task.isCancelled else { return }
+      results = found
+      searching = false
+    }
+  }
+
+  private var groups: [ResultGroup] {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let can = model.tasks.can
+    func keep(_ entries: [Entry]) -> [Entry] {
+      term.isEmpty ? entries : entries.filter { $0.title.lowercased().contains(term) }
+    }
+    var actions: [Entry] = []
+    if can.canCreate { actions.append(Entry(id: "a:task", title: tt("palette.newTask"), icon: .plus, action: .newTask)) }
+    actions.append(Entry(id: "a:note", title: tt("palette.newNote"), icon: .stickyNote, action: .newNote))
+    let goTo = [
+      Entry(id: "g:today", title: tt("nav.today"), icon: .sunrise, action: .page(.today)),
+      Entry(id: "g:home", title: tt("nav.dashboard"), icon: .layoutDashboard, action: .page(.home)),
+      Entry(id: "g:calendar", title: tt("nav.calendar"), icon: .calendarDays, action: .page(.calendar)),
+      Entry(id: "g:general", title: tt("nav.general"), icon: .clipboardList, action: .page(.general)),
+      Entry(id: "g:mylist", title: tt("nav.myList"), icon: .listChecks, action: .page(.myList)),
+      Entry(id: "g:all", title: tt("palette.allTasks"), icon: .listFilter, action: .page(.tasks(.all))),
+      Entry(id: "g:team", title: tt("nav.team"), icon: .users, action: .page(.team)),
+      Entry(id: "g:chat", title: tt("nav.chat"), icon: .messagesSquare, action: .page(.chat)),
+      Entry(id: "g:messages", title: tt("nav.messages"), icon: .send, action: .page(.messages)),
+    ]
+    let filters = [
+      Entry(id: "f:overdue", title: tt("palette.overdue"), icon: .clock, action: .page(.tasks(.overdue))),
+      Entry(id: "f:today", title: tt("palette.dueToday"), icon: .calendarDays, action: .page(.tasks(.dueToday))),
+      Entry(id: "f:review", title: tt("palette.inReview"), icon: .eye, action: .page(.tasks(.inReview))),
+    ]
+    let projects = model.tasks.projects.filter { $0.archivedAt == nil }.map {
+      Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)))
+    }
+    var groups: [ResultGroup] = []
+    if !results.tasks.isEmpty {
+      groups.append(
+        ResultGroup(
+          id: "tasks", label: tt("palette.group.tasks"),
+          entries: results.tasks.map { task in
+            Entry(
+              id: "t:\(task.id)", title: task.title,
+              subtitle: model.tasks.project(task.projectId)?.name ?? tt("palette.general"), icon: .checkSquare,
+              action: .task(task))
+          }))
+    }
+    let more: [(TasksSearchHit.Kind, String, Icon)] = [
+      (.comment, "palette.group.comments", .messageSquare), (.file, "palette.group.files", .paperclip),
+      (.chat, "palette.group.chat", .messagesSquare), (.message, "palette.group.messages", .send),
+      (.note, "palette.group.notes", .stickyNote),
+    ]
+    for (kind, label, icon) in more {
+      let hits = results.more.filter { $0.kind == kind }
+      guard !hits.isEmpty else { continue }
+      groups.append(
+        ResultGroup(
+          id: kind.rawValue, label: tt(label),
+          entries: hits.map { hit in
+            Entry(
+              id: hit.id, title: hit.label, subtitle: hit.hint.isEmpty ? nil : hit.hint, icon: icon,
+              action: action(for: hit))
+          }))
+    }
+    for (id, label, entries) in [
+      ("actions", "palette.group.actions", keep(actions)), ("goto", "palette.group.goTo", keep(goTo)),
+      ("filters", "palette.group.filters", keep(filters)), ("projects", "palette.group.projects", keep(projects)),
+    ] where !entries.isEmpty {
+      groups.append(ResultGroup(id: id, label: tt(label), entries: entries))
+    }
+    return groups
+  }
+
+  private func action(for hit: TasksSearchHit) -> Action {
+    switch hit.kind {
+    case .note: .note(hit.noteId ?? hit.rowId)
+    case .chat: .page(.chat)
+    case .message: hit.conversationId.map { .thread($0) } ?? .page(.messages)
+    case .comment, .file: .openTask(hit.taskId ?? "")
+    }
+  }
+
+  private func row(_ entry: Entry, highlighted: Bool) -> some View {
+    let tile = RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous)
+    return Button {
+      run(entry.action)
+    } label: {
+      HStack(spacing: 12) {
+        IconView(entry.icon, size: 16)
+          .foregroundStyle(highlighted ? palette.primary(700) : palette.slate(500))
+          .frame(width: 32, height: 32)
+          .background(highlighted ? palette.surface : palette.slate(100), in: tile)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(entry.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+          if let subtitle = entry.subtitle {
+            Text(subtitle).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+      .frame(minHeight: 44)
+      .background(
+        highlighted ? palette.primary(50) : Color.clear,
+        in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
+      )
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressedFill(radius: WebRadius.md, color: .slate(50)))
+  }
+
+  private func run(_ action: Action) {
+    Haptics.play(.selection)
+    onClose()
+    switch action {
+    case .page(let page):
+      router.go(page)
+    case .newTask:
+      router.create(in: nil)
+    case .task(let task):
+      router.open(task)
+    case .openTask(let id):
+      Task {
+        if let task = try? await model.tasks.task(id) { router.open(task) }
+      }
+    case .note(let id):
+      router.go(.myList)
+      router.push(.note(id))
+    case .thread(let id):
+      router.go(.messages)
+      router.push(.thread(id))
+    case .newNote:
+      Task {
+        guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+        do {
+          let note = try await repo.createNote(userId: me.id)
+          router.go(.myList)
+          router.push(.note(note.id))
+        } catch {
+          model.show(error)
+        }
+      }
+    }
+  }
+}
