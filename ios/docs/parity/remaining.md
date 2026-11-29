@@ -36,6 +36,6 @@ Nothing known missing.
 
 ## Settings and the suite
 
-- The AI assistant (Ask AI on every page) and its Test the connection; Back up all companies.
+- The AI assistant (Ask AI on every page) and its Test the connection.
 - Updates: Unread and Important, Mark all as read, and the unread count; papers and deadlines in
   Home's Needs attention.
