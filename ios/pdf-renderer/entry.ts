@@ -1,0 +1,134 @@
+// The web's PDF renderer, bundled into the iPhone app (ios/App/Resources/PDFRenderer)
+// and run there offline in a hidden web view (App/One/Shared/PDFRenderer.swift):
+// the same model, templates and fonts as the web, so a document printed on the
+// iPhone is the web's PDF. Build: npx vite build --config ios/pdf-renderer/vite.config.mjs.
+import '@/pdf/buffer-shim';
+import { pdf } from '@react-pdf/renderer';
+import { registerFonts } from '@/pdf/fonts';
+import { createPdfElement } from '@/pdf/element';
+import { resolveFontUrl } from '@/pdf/font-urls';
+import { buildRenderModel, qrLinkOf, type RenderableDocument } from '@/pdf/model';
+import { documentTemplate } from '@/pdf/template-resolve';
+import { qrDataUrl } from '@/lib/qr';
+import { fileName } from '@/lib/file-names';
+import { fillTemplate } from '@/lib/email';
+import { shareMessage, type MessageLanguage } from '@/lib/whatsapp';
+import { salesType } from '@/lib/document-types';
+import {
+  clientPhone,
+  documentPaymentLink,
+  emailValues,
+} from '@/apps/books/features/documents/send-values';
+import type { Client, Company, DocumentLanguage, InvoiceDocument } from '@/db/types';
+
+interface DocumentInput {
+  doc: RenderableDocument & { templateId?: string | null };
+  company: Company;
+  client: Client | null;
+  templateId?: string | null;
+  language?: DocumentLanguage;
+  accent?: string;
+  /** The items' main pictures, by item id (data URLs), when the design prints them. */
+  itemImages?: Record<string, string>;
+  /** "Invoice INV-0042" in English, for the file's name. */
+  title?: string;
+}
+
+async function base64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** `generatePdf` (src/components/pdf/use-pdf.ts): the document's PDF, as base64. */
+async function renderDocument(input: DocumentInput): Promise<string> {
+  const { doc, company, client } = input;
+  const link = company.payment?.showQrCode ? qrLinkOf(doc, company) : '';
+  const qrCode = link ? await qrDataUrl(link) : null;
+  const model = buildRenderModel(doc, company, client, {
+    qrCode,
+    accent: input.accent,
+    language: input.language,
+    itemImages: input.itemImages,
+  });
+  const { element, fonts } = createPdfElement(model, input.templateId ?? documentTemplate(doc, company));
+  registerFonts(fonts, resolveFontUrl);
+  return base64(await pdf(element).toBlob());
+}
+
+interface SendInput {
+  doc: InvoiceDocument;
+  company: Company;
+  client: Client | null;
+  kind?: 'document' | 'reminder';
+}
+
+/**
+ * What the send dialogs start with (src/apps/books/features/documents/send-dialog.tsx):
+ * the email's recipient, subject and body from the company's templates, and
+ * the WhatsApp message in each language, with the client's phone.
+ */
+function sendTexts(input: SendInput) {
+  const { doc, company, client } = input;
+  const template =
+    input.kind === 'reminder'
+      ? company.emailTemplates.reminder
+      : company.emailTemplates[salesType(doc.type)];
+  const values = emailValues(doc, company, client);
+  const contacts = (client?.contacts ?? []).filter((c) => c.email);
+  const link = documentPaymentLink(doc, company);
+  const message = (language: MessageLanguage) =>
+    shareMessage({
+      type: doc.type === 'quote' ? 'quote' : doc.type === 'credit' ? 'credit' : 'invoice',
+      number: doc.number,
+      total: doc.totals.total,
+      balance: doc.status === 'void' ? 0 : doc.totals.balance,
+      currency: doc.currency,
+      dueDate: doc.dueDate,
+      company,
+      client,
+      paymentLink: link,
+      dateFormat: company.dateFormat,
+      locale: company.locale,
+      currencyDisplay: company.currencyDisplay ?? 'local',
+      language,
+    });
+  return {
+    to: contacts.find((c) => c.primary)?.email ?? contacts[0]?.email ?? client?.email ?? '',
+    subject: fillTemplate(template.subject, values),
+    body: fillTemplate(template.body, values),
+    phone: clientPhone(client),
+    whatsapp: { both: message('both'), en: message('en'), ar: message('ar') },
+  };
+}
+
+/** Called by the app with the input as JSON: `{ ok, base64, name }` or `{ ok: false, error }`. */
+async function run(
+  kind: string,
+  json: string,
+): Promise<{
+  ok: boolean;
+  base64?: string;
+  name?: string;
+  texts?: ReturnType<typeof sendTexts>;
+  error?: string;
+}> {
+  try {
+    const input = JSON.parse(json) as unknown;
+    if (kind === 'send') return { ok: true, texts: sendTexts(input as SendInput) };
+    if (kind === 'document') {
+      const document = input as DocumentInput;
+      // `pdfFileName(title, client name)` (src/pdf/client.ts).
+      const name = fileName([document.title ?? '', document.client?.name ?? ''], 'pdf', 'document');
+      return { ok: true, base64: await renderDocument(document), name };
+    }
+    return { ok: false, error: `Unknown PDF: ${kind}` };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+(globalThis as { mahamPdf?: unknown }).mahamPdf = { run, ready: true };

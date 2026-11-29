@@ -1,0 +1,142 @@
+import MahamKit
+import UIKit
+import WebKit
+
+/// The web's own PDF renderer (the model, templates and fonts of `src/pdf`,
+/// bundled by ios/pdf-renderer into Resources/PDFRenderer), run on this
+/// iPhone, offline, in a web view that is never shown: a PDF made here is the
+/// web's PDF of the same records. Nothing is fetched from the network; the
+/// renderer's files are served from the app itself (`maham-pdf://`).
+@MainActor
+final class PDFRenderer {
+  static let shared = PDFRenderer()
+
+  struct Made {
+    let data: Data
+    /// The web's file name ("Invoice INV-0042 - Client.pdf").
+    let name: String
+  }
+
+  private var webView: WKWebView?
+  private var loading: Task<WKWebView, Error>?
+  private let files = BundledFiles()
+  static let scheme = "maham-pdf"
+
+  /// `generatePdf(doc, company, client)`: a sales or purchase document as the web prints it.
+  func document(_ doc: JSONValue, company: JSONValue, client: JSONValue?, type: DocType) async throws -> Made {
+    let input: JSONValue = .object([
+      "doc": doc, "company": company, "client": client ?? .null,
+      "title": .string("\(type.singular) \(doc.str("number"))"),
+    ])
+    return try await run("document", input)
+  }
+
+  /// What the web's send dialogs start with: the email's recipient, subject
+  /// and body from the company's templates, the client's phone, and the
+  /// WhatsApp message in each language ("both", "en", "ar").
+  struct SendTexts {
+    var to = ""
+    var subject = ""
+    var body = ""
+    var phone = ""
+    var whatsapp: [String: String] = [:]
+  }
+
+  /// `emailValues` and `shareMessage` for a document (`kind`: "document" or "reminder").
+  func sendTexts(_ doc: JSONValue, company: JSONValue, client: JSONValue?, kind: String) async throws -> SendTexts {
+    let input: JSONValue = .object(["doc": doc, "company": company, "client": client ?? .null, "kind": .string(kind)])
+    let answer = try await call("send", input)
+    guard let texts = answer["texts"] as? [String: Any] else { throw WriteFailure("Something went wrong.") }
+    return SendTexts(
+      to: texts["to"] as? String ?? "", subject: texts["subject"] as? String ?? "",
+      body: texts["body"] as? String ?? "", phone: texts["phone"] as? String ?? "",
+      whatsapp: texts["whatsapp"] as? [String: String] ?? [:])
+  }
+
+  private func run(_ kind: String, _ input: JSONValue) async throws -> Made {
+    let answer = try await call(kind, input)
+    guard let base64 = answer["base64"] as? String, let data = Data(base64Encoded: base64) else {
+      throw WriteFailure("Could not create the PDF.")
+    }
+    return Made(data: data, name: answer["name"] as? String ?? "document.pdf")
+  }
+
+  /// `mahamPdf.run(kind, input)`: its answer when it is `ok`.
+  private func call(_ kind: String, _ input: JSONValue) async throws -> [String: Any] {
+    let view = try await ready()
+    let json = String(decoding: try input.data(), as: UTF8.self)
+    let result = try await view.callAsyncJavaScript(
+      "return await globalThis.mahamPdf.run(kind, input)", arguments: ["kind": kind, "input": json], in: nil,
+      contentWorld: .page)
+    guard let answer = result as? [String: Any], answer["ok"] as? Bool == true else {
+      throw WriteFailure(kind == "send" ? "Something went wrong." : "Could not create the PDF.")
+    }
+    return answer
+  }
+
+  /// The web view with the renderer loaded (once; kept for the next PDF).
+  private func ready() async throws -> WKWebView {
+    if let webView { return webView }
+    if let loading { return try await loading.value }
+    let files = self.files
+    let task = Task { @MainActor () throws -> WKWebView in
+      let configuration = WKWebViewConfiguration()
+      configuration.setURLSchemeHandler(files, forURLScheme: Self.scheme)
+      configuration.websiteDataStore = .nonPersistent()
+      let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 16, height: 16), configuration: configuration)
+      guard let url = URL(string: "\(Self.scheme)://renderer/index.html") else {
+        throw WriteFailure("Could not create the PDF.")
+      }
+      view.load(URLRequest(url: url))
+      // The script says when it is there.
+      for _ in 0..<300 {
+        try await Task.sleep(for: .milliseconds(50))
+        if let ready = try? await view.evaluateJavaScript("Boolean(globalThis.mahamPdf && globalThis.mahamPdf.ready)")
+          as? Bool, ready
+        {
+          return view
+        }
+      }
+      throw WriteFailure("Could not create the PDF.")
+    }
+    loading = task
+    defer { loading = nil }
+    let view = try await task.value
+    webView = view
+    return view
+  }
+}
+
+/// Serves Resources/PDFRenderer to the renderer's web view, and nothing else.
+@MainActor
+private final class BundledFiles: NSObject, @preconcurrency WKURLSchemeHandler {
+  private static let types = [
+    "html": "text/html", "js": "text/javascript", "ttf": "font/ttf", "icc": "application/octet-stream",
+  ]
+
+  func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+    guard let url = task.request.url, let root = Bundle.main.url(forResource: "PDFRenderer", withExtension: nil)
+    else {
+      task.didFailWithError(URLError(.fileDoesNotExist))
+      return
+    }
+    let relative = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
+    let file = root.appendingPathComponent(relative).standardizedFileURL
+    guard file.path.hasPrefix(root.standardizedFileURL.path + "/"), let data = try? Data(contentsOf: file) else {
+      task.didFailWithError(URLError(.fileDoesNotExist))
+      return
+    }
+    let type = Self.types[file.pathExtension.lowercased()] ?? "application/octet-stream"
+    let headers = ["Content-Type": type, "Content-Length": String(data.count), "Access-Control-Allow-Origin": "*"]
+    guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
+    else {
+      task.didFailWithError(URLError(.badServerResponse))
+      return
+    }
+    task.didReceive(response)
+    task.didReceive(data)
+    task.didFinish()
+  }
+
+  func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}

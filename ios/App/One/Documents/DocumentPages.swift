@@ -395,6 +395,8 @@ struct DocumentPage: View {
   @State private var actionState = DcActionState()
   /// Recording a payment, applying a credit, the payment link (PmDocumentPayments.swift).
   @State private var paymentState = PmDocumentPaymentState()
+  /// Sending by email or WhatsApp (DcSendSheet.swift).
+  @State private var sendState = DcSendState()
 
   init(type: DocType, id: String) {
     self.type = type
@@ -420,6 +422,8 @@ struct DocumentPage: View {
       }
     } actions: {
       if let doc {
+        DcPdfButtons(type: type, doc: doc)
+        DcSendButtons(type: type, doc: doc, state: sendState)
         PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
         DcDocumentActions(type: type, doc: doc, state: actionState)
       }
@@ -447,6 +451,7 @@ struct DocumentPage: View {
     }
     .modifier(DcActionDialogs(state: actionState))
     .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
+    .modifier(DcSendSheets(type: type, doc: doc, state: sendState))
   }
 }
 

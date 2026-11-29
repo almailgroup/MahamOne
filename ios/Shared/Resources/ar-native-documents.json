@@ -1,3 +1,11 @@
 {
-  "OK": "حسناً"
+  "OK": "حسناً",
+  "A friendly reminder with the amount due.": "تذكير لطيف بالمبلغ المستحق.",
+  "Check the email address: {address}": "تحقق من عنوان البريد الإلكتروني: {address}",
+  "Email with PDF": "إرسال بالبريد مع PDF",
+  "Send a short message with the amount, due date and payment link.": "أرسل رسالة قصيرة بالمبلغ وتاريخ الاستحقاق ورابط الدفع.",
+  "Send payment reminder": "إرسال تذكير بالدفع",
+  "Send {document}": "إرسال {document}",
+  "Share PDF": "مشاركة PDF",
+  "The PDF is attached to the email.": "ملف PDF مرفق بالبريد الإلكتروني."
 }

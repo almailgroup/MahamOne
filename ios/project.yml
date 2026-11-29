@@ -42,7 +42,14 @@ targets:
       - path: App
         excludes:
           - PrivacyInfo.xcprivacy
+          - Resources/PDFRenderer
+          - Resources/PDFRenderer/**
       - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      # The web's PDF renderer (ios/pdf-renderer), copied as one folder so its
+      # files keep their paths (App/One/Shared/PDFRenderer.swift serves them).
+      - path: App/Resources/PDFRenderer
+        type: folder
         buildPhase: resources
       - path: Shared
     dependencies:
