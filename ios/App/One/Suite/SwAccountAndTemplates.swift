@@ -98,6 +98,64 @@ struct SwSameAsInvoicesSwitch: View {
 
 // MARK: The password
 
+/// Settings → Your account → Full name (`Profile` of account.tsx): the name
+/// shown to the team, kept in the person's profile and with the account.
+struct SwFullNameCard: View {
+  @Environment(AppModel.self) private var model
+  @State private var name = ""
+  @State private var saved = ""
+  @State private var busy = false
+  @State private var error: String?
+  @State private var loaded = false
+
+  var body: some View {
+    Card {
+      CardHeader(t("Full name"), description: t("Your name is shown to your team. Your language is used on every device."))
+      CardBody {
+        Field(t("Full name"), error: error) {
+          TextInput(text: $name, contentType: .name, submitLabel: .done, onSubmit: { save() })
+        }
+        HStack {
+          Spacer(minLength: 0)
+          WebButton(t("Save"), loading: busy) { save() }
+            .disabled(name.trimmingCharacters(in: .whitespaces) == saved)
+        }
+      }
+    }
+    .onAppear {
+      guard !loaded else { return }
+      loaded = true
+      saved = model.session?.user.fullName ?? ""
+      name = saved
+    }
+  }
+
+  /// `saveProfile(user.id, { fullName })`.
+  private func save() {
+    let chosen = name.trimmingCharacters(in: .whitespaces)
+    guard !busy else { return }
+    if chosen.isEmpty {
+      error = t("Enter your name.")
+      return
+    }
+    guard let services = model.services, let userId = model.session?.user.id else { return }
+    busy = true
+    error = nil
+    Task {
+      do {
+        let _: [JSONValue] = try await services.db.update(
+          "profiles", schema: .maham, ["full_name": chosen], where: [.eq("id", userId)], returning: "id")
+        try? await services.auth.updateUserData(["full_name": chosen])
+        saved = chosen
+        model.confirm(t("Your account is saved."))
+      } catch {
+        self.error = SwPasswordCard.message(error)
+      }
+      busy = false
+    }
+  }
+}
+
 /// Settings → Your account → Password (`Password` of account.tsx): a new
 /// password of at least 8 characters, saved with Supabase Auth.
 struct SwPasswordCard: View {

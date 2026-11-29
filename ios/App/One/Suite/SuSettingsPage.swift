@@ -690,6 +690,7 @@ private struct SuAccountSettings: View {
         }
       }
     }
+    SwFullNameCard()
     SwPasswordCard()
     Card {
       CardHeader(t("Sign out"), description: t("Sign out on this device. Your other devices stay signed in.")) {

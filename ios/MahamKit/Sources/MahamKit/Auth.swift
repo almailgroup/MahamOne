@@ -268,6 +268,15 @@ public actor AuthService {
       path: "user", method: "PUT", body: ["password": password], token: session.accessToken)
   }
 
+  /// Keeps details with the account (`supabase.auth.updateUser({ data })`:
+  /// `PUT /auth/v1/user`), so a new device knows them at sign-in: the name
+  /// and the language (`saveProfile`).
+  public func updateUserData(_ data: [String: String]) async throws {
+    let session = try await validSession()
+    let _: [String: AnyCodable] = try await authJSON(
+      path: "user", method: "PUT", body: ["data": data], token: session.accessToken)
+  }
+
   // MARK: Wire
 
   private func tokenRequest(
