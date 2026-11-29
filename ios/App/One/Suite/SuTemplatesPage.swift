@@ -76,9 +76,16 @@ struct SuDesign {
 
 /// `/templates`: the design of each type of document and the gallery.
 struct SuTemplatesPage: View {
+  /// The type the page opens on (`?type=`), when another page opens it.
+  @MainActor static var opening: String?
   @Environment(AppModel.self) private var model
-  @State private var type = "invoice"
+  @State private var type = SuTemplatesPage.takeOpening()
   @State private var language = ""
+
+  @MainActor private static func takeOpening() -> String {
+    defer { opening = nil }
+    return opening ?? "invoice"
+  }
 
   var body: some View {
     let role = SuRole(model)

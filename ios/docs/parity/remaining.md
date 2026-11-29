@@ -14,7 +14,7 @@ cloud).
 
 - Documents: a document's own template and colour; the live preview while editing; a line's
   condition and serial number; the warehouse a line takes stock from or into, with the stock
-  hint; the quotes list's Quote design shortcut and a quote's Manpower costing link.
+  hint.
 - Recurring: the template of the invoices a schedule makes; the next invoice's preview.
 - Reports: the report language on screen and in CSV (printing in English, Arabic or both is in
   the app); statements of account in one PDF and their language.

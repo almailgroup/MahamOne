@@ -276,7 +276,13 @@ struct DocumentListPage: View {
       },
       newLabel: DcWrite.documents && DcWrite.edits(model) ? t(type.newLabel) : nil, onNew: { router.push(type.newRoute) },
       emptyIcon: type.icon, emptyTitle: t(type.emptyTitle),
-      export: { visible in csv(visible.map(\.raw), today: today) }
+      export: { visible in csv(visible.map(\.raw), today: today) },
+      // `/templates?type=quote`.
+      extra: type == .quote
+        ? RecordListAction(label: t("Quote design"), icon: .palette) {
+          SuTemplatesPage.opening = "quote"
+          router.push(.templates)
+        } : nil
     ) { record in
       DocumentRow(doc: record.raw, type: type, format: format, waiting: waiting.contains(record.id))
     } footer: { visible in
@@ -506,6 +512,14 @@ struct DocumentPage: View {
         }
         DocumentPaymentsCard(doc: doc, format: format)
         DocumentLinksCard(doc: doc, format: format)
+        // `useQuoteCosting`: the manpower costing a quote was made from, for those who see People.
+        if let costing = doc.text("costingId").flatMap({ model.one.record(.staffingCostings, $0) }),
+          costing.str("companyId") == model.one.companyId ?? "", Roles.canSeePeople(model.business.company?.role)
+        {
+          RelatedCard(t("Manpower costing"), records: [Rec(costing)]) { record in
+            ListRow(title: record.raw.str("name"), action: { router.push(.costing(id: record.id)) })
+          }
+        }
         // The vendor's own document, kept with it (bills, vendor credits, purchase orders).
         if type.isPurchase {
           CtRowsCard(
