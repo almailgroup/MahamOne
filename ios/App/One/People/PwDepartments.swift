@@ -433,3 +433,85 @@ struct PwCopyTagSheet: View {
     }
   }
 }
+
+/// `AssignDepartmentDialog`: the employees selected put in one department
+/// (from the list, or a name typed when the company keeps no list), or in none.
+struct PwAssignDepartmentSheet: View {
+  let employeeIds: [String]
+  let list: [PeDepartment]
+  let inUse: [String]
+  let onClose: (Bool) -> Void
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var department = ""
+  @State private var chosen = false
+  @State private var out = false
+  @State private var saving = false
+
+  private var active: [PeDepartment] { list.filter { !$0.archived } }
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          Text(tp(employeeIds.count, "For the {count} employee selected.", "For the {count} employees selected."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+          Field(t("Department")) {
+            if !active.isEmpty {
+              Select(
+                selection: Binding(get: { department }, set: { choose($0) }),
+                options: [SelectOption("", t("No department"))]
+                  + active.map { SelectOption($0.name, $0.displayName) })
+            } else {
+              TextInput(text: Binding(get: { department }, set: { choose($0) }), placeholder: t("No department"))
+            }
+          }
+          if active.isEmpty && !inUse.isEmpty {
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+              ForEach(inUse, id: \.self) { name in
+                WebButton(name, variant: .outline, size: .xs) { choose(name) }
+              }
+            }
+          }
+          IwCheckRow(label: t("Take them out of their department"), checked: out) { out.toggle() }
+          HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            WebButton(t("Cancel"), variant: .outline) { onClose(false) }
+            WebButton(t("Save"), loading: saving) { save() }
+              .disabled(!chosen && !out)
+          }
+        }
+        .padding(20)
+      }
+      .navigationTitle(t("Department"))
+      .navigationBarTitleDisplayMode(.inline)
+    }
+  }
+
+  private func choose(_ name: String) {
+    department = name
+    chosen = true
+    out = false
+  }
+
+  private func save() {
+    let ids = employeeIds
+    let name = out ? "" : department
+    saving = true
+    Task {
+      do {
+        let changed = try await model.one.write { ctx in
+          PwSettings.assignDepartment(ctx, employeeIds: ids, name: name)
+        }
+        model.confirm(
+          changed > 0
+            ? tp(changed, "{count} employee moved", "{count} employees moved") : t("They are all in it already."))
+        onClose(true)
+      } catch {
+        DcWrite.fail(model, error)
+        saving = false
+      }
+    }
+  }
+}

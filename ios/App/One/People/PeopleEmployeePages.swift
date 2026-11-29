@@ -28,6 +28,9 @@ private struct PeEmployeesView: View {
   @State private var driversOnly = false
   @State private var query = ""
   @State private var shownCount = 50
+  /// Employees ticked for a department (`selected`); nil while not choosing.
+  @State private var selecting: Set<String>?
+  @State private var assigning = false
 
   var body: some View {
     let one = model.one
@@ -106,6 +109,9 @@ private struct PeEmployeesView: View {
               }
             }
             TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
+            if PwKinds.can(PwKinds.employee) && !shown.isEmpty {
+              selectionBar(shown)
+            }
           } rows: {
             if shown.isEmpty {
               PeCardNote(t("No employees match."), centered: true)
@@ -113,11 +119,20 @@ private struct PeEmployeesView: View {
               ForEach(shown.prefix(shownCount)) { e in
                 let detail = [e.number, e.job].filter { !$0.isEmpty }.joined(separator: " · ")
                 PeLineRow(title: e.displayName, detail: detail) {
-                  PeAvatar(name: e.displayName, size: 44)
+                  if let selecting {
+                    PeTickBox(on: selecting.contains(e.id))
+                  } else {
+                    PeAvatar(name: e.displayName, size: 44)
+                  }
                 } trailing: {
                   PeDocumentCell(employee: e, worst: worst[e.id], licence: licences[e.id]?.gap)
                 } action: {
-                  router.push(.employee(id: e.id))
+                  if var picked = selecting {
+                    if picked.contains(e.id) { picked.remove(e.id) } else { picked.insert(e.id) }
+                    selecting = picked
+                  } else {
+                    router.push(.employee(id: e.id))
+                  }
                 }
               }
               if shown.count > shownCount {
@@ -130,6 +145,34 @@ private struct PeEmployeesView: View {
     }
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
+    .sheet(isPresented: $assigning) {
+      PwAssignDepartmentSheet(
+        employeeIds: Array(selecting ?? []), list: model.one.pePeopleSettings.departments,
+        inUse: Array(Set(model.one.peEmployees.map(\.department).filter { !$0.isEmpty })).sorted()
+      ) { done in
+        assigning = false
+        if done { selecting = nil }
+      }
+      .presentationDetents([.medium, .large])
+    }
+  }
+
+  /// Select, then a department for those ticked (`AssignDepartmentDialog`).
+  @ViewBuilder
+  private func selectionBar(_ shown: [PeEmployee]) -> some View {
+    if let picked = selecting {
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        Text(tp(picked.count, "{count} selected", "{count} selected"))
+          .font(.web(14, .medium))
+          .foregroundStyle(palette.slate(700))
+        WebButton(t("Select all"), variant: .ghost, size: .sm) { selecting = Set(shown.map(\.id)) }
+        WebButton(t("Department"), icon: .building2, size: .sm) { assigning = true }
+          .disabled(picked.isEmpty)
+        WebButton(t("Cancel"), variant: .outline, size: .sm) { selecting = nil }
+      }
+    } else {
+      WebButton(t("Select"), icon: .listChecks, variant: .outline, size: .sm) { selecting = [] }
+    }
   }
 
   private var categoryOptions: [SelectOption<String>] {
@@ -2003,5 +2046,23 @@ extension UIImage {
     return UIGraphicsImageRenderer(size: pixels, format: format).image { _ in
       draw(in: CGRect(origin: .zero, size: pixels))
     }.cgImage
+  }
+}
+
+/// A box ticked or not, where a row's picture was.
+struct PeTickBox: View {
+  let on: Bool
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 4, style: .continuous).fill(on ? palette.primarySolid : palette.surface)
+      RoundedRectangle(cornerRadius: 4, style: .continuous)
+        .strokeBorder(on ? palette.primarySolid : palette.slate(300), lineWidth: 1)
+      if on { IconView(.check, size: 14).foregroundStyle(Color.white) }
+    }
+    .frame(width: 20, height: 20)
+    .frame(width: 44, height: 44)
+    .accessibilityAddTraits(on ? .isSelected : [])
   }
 }
