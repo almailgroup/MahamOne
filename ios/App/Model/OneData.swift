@@ -300,6 +300,15 @@ final class OneData {
     return try await SupabaseCloudAPI(db: services.db).getRecord(company: companyId, table: table, id: id)?.data
   }
 
+  /// Changes made here that the cloud hasn't confirmed yet (`unsentChanges(companyId)`).
+  var unsentCount: Int { mirror?.outbox.count ?? 0 }
+
+  /// The cloud's functions for Settings → Team, as the signed-in person.
+  var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
+
+  /// The company's files in the cloud (deleting the company removes them first).
+  var storageFiles: StorageFiles? { services.map { StorageFiles(db: $0.db) } }
+
   /// `manager.syncNow(companyId)`: the errors are the sync status's.
   func syncNow() async {
     guard let engine else { return }

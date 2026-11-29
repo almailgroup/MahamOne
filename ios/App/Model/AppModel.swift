@@ -137,6 +137,17 @@ final class AppModel {
     one.open(company, userId: userId, authorName: session?.user.authorName ?? "")
   }
 
+  /// A company left or deleted (Settings → Team): its copy leaves this
+  /// iPhone and the next company opens (`deleteCompany(id, { force: true })`).
+  func forgetCompany(_ id: String) async {
+    if let userId = session?.user.id {
+      if one.companyId == id { one.close() }
+      try? FileManager.default.removeItem(at: OneData.directory(userId: userId, companyId: id))
+    }
+    await business.refresh()
+    openCompanyData()
+  }
+
   // MARK: Signing in and out
 
   func signIn(email: String, password: String) async throws {

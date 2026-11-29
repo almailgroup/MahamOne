@@ -180,6 +180,8 @@ private struct SuSettingsSectionView: View {
         SuAppearanceSettings()
       case "cloud":
         SuCloudSettings()
+      case "team" where model.one.company != nil:
+        SwTeamSection()
       case "data" where model.one.company != nil:
         SuBackupSection()
         ForEach(values.cards(path)) { card in

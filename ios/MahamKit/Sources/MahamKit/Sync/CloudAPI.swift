@@ -57,7 +57,7 @@ public final class SupabaseCloudAPI: CloudAPI {
     self.timeout = timeout
   }
 
-  private func call(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+  func call(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue {
     let data: Data
     do {
       data = try await db.rpcData(name, schema: .maham, body: SyncJSON.data(.object(params)), timeout: timeout)
@@ -74,7 +74,7 @@ public final class SupabaseCloudAPI: CloudAPI {
 
   /// A function added by a later migration: nil when the server doesn't have
   /// it yet (PostgREST answers PGRST202 or 404) or answers with nothing.
-  private func optionalCall(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue? {
+  func optionalCall(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue? {
     if let until = missingUntil.withLock({ $0[name] }), until > Date() { return nil }
     let data: Data
     do {
@@ -98,7 +98,7 @@ public final class SupabaseCloudAPI: CloudAPI {
     return value.nonNull
   }
 
-  private static func rows(_ value: JSONValue) -> [JSONValue] { value.array ?? [] }
+  static func rows(_ value: JSONValue) -> [JSONValue] { value.array ?? [] }
 
   /// A bigint as PostgREST writes it (a number, or a string for very large ones).
   static func int64(_ value: JSONValue?) -> Int64? {
