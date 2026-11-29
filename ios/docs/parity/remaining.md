@@ -22,10 +22,7 @@ Nothing known missing.
 
 ## Maham People
 
-- Employees: switching another company on or off for the search across companies (the open one
-  is switched in the app).
-- Payroll: opening leave balances from a spreadsheet; the pay run's
-  approval panel with its totals by department (reduced: on Approvals).
+- Payroll: opening leave balances from a spreadsheet.
 
 ## Settings and the suite
 

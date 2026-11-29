@@ -173,6 +173,24 @@ struct SuRequestCard: View {
       if !changes.isEmpty {
         SuChangesTable(changes: changes)
       }
+      // A pay run's: its totals by department and position, and each employee's pay on this iPhone.
+      if request.str("kind") == "payroll" {
+        if let details = request["after"], details["totals"] != nil {
+          PwPayrollTotals(details: details)
+        }
+        if let run = model.one.record(.payRuns, request.str("subjectId")) {
+          if pending && run["updatedAt"] != request["after"]?["runUpdatedAt"] {
+            Text(
+              t(
+                "The pay run on this device isn’t as it was sent for approval. Let the device sync; if it still differs, the pay run changed since: reject this request, and it can be sent again."
+              )
+            )
+            .font(.web(12))
+            .foregroundStyle(palette[.amber(700)])
+          }
+          PwPayrollRunEmployees(run: run)
+        }
+      }
       if pending, let doc, changedSinceAsked(doc) {
         Text(t("The document has changed since this was asked. Approving changes only what was asked for."))
           .font(.web(12))

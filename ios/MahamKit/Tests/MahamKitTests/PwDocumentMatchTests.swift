@@ -66,3 +66,40 @@ struct PwDocumentMatchTests {
     }
   }
 }
+
+/// Another company switched on for the search across companies, written for the cloud.
+struct PwGroupSearchTests {
+  @Test func switchesOnWithTheVersionHeld() throws {
+    let stored = CloudRecord(
+      data: ["id": "c2", "companyId": "c2", "reminderDays": [30], "updatedAt": "2026-01-01T00:00:00.000Z"], rev: 41)
+    let changes = PwGroupSearch.changes(
+      company: "c2", userId: "u1", userName: "Made-up Owner", role: .owner, on: true, settings: [stored],
+      now: Date(timeIntervalSince1970: 1_798_761_600))
+    let settings = try #require(changes.first { $0.tbl == "peopleSettings" })
+    #expect(settings.id == "c2")
+    #expect(settings.baseRev == 41)
+    #expect(settings.data?["groupSearch"] == .bool(true))
+    #expect(settings.data?["reminderDays"] == [30])
+    #expect(settings.data?["updatedAt"] == "2027-01-01T00:00:00.000Z")
+    let log = try #require(changes.first { $0.tbl == "activities" })
+    #expect(log.baseRev == nil)
+    #expect(log.data?["messageKey"] == "Employees included in the search across companies")
+    #expect(log.data?["companyId"] == "c2")
+  }
+
+  @Test func nothingWhenAlreadyAsAsked() {
+    let stored = CloudRecord(data: ["id": "c2", "companyId": "c2", "groupSearch": true], rev: 3)
+    #expect(
+      PwGroupSearch.changes(
+        company: "c2", userId: "u1", userName: nil, role: .admin, on: true, settings: [stored]
+      ).isEmpty)
+  }
+
+  @Test func offWithoutSettingsYet() throws {
+    let changes = PwGroupSearch.changes(
+      company: "c3", userId: "u1", userName: nil, role: .accountant, on: true, settings: [])
+    let settings = try #require(changes.first { $0.tbl == "peopleSettings" })
+    #expect(settings.baseRev == nil)
+    #expect(settings.data?["companyId"] == "c3")
+  }
+}

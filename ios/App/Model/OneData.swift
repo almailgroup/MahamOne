@@ -314,6 +314,8 @@ final class OneData {
 
   /// Who is signed in, for the feed of the team's changes.
   var userId: String? { author?.id }
+  /// Their name, as changes they make are signed.
+  var userName: String? { author?.name }
 
   /// The company's never-send values on this iPhone (Civil IDs, IBANs,
   /// salaries…), hidden in what is typed to the AI assistant.

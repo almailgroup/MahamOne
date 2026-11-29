@@ -574,12 +574,30 @@ private struct PeAllCompaniesView: View {
         }
         ForEach(others) { group in
           Switch(
-            localName(group.record), description: t("Switched on or off in that company’s own settings."),
-            isOn: .constant(group.on)
+            localName(group.record),
+            isOn: Binding(get: { group.on }, set: { on in Task { await switchOther(group, on) } })
           )
-          .disabled(true)
+          .disabled(switching)
         }
       }
+    }
+  }
+
+  /// `setGroupSearch(companyId, on)` for a company not open here: saved in the
+  /// cloud for it, then the list read again.
+  private func switchOther(_ group: PeGroupCompany, _ on: Bool) async {
+    guard let api = model.one.teamAPI,
+      let listed = model.business.companies.first(where: { $0.id == group.id })
+    else { return }
+    switching = true
+    defer { switching = false }
+    do {
+      try await PwGroupSearch.set(
+        api, company: group.id, userId: model.one.userId, userName: model.one.userName, role: listed.role, on: on)
+      model.confirm(t("Settings saved"))
+      await load()
+    } catch {
+      model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
     }
   }
 

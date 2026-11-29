@@ -283,6 +283,7 @@ private struct PePayRunBody: View {
       Badge(status: PePayroll.runStatus(run.status))
         .padding(.top, -16)
       PwPayRunActions(runId: run.id)
+      PwPayrollApprovalStrip(run: run.raw)
       VStack(spacing: 12) {
         PePair {
           PeStat(label: t("Gross pay"), value: format.money(totals.gross), small: true)
