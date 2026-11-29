@@ -139,6 +139,7 @@ struct TaskCreation: Identifiable {
 /// The Maham Tasks department.
 struct TasksShell: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.scenePhase) private var scenePhase
   @Environment(SuiteState.self) private var suite
   @Environment(ShellChrome.self) private var chrome
   @Environment(\.palette) private var palette
@@ -228,6 +229,10 @@ struct TasksShell: View {
     }
     .task {
       if !model.tasks.loadedOnce { await model.tasks.refresh() }
+    }
+    // Back in the app: changes kept offline go now.
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { Task { await model.tasks.flushOutbox() } }
     }
     .onChange(of: model.pendingLink, initial: true) { _, link in follow(link) }
     // A Maham Tasks address from a company link.

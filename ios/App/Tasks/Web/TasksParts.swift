@@ -123,6 +123,9 @@ struct TasksTaskCard: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
+    // As it will be once a change kept offline is sent (`withPending`).
+    let task = TasksOutbox.applied([self.task], model.tasks.outbox).first ?? self.task
+    let waiting = model.tasks.waitingToSend.contains(task.id)
     let project = model.tasks.project(task.projectId)
     let people = model.tasks.assignees(of: task)
     let late = TasksWhen.overdue(task)
@@ -178,6 +181,9 @@ struct TasksTaskCard: View {
           if task.repeatEvery != nil {
             IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
               .accessibilityLabel(Text(tt("task.repeats")))
+          }
+          if waiting {
+            Badge(tt("outbox.waiting"), tone: .amber)
           }
         }
       }

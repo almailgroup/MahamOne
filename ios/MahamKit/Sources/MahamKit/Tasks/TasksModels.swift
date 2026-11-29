@@ -248,6 +248,14 @@ public struct TaskComment: Codable, Identifiable, Hashable, Sendable {
     case userId = "user_id"
     case createdAt = "created_at"
   }
+
+  public init(id: String, taskId: String, userId: String?, content: String, createdAt: Date) {
+    self.id = id
+    self.taskId = taskId
+    self.userId = userId
+    self.content = content
+    self.createdAt = createdAt
+  }
 }
 
 public struct ChecklistItem: Codable, Identifiable, Hashable, Sendable {

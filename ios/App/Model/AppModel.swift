@@ -87,6 +87,7 @@ final class AppModel {
     one = OneData(services: services)
     lockEnabled = UserDefaults.standard.object(forKey: Preferences.lockKey) as? Bool ?? true
     tasks.onError = { [weak self] in self?.show($0) }
+    tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
     Navigator.handler = { [weak self] in self?.open($0) }
   }
