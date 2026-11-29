@@ -558,19 +558,58 @@ public enum InventoryWrites {
   }
 
   /// `nextItemCodes(company, taken, count, reserved)`: the next codes and the rule after them.
-  static func nextItemCodes(_ company: JSONValue, taken: inout Set<String>, count: Int, today: String)
-    -> (codes: [String], rule: NumberingRule)
-  {
+  static func nextItemCodes(
+    _ company: JSONValue, taken: inout Set<String>, count: Int, today: String, reserved: ReservedCounter? = nil
+  ) -> (codes: [String], rule: NumberingRule) {
     var rule = itemCodeRule(company)
     var codes: [String] = []
-    for _ in 0..<max(0, count) {
+    for index in 0..<max(0, count) {
       let current = taken
-      let allocated = Numbering.allocateNumber(rule, today) { current.contains(skuKey(.string($0))) }
+      let isTaken = { (number: String) in current.contains(skuKey(.string(number))) }
+      let allocated =
+        index == 0
+        ? Numbering.allocateFrom(rule, today, clientNumber: "", reserved: reserved, isTaken: isTaken)
+        : Numbering.allocateNumber(rule, today, isTaken: isTaken)
       rule = allocated.rule
       taken.insert(skuKey(.string(allocated.number)))
       codes.append(allocated.number)
     }
     return (codes, rule)
+  }
+
+  /// `reserveItemCodes(companyId)`, its first step: the counter to take on the server for the codes
+  /// of the items without one (nil when every item has a code).
+  public static func itemCodesRequest(_ ctx: WriteContext) -> CounterRequest? {
+    guard let company = ctx.get("companies", ctx.companyId) else { return nil }
+    let products = IwRecords.company(ctx, "products", ctx.companyId)
+    if uncodedItems(products).isEmpty { return nil }
+    let taken = Set(products.map { skuKey($0["sku"]) }.filter { !$0.isEmpty })
+    let local = Numbering.allocateNumber(itemCodeRule(company), ctx.today) { taken.contains(skuKey(.string($0))) }
+    let next = local.rule.next
+    return CounterRequest(kind: "product", date: ctx.today, min: next.isFinite ? Int(next) - 1 : 0)
+  }
+
+  /// `reserveItemCodes`, its second step: where the block of codes ends, from the counter taken
+  /// first; the server's counter is moved there too when it is past it.
+  public static func itemCodesBlockEnd(_ ctx: WriteContext, first: ReservedCounter) -> Int {
+    guard let company = ctx.get("companies", ctx.companyId) else { return first.counter }
+    let products = IwRecords.company(ctx, "products", ctx.companyId)
+    var taken = Set(products.map { skuKey($0["sku"]) }.filter { !$0.isEmpty })
+    let block = nextItemCodes(
+      company, taken: &taken, count: uncodedItems(products).count, today: ctx.today, reserved: first
+    ).rule
+    let next = block.next
+    return block.period?.string == first.period && next.isFinite ? Int(next) - 1 : first.counter
+  }
+
+  /// `coverItemCodes(companyId, reserved)`: when the codes given went past the block taken on the
+  /// server, its counter is moved past the last one too.
+  public static func itemCodesCover(_ ctx: WriteContext, period: String, last: Int) -> CounterRequest? {
+    guard let company = ctx.get("companies", ctx.companyId) else { return nil }
+    let rule = itemCodeRule(company)
+    guard rule.period?.string == period, rule.next.isFinite else { return nil }
+    let used = Int(rule.next) - 1
+    return used > last ? CounterRequest(kind: "product", date: ctx.today, min: used) : nil
   }
 
   /// `uncodedItems(products)`: items without an SKU that aren't archived, oldest first.
@@ -589,13 +628,13 @@ public enum InventoryWrites {
   /// `assignItemCodes(companyId)`: the next codes given to the items
   /// without one, oldest first. How many got one.
   @discardableResult
-  public static func assignItemCodes(_ ctx: WriteContext) throws -> Int {
+  public static func assignItemCodes(_ ctx: WriteContext, reserved: ReservedCounter? = nil) throws -> Int {
     let company = try theCompany(ctx)
     let products = IwRecords.company(ctx, "products", ctx.companyId)
     let missing = uncodedItems(products)
     if missing.isEmpty { return 0 }
     var taken = Set(products.map { skuKey($0["sku"]) }.filter { !$0.isEmpty })
-    let next = nextItemCodes(company, taken: &taken, count: missing.count, today: ctx.today)
+    let next = nextItemCodes(company, taken: &taken, count: missing.count, today: ctx.today, reserved: reserved)
     let stamp = JSONValue.string(ctx.stamp)
     for (index, product) in missing.enumerated() {
       ctx.put("products", product.iwWith(["sku": .string(next.codes[index]), "updatedAt": stamp]))

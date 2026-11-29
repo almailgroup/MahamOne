@@ -1,6 +1,7 @@
 // Runs the web's own rules over many inputs and writes what they answer, for
 // the Swift port's parity tests (ios/MahamKit/Tests/MahamKitTests/WebFixtures.swift).
 import { writeFileSync } from 'node:fs';
+import { nextItemCodes } from '@/db/inventory';
 import { bankAccountOf, composeBankDetails, emptyBankAccount, withBankAccount } from '@/features/company/bank';
 import { ibanProblem } from '@/features/company/bank-fields';
 import { stableId } from '../../../src/lib/ids.ts';
@@ -278,6 +279,19 @@ const out: Record<string, unknown> = {};
     [company({}), bankAccountOf(company({}))],
     [company({ bankAccount: { bankCode: 'NBOK', iban: 'KW00' } }), bankAccountOf(company({ bankAccount: { bankCode: 'NBOK', iban: 'KW00' } }))],
   ];
+  const coded = (rule: unknown) => ({ numbering: { product: rule } }) as never;
+  const rule = { pattern: 'SKU-{counter}', next: 7, padding: 5, reset: 'never' };
+  out.nextItemCodes = [
+    [rule, ['SKU-00041'], 3, { counter: 40, period: '' }],
+    [rule, ['sku-00008'], 2, null],
+    [rule, [], 2, { counter: 3, period: '' }],
+  ].map(([r, taken, count, reserved]) => [
+    r,
+    taken,
+    count,
+    reserved,
+    nextItemCodes(coded(r), new Set((taken as string[]).map((t) => t.toLowerCase())), count as number, reserved as never),
+  ]);
   out.ibanProblem = ['', 'KW81 CBKU 0000', 'KW81CBKU0000000000001234560101', 'KW82CBKU0000000000001234560101', 'GB82WEST12345698765432', 'GB00WEST12345698765432'].map(
     (s) => [s, ibanProblem(s)],
   );
