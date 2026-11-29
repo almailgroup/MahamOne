@@ -12,8 +12,7 @@ cloud).
 
 ## Books
 
-- Dashboard: the Overview layout (its period, cards, watchlist and hidden cards) and the Finish
-  setting up checklist.
+- Dashboard: the Overview layout (its period, cards, watchlist and hidden cards).
 - Spreadsheet import (`/settings/import`) and a stock count's Import counts.
 
 ## Inventory
