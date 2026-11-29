@@ -1014,6 +1014,11 @@ struct AcInventoryReport: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
+      if let item, !rows.shown.isEmpty {
+        WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+          CsvExport.share(movementsCsv(item, rows: rows.shown))
+        }
+      }
     } rows: {
       if rows.shown.isEmpty, rows.opening == nil {
         AcCardText(t("No movements in this period."), centered: true)
@@ -1045,6 +1050,29 @@ struct AcInventoryReport: View {
       Field(t("From")) { DateField(value: $from) }
       Field(t("To")) { DateField(value: $to) }
     }
+  }
+
+  /// The movements' `exportCsv`: the value after each one only for all warehouses.
+  private func movementsCsv(_ item: JSONValue, rows: [(movement: JSONValue, quantity: Double, value: Int)]) -> CsvExport {
+    let scale = pow(10, Double(precision))
+    let headers = [
+      t("Date"), t("Type"), t("Number"), t("Warehouse"), t("In"), t("Out"), t("Unit cost"), t("Value"),
+      t("Quantity after"), t("Value after"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let m = row.movement
+      let quantity = m.num("quantity")
+      return [
+        .text(m.str("date")), .text(t(AcStock.movementLabel(m.str("sourceType")))), .text(m.str("number")),
+        .text(warehouseName(m.str("warehouseId"))), quantity > 0 ? .number(quantity) : .text(""),
+        quantity < 0 ? .number(-quantity) : .text(""), .number(m.num("unitCost")), .number(m.num("value")),
+        .number(row.quantity), warehouseId.isEmpty ? .number(Double(row.value) / scale) : .text(""),
+      ]
+    }
+    let sku = item.str("sku")
+    let name = item.str("name")
+    let label = !sku.isEmpty ? sku : (!name.isEmpty ? name : item.rid)
+    return CsvExport(name: "stock-movements-\(label)", headers: headers, rows: lines)
   }
 
   private func movementRows(_ item: String)
@@ -1229,9 +1257,37 @@ struct AcInventoryReport: View {
         }
         ListCardFooter {
           Text("\(t("Total")) \(format.quantity(Money.toNumber(total)))").foregroundStyle(palette.slate(900))
+          Spacer(minLength: 8)
+          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+            CsvExport.share(issuedCsv(rows))
+          }
         }
       }
     }
+  }
+
+  /// The issued items' `exportCsv`: names in Arabic when the app is.
+  private func issuedCsv(_ rows: [(issue: JSONValue, line: JSONValue)]) -> CsvExport {
+    let arabic = LanguageStore.shared.isArabic
+    let pick = { (record: JSONValue?, key: String) -> String in
+      let ar = record?.str("\(key)Ar") ?? ""
+      return arabic && !ar.isEmpty ? ar : (record?.str(key) ?? "")
+    }
+    let headers = [
+      t("Date"), t("Number"), t("Employee number"), t("Employee"), t("Job title"), t("Item"), t("Quantity"), t("Unit"),
+      t("Warehouse"), t("Issued by"), t("Confirmed by"),
+    ]
+    let lines: [[CsvValue]] = rows.map { row in
+      let recipient = row.issue.obj("recipient")
+      return [
+        .text(row.issue.str("date")), .text(row.issue.str("number")), .text(recipient?.str("number") ?? ""),
+        .text(pick(recipient, "name")), .text(pick(recipient, "jobTitle")), .text(pick(row.line, "name")),
+        .number(row.line.num("quantity")), .text(row.line.str("unit")),
+        .text(warehouseName(row.issue.str("warehouseId"))), .text(row.issue.str("issuedByName")),
+        .text(row.issue.str("approvedByName")),
+      ]
+    }
+    return CsvExport(name: "issued-items", headers: headers, rows: lines)
   }
 
   private func issuedRows(_ kept: [JSONValue]) -> [(issue: JSONValue, line: JSONValue)] {
