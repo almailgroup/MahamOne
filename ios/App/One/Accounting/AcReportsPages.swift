@@ -179,6 +179,8 @@ struct AcStatementReport: View {
   @State private var asOfCustom = AcDate.today
   @State private var compare = true
   @State private var detail = false
+  /// The language the report prints in (`ReportLanguageToggle`): English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
 
   var body: some View {
     let one = model.one
@@ -198,17 +200,22 @@ struct AcStatementReport: View {
         if id.comparable { Switch(t("Compare with last year"), isOn: $compare) }
         if id.detailed { Switch(t("Show accounts"), isOn: $detail) }
         statusBadge(report)
+        Segmented(
+          selection: $language,
+          options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
+          small: true
+        )
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(t("Report language")))
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
         }
-        // `print(<ReportDocument model={model} mode="print" />)`, in the app's language.
+        // `print(<ReportDocument model={model} mode="print" />)`, in the report's language.
         PrintPageButton(
           title: t("Print"), page: .report, path: "/print/report",
           name: "\(report.file)-\(id.asOf ? asOf : "\(range.from)_\(range.to)")",
-          extra: {
-            .object([
-              "model": report.webModel, "language": .string(LanguageStore.shared.isArabic ? "ar" : "en"),
-            ])
+          extra: { [language] in
+            .object(["model": report.webModel, "language": .string(language)])
           })
       }
       AcProblemsNotice(problems: books.problems)
