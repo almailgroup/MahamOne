@@ -173,6 +173,7 @@ private struct SwProfileFields: View {
       Field(t("Legal form")) {
         Select(selection: profile("legalForm"), options: legalForms)
       }
+      SwCompanyTypeField(draft: $draft)
       if KuwaitRules.kuwaitProfile(draft)["legalForm"]?.string == "other" {
         Field(
           t("Describe the legal form"), hint: t("Kept for your records. Taxes follow the legal form chosen above.")
@@ -238,6 +239,18 @@ private struct SwProfileFields: View {
       Field(t("Number format"), hint: t("Used in English. The Arabic interface keeps Western digits.")) {
         Select(selection: swText($draft, "locale"), options: locales)
       }
+      VStack(alignment: .leading, spacing: 4) {
+        Text(t("Weekend")).font(.web(14, .medium))
+        Text(t("Friday and Saturday, as in Kuwait.")).font(.web(14)).foregroundStyle(Color.secondary)
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 4) {
+        Text(t("Public holidays")).font(.web(14, .semibold))
+        Text(t("Used for due dates, leave and payroll. Change them when the official dates are announced."))
+          .font(.web(14))
+          .foregroundStyle(Color.secondary)
+      }
+      SwHolidaysEditor(draft: $draft)
     }
   }
 
@@ -666,5 +679,69 @@ struct SwAppLayoutCard: View {
       }
       busy = false
     }
+  }
+}
+
+/// `CompanyTypeField`: the line of business, a label next to the company's
+/// name: a built-in type, the one it has, or a new one named here.
+private struct SwCompanyTypeField: View {
+  @Binding var draft: JSONValue
+  @Environment(\.palette) private var palette
+  @State private var adding = false
+  @State private var name = ""
+  @State private var nameAr = ""
+
+  private static let new = "__new__"
+
+  var body: some View {
+    let current = SwCompany.normalizeType(draft["companyType"])
+    let options = SwCompany.typeOptions(adding ? [] : [draft])
+    Field(
+      t("Company type"), hint: t("Your line of business. Taxes and deadlines don’t change with it."), optional: true
+    ) {
+      Select(
+        selection: Binding(
+          get: { adding ? Self.new : (current?["id"]?.string ?? "") },
+          set: { choose($0, options) }),
+        options: [SelectOption("", t("Not set"))]
+          + options.map { SelectOption($0["id"]?.string ?? "", typeName($0)) }
+          + [SelectOption(Self.new, t("New type…"))])
+    }
+    if adding {
+      VStack(alignment: .leading, spacing: 12) {
+        Field(t("Type name in English")) {
+          TextInput(text: Binding(get: { name }, set: { typed(name: $0, nameAr: nameAr) }), placeholder: t("e.g. Facility management"))
+        }
+        Field(t("Type name in Arabic"), optional: true) {
+          TextInput(text: Binding(get: { nameAr }, set: { typed(name: name, nameAr: $0) }), placeholder: "إدارة المرافق")
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+      }
+      .padding(16)
+      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8))
+    }
+  }
+
+  /// `companyTypeName(type)`: built-in types always use their own names.
+  private func typeName(_ type: JSONValue) -> String {
+    let id = type["id"]?.string ?? ""
+    let own = SwCompany.builtInTypes.first { $0["id"]?.string == id } ?? type
+    return localName(own["name"]?.string ?? "", own["nameAr"]?.string)
+  }
+
+  private func choose(_ id: String, _ options: [JSONValue]) {
+    if id == Self.new {
+      adding = true
+      draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
+      return
+    }
+    adding = false
+    draft.set("companyType", options.first { $0["id"]?.string == id })
+  }
+
+  private func typed(name: String, nameAr: String) {
+    self.name = name
+    self.nameAr = nameAr
+    draft.set("companyType", SwCompany.newType(name: name, nameAr: nameAr))
   }
 }

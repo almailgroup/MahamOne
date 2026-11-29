@@ -153,6 +153,14 @@ public enum SwCompany {
   }
 
   /// `normalizeCompanyType(type)`: names trimmed, or nil when it has no name.
+  /// `newCompanyType(name, nameAr)`: its id follows from the name, so typed
+  /// the same on two devices it is one type.
+  public static func newType(name: String, nameAr: String) -> JSONValue {
+    let key = SwText.normalizeSearch(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? nameAr.trimmingCharacters(in: .whitespacesAndNewlines) : name.trimmingCharacters(in: .whitespacesAndNewlines))
+    return .object(["id": .string(stableId("company-type:\(key)")), "name": .string(name), "nameAr": .string(nameAr)])
+  }
+
   public static func normalizeType(_ type: JSONValue?) -> JSONValue? {
     guard case .some(.object(let fields)) = type else { return nil }
     let nameAr = tidyName(fields["nameAr"])
