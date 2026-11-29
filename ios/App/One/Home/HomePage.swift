@@ -44,7 +44,7 @@ struct HomePage: View {
       if books || compliance {
         NeedsAttentionCard(
           alerts: HomeAlerts.collect(
-            model.one, books: books, compliance: compliance, people: SuRole(model).seesPeople))
+            model.one, books: books, compliance: compliance, people: SuRole(model).opensPeople))
       }
       if books {
         AtAGlanceCard()

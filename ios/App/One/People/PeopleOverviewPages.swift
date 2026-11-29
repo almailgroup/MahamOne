@@ -608,6 +608,11 @@ private struct PeAllCompaniesView: View {
     guard let api = model.one.teamAPI else { return }
     var found: [PeGroupCompany] = []
     for company in model.business.companies where company.id != model.one.companyId && company.role.seesPeople {
+      // `seesPeopleIn`: not where the owner turned People off for them (the server
+      // lets their role read the records, so this is the only lock).
+      guard let limits = try? await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
+        continue
+      }
       guard let settings = try? await api.records(company: company.id, table: "peopleSettings") else { continue }
       let on = settings.contains { $0["groupSearch"]?.bool == true }
       let record = (try? await api.records(company: company.id, table: "companies"))?.first
