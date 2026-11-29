@@ -158,4 +158,51 @@ struct RealtimeTests {
     #expect(wire.sent.first { $0.event == "phx_join" }?.payload["access_token"] == nil)
     await client.stop()
   }
+
+  @Test("no token, no join: it is tried again rather than sent as nobody")
+  func noToken() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { nil }, connect: { _ in wire })
+    let events = await client.subscribe("notifications", tables: [RealtimeTable("notifications")])
+    _ = events
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!wire.sent.contains { $0.event == "phx_join" })
+    await client.stop()
+  }
+
+  @Test("two listeners on one channel both hear it, and it is left when both go")
+  func twoListeners() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { "t" }, connect: { _ in wire })
+    let first = await client.subscribe("tasks-live", tables: [RealtimeTable("tasks")])
+    let second = await client.subscribe("tasks-live", tables: [RealtimeTable("tasks")])
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    #expect(wire.sent.filter { $0.event == "phx_join" }.count == 1)
+    wire.feed(RealtimeMessage(topic: "realtime:tasks-live", event: "phx_reply", payload: ["status": "ok"], ref: join.ref))
+    var a = first.makeAsyncIterator()
+    var b = second.makeAsyncIterator()
+    #expect(await a.next() == .subscribed)
+    #expect(await b.next() == .subscribed)
+    await client.stop()
+  }
+
+  @Test("a heartbeat never answered closes the socket; presence is then nobody")
+  func deadSocket() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { "t" }, heartbeat: .milliseconds(20),
+      connect: { _ in wire })
+    let events = await client.subscribe("team-chat", presenceKey: "u1")
+    var iterator = events.makeAsyncIterator()
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "phx_reply", payload: ["status": "ok"], ref: join.ref))
+    #expect(await iterator.next() == .subscribed)
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "presence_state", payload: ["u2": ["metas": [["phx_ref": "r"]]]]))
+    #expect(await iterator.next() == .presence(["u2": [[:]]]))
+    // Two heartbeats with no answer: the socket is closed and nobody is here.
+    #expect(await iterator.next() == .presence([:]))
+    await client.stop()
+  }
 }

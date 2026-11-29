@@ -107,6 +107,11 @@ public struct TasksNote: Decodable, Sendable, Equatable, Identifiable {
 public struct TasksActionError: Error, Equatable, Sendable {
   public let key: String
   public init(_ key: String) { self.key = key }
+
+  /// The task was made, but a part of it wasn't saved: not to be made again.
+  public var taskWasCreated: Bool {
+    ["action.assigneesNotSaved", "task.labelsNotSaved", "template.stepsNotSaved"].contains(key)
+  }
 }
 
 /// The limits the website checks before saving (`note-actions.ts`).

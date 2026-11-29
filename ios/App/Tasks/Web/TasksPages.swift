@@ -1153,8 +1153,11 @@ struct TasksListPage: View {
       return
     }
     let before = (status: task.status, position: task.position)
+    // To the foot of the list it was dropped on (kanban-board.tsx's `midpoint(last, undefined)`).
+    let last = tasks.filter { $0.status == status }.map(\.position).max()
+    let position = last.map { $0 + TasksNoteLimits.step } ?? TasksNoteLimits.step
     do {
-      _ = try await model.tasks.setStatus(task, to: status)
+      _ = try await model.tasks.move(task, to: status, position: position)
       Haptics.play(status == .done ? .success : .change)
       let undo =
         status == .done && task.repeatEvery != nil

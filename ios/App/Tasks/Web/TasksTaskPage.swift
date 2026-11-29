@@ -700,7 +700,8 @@ struct TasksTaskPage: View {
         Spinner()
       }
     }
-    .task { if activity == nil { await loadActivity() } }
+    // Read again whenever it is put aside (a comment came in live).
+    .task(id: activity == nil) { if activity == nil { await loadActivity() } }
   }
 
   /// `activity-log.tsx`'s sentences.
@@ -833,6 +834,10 @@ struct TasksTaskPage: View {
       }
       Haptics.play(.success)
       // The sheet's onDismiss reloads the page under it.
+      dismiss()
+    } catch let partly as TasksActionError where partly.taskWasCreated {
+      // Made, but not all of it: said, and not made again by a second tap.
+      model.show(partly)
       dismiss()
     } catch {
       model.show(error)

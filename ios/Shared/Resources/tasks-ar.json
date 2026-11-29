@@ -1158,6 +1158,7 @@
   "task.dueDateTime": "تاريخ ووقت الاستحقاق",
   "task.fieldTitle": "العنوان",
   "task.files": "الملفات",
+  "task.labelsNotSaved": "أُنشئت المهمة، لكن تعذّرت إضافة وسومها.",
   "task.moveTo": "نقل إلى",
   "task.noDate": "بدون تاريخ",
   "task.quickDates": "تواريخ سريعة",

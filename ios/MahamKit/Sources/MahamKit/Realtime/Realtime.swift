@@ -162,11 +162,18 @@ public actor RealtimeClient {
     return parts.url
   }
 
+  /// Waits between tries to connect (realtime-js's 1, 2, 5, 10 seconds),
+  /// then every 30 seconds while it still can't.
+  static let retryWaits: [Int] = [1, 2, 5, 10, 30]
+  /// A channel refused or cut off is joined again after this long.
+  static let rejoinWait: Duration = .seconds(5)
+
   private final class Channel: @unchecked Sendable {
     let topic: String
     let tables: [RealtimeTable]
     let presenceKey: String?
-    let continuation: AsyncStream<RealtimeEvent>.Continuation
+    /// Everyone listening on it (two windows can listen on the same channel).
+    var listeners: [UUID: AsyncStream<RealtimeEvent>.Continuation] = [:]
     var joinRef: String?
     var joined = false
     /// A join is on its way (the token is being had): not a second one.
@@ -175,14 +182,19 @@ public actor RealtimeClient {
     /// What this connection last said about itself, said again after a rejoin.
     var tracked: JSONValue?
 
-    init(
-      topic: String, tables: [RealtimeTable], presenceKey: String?,
-      continuation: AsyncStream<RealtimeEvent>.Continuation
-    ) {
+    init(topic: String, tables: [RealtimeTable], presenceKey: String?) {
       self.topic = topic
       self.tables = tables
       self.presenceKey = presenceKey
-      self.continuation = continuation
+    }
+
+    func yield(_ event: RealtimeEvent) {
+      for listener in listeners.values { listener.yield(event) }
+    }
+
+    func finish() {
+      for listener in listeners.values { listener.finish() }
+      listeners = [:]
     }
   }
 
@@ -191,11 +203,19 @@ public actor RealtimeClient {
   private let connect: Connect
   private let heartbeat: Duration
   private var wire: RealtimeWire?
+  /// Which connection `wire` is: a step that waited checks it is still the same one.
+  private var connection = 0
+  /// Which run of the socket loop is current: an older one, still finishing, touches nothing.
+  private var generation = 0
   private var channels: [String: Channel] = [:]
   private var ref = 0
   private var running: Task<Void, Never>?
   private var beating: Task<Void, Never>?
   private var failures = 0
+  /// The heartbeat not yet answered: still unanswered at the next one, the socket is dead.
+  private var unansweredBeat: String?
+  /// The token the channels last joined or were told about.
+  private var sentToken: String?
 
   public init(url: URL, token: @escaping Token, heartbeat: Duration = .seconds(25), connect: @escaping Connect) {
     self.url = url
@@ -211,11 +231,19 @@ public actor RealtimeClient {
   ) -> AsyncStream<RealtimeEvent> {
     let topic = "realtime:\(name)"
     let (stream, continuation) = AsyncStream<RealtimeEvent>.makeStream(bufferingPolicy: .bufferingNewest(64))
-    if let old = channels[topic] { old.continuation.finish() }
-    let channel = Channel(topic: topic, tables: tables, presenceKey: presenceKey, continuation: continuation)
-    channels[topic] = channel
+    let id = UUID()
+    let channel: Channel
+    if let open = channels[topic] {
+      channel = open
+      if open.joined { continuation.yield(.subscribed) }
+      if open.presenceKey != nil && !open.presence.state.isEmpty { continuation.yield(.presence(open.presence.people)) }
+    } else {
+      channel = Channel(topic: topic, tables: tables, presenceKey: presenceKey)
+      channels[topic] = channel
+    }
+    channel.listeners[id] = continuation
     continuation.onTermination = { [weak self] _ in
-      Task { await self?.leave(topic, channel: channel) }
+      Task { await self?.stopListening(id, on: topic, channel: channel) }
     }
     start()
     Task { await join(channel) }
@@ -236,9 +264,12 @@ public actor RealtimeClient {
         ref: nextRef(), joinRef: channel.joinRef))
   }
 
-  /// A fresh sign-in token for the channels already joined.
+  /// A fresh sign-in token for the channels already joined, when it has
+  /// changed (checked with every heartbeat, as realtime-js does).
   public func refreshToken() async {
-    guard let access = await token() else { return }
+    let known = connection
+    guard let access = await token(), access != sentToken, known == connection else { return }
+    sentToken = access
     for channel in channels.values where channel.joined {
       await send(
         RealtimeMessage(
@@ -249,14 +280,16 @@ public actor RealtimeClient {
 
   /// Signed out: every channel ends and the socket closes.
   public func stop() {
-    for channel in channels.values { channel.continuation.finish() }
+    for channel in channels.values { channel.finish() }
     channels = [:]
+    generation += 1
     running?.cancel()
     beating?.cancel()
     running = nil
     beating = nil
     wire?.close()
     wire = nil
+    connection += 1
   }
 
   // MARK: The socket
@@ -268,46 +301,81 @@ public actor RealtimeClient {
 
   private func start() {
     guard running == nil else { return }
-    running = Task { await run() }
+    generation += 1
+    let mine = generation
+    running = Task { await run(mine) }
   }
 
   /// Connects, reads until the socket closes, then tries again a little
-  /// later (longer each time, at most a minute) while anyone listens.
-  private func run() async {
-    while !Task.isCancelled && !channels.isEmpty {
+  /// later (longer each time) while anyone listens. A run that `stop` (or a
+  /// newer run) has replaced leaves everything as it is.
+  private func run(_ mine: Int) async {
+    func current() -> Bool { mine == generation && !Task.isCancelled }
+    while current() && !channels.isEmpty {
       if let opened = connect(url) {
+        connection += 1
+        let this = connection
         wire = opened
-        failures = 0
+        unansweredBeat = nil
+        sentToken = nil
         for channel in channels.values {
           channel.joined = false
-          await join(channel)
+          channel.joining = false
         }
-        beating?.cancel()
-        let beat = heartbeat
-        beating = Task { [weak self] in
-          while !Task.isCancelled {
-            try? await Task.sleep(for: beat)
-            guard !Task.isCancelled else { return }
-            await self?.beat()
+        for channel in channels.values { await join(channel) }
+        if current() && this == connection {
+          beating?.cancel()
+          let beat = heartbeat
+          beating = Task { [weak self] in
+            while !Task.isCancelled {
+              try? await Task.sleep(for: beat)
+              guard !Task.isCancelled else { return }
+              await self?.beat(this)
+            }
           }
         }
-        while !Task.isCancelled {
+        while current() && this == connection {
           guard let text = try? await opened.receive() else { break }
+          guard current() && this == connection else { break }
           if let message = RealtimeMessage.decoded(text) { handle(message) }
         }
-        beating?.cancel()
         opened.close()
-        wire = nil
+        // Only this run's own connection is put away; a newer one stays.
+        if this == connection {
+          beating?.cancel()
+          beating = nil
+          wire = nil
+          connection += 1
+          for channel in channels.values {
+            channel.joined = false
+            if channel.presenceKey != nil {
+              // Nobody is known to be here, or typing, while the socket is down.
+              channel.presence = RealtimePresence()
+              channel.yield(.presence([:]))
+            }
+          }
+        }
       }
+      guard current() else { break }
+      let wait = Self.retryWaits[min(failures, Self.retryWaits.count - 1)]
       failures += 1
-      let wait = min(60, 1 << min(failures, 6))
       try? await Task.sleep(for: .seconds(wait))
     }
-    running = nil
+    if mine == generation { running = nil }
   }
 
-  private func beat() async {
-    await send(RealtimeMessage(topic: "phoenix", event: "heartbeat", payload: .object([:]), ref: nextRef()))
+  private func beat(_ on: Int) async {
+    guard on == connection, let wire else { return }
+    if unansweredBeat != nil {
+      // The last heartbeat was never answered: the connection is half open.
+      unansweredBeat = nil
+      wire.close()
+      return
+    }
+    let beatRef = nextRef()
+    unansweredBeat = beatRef
+    await send(RealtimeMessage(topic: "phoenix", event: "heartbeat", payload: .object([:]), ref: beatRef))
+    await refreshToken()
   }
 
   private func send(_ message: RealtimeMessage) async {
@@ -319,6 +387,16 @@ public actor RealtimeClient {
     guard wire != nil, channels[channel.topic] === channel, !channel.joining, !channel.joined else { return }
     channel.joining = true
     defer { channel.joining = false }
+    let on = connection
+    guard let access = await token() else {
+      // Joining without a token would hear nothing (the rows' rules see no
+      // one): try again in a moment.
+      rejoinLater(channel)
+      return
+    }
+    // Left, or reconnected, while the token was being had: nothing to send.
+    guard on == connection, wire != nil, channels[channel.topic] === channel, !channel.joined else { return }
+    sentToken = access
     let joinRef = nextRef()
     channel.joinRef = joinRef
     let config: [String: JSONValue] = [
@@ -327,26 +405,48 @@ public actor RealtimeClient {
       "postgres_changes": .array(channel.tables.map(\.json)),
       "private": .bool(false),
     ]
-    var payload: [String: JSONValue] = ["config": .object(config)]
-    if let access = await token() { payload["access_token"] = .string(access) }
     await send(
-      RealtimeMessage(topic: channel.topic, event: "phx_join", payload: .object(payload), ref: joinRef, joinRef: joinRef))
+      RealtimeMessage(
+        topic: channel.topic, event: "phx_join",
+        payload: .object(["config": .object(config), "access_token": .string(access)]), ref: joinRef, joinRef: joinRef))
   }
 
-  private func leave(_ topic: String, channel: Channel) async {
-    guard channels[topic] === channel else { return }
+  private func rejoinLater(_ channel: Channel) {
+    Task {
+      try? await Task.sleep(for: Self.rejoinWait)
+      await join(channel)
+    }
+  }
+
+  private func stopListening(_ id: UUID, on topic: String, channel: Channel) async {
+    channel.listeners[id] = nil
+    guard channel.listeners.isEmpty, channels[topic] === channel else { return }
     channels[topic] = nil
-    await send(RealtimeMessage(topic: topic, event: "phx_leave", payload: .object([:]), ref: nextRef(), joinRef: channel.joinRef))
+    if channel.joined || channel.joining {
+      await send(
+        RealtimeMessage(topic: topic, event: "phx_leave", payload: .object([:]), ref: nextRef(), joinRef: channel.joinRef))
+    }
     if channels.isEmpty { stop() }
   }
 
   private func handle(_ message: RealtimeMessage) {
+    if message.topic == "phoenix" {
+      if message.event == "phx_reply" && message.ref == unansweredBeat { unansweredBeat = nil }
+      return
+    }
     guard let channel = channels[message.topic] else { return }
     switch message.event {
     case "phx_reply":
-      guard message.ref == channel.joinRef, message.payload["status"]?.string == "ok" else { return }
+      guard message.ref == channel.joinRef, !channel.joined else { return }
+      guard message.payload["status"]?.string == "ok" else {
+        // Refused (a token the server didn't take, a hiccup): again shortly.
+        rejoinLater(channel)
+        return
+      }
       channel.joined = true
-      channel.continuation.yield(.subscribed)
+      // A join answered: the connection works, so the next drop starts the waits again.
+      failures = 0
+      channel.yield(.subscribed)
       if let tracked = channel.tracked {
         Task {
           await send(
@@ -360,24 +460,21 @@ public actor RealtimeClient {
       guard let data = message.payload["data"], let table = data["table"]?.string,
         let type = (data["type"] ?? data["eventType"])?.string
       else { return }
-      channel.continuation.yield(
+      channel.yield(
         .change(
           RealtimeChange(
             table: table, type: type, record: data["record"]?.object ?? [:],
             oldRecord: data["old_record"]?.object ?? [:])))
     case "presence_state":
       channel.presence.reset(message.payload)
-      channel.continuation.yield(.presence(channel.presence.people))
+      channel.yield(.presence(channel.presence.people))
     case "presence_diff":
       channel.presence.apply(diff: message.payload)
-      channel.continuation.yield(.presence(channel.presence.people))
+      channel.yield(.presence(channel.presence.people))
     case "phx_error", "phx_close":
-      // Joined again on the next connection; the socket itself may be fine.
+      // Joined again shortly; the socket itself may be fine.
       channel.joined = false
-      Task {
-        try? await Task.sleep(for: .seconds(5))
-        await join(channel)
-      }
+      rejoinLater(channel)
     default:
       break
     }

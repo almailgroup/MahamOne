@@ -1043,6 +1043,7 @@
   "task.dueDateTime": "Due date & time",
   "task.fieldTitle": "Title",
   "task.files": "Files",
+  "task.labelsNotSaved": "The task was created, but its labels could not be added.",
   "task.moveTo": "Move to",
   "task.noDate": "No date",
   "task.quickDates": "Quick due dates",

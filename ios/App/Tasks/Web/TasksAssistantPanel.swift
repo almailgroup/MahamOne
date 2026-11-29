@@ -82,6 +82,11 @@ final class TasksAssistantChat {
         Haptics.play(.success)
         model.confirm(tt("assistant.done"))
         router.reload()
+      } catch let partly as TasksActionError where partly.taskWasCreated {
+        // The task exists: the proposal is done, so Confirm can't make it twice.
+        if let self, self.epoch == forEpoch { self.settle(id, .done) }
+        model.show(partly)
+        router.reload()
       } catch {
         model.show(error)
       }
@@ -178,6 +183,10 @@ enum TasksAssistantService {
       if let refusal = TasksAssistantRun.refusal(command, task: nil, can: store.can) {
         throw TasksActionError(refusal)
       }
+      // Only a project and people this person can see: what the card showed
+      // is what is made (an unknown project would read "General" on it).
+      if let project = draft.projectId, store.project(project) == nil { throw TasksActionError("db.notFound") }
+      if draft.assigneeIds.contains(where: { store.profile($0) == nil }) { throw TasksActionError("db.notFound") }
       try await store.create(draft)
     case .setStatus(let id, let status):
       let task = try await store.task(id)

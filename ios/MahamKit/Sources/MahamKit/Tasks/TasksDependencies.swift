@@ -52,10 +52,10 @@ extension TasksRepository {
     guard taskId != blockedBy else { throw TasksActionError("dependency.itself") }
     do {
       try await db.insert("task_dependencies", schema: .tasks, ["task_id": taskId, "blocked_by": blockedBy])
-    } catch MahamError.server(_, let code, let message) {
+    } catch MahamError.server(let status, let code, let message) {
       if message.contains("task.dependencyCycle") { throw TasksActionError("dependency.cycle") }
       if code == "23505" { return }
-      throw MahamError.server(status: 400, code: code, message: message)
+      throw MahamError.server(status: status, code: code, message: message)
     }
   }
 
