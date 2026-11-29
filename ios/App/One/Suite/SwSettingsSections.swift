@@ -163,6 +163,30 @@ private struct SwProfileFields: View {
         TextInput(text: swText($draft, "nameAr"))
       }
       Field(t("Legal name"), optional: true) { TextInput(text: swText($draft, "legalName")) }
+      Field(t("Legal form")) {
+        Select(selection: profile("legalForm"), options: legalForms)
+      }
+      if KuwaitRules.kuwaitProfile(draft)["legalForm"]?.string == "other" {
+        Field(
+          t("Describe the legal form"), hint: t("Kept for your records. Taxes follow the legal form chosen above.")
+        ) {
+          TextInput(text: profile("legalFormOther"))
+        }
+      }
+      Field(t("Business activity"), hint: activityHint) {
+        Select(selection: profile("activity"), options: activities)
+      }
+      Field(
+        t("Paid-up capital ({currency})", ["currency": draft.str("currency")]),
+        hint: t("The statutory reserve stops at half of it."), optional: true
+      ) {
+        SwNumberField(value: profileNumber("capital"), blankZero: true)
+      }
+      Field(
+        t("Foreign ownership (%)"), hint: t("Share owned by shareholders from outside the GCC."), optional: true
+      ) {
+        SwNumberField(value: profileNumber("foreignOwnershipPercent", range: 0...100), blankZero: true)
+      }
     }
     SwSettingsCard(
       t("Registration"), description: t("Your CR number is printed on documents. The others are kept for your records.")
@@ -186,11 +210,72 @@ private struct SwProfileFields: View {
       Field(t("Email")) { TextInput(text: swText($draft, "email"), keyboard: .emailAddress) }
       Field(t("Website"), optional: true) { TextInput(text: swText($draft, "website"), keyboard: .URL) }
     }
-    SwSettingsCard(t("Regional settings")) {
+    SwSettingsCard(t("Address")) {
+      DcAddressFields(
+        title: nil,
+        address: Binding(get: { draft["address"] ?? .object([:]) }, set: { draft.set("address", $0) }))
+    }
+    SwBrandingFields(draft: $draft)
+    SwSettingsCard(
+      t("Regional settings"), description: t("How amounts and dates are written, your working week and public holidays.")
+    ) {
+      Field(t("Show amounts as")) {
+        Segmented(
+          selection: Binding(
+            get: { draft["currencyDisplay"]?.string ?? "local" }, set: { draft.set("currencyDisplay", .string($0)) }),
+          options: [SegmentOption("local", sample(.local)), SegmentOption("code", sample(.code))])
+      }
       Field(t("Date format")) {
         Select(selection: swText($draft, "dateFormat"), options: dateFormats)
       }
+      Field(t("Number format"), hint: t("Used in English. The Arabic interface keeps Western digits.")) {
+        Select(selection: swText($draft, "locale"), options: locales)
+      }
     }
+  }
+
+  private var legalForms: [SelectOption<String>] {
+    let arabic = LanguageStore.shared.isArabic
+    return KuwaitRules.legalForms.map { SelectOption($0.value, arabic ? $0.labelAr : $0.label) }
+  }
+
+  private var activities: [SelectOption<String>] {
+    KuwaitRules.activities.compactMap { key in KuwaitRules.cashRules[key].map { SelectOption(key, t($0.label)) } }
+  }
+
+  private var activityHint: String {
+    let limit = KuwaitRules.cashLimit(KuwaitRules.kuwaitProfile(draft)["activity"]?.string)
+    if limit == 0 { return t("This activity may not take payments in cash.") }
+    if let limit {
+      return t(
+        "Cash payments are limited to {amount} each for this activity.",
+        ["amount": Format.money(limit, currency: "KWD", locale: FormatLocale(draft.str("locale")), display: .local)])
+    }
+    return t("Some activities have limits on cash payments.")
+  }
+
+  private var locales: [SelectOption<String>] {
+    let current = draft.str("locale")
+    let known = Geo.localeOptions.map { SelectOption($0.value, $0.label) }
+    return Geo.localeOptions.contains { $0.value == current } || current.isEmpty
+      ? known : [SelectOption(current, current)] + known
+  }
+
+  /// "KD 1,234.500" or "KWD 1,234.500", as it will look in the current language.
+  private func sample(_ display: Format.CurrencyDisplay) -> String {
+    let locale = LanguageStore.shared.isArabic ? "ar-KW" : (draft.text("locale") ?? "en-KW")
+    return Format.money(1234.5, currency: draft.str("currency"), locale: FormatLocale(locale), display: display)
+  }
+
+  /// A number of the Kuwaiti profile, kept within `range`.
+  private func profileNumber(_ key: String, range: ClosedRange<Double>? = nil) -> Binding<Double> {
+    Binding(
+      get: { KuwaitRules.kuwaitProfile(draft)[key]?.double ?? 0 },
+      set: { value in
+        var kuwait = KuwaitRules.kuwaitProfile(draft).object ?? [:]
+        kuwait[key] = .number(range.map { min($0.upperBound, max($0.lowerBound, value)) } ?? value)
+        draft.set("kuwait", .object(kuwait))
+      })
   }
 
   private static let kuwaitIds: [(key: String, label: String)] = [
