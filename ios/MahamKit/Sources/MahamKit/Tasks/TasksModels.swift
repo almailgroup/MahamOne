@@ -130,6 +130,8 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
   public var assigneeIds: [String]
   /// The labels on it (`task_labels`), when they were read.
   public var labelIds: [String] = []
+  /// The milestone of its project it counts towards.
+  public var milestoneId: String?
 
   enum CodingKeys: String, CodingKey {
     case id, title, description, status, priority, position
@@ -144,6 +146,7 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     case updatedAt = "updated_at"
     case assignees
     case labels
+    case milestoneId = "milestone_id"
   }
 
   private struct Assignment: Codable { let user_id: String }
@@ -191,6 +194,7 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     repeatInterval = (try? c.decode(Int.self, forKey: .repeatInterval)) ?? 1
     createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+    milestoneId = try? c.decodeIfPresent(String.self, forKey: .milestoneId)
     if let assigned = try? c.decodeIfPresent([Assignment].self, forKey: .assignees) {
       assigneeIds = assigned.map(\.user_id)
     } else if let ids = try? c.decodeIfPresent([String].self, forKey: .assignees) {
@@ -224,6 +228,7 @@ public struct TaskItem: Codable, Identifiable, Hashable, Sendable {
     try c.encodeIfPresent(updatedAt, forKey: .updatedAt)
     try c.encode(assigneeIds, forKey: .assignees)
     try c.encode(labelIds, forKey: .labels)
+    try c.encodeIfPresent(milestoneId, forKey: .milestoneId)
   }
 
   public var isDone: Bool { status == .done }
@@ -332,6 +337,13 @@ public struct TaskNotification: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// What a person fills in to make or change a task.
+/// A task's milestone in a save (`milestoneFromForm`): left alone, or set
+/// (nil takes it out from under one).
+public enum TaskMilestoneChange: Sendable, Equatable {
+  case keep
+  case set(String?)
+}
+
 public struct TaskDraft: Sendable, Equatable {
   public var title: String
   public var description: String
@@ -345,6 +357,8 @@ public struct TaskDraft: Sendable, Equatable {
   public var steps: [String]
   public var repeatEvery: RepeatUnit?
   public var repeatInterval: Int
+  /// The milestone: left as it is unless the form offered it.
+  public var milestone: TaskMilestoneChange = .keep
 
   public init(
     title: String = "", description: String = "", status: TaskStatus = .todo,

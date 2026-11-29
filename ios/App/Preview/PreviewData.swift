@@ -111,7 +111,7 @@
           ]) ?? []
 
       let mine = [userId]
-      let tasks = [
+      var tasks = [
         TaskItem(
           id: "preview-task-1", projectId: officeMoveId,
           title: text("Renew the trade licence", "تجديد الرخصة التجارية"), status: .inProgress, priority: .high,
@@ -139,9 +139,35 @@
           dueAt: day(0, at: 9), position: 7, createdBy: userId, updatedAt: now, assigneeIds: mine),
       ]
 
+      // The office move's milestones (see `milestones`).
+      for (id, milestone) in [("preview-task-1", "preview-milestone-2"), ("preview-task-7", "preview-milestone-2"),
+                              ("preview-task-5", "preview-milestone-3")] {
+        if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].milestoneId = milestone }
+      }
+
       return TasksCopy(
         me: team.first { $0.id == userId }, myTasks: tasks, projects: projects, team: team,
         notifications: notifications)
+    }
+
+    /// A project's milestones on its timeline: the office move has one
+    /// reached, one coming up and one later; the other project has none.
+    static func milestones(projectId: String, language: Language, now: Date = Date()) -> [TasksMilestone] {
+      guard projectId == officeMoveId else { return [] }
+      let arabic = language == .ar
+      let today = TasksTimeline.dayNumber(TasksTimeline.officeDay(now))
+      func day(_ offset: Int) -> String { TasksTimeline.day(fromNumber: today + offset) }
+      return [
+        TasksMilestone(
+          id: "preview-milestone-1", projectId: projectId, title: arabic ? "توقيع عقد الإيجار" : "Lease signed",
+          dueOn: day(-3), doneAt: now.addingTimeInterval(-4 * 86_400)),
+        TasksMilestone(
+          id: "preview-milestone-2", projectId: projectId, title: arabic ? "استلام المفاتيح" : "Keys handed over",
+          dueOn: day(4)),
+        TasksMilestone(
+          id: "preview-milestone-3", projectId: projectId, title: arabic ? "يوم الانتقال" : "Move-in day",
+          dueOn: day(12)),
+      ]
     }
 
     /// The models without a public initialiser, read as the database would send them.

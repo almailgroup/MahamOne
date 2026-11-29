@@ -29,11 +29,19 @@ struct TasksTaskPage: View {
   /// Reactions on the comments, by comment.
   @State private var reactions: [String: [TasksReactions.Row]] = [:]
   @State private var templateId = ""
+  /// The project's milestones, for a manager to put the task under one.
+  @State private var milestones: [TasksMilestone] = []
+  /// The milestone chosen ("" for none).
+  @State private var milestoneId: String
 
-  init(task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo) {
+  init(task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo, milestoneId: String? = nil) {
     self.task = task
     _current = State(initialValue: task)
-    _draft = State(initialValue: task.map { TaskDraft($0) } ?? TaskDraft(status: status, projectId: projectId))
+    var draft = task.map { TaskDraft($0) } ?? TaskDraft(status: status, projectId: projectId)
+    // Added under a milestone on the timeline: it goes under it.
+    if task == nil, let milestoneId { draft.milestone = .set(milestoneId) }
+    _draft = State(initialValue: draft)
+    _milestoneId = State(initialValue: task?.milestoneId ?? milestoneId ?? "")
   }
 
   private var can: TasksPermissions { model.tasks.can }
@@ -159,6 +167,28 @@ struct TasksTaskPage: View {
       repeatField
       assigneesField
       if can.manages && !model.tasks.labels.isEmpty { labelsField }
+      if can.canEditDetails && !offeredMilestones.isEmpty { milestoneField }
+    }
+  }
+
+  /// Reached milestones are history: not offered, unless it is this task's.
+  private var offeredMilestones: [TasksMilestone] {
+    milestones.filter { $0.doneAt == nil || $0.id == milestoneId }
+  }
+
+  private var milestoneField: some View {
+    Field(tt("milestone.field")) {
+      Select(
+        selection: Binding(
+          get: { milestoneId },
+          set: {
+            milestoneId = $0
+            draft.milestone = .set($0.isEmpty ? nil : $0)
+          }),
+        options: [SelectOption("", tt("milestone.none"))]
+          + offeredMilestones.map {
+            SelectOption($0.id, tt("milestone.option", ["title": $0.title, "date": TasksWhen.calendarDay($0.dueOn)]))
+          })
     }
   }
 
@@ -733,6 +763,10 @@ struct TasksTaskPage: View {
   private func loadThreads() async {
     if task == nil, can.manages, let repo = model.tasks.repository {
       templates = (try? await repo.templates()) ?? []
+    }
+    // Only a planner sets it, and only a project has any.
+    if can.canEditDetails, let projectId = draft.projectId, let repo = model.tasks.repository {
+      milestones = ((try? await repo.milestones(projectId: projectId)) ?? nil) ?? []
     }
     guard let current, let repo = model.tasks.repository else { return }
     if let labels = try? await repo.labelIds(of: current.id) {

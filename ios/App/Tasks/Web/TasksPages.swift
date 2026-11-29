@@ -975,8 +975,15 @@ struct TasksListPage: View {
   @State private var showsMembers = false
   @State private var editing = false
   @State private var confirm: AwConfirm?
-  /// General tasks: the board (0) or the follow-ups (1).
-  @State private var view = 0
+  /// General tasks: the board (0) or the follow-ups (1); a project's: the
+  /// board (0) or the timeline (2).
+  @State private var view: Int = {
+    #if DEBUG
+      // Preview mode's screenshots can open on the timeline.
+      if PreviewMode.isOn && PreviewMode.options.route.contains("view=timeline") { return 2 }
+    #endif
+    return 0
+  }()
   @State private var followUps: [TaskItem] = []
 
   var body: some View {
@@ -1024,11 +1031,18 @@ struct TasksListPage: View {
         Segmented(
           selection: $view,
           options: [SegmentOption(0, tt("view.board")), SegmentOption(1, tt("view.followUps"), count: followUps.count)])
+      } else if projectId != nil && loaded {
+        Segmented(
+          selection: $view, options: [SegmentOption(0, tt("view.board")), SegmentOption(2, tt("view.timeline"))])
       }
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
       } else if view == 1 {
         followUpList
+      } else if view == 2, let projectId {
+        TasksProjectTimeline(
+          projectId: projectId, tasks: rows, allTasks: tasks,
+          canPlan: can.canComplete && project?.archivedAt == nil)
       } else {
         ForEach(TaskStatus.allCases, id: \.self) { status in
           let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }

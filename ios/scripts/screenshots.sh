@@ -124,6 +124,8 @@ CASES=(
   "tasks-settings-light-en||Maham Tasks: Settings (holidays, labels, templates)|$P -MahamDepartment tasks -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "tasks-profile-light-ar||Maham Tasks: Profile, Arabic|$P -MahamDepartment tasks -MahamRoute /profile -MahamScheme light -MahamLanguage ar"
   "tasks-project-light-en||Maham Tasks: a project with its status and members|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001 -MahamScheme light -MahamLanguage en"
+  "tasks-timeline-light-en||Maham Tasks: a project's timeline with its milestones|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en"
+  "tasks-timeline-dark-ar||Maham Tasks: a project's timeline in Arabic, dark|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme dark -MahamLanguage ar"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )

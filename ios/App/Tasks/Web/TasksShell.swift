@@ -132,8 +132,8 @@ final class TasksRouter {
 
   func open(_ task: TaskItem) { opened = task }
 
-  func create(in projectId: String?, status: TaskStatus = .todo) {
-    creating = TaskCreation(projectId: projectId, status: status)
+  func create(in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil) {
+    creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone)
   }
 
   func reload() { reloadTick += 1 }
@@ -145,6 +145,8 @@ struct TaskCreation: Identifiable {
   let projectId: String?
   /// The column it was added from.
   var status: TaskStatus = .todo
+  /// The milestone it was added under, on the timeline.
+  var milestoneId: String?
 }
 
 /// The Maham Tasks department.
@@ -229,7 +231,8 @@ struct TasksShell: View {
         .environment(router)
     }
     .sheet(item: $router.creating, onDismiss: { router.reload() }) { creation in
-      TasksTaskPage(task: nil, projectId: creation.projectId, status: creation.status)
+      TasksTaskPage(
+        task: nil, projectId: creation.projectId, status: creation.status, milestoneId: creation.milestoneId)
         .environment(model)
         .environment(router)
     }

@@ -296,6 +296,11 @@ final class AppModel {
       toast = Toast(kind: .error, message: tt(refusal.key))
       return
     }
+    // Maham Tasks' database says some things itself: in the person's language.
+    if let key = TasksRaised.key(for: error) {
+      toast = Toast(kind: .error, message: tt(key))
+      return
+    }
     let message = (error as? MahamError)?.message ?? error.localizedDescription
     if (error as? MahamError) == .sessionExpired {
       Task { await signOut() }

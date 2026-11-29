@@ -143,10 +143,13 @@ public struct TasksRepository: Sendable {
       let repeat_interval: Int
       let position: Double
       let created_by: String
+      let milestone_id: String?
 
       func encode(to encoder: Encoder) throws {
         // Nulls are sent as nulls (the encoder would otherwise leave them out).
         var c = encoder.container(keyedBy: Key.self)
+        // Only when one was chosen: a database before milestones has no such column.
+        try c.encodeIfPresent(milestone_id, forKey: .milestone_id)
         try c.encode(project_id, forKey: .project_id)
         try c.encode(title, forKey: .title)
         try c.encode(description, forKey: .description)
@@ -160,7 +163,7 @@ public struct TasksRepository: Sendable {
       }
       enum Key: String, CodingKey {
         case project_id, title, description, status, priority, due_at, repeat_every,
-          repeat_interval, position, created_by
+          repeat_interval, position, created_by, milestone_id
       }
     }
 
@@ -172,7 +175,8 @@ public struct TasksRepository: Sendable {
           project_id: draft.projectId, title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
           description: description.isEmpty ? nil : description, status: draft.status,
           priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-          repeat_interval: draft.repeatInterval, position: position, created_by: userId)
+          repeat_interval: draft.repeatInterval, position: position, created_by: userId,
+          milestone_id: { if case .set(let id) = draft.milestone { return id } else { return nil } }())
       ], returning: Self.taskColumns)
     guard var task = rows.first else { throw MahamError.permission("") }
 
@@ -219,9 +223,11 @@ public struct TasksRepository: Sendable {
       let due_at: Date?
       let repeat_every: RepeatUnit?
       let repeat_interval: Int
+      let milestone: TaskMilestoneChange
 
       func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
+        if case .set(let id) = milestone { try c.encode(id, forKey: .milestone_id) }
         try c.encode(title, forKey: .title)
         try c.encode(description, forKey: .description)
         try c.encode(status, forKey: .status)
@@ -231,7 +237,7 @@ public struct TasksRepository: Sendable {
         try c.encode(repeat_interval, forKey: .repeat_interval)
       }
       enum Key: String, CodingKey {
-        case title, description, status, priority, due_at, repeat_every, repeat_interval
+        case title, description, status, priority, due_at, repeat_every, repeat_interval, milestone_id
       }
     }
     let description = draft.description.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -241,7 +247,7 @@ public struct TasksRepository: Sendable {
         title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
         description: description.isEmpty ? nil : description, status: draft.status,
         priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-        repeat_interval: draft.repeatInterval),
+        repeat_interval: draft.repeatInterval, milestone: draft.milestone),
       where: [.eq("id", id)], returning: Self.taskColumns)
     guard var task = rows.first else {
       throw MahamError.permission("You can't edit this task.")

@@ -25,6 +25,20 @@ enum TasksWhen {
     date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))
   }
 
+  /// A calendar day ("2026-11-29", a milestone's) as "29 Nov", or "Sun, 29 Nov":
+  /// read in UTC, so it is the same day wherever the iPhone is.
+  static func calendarDay(_ day: String, weekday: Bool = false) -> String {
+    var style = Date.FormatStyle(locale: locale, timeZone: TimeZone(identifier: "UTC")!).day().month(.abbreviated)
+    if weekday { style = style.weekday(.abbreviated) }
+    return TasksTimeline.noon(day).formatted(style)
+  }
+
+  /// A timeline tick: "29 Nov" week by week, "Dec" month by month.
+  static func tickLabel(_ day: String, monthly: Bool) -> String {
+    let base = Date.FormatStyle(locale: locale, timeZone: TimeZone(identifier: "UTC")!)
+    return TasksTimeline.noon(day).formatted(monthly ? base.month(.abbreviated) : base.day().month(.abbreviated))
+  }
+
   /// "Saturday, 29 November".
   static func longDay(_ date: Date) -> String {
     date.formatted(Date.FormatStyle(locale: locale).weekday(.wide).day().month(.wide))
