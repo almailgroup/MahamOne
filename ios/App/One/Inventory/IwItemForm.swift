@@ -119,6 +119,8 @@ enum IwItemSaving {
 /// The item form's fields (`ItemDialog`'s body).
 struct IwItemFields: View {
   @Binding var draft: IwItemDraft
+  /// Print label (`/products/labels?ids=`), where the form can leave for it.
+  var printLabel: ((String) -> Void)?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -218,11 +220,19 @@ struct IwItemFields: View {
       TextInput(text: IwItemBind.text($draft, "sku"), placeholder: next)
         .environment(\.layoutDirection, .leftToRight)
     }
-    if !draft.isNew && !before.isEmpty && sku != before {
-      IwNote(
-        text: t(
-          "Labels printed with {sku} will no longer find this item. Print new ones after saving.", ["sku": before]),
-        warning: true)
+    if !sku.isEmpty {
+      InvItemQrBox(sku: sku) {
+        if !draft.isNew && !before.isEmpty && sku != before {
+          IwNote(
+            text: t(
+              "Labels printed with {sku} will no longer find this item. Print new ones after saving.", ["sku": before]),
+            warning: true)
+        } else if !draft.isNew, sku == before, let printLabel {
+          WebButton(t("Print label"), icon: .printer, variant: .outline, size: .sm) {
+            printLabel(draft.original.rid)
+          }
+        }
+      }
     }
   }
 

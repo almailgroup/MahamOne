@@ -142,6 +142,8 @@ enum Route: Hashable, Sendable {
   /// `/products`; `/products?new=1`
   case products
   case newProduct
+  /// `/products/labels?ids=…` (all active items without `ids`)
+  case itemLabels(ids: [String])
   /// `/inventory` and its pages
   case inventory
   case newStockAdjustment
@@ -283,6 +285,7 @@ extension Route {
       case ("cheques", "layouts"?, _, 2): .chequeLayouts
       case ("expenses", nil, _, 1): isNew ? .newExpense : .expenses
       case ("products", nil, _, 1): isNew ? .newProduct : .products
+      case ("products", "labels"?, _, 2): .itemLabels(ids: Route.queryList(raw, "ids"))
       case ("inventory", nil, _, 1): .inventory
       case ("inventory", "adjustments"?, "new"?, 3): .newStockAdjustment
       case ("inventory", "entries"?, let id?, 3): .stockEntry(id: id)
@@ -336,6 +339,14 @@ extension Route {
   }
 
   /// `list`, `list/new`, `list/:id`, `list/:id/edit`.
+  /// A list in the address's query (`ids=a,b`), empty when it isn't there.
+  static func queryList(_ raw: String, _ name: String) -> [String] {
+    guard let query = raw.split(separator: "?", maxSplits: 1).dropFirst().first else { return [] }
+    let items = URLComponents(string: "?\(query)")?.queryItems ?? []
+    let value = items.first { $0.name == name }?.value ?? ""
+    return value.split(separator: ",").map(String.init).filter { !$0.isEmpty }
+  }
+
   private static func documentRoute(
     _ s: [String], list: Route, new: Route, view: (String) -> Route, edit: (String) -> Route
   ) -> Route? {
@@ -380,6 +391,7 @@ extension Route {
     case .chequeLayouts: "/cheques/layouts"
     case .expenses, .newExpense: "/expenses"
     case .products, .newProduct: "/products"
+    case .itemLabels(let ids): ids.isEmpty ? "/products/labels" : "/products/labels?ids=\(ids.joined(separator: ","))"
     case .inventory: "/inventory"
     case .newStockAdjustment: "/inventory/adjustments/new"
     case .stockEntry(let id): "/inventory/entries/\(id)"
@@ -464,6 +476,7 @@ extension Route {
     case .expenses: "Expenses"
     case .newExpense: "Record expense"
     case .products: "Products & services"
+    case .itemLabels: "Print labels"
     case .newProduct: "New product or service"
     case .inventory: "Stock and warehouses"
     case .newStockAdjustment: "New stock adjustment"

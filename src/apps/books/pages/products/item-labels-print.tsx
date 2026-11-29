@@ -50,11 +50,25 @@ function readOffset(raw: string): MmOffset | null {
 }
 
 const clampOffset = (n: number) => Math.max(-20, Math.min(20, Math.round(n * 10) / 10));
+const clampCopies = (n: number) => Math.max(1, Math.min(100, Math.round(n)));
+
+/** A number given in the address, if it is one. */
+function numberParam(params: URLSearchParams, key: string): number | null {
+  const raw = params.get(key);
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : null;
+}
 
 /**
  * Labels for items: their QR code (of the SKU), name, SKU and price, on an
  * A4 sheet of 24 or on a thermal label printer. `?ids=` chooses the items
  * (all active items with an SKU otherwise). It only reads.
+ *
+ * The iPhone app prints this page with its own controls, so the address can
+ * also set them: `?copies=`, `?start=` (the first label used, from 1),
+ * `?x=` and `?y=` (the offset in mm, instead of the one remembered here) and
+ * `?test=1` (the test page).
  */
 export default function ItemLabelsPrintPage() {
   const inventory = useInventory();
@@ -66,13 +80,21 @@ export default function ItemLabelsPrintPage() {
       ? asked
       : remembered(LAYOUT_KEY, (raw) => (isLabelLayout(raw) ? raw : null), 'a4-3x8');
   });
-  const [offset, setOffset] = useState<MmOffset>(() =>
-    remembered(offsetKey(layoutId), readOffset, { x: 0, y: 0 }),
-  );
-  const [copies, setCopies] = useState(1);
-  const [skip, setSkip] = useState(0);
+  const [offset, setOffset] = useState<MmOffset>(() => {
+    const x = numberParam(params, 'x');
+    const y = numberParam(params, 'y');
+    if (x !== null || y !== null) return { x: clampOffset(x ?? 0), y: clampOffset(y ?? 0) };
+    return remembered(offsetKey(layoutId), readOffset, { x: 0, y: 0 });
+  });
+  const [copies, setCopies] = useState(() => clampCopies(numberParam(params, 'copies') ?? 1));
+  const [skip, setSkip] = useState(() => {
+    const start = numberParam(params, 'start');
+    const layout = LABEL_LAYOUTS[layoutId];
+    const perPage = layout.columns * layout.rows;
+    return start === null ? 0 : Math.max(0, Math.min(perPage - 1, Math.round(start) - 1));
+  });
   const [showPrice, setShowPrice] = useState(params.get('price') !== '0');
-  const [testPage, setTestPage] = useState(false);
+  const [testPage, setTestPage] = useState(params.get('test') === '1');
   const [codes, setCodes] = useState<Map<string, string> | null>(null);
   const layout = LABEL_LAYOUTS[layoutId];
 
@@ -160,7 +182,7 @@ export default function ItemLabelsPrintPage() {
                   id={id}
                   value={copies}
                   allowNegative={false}
-                  onValueChange={(v) => setCopies(Math.max(1, Math.min(100, Math.round(v))))}
+                  onValueChange={(v) => setCopies(clampCopies(v))}
                 />
               )}
             </Field>

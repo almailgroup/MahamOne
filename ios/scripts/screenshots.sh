@@ -33,7 +33,7 @@
 # Exits 1 if a case failed.
 set -uo pipefail
 
-# name | label to tap after launching ("label~seconds" waits that long after) | what it shows | launch arguments
+# name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits) | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
   "home-light-en||Home, light, English|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
@@ -84,6 +84,10 @@ CASES=(
   "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
+  "labels-light-en|~45|Item labels, laid out by the web's labels page|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
+  "labels-print-light-en|Print~45|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
+  "products-print-light-en|Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
+  "item-qr-light-en|Mesh office chair~3|An item's QR code, with Print label|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
@@ -201,7 +205,10 @@ for entry in "${CASES[@]}"; do
   else
     sleep "${first_settle:-$SETTLE}"
     first_settle=
-    if [ -n "$tap" ]; then
+    if [[ $tap == ~* ]]; then
+      # "~seconds": no tap, only a wait (a page that draws a PDF as it opens).
+      sleep "${tap#~}"
+    elif [ -n "$tap" ]; then
       if [ -z "$AXE" ]; then
         result="drawer only"
         echo "  AXe isn't installed: no tap on \"$tap\"."

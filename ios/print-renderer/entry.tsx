@@ -11,7 +11,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { db } from '@/db/db';
 import { setCurrentCompanyId } from '@/db/records';
-import { CompanyProvider } from '@/app/company';
+import { CompanyProvider, useCompany, useFormat } from '@/app/company';
+import type { Product } from '@/db/types';
+import { productKind } from '@/db/inventory';
+import { useInventory, useUnitAmount } from '@/apps/books/features/inventory/use-inventory';
+import { ItemListPrint, type ItemListKind } from '@/apps/books/pages/products/item-list-print';
 import { loadLanguage, type Language } from '@/i18n';
 import LetterPrintPage from '@/apps/people/pages/letters/print';
 import PayslipsPage from '@/apps/people/pages/payroll/payslips';
@@ -63,6 +67,40 @@ function ReportPrintPage() {
   );
 }
 
+/**
+ * The items list printed as the products page prints it (`printList`): the
+ * product list or the price list, of the items the app shows, in its order.
+ */
+function ItemListPrintPage() {
+  const input = extra as { kind: ItemListKind; ids: string[] } | null;
+  const company = useCompany();
+  const fmt = useFormat();
+  const inventory = useInventory();
+  const unitAmount = useUnitAmount();
+  if (!input) return null;
+  if (!inventory) return <div role="status" />;
+  const byId = new Map(inventory.products.map((p) => [p.id, p]));
+  const products = input.ids.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p));
+  return (
+    <>
+      <style>{REPORT_CSS}</style>
+      <div className="report-print bg-white">
+        <ItemListPrint
+          company={company}
+          kind={input.kind}
+          products={products}
+          onHand={(p) =>
+            productKind(p) === 'stock' ? (inventory.levels.get(p.id)?.quantity ?? 0) : null
+          }
+          formatPrice={unitAmount}
+          formatDate={fmt.date}
+          formatQuantity={fmt.quantity}
+        />
+      </div>
+    </>
+  );
+}
+
 /** The web's routes of its print pages (apps/people/routes.tsx, apps/books/routes.tsx). */
 const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/people/letters/:id/print', element: <LetterPrintPage /> },
@@ -75,6 +113,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/inventory/count/print', element: <StockCountPrintPage /> },
   { path: '/products/labels', element: <ItemLabelsPrintPage /> },
   { path: '/print/report', element: <ReportPrintPage /> },
+  { path: '/print/items', element: <ItemListPrintPage /> },
 ];
 
 interface PrintInput {

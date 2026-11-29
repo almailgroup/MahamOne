@@ -22,6 +22,8 @@ final class PrintRenderer {
   /// What each print page reads (the web's `db` tables and hooks).
   enum Page {
     case letters, payslips, payrollSummary, settlement, cheque, chequeRegister, countSheet, labels
+    /// The items list printed (`ItemListPrint`): the product list or the price list.
+    case itemList
     /// A report the app worked out, handed over as the web's `ReportModel`.
     case report
 
@@ -33,7 +35,7 @@ final class PrintRenderer {
       case .settlement: [.finalSettlements, .employees]
       case .cheque: [.payments, .clients, .chequeLayouts]
       case .chequeRegister: [.payments, .clients, .securityCheques]
-      case .countSheet, .labels: [.products, .warehouses, .stockMovements]
+      case .countSheet, .labels, .itemList: [.products, .warehouses, .stockMovements]
       case .report: []
       }
     }

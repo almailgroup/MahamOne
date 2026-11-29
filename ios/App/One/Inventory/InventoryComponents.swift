@@ -410,6 +410,8 @@ struct InvItemSheet {
   let movements: [InvMovementLine]
   /// The item keeps stock (its movements are listed, or "none yet").
   let isStock: Bool
+  /// Its code, trimmed (its QR code and label, when it has one).
+  var sku = ""
 }
 
 /// The item dialog's body: its badges, its fields, the stock per warehouse
@@ -430,6 +432,13 @@ struct InvItemDetails: View {
         }
       }
       InvItemPictures(productId: sheet.id)
+      if !sheet.sku.isEmpty {
+        InvItemQrBox(sku: sheet.sku) {
+          WebButton(t("Print label"), icon: .printer, variant: .outline, size: .sm) {
+            onOpen(.itemLabels(ids: [sheet.id]))
+          }
+        }
+      }
       InvFactRows(facts: sheet.facts, inset: 0)
       if !sheet.warehouses.isEmpty {
         section(t("Warehouses")) {

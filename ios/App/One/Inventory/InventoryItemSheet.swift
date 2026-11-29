@@ -15,7 +15,8 @@ enum InvItemSheets {
       id: product.rid, title: InvText.name(product), badges: badges(product, kind: kind, level: level),
       facts: facts(product, kind: kind, level: level, one: one, format: format),
       warehouses: isStock ? warehouses(product, level: level, inventory: inventory, format: format) : [],
-      movements: isStock ? movements(product, inventory: inventory, format: format) : [], isStock: isStock)
+      movements: isStock ? movements(product, inventory: inventory, format: format) : [], isStock: isStock,
+      sku: product.str("sku").trimmingCharacters(in: .whitespacesAndNewlines))
   }
 
   private static func badges(_ product: JSONValue, kind: InvKind, level: InvStockLevel?) -> [InvBadge] {
@@ -145,7 +146,7 @@ struct InvItemDialog: ViewModifier {
     content
       .webDialog(isPresented: $isPresented, title: title) {
         if let binding = Binding($editor) {
-          IwItemFields(draft: binding)
+          IwItemFields(draft: binding) { id in onOpen(.itemLabels(ids: [id])) }
         } else if let sheet {
           InvItemDetails(sheet: sheet, onOpen: onOpen)
             .webDialog(
