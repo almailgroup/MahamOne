@@ -16,7 +16,7 @@ import type { Product } from '@/db/types';
 import { productKind } from '@/db/inventory';
 import { useInventory, useUnitAmount } from '@/apps/books/features/inventory/use-inventory';
 import { ItemListPrint, type ItemListKind } from '@/apps/books/pages/products/item-list-print';
-import { loadLanguage, type Language } from '@/i18n';
+import { loadLanguage, t, type Language } from '@/i18n';
 import LetterPrintPage from '@/apps/people/pages/letters/print';
 import PayslipsPage from '@/apps/people/pages/payroll/payslips';
 import PayrollSummaryPage from '@/apps/people/pages/payroll/summary';
@@ -24,7 +24,14 @@ import SettlementPrintPage from '@/apps/people/pages/payroll/settlement-print';
 import ChequePrintPage from '@/apps/books/pages/cheques/cheque-print';
 import ChequeRegisterPrintPage from '@/apps/books/pages/cheques/print';
 import ChequeTestPrintPage from '@/apps/books/pages/cheques/test-print';
-import { canvasMeasure } from '@/apps/books/features/cheques/cheque-leaf';
+import {
+  canvasMeasure,
+  ChequeLeaf,
+  sampleFace,
+  useChequeFit,
+} from '@/apps/books/features/cheques/cheque-leaf';
+import { MmPageStyle } from '@/features/print/mm-page';
+import type { ChequeLayout } from '@/db/types';
 import { layoutFor } from '@/lib/cheque-layouts';
 import { chequeFace, chequePayee, fitFace, printedText, printRefusal } from '@/lib/cheque-print';
 import StockCountPrintPage from '@/apps/books/pages/inventory/count-print';
@@ -105,6 +112,33 @@ function ItemListPrintPage() {
   );
 }
 
+/** What the app hands over to preview a cheque layout as it is edited, before it is saved. */
+interface LayoutPreviewInput {
+  layout: ChequeLayout;
+  /** The sample cheque's date (today on the iPhone). */
+  date: string;
+  crossed: boolean;
+}
+
+function LayoutPreview({ layout, date, crossed }: LayoutPreviewInput) {
+  const face = sampleFace(layout, date, crossed);
+  const fit = useChequeFit(layout, face);
+  return (
+    <>
+      <MmPageStyle width={layout.size.width} height={layout.size.height} />
+      {/* The layouts page's preview: the fields' outlines with a sample cheque, at the leaf's real size. */}
+      <ChequeLeaf layout={layout} face={face} fit={fit} guides="print" label={t('Preview')} />
+    </>
+  );
+}
+
+/** The cheque layouts page's preview (`LayoutEditor`), of the layout the app is editing. */
+function ChequeLayoutPreviewPage() {
+  const input = extra as LayoutPreviewInput | null;
+  if (!input) return null;
+  return <LayoutPreview {...input} />;
+}
+
 /** The web's routes of its print pages (apps/people/routes.tsx, apps/books/routes.tsx). */
 const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/people/letters/:id/print', element: <LetterPrintPage /> },
@@ -119,6 +153,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/products/labels', element: <ItemLabelsPrintPage /> },
   { path: '/print/report', element: <ReportPrintPage /> },
   { path: '/print/items', element: <ItemListPrintPage /> },
+  { path: '/print/cheque-layout', element: <ChequeLayoutPreviewPage /> },
 ];
 
 interface PrintInput {
@@ -262,6 +297,31 @@ function sheets(pageHeight: number): { y: number; height: number }[] {
   return out;
 }
 
+/** The fonts a leaf is measured with (useMeasureText). */
+async function leafFonts(): Promise<void> {
+  const load = (weight: number, family: string, text?: string) =>
+    document.fonts.load(`${weight} 16px ${family}`, text).catch(() => []);
+  await Promise.all([
+    load(500, "'Inter Variable'"),
+    load(700, "'Inter Variable'"),
+    load(500, "'IBM Plex Sans Arabic'", 'عربي'),
+    load(700, "'IBM Plex Sans Arabic'", 'عربي'),
+  ]);
+  await document.fonts.ready;
+}
+
+/**
+ * Whether the layouts page's sample cheque fits a layout being edited
+ * (`useChequeFit(draft, sampleFace(draft, today(), crossed))`): the page warns
+ * when the amount in words, in figures or the date doesn't.
+ */
+async function layoutFit(json: string): Promise<unknown> {
+  const { layout, date, crossed } = JSON.parse(json) as LayoutPreviewInput;
+  await leafFonts();
+  const fit = fitFace(sampleFace(layout, date, crossed), layout, canvasMeasure());
+  return { words: fit.words.fits, figures: fit.figures.fits, date: fit.date.fits, payee: fit.payee.fits };
+}
+
 /**
  * What the cheque print page works out for a cheque, from the records the
  * last `run` handed over: the layout it prints with, why it can't print
@@ -277,16 +337,7 @@ async function chequeInfo(paymentId: string): Promise<unknown> {
   const saved = await db.chequeLayouts.where('companyId').equals(payment.companyId).toArray();
   const layout = layoutFor(payment.cheque.bank, saved, payment.companyId);
   if (!layout) return { found: true, refusal, layout: null };
-  // The fonts the leaf is measured with (useMeasureText).
-  const load = (weight: number, family: string, text?: string) =>
-    document.fonts.load(`${weight} 16px ${family}`, text).catch(() => []);
-  await Promise.all([
-    load(500, "'Inter Variable'"),
-    load(700, "'Inter Variable'"),
-    load(500, "'IBM Plex Sans Arabic'", 'عربي'),
-    load(700, "'IBM Plex Sans Arabic'", 'عربي'),
-  ]);
-  await document.fonts.ready;
+  await leafFonts();
   const face = chequeFace(
     {
       amount: payment.amount,
@@ -327,12 +378,13 @@ declare global {
       run: typeof run;
       sheets: typeof sheets;
       chequeInfo: typeof chequeInfo;
+      layoutFit: typeof layoutFit;
       ready: boolean;
     };
   }
 }
 
-window.mahamPrint = { run, sheets, chequeInfo, ready: true };
+window.mahamPrint = { run, sheets, chequeInfo, layoutFit, ready: true };
 // Tells the app it is ready (App/One/Shared/RendererDiagnostics.swift).
 (
   globalThis as {

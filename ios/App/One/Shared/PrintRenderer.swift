@@ -26,6 +26,8 @@ final class PrintRenderer {
     case itemList
     /// A cheque layout's test print (`/cheques/test-print`).
     case chequeTest
+    /// A cheque layout as it is edited, before it is saved (the layouts page's preview).
+    case chequeLayout
     /// A report the app worked out, handed over as the web's `ReportModel`.
     case report
 
@@ -39,7 +41,7 @@ final class PrintRenderer {
       case .chequeRegister: [.payments, .clients, .securityCheques]
       case .countSheet, .labels, .itemList: [.products, .warehouses, .stockMovements]
       case .chequeTest: [.chequeLayouts]
-      case .report: []
+      case .report, .chequeLayout: []
       }
     }
   }

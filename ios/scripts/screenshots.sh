@@ -95,6 +95,7 @@ CASES=(
   "cheque-print-light-en|~70|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
   "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
   "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
+  "cheque-layouts-light-en|~25|Cheque layouts edited: the web's leaf with a sample cheque, then the measurements|$P -MahamRoute /cheques/layouts -MahamScheme light -MahamLanguage en"
   "cheque-test-light-en|~70|The Burgan Bank layout's test print, with this printer's nudges|$P -MahamRoute /cheques/test-print?bank=BRGN -MahamScheme light -MahamLanguage en"
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"

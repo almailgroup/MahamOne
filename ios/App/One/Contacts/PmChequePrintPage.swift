@@ -297,7 +297,7 @@ struct PmChequePrintPage: View {
     if blocked {
       EmptyView()
     } else if let preview {
-      PDFPreview(url: preview.url)
+      PDFPreview(url: preview.url, revision: preview.key)
         .frame(height: 260)
         .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: WebRadius.lg).stroke(palette.slate(200), lineWidth: 1))
@@ -582,7 +582,7 @@ struct PmChequeTestPrintPage: View {
           }
         }
         if let preview {
-          PDFPreview(url: preview.url)
+          PDFPreview(url: preview.url, revision: preview.key)
             .frame(height: 260)
             .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: WebRadius.lg).stroke(palette.slate(200), lineWidth: 1))

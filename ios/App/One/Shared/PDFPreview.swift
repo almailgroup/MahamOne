@@ -5,6 +5,8 @@ import SwiftUI
 /// background, as the web shows a print page's sheets on screen.
 struct PDFPreview: UIViewRepresentable {
   let url: URL
+  /// What the file was made from: a file made again at the same place shows again when this changes.
+  var revision = ""
 
   func makeUIView(context: Context) -> PDFView {
     let view = PDFView()
@@ -14,13 +16,14 @@ struct PDFPreview: UIViewRepresentable {
     view.pageShadowsEnabled = true
     view.backgroundColor = UIColor(white: 0.94, alpha: 1)
     view.document = PDFDocument(url: url)
-    context.coordinator.url = url
+    context.coordinator.shown = "\(url.path)|\(revision)"
     return view
   }
 
   func updateUIView(_ view: PDFView, context: Context) {
-    guard context.coordinator.url != url else { return }
-    context.coordinator.url = url
+    let shown = "\(url.path)|\(revision)"
+    guard context.coordinator.shown != shown else { return }
+    context.coordinator.shown = shown
     view.document = PDFDocument(url: url)
     view.autoScales = true
   }
@@ -28,6 +31,6 @@ struct PDFPreview: UIViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator() }
 
   final class Coordinator {
-    var url: URL?
+    var shown: String?
   }
 }

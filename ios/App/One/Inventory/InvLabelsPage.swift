@@ -113,7 +113,7 @@ struct InvLabelsPage: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 48)
     } else if let preview, preview.path == path {
-      PDFPreview(url: preview.url)
+      PDFPreview(url: preview.url, revision: preview.path)
         .frame(height: 520)
         .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: WebRadius.lg).stroke(palette.slate(200), lineWidth: 1))
