@@ -557,6 +557,17 @@ struct PwLetterFooter: View {
     let one = model.one
     let status = letter.str("status")
     WebButton(t("Close"), variant: .outline, action: onClose)
+    if !letter.rid.isEmpty {
+      let id = letter.rid
+      PrintPageButton(
+        title: t("Print"), variant: .outline, size: .md, page: .letters, path: "/people/letters/\(id)/print",
+        name: "Letter \(letter.str("number"))"
+      ) {
+        // Printing an issued letter takes it off Letters to print (`markLettersPrinted`).
+        guard status == "issued", letter.text("printedAt") == nil else { return }
+        _ = try? await model.one.write { ctx in PwLetters.markPrinted(ctx, ids: [id]) }
+      }
+    }
     if status == "draft" && PwLetterAccess.pending(one, letter.rid) == nil && PwLetterAccess.canDraft(one) {
       WebButton(t("Delete draft"), icon: .trash2, variant: .ghost) { stage = .delete }
       if PwLetterAccess.canIssue(one) {

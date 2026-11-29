@@ -44,11 +44,18 @@ targets:
           - PrivacyInfo.xcprivacy
           - Resources/PDFRenderer
           - Resources/PDFRenderer/**
+          - Resources/PrintRenderer
+          - Resources/PrintRenderer/**
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
       # The web's PDF renderer (ios/pdf-renderer), copied as one folder so its
       # files keep their paths (App/One/Shared/PDFRenderer.swift serves them).
       - path: App/Resources/PDFRenderer
+        type: folder
+        buildPhase: resources
+      # The web's print pages (ios/print-renderer), the same way
+      # (App/One/Shared/PrintRenderer.swift).
+      - path: App/Resources/PrintRenderer
         type: folder
         buildPhase: resources
       - path: Shared

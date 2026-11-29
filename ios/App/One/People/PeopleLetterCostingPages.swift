@@ -246,6 +246,16 @@ private struct PeLettersView: View {
                 SegmentOption("issued", t("Issued")), SegmentOption("void", t("Void")),
               ])
             TextInput(text: $query, placeholder: t("Search by name or number"), leadingIcon: .search)
+            if chosen == "print" && !shown.isEmpty {
+              let ids = shown.map(\.rid)
+              PrintPageButton(
+                title: t("Print all"), size: .md, page: .letters,
+                path: "/people/letters/print?ids=\(ids.joined(separator: ","))", name: "Letters"
+              ) {
+                // Printed: they leave Letters to print (`markLettersPrinted`).
+                _ = try? await model.one.write { ctx in PwLetters.markPrinted(ctx, ids: ids) }
+              }
+            }
           } rows: {
             if shown.isEmpty {
               PeLettersEmpty(tab: chosen)

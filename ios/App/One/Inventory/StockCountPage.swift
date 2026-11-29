@@ -35,6 +35,10 @@ struct InvStockCountPage: View {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) {
             CsvExport.share(sheet(items, warehouse: warehouse))
           }
+          // The count sheet as the web prints it (`/inventory/count/print`).
+          PrintPageButton(
+            title: t("Print sheet"), size: .md, page: .countSheet,
+            path: "/inventory/count/print?warehouse=\(warehouse)&date=\(date)", name: "Stock count \(date)")
         }
       }
       if items.isEmpty {

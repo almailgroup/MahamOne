@@ -54,3 +54,24 @@ they are, 10 MB at most).
 `MahamKit/Foundation/Exports.swift` ports `src/lib/csv.ts` (formula guard, quoting, byte order
 mark) and `src/lib/file-names.ts`, checked against the web's answers. Each list and report
 builds the web's columns and shares the file (`CsvExport`).
+
+## Printing the web's print pages
+
+Letters, payslips, the register by department, a final settlement's sheet, the cheque register
+and the stock count sheet are pages the web prints from the browser. The app runs those same
+pages: `ios/print-renderer` bundles them (with the web's styles and fonts) into
+`ios/App/Resources/PrintRenderer`, and `App/One/Shared/PrintRenderer.swift` hands a hidden web
+view the records the page reads (into an in-memory copy of the web's database), lets the page
+render, and lays it out on the paper its `@page` rule asks for with WebKit's printing, so the
+`print:` styles apply. The PDF opens in the iPhone's viewer, to print, share or save. Printing
+letters takes them off Letters to print, as on the web.
+
+Rebuild the bundle when the web's print pages change, from the repository root:
+
+```
+npx vite build --config ios/print-renderer/vite.config.mjs
+npx tsc -p ios/print-renderer/tsconfig.json
+```
+
+Not here yet: printing a cheque on its leaf and item labels, whose pages are adjusted by hand
+on the web (layout, offsets, copies) before printing.

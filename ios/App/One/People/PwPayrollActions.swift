@@ -69,11 +69,33 @@ struct PwPayRunActions: View {
   @ViewBuilder
   private func buttons(_ run: JSONValue) -> some View {
     switch run.str("status") {
-    case "draft": draftButtons(run)
-    case "approved": approvedButtons
-    case "paid": paidButtons
+    case "draft":
+      draftButtons(run)
+      registerButton(run)
+    case "approved":
+      payslipsButton(run)
+      registerButton(run)
+      approvedButtons
+    case "paid":
+      payslipsButton(run)
+      registerButton(run)
+      paidButtons
     default: EmptyView()
     }
+  }
+
+  /// "Payslips": the web's payslips of the run (`/payroll/runs/:id/payslips`).
+  private func payslipsButton(_ run: JSONValue) -> some View {
+    PrintPageButton(
+      title: t("Payslips"), page: .payslips, path: "/payroll/runs/\(run.rid)/payslips",
+      name: "Payslips \(run.str("period"))")
+  }
+
+  /// "Register by department" (`/payroll/runs/:id/summary`).
+  private func registerButton(_ run: JSONValue) -> some View {
+    PrintPageButton(
+      title: t("Register by department"), icon: .layoutList, page: .payrollSummary,
+      path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))")
   }
 
   @ViewBuilder

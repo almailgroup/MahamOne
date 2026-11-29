@@ -63,6 +63,11 @@ struct CtChequesPage: View {
     if tab == "issued", model.one.company?.flag("chequePrinting") == true {
       WebButton(t("Cheque layouts"), icon: .layoutTemplate, variant: .outline) { router.push(.chequeLayouts) }
     }
+    // The register as the web prints it (`/cheques/print`).
+    PrintPageButton(
+      title: t("Print"), size: .md, page: .chequeRegister,
+      path: "/cheques/print?tab=\(tab)&filter=\(filter)\(tab == "security" && heldOnly == "all" ? "&all=1" : "")",
+      name: "Cheques \(ISODates.today())")
     newAction
   }
 

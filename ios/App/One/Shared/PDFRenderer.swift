@@ -19,7 +19,7 @@ final class PDFRenderer {
 
   private var webView: WKWebView?
   private var loading: Task<WKWebView, Error>?
-  private let files = BundledFiles()
+  private let files = BundledFiles(folder: "PDFRenderer")
   static let scheme = "maham-pdf"
 
   /// `generatePdf(doc, company, client)`: a sales or purchase document as the web prints it.
@@ -153,15 +153,23 @@ final class PDFRenderer {
   }
 }
 
-/// Serves Resources/PDFRenderer to the renderer's web view, and nothing else.
+/// Serves one folder of the app's resources (a bundled renderer) to its web
+/// view, and nothing else.
 @MainActor
-private final class BundledFiles: NSObject, @preconcurrency WKURLSchemeHandler {
+final class BundledFiles: NSObject, @preconcurrency WKURLSchemeHandler {
   private static let types = [
-    "html": "text/html", "js": "text/javascript", "ttf": "font/ttf", "icc": "application/octet-stream",
+    "html": "text/html", "js": "text/javascript", "css": "text/css", "ttf": "font/ttf", "woff": "font/woff",
+    "woff2": "font/woff2", "icc": "application/octet-stream",
   ]
+  private let folder: String
+
+  init(folder: String) {
+    self.folder = folder
+    super.init()
+  }
 
   func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
-    guard let url = task.request.url, let root = Bundle.main.url(forResource: "PDFRenderer", withExtension: nil)
+    guard let url = task.request.url, let root = Bundle.main.url(forResource: folder, withExtension: nil)
     else {
       task.didFailWithError(URLError(.fileDoesNotExist))
       return

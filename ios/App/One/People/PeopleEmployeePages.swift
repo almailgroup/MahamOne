@@ -1750,6 +1750,11 @@ private struct PePostedSettlement: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
+      PrintPageButton(
+        title: t("Settlement sheet"), page: .settlement, path: "/payroll/settlements/\(settlement.id)/print",
+        name: "Final settlement \(employee.displayName)"
+      )
+      .padding(.top, 8)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.bottom, 24)
