@@ -176,6 +176,9 @@ struct DcEditorForm: View {
         DcTotalsCard(type: type, doc: $doc, result: result, defaultTaxes: defaultTaxes, contact: contact, exempt: exempt)
       }
       DcNotesCard(type: type, doc: $doc)
+      if !type.isPurchase {
+        DcDesignCard(type: type, doc: $doc)
+      }
     }
     .stickyActions { actions }
   }
@@ -213,6 +216,59 @@ struct DcEditorForm: View {
         onSave("download")
       }
       WebButton(t("Save"), icon: .save, loading: saving == "save") { onSave("save") }
+    }
+  }
+}
+
+// MARK: The design
+
+/// This document's own template and colour (the editor's `templateSelect` and
+/// `accentPicker`), over its type's design (Templates) or the company's.
+struct DcDesignCard: View {
+  let type: DocType
+  @Binding var doc: JSONValue
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let branding = model.one.company?.obj("branding")
+    // `typeDesign`, `typeTemplate`, `typeAccent` (src/pdf/template-resolve.ts).
+    let own = branding?.obj("byType")?.obj(type.rawValue)
+    let typeTemplate = own?.text("templateId") ?? branding?.text("templateId") ?? SuTemplate.defaultId
+    let typeAccent = own?.text("accentColor") ?? branding?.text("accentColor") ?? ""
+    let defaultName = SuTemplate.all.first { $0.id == typeTemplate }?.name ?? SuTemplate.all[0].name
+    let accent = doc.text("accentColor") ?? typeAccent
+    Card {
+      CardBody {
+        Field(t("Template")) {
+          Select(
+            selection: Binding(
+              get: { doc.text("templateId") ?? "" },
+              set: { doc.set("templateId", $0.isEmpty ? .null : .string($0)) }),
+            options: [SelectOption("", t("Default ({name})", ["name": t(defaultName)]))]
+              + SuTemplate.all.map { SelectOption($0.id, t($0.name)) })
+        }
+        Field(t("Colour of this document")) {
+          HStack(spacing: 8) {
+            ColorPicker(
+              selection: Binding(
+                get: { Color(uiColor: SwImages.color(accent) ?? .systemIndigo) },
+                set: { doc.set("accentColor", .string(SwImages.hex(UIColor($0)))) }),
+              supportsOpacity: false
+            ) {
+              Text(accent.uppercased())
+                .font(.web(14))
+                .foregroundStyle(palette.slate(700))
+                .environment(\.layoutDirection, .leftToRight)
+            }
+            if doc.text("accentColor") != nil {
+              WebButton(
+                icon: .rotateCcw, label: t("Use the default colour"), variant: .ghost, size: .iconSmall
+              ) { doc.set("accentColor", nil) }
+            }
+          }
+        }
+      }
     }
   }
 }

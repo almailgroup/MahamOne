@@ -12,7 +12,7 @@ cloud).
 
 ## Books
 
-- Documents: a document's own template and colour; the live preview while editing; a line's
+- Documents: the live preview while editing; a line's
   condition and serial number; the warehouse a line takes stock from or into, with the stock
   hint.
 - Recurring: the template of the invoices a schedule makes; the next invoice's preview.
