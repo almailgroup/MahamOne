@@ -18,7 +18,7 @@
 #
 # From the environment:
 #   DEVICE   the simulator's UDID (default: the booted one)
-#   SETTLE   seconds to wait after each launch (default 3)
+#   SETTLE   seconds to wait after each launch (default 5)
 #   ONLY     only the cases whose name matches this regular expression
 #
 # It starts the app afresh on that simulator: the app is reinstalled, the
@@ -179,7 +179,7 @@ esac
 
 APP=${1:-}
 OUT=${2:-screenshots}
-SETTLE=${SETTLE:-3}
+SETTLE=${SETTLE:-5}
 ONLY=${ONLY:-}
 if [ -z "$APP" ] || [ ! -d "$APP" ]; then
   echo "usage: $0 <MahamOne.app> [output folder]   (or --pick-device, --list)" >&2
