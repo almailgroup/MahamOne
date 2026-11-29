@@ -70,10 +70,15 @@ extension OneData {
   }
 }
 
+/// The app's `t`, by another name: inside `PwText`, `t` is its own member.
+private func pwTranslate(_ key: String, _ vars: [String: String]) -> String {
+  t(key, vars)
+}
+
 extension PwText {
   /// What the web's `t` stores and says, in the language on screen.
   static var app: PwText {
-    PwText(language: Localization.language) { key, vars in t(key, vars) }
+    PwText(language: Localization.language) { key, vars in pwTranslate(key, vars) }
   }
 }
 
