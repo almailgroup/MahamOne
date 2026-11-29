@@ -55,7 +55,7 @@ missing or reduced:
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
   service's email to carry a code, or the app to own the link), reordering cards within a list
-  on the board, the cards' step and Waiting counts, the sidebar clock's date calculator, and
+  on the board, the sidebar clock's date calculator, and
   greying out reminder channels the server isn't set up for.
 - Maham AI (the menu's panel) is in the app since 29 November 2026. It asks the model through
   Maham One's AI service with the person's own sign-in (the website's Worker key never reaches a
