@@ -31,6 +31,8 @@ final class OneData {
   private(set) var companyId: String?
 
   private let services: AppServices?
+  /// Who saves, for the activity log (`user.fullName || user.email`).
+  private var author: (id: String, name: String)?
   private var mirror: Mirror?
   private var engine: SyncEngine?
   private var watchers: [Task<Void, Never>] = []
@@ -69,6 +71,15 @@ final class OneData {
     return record(.companies, companyId)
   }
 
+  /// What the company's server has, as last asked (`link.features`): the
+  /// suite's ports wait for it as the web does (`linkHasFeature`). Every
+  /// company opened here is kept in the cloud.
+  var cloud: SwCloud? {
+    _ = revision
+    guard let mirror else { return nil }
+    return SwCloud(features: mirror.state.features ?? [])
+  }
+
   /// The company is on this iPhone (at least partly, while it downloads again).
   var hasData: Bool {
     _ = revision
@@ -79,7 +90,8 @@ final class OneData {
 
   /// Opens the company's copy on this iPhone, or downloads it, and keeps it
   /// in step with the cloud. Opening the one already open just syncs it.
-  func open(_ company: Company, userId: String) {
+  func open(_ company: Company, userId: String, authorName: String = "") {
+    author = (userId, authorName)
     if companyId == company.id {
       Task { await sync() }
       return
@@ -111,6 +123,10 @@ final class OneData {
     }
     guard companyId == company.id else { return }
     var configuration = SyncConfiguration()
+    // Only the kinds whose saving rules are ported and tested against the web's.
+    configuration.writableKinds = OneWritable.kinds
+    // Attachment content goes to Storage before its record (`uploadContent`).
+    configuration.uploader = StorageFiles(db: services.db)
     configuration.onProgress = { [weak self] progress in
       Task { @MainActor in
         guard let self, self.companyId == company.id, progress.kind == .download else { return }
@@ -157,6 +173,105 @@ final class OneData {
     cache = [:]
     byId = [:]
     revision &+= 1
+  }
+
+  // MARK: Saving
+
+  /// Saves one user action, as the web saves one in a Dexie transaction:
+  /// `body` reads the company's records and writes its changes through the
+  /// context (the ports of the web's write functions, in MahamKit/Write);
+  /// the sync engine then applies them here and queues them for the cloud,
+  /// all or nothing. Throws `SyncWriteError` with the web's words when the
+  /// rules refuse it.
+  @discardableResult
+  func write<T>(_ body: (WriteContext) throws -> T) async throws -> T {
+    guard let mirror, let engine, let companyId else {
+      throw SyncWriteError.refused("This company is still being downloaded. Try again in a moment.")
+    }
+    let context = WriteContext(
+      companyId: companyId, userId: author?.id, userName: author?.name, role: mirror.state.role,
+      records: { mirror.recordsById($0) })
+    let result = try body(context)
+    let changes = context.changes
+    if !changes.isEmpty {
+      try await engine.perform(group: changes)
+      invalidate()
+    }
+    return result
+  }
+
+  /// "Add company", as the web's setup page does it: the company is made
+  /// in the cloud (`create_company`), its records are built here by the
+  /// port of `setupCompany` (MahamKit `SwCompanySetup`) into a new copy on
+  /// this iPhone, and every one of them waits to be uploaded (`startUpload`).
+  /// Opening the company then sends them. Throws the cloud's error when it
+  /// can't be made; nothing is kept here then.
+  func createCompany(setup: JSONValue, taxes: [JSONValue], userId: String) async throws -> Company {
+    guard let services else { throw SyncWriteError.refused("Something went wrong. Try again in a moment.") }
+    let id = MahamKit.newId()
+    let name = SwText.trim(setup["name"]?.string)
+    let api = SupabaseCloudAPI(db: services.db)
+    try await api.createCompany(id: id, name: name)
+    // The company isn't in the cloud's list of this person's companies yet:
+    // its first log line names nobody, as on the web.
+    let context = WriteContext(companyId: id, userId: nil, role: .owner, records: { _ in [:] })
+    SwCompanySetup.setupCompany(context, setup: setup, taxes: taxes, id: id)
+    let changes = context.changes
+    let directory = Self.directory(userId: userId, companyId: id)
+    let state = SyncState(
+      companyId: id, userId: userId, role: .owner, status: .uploading, name: name, total: changes.count)
+    let made = try Mirror.create(directory: directory, state: state)
+    var configuration = SyncConfiguration()
+    configuration.writableKinds = OneWritable.kinds
+    // An engine that is never started: it queues the records; the one that
+    // opens the company sends them.
+    let engine = SyncEngine(mirror: made, api: api, userId: userId, configuration: configuration)
+    do {
+      _ = try await engine.perform(group: changes)
+    } catch {
+      try? FileManager.default.removeItem(at: directory)
+      throw error
+    }
+    return Company(id: id, name: name, role: .owner, members: 1)
+  }
+
+  /// An attachment's content (`attachmentContent`): kept on this iPhone, or
+  /// downloaded from the cloud now (files are kept there, not downloaded
+  /// with the sync).
+  func fileContent(_ attachment: JSONValue) async throws -> (data: Data, type: String) {
+    let type = attachment["type"]?.string ?? ""
+    if let dataURL = attachment["dataUrl"]?.string, !dataURL.isEmpty, let content = CloudFiles.decode(dataURL: dataURL) {
+      return (content.data, type.isEmpty ? content.type : type)
+    }
+    guard let services, let path = attachment["storagePath"]?.string, !path.isEmpty else {
+      throw WriteFailure("This file is not available.")
+    }
+    let data = try await StorageFiles(db: services.db).download(path)
+    return (data, type)
+  }
+
+  /// A kind of record this app may save yet.
+  static func canWrite(_ kind: RecordKind) -> Bool {
+    OneWritable.kinds.contains(kind.rawValue)
+  }
+
+  /// The signed-in person's link to the company, as the web's write
+  /// functions read it from `db.syncState` (who they are, their role, and
+  /// whether the owner lets them approve). Nil until the company is open.
+  var writeLink: DcLink? {
+    guard let mirror else { return nil }
+    let state = mirror.state
+    return DcLink(userId: state.userId, role: state.role, approver: state.approver == true)
+  }
+
+  /// The next counter of a kind from the company's counter in the cloud
+  /// (`reserve_number`), for a write that gives a new number: the web takes
+  /// it before saving, so two devices never give the same number. Nil
+  /// offline, with no answer in 3 s, or with nothing to ask: the write then
+  /// numbers it on this iPhone, as the web does.
+  func reserveNumber(_ request: DcCounterRequest?) async -> ReservedCounter? {
+    guard let request, let engine else { return nil }
+    return await engine.reserveNumber(kind: request.kind, date: request.date, min: request.min)
   }
 
   // MARK: Syncing
@@ -236,6 +351,14 @@ final class OneData {
       state.cursor = 1
       guard let made = try? Mirror.seeded(directory: directory, state: state, records: records) else { return }
       mirror = made
+      author = (userId, "Sample User")
+      // An engine that is never started: saving works on the made-up data, nothing is sent.
+      if let services {
+        var configuration = SyncConfiguration()
+        configuration.writableKinds = OneWritable.kinds
+        engine = SyncEngine(
+          mirror: made, api: SupabaseCloudAPI(db: services.db), userId: userId, configuration: configuration)
+      }
       phase = .ready
       invalidate()
     }

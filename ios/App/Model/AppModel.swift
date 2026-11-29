@@ -46,6 +46,8 @@ final class AppModel {
   /// A link the shell should follow once it is on screen.
   var pendingLink: DeepLink?
   var toast: Toast?
+  /// The file being fetched to open (`openFile`).
+  var openingFile: String?
 
   /// Face ID when the app comes back after a while.
   var lockEnabled: Bool {
@@ -132,7 +134,7 @@ final class AppModel {
         return
       }
     #endif
-    one.open(company, userId: userId)
+    one.open(company, userId: userId, authorName: session?.user.authorName ?? "")
   }
 
   // MARK: Signing in and out

@@ -244,4 +244,10 @@ public final class SupabaseCloudAPI: CloudAPI {
       apps: MyPermissions.readApps(row?["permissions"]), approver: row?["can_approve"] == .bool(true),
       owner: row?["is_owner"] == .bool(true), seniorRolesOwnerOnly: row?["senior_roles_owner_only"] == .bool(true))
   }
+
+  /// create_company: a new company in the cloud, owned by the signed-in
+  /// person, before its records are uploaded (`startUpload`).
+  public func createCompany(id: String, name: String) async throws {
+    _ = try await call("create_company", ["p_id": .string(id), "p_name": .string(name)])
+  }
 }

@@ -187,7 +187,9 @@ struct CtRecurringListPage: View {
         description: t(
           "Invoices created automatically on a schedule — retainers, subscriptions, monthly services.")
       ) {
-        WebButton(t("New recurring invoice"), icon: .plus, haptic: .press) { router.push(.newRecurring) }
+        if writable {
+          WebButton(t("New recurring invoice"), icon: .plus, haptic: .press) { router.push(.newRecurring) }
+        }
       }
       if profiles.isEmpty {
         Card {
@@ -198,7 +200,9 @@ struct CtRecurringListPage: View {
               icon: .`repeat`, title: t("No recurring invoices"),
               description: t("Set up an invoice once and it will be created for you every week, month or year.")
             ) {
-              WebButton(t("New recurring invoice"), icon: .plus, haptic: .press) { router.push(.newRecurring) }
+              if writable {
+                WebButton(t("New recurring invoice"), icon: .plus, haptic: .press) { router.push(.newRecurring) }
+              }
             }
           }
         }
@@ -210,12 +214,19 @@ struct CtRecurringListPage: View {
         }
       }
     }
+    .task(id: model.one.phase == .ready) {
+      // What is due is created as the web creates it when it opens.
+      if model.one.phase == .ready { await PmRecurringActions.generate(model) }
+    }
   }
 
   private var isDownloading: Bool {
     if case .downloading = model.one.phase { return true }
     return false
   }
+
+  /// Recurring invoices can be saved here.
+  private var writable: Bool { PmUI.recurring && PmUI.edits(model) }
 
   /// Active, then paused, then completed; soonest next invoice first.
   private var profiles: [JSONValue] {
@@ -272,6 +283,8 @@ struct CtRecurringPage: View {
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @State private var editing: Rec?
+  @State private var confirm: DcConfirm?
 
   var body: some View {
     let one = model.one
@@ -289,6 +302,9 @@ struct CtRecurringPage: View {
         WebButton(t("Open client"), icon: .userRound, variant: .outline, size: .sm) {
           router.push(.contact(.customer, id: clientId))
         }
+      }
+      if let profile {
+        PmRecurringMenu(profile: profile, onEdit: { editing = Rec(profile) }, confirm: $confirm)
       }
     } content: {
       if let profile {
@@ -308,6 +324,13 @@ struct CtRecurringPage: View {
           DocumentRow(doc: record.raw, type: .invoice, format: format)
         }
       }
+    }
+    .dcConfirm($confirm)
+    .sheet(item: $editing) { record in
+      PmRecurringSheet(profile: model.one.record(.recurring, record.id) ?? record.raw)
+        .environment(model)
+        .environment(router)
+        .webTheme()
     }
   }
 

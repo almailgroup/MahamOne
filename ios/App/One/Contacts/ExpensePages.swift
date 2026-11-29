@@ -81,6 +81,7 @@ struct CtExpensesPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var openId = ""
   @State private var showing = false
+  @State private var editing: Rec?
 
   init() {}
 
@@ -95,7 +96,7 @@ struct CtExpensesPage: View {
       records: expenses.map(Rec.init), filter: .select(categories(expenses)), initial: "",
       matches: { record, category in category.isEmpty || record.raw.str("accountId") == category },
       searchPlaceholder: t("Search expenses…"), searchText: { CtExpensesPage.searchText($0.raw, one: one) },
-      newLabel: t("Record expense"), onNew: { router.push(.newExpense) },
+      newLabel: writable ? t("Record expense") : nil, onNew: record,
       emptyIcon: .wallet, emptyTitle: t("No expenses yet"),
       emptyDescription: t("Snap a receipt and record what you spent; it goes straight into your books."),
       noMatch: t("No expenses match.")
@@ -112,7 +113,40 @@ struct CtExpensesPage: View {
       description: t("Something paid straight away, without a bill to pay later.")
     ) {
       CtDetailRows(rows: rows)
+      ForEach(receipts.map(Rec.init)) { file in
+        AttachmentRow(file: file.raw)
+      }
+    } footer: {
+      if writable, let open {
+        WebButton(t("Edit"), icon: .pencil, variant: .outline) {
+          showing = false
+          editing = Rec(open)
+        }
+      }
+      WebButton(t("Close"), variant: .outline) { showing = false }
     }
+    .sheet(item: $editing) { record in
+      PmExpenseSheet(expense: model.one.record(.expenses, record.id) ?? record.raw)
+        .environment(model)
+        .environment(router)
+        .webTheme()
+    }
+  }
+
+  /// Expenses can be recorded and changed here.
+  private var writable: Bool { PmUI.expenses && PmUI.edits(model) }
+
+  /// The open expense's receipts, to open.
+  private var receipts: [JSONValue] {
+    let id = openId
+    guard !id.isEmpty else { return [] }
+    return model.one.records(.attachments).filter { $0.str("ownerId") == id }
+  }
+
+  private var record: (() -> Void)? {
+    guard writable else { return nil }
+    let router = self.router
+    return { router.push(.newExpense) }
   }
 
   /// Newest first: by date, then number.

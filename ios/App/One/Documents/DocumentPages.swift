@@ -260,7 +260,7 @@ struct DocumentListPage: View {
           doc.str("vendorReference"), doc.str("receiverName"),
         ].joined(separator: " ")
       },
-      newLabel: t(type.newLabel), onNew: { router.push(type.newRoute) },
+      newLabel: DcWrite.documents && DcWrite.edits(model) ? t(type.newLabel) : nil, onNew: { router.push(type.newRoute) },
       emptyIcon: type.icon, emptyTitle: t(type.emptyTitle)
     ) { record in
       DocumentRow(doc: record.raw, type: type, format: format)
@@ -391,6 +391,15 @@ struct DocumentPage: View {
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// What the page's actions are doing, and their dialogs (DcActions.swift).
+  @State private var actionState = DcActionState()
+  /// Recording a payment, applying a credit, the payment link (PmDocumentPayments.swift).
+  @State private var paymentState = PmDocumentPaymentState()
+
+  init(type: DocType, id: String) {
+    self.type = type
+    self.id = id
+  }
 
   var body: some View {
     let one = model.one
@@ -410,6 +419,10 @@ struct DocumentPage: View {
         Badge(status: StatusMeta.delivery(delivery))
       }
     } actions: {
+      if let doc {
+        PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
+        DcDocumentActions(type: type, doc: doc, state: actionState)
+      }
       if let contactId, !contactId.isEmpty {
         WebButton(
           type.isPurchase ? t("Open vendor") : t("Open client"), icon: .userRound, variant: .outline, size: .sm
@@ -425,10 +438,15 @@ struct DocumentPage: View {
         TextCard(title: t("Notes"), text: doc.text("notes"))
         TextCard(title: t("Terms"), text: doc.text("terms"))
         TextCard(title: t("Private notes"), text: doc.text("privateNotes"))
+        if type == .invoice {
+          PmPaymentLinkCard(doc: doc, state: paymentState)
+        }
         DocumentPaymentsCard(doc: doc, format: format)
         DocumentLinksCard(doc: doc, format: format)
       }
     }
+    .modifier(DcActionDialogs(state: actionState))
+    .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
   }
 }
 
