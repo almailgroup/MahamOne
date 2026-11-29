@@ -716,21 +716,12 @@ private struct PePersonnelFileCard: View {
       CardHeader(
         t("Personnel file"),
         description: t("Keep copies of the contract, work permit and Civil ID here (Labour Law art. 80)."))
-      if files.isEmpty {
+      if files.isEmpty && !PwKinds.can(PwKinds.employee) {
         PeCardNote(t("No files yet."))
       } else {
-        PeRows {
-          ForEach(files.map(Rec.init)) { file in
-            Button {
-              model.openFile(file.raw)
-            } label: {
-              PeLineRow(title: file.raw.str("name"), detail: format.date(String(file.raw.str("createdAt").prefix(10))))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text(t("Open {name}", ["name": file.raw.str("name")])))
-          }
-        }
+        AttachmentEditor(
+          ownerId: employee.id, emptyText: files.isEmpty ? t("No files yet.") : nil,
+          editable: PwKinds.can(PwKinds.employee), excluding: employee.photoId.map { [$0] } ?? [])
       }
     }
   }

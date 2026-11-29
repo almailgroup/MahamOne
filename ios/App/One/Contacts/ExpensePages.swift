@@ -114,8 +114,8 @@ struct CtExpensesPage: View {
       description: t("Something paid straight away, without a bill to pay later.")
     ) {
       CtDetailRows(rows: rows)
-      ForEach(receipts.map(Rec.init)) { file in
-        AttachmentRow(file: file.raw)
+      if !openId.isEmpty {
+        AttachmentEditor(ownerId: openId, editable: writable)
       }
     } footer: {
       if writable, let open {
@@ -162,12 +162,6 @@ struct CtExpensesPage: View {
     return CsvExport(name: CsvExport.dated("expenses"), headers: headers, rows: rows)
   }
 
-  /// The open expense's receipts, to open.
-  private var receipts: [JSONValue] {
-    let id = openId
-    guard !id.isEmpty else { return [] }
-    return model.one.records(.attachments).filter { $0.str("ownerId") == id }
-  }
 
   private var record: (() -> Void)? {
     guard writable else { return nil }

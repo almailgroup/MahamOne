@@ -98,6 +98,7 @@ targets:
         NSFaceIDUsageDescription: Maham One uses Face ID to keep your company's data locked when you're away.
         NSCalendarsWriteOnlyAccessUsageDescription: Maham One adds a task's due date to your calendar when you ask it to.
         NSContactsUsageDescription: Maham One saves a client's phone and email to your contacts when you ask it to.
+        NSCameraUsageDescription: Maham One uses the camera to photograph a receipt or a document when you ask it to.
         # The web's fonts (App/Resources/Fonts): Inter for Latin text and
         # figures, IBM Plex Sans Arabic for Arabic (DesignSystem/Typography.swift).
         UIAppFonts:

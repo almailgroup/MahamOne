@@ -325,13 +325,9 @@ struct CtPaymentBody: View {
       }
     }
     CtRowsCard(t("Attachments"), description: t("A scan of the cheque or the transfer receipt.")) {
-      if files.isEmpty {
-        CtEmptyText(t("No files attached."))
-      } else {
-        ForEach(files.map(Rec.init)) { record in
-          AttachmentRow(file: record.raw)
-        }
-      }
+      AttachmentEditor(
+        ownerId: payment.rid, emptyText: t("No files attached."),
+        editable: PmUI.payments && !payment.flag("voided"))
     }
   }
 
