@@ -378,7 +378,7 @@ public struct TasksRepository: Sendable {
     try await db.select(
       "notifications", schema: schema,
       [
-        .select("id,type,title,body,task_id,project_id,actor_id,read_at,created_at"),
+        .select("id,type,title,body,task_id,project_id,actor_id,read_at,created_at,conversation_id"),
         .order("created_at", ascending: false), .limit(limit),
       ])
   }

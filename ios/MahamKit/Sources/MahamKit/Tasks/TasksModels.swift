@@ -293,6 +293,8 @@ public struct TaskNotification: Codable, Identifiable, Hashable, Sendable {
   public var actorId: String?
   public var readAt: Date?
   public var createdAt: Date
+  /// A private message's conversation.
+  public var conversationId: String?
 
   enum CodingKeys: String, CodingKey {
     case id, title, body
@@ -302,6 +304,7 @@ public struct TaskNotification: Codable, Identifiable, Hashable, Sendable {
     case actorId = "actor_id"
     case readAt = "read_at"
     case createdAt = "created_at"
+    case conversationId = "conversation_id"
   }
 
   public var isUnread: Bool { readAt == nil }

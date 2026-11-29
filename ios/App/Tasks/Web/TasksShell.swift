@@ -214,9 +214,9 @@ struct TasksShell: View {
         .environment(router)
     }
     .sheet(isPresented: $inboxOpen) {
-      InboxView()
-        .systemDesign()
+      TasksBellSheet()
         .environment(model)
+        .environment(router)
     }
     .task {
       if !model.tasks.loadedOnce { await model.tasks.refresh() }
