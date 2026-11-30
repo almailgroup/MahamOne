@@ -2,7 +2,9 @@ import MahamKit
 import SwiftUI
 
 /// Signing in with the Maham One account: the same email and password as on
-/// the web, for both departments.
+/// the web, for both departments. Someone new (an invited person among
+/// them) creates an account here (`SignUpSheet`), and an address not
+/// confirmed yet gets its link again, as on the website's sign-in.
 struct SignInView: View {
   @Environment(AppModel.self) private var model
   @State private var email = ""
@@ -10,6 +12,10 @@ struct SignInView: View {
   @State private var working = false
   @State private var problem: String?
   @State private var showingReset = false
+  @State private var showingSignUp = false
+  /// The last sign-in failed as the address isn't confirmed yet.
+  @State private var unconfirmed = false
+  @State private var resending = false
   @FocusState private var focus: Field?
 
   private enum Field { case email, password }
@@ -56,6 +62,24 @@ struct SignInView: View {
               .transition(.opacity)
           }
 
+          if unconfirmed {
+            Button(action: resendConfirmation) {
+              Group {
+                if resending {
+                  ProgressView()
+                } else {
+                  Text(t("Send the confirmation link again"))
+                }
+              }
+              .frame(maxWidth: .infinity)
+              .padding(.vertical, 6)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .disabled(resending)
+            .transition(.opacity)
+          }
+
           Button(action: signIn) {
             Group {
               if working {
@@ -80,10 +104,19 @@ struct SignInView: View {
         .glassEffect(.regular, in: .rect(cornerRadius: 30, style: .continuous))
         .frame(maxWidth: 440)
 
-        Text("New to the team? Ask your company's owner for an invite.")
-          .font(.footnote)
-          .foregroundStyle(.secondary)
-          .multilineTextAlignment(.center)
+        // "New to Maham One? Create an account", as on the website.
+        Button {
+          showingSignUp = true
+        } label: {
+          Text(
+            AuthLinkLine.make(
+              t("New to {app}? {link}", ["app": Localization.language == .ar ? "مهام ون" : "Maham One"]),
+              link: t("Create an account")))
+        }
+        .buttonStyle(.plain)
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
       }
       .padding(.horizontal, 20)
       .padding(.bottom, 40)
@@ -96,6 +129,15 @@ struct SignInView: View {
     .sheet(isPresented: $showingReset) {
       PasswordResetSheet(email: email)
     }
+    .sheet(isPresented: $showingSignUp) {
+      SignUpSheet(email: email) { used in
+        if !used.isEmpty { email = used }
+        password = ""
+        problem = nil
+        unconfirmed = false
+      }
+    }
+    .animation(.smooth, value: unconfirmed)
     .onAppear {
       // Signed out to use the address an invitation was sent to.
       if let invited = model.pendingSignInEmail {
@@ -116,10 +158,29 @@ struct SignInView: View {
       do {
         try await model.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
         password = ""
+        unconfirmed = false
       } catch let error as MahamError {
+        unconfirmed = error == .emailNotConfirmed
         problem = error.message
       } catch {
+        unconfirmed = false
         problem = error.localizedDescription
+      }
+    }
+  }
+
+  /// "Send the confirmation link again" (`resendConfirmation(email)`).
+  private func resendConfirmation() {
+    guard !resending, let auth = model.services?.auth else { return }
+    resending = true
+    let address = email
+    Task {
+      defer { resending = false }
+      do {
+        try await auth.resendConfirmation(email: address)
+        model.toast = Toast(kind: .success, message: t("We sent the link again."))
+      } catch {
+        problem = t(AuthWords.message(error))
       }
     }
   }
