@@ -390,12 +390,23 @@ final class TasksStore {
     if sent > 0 { onNotice?(ttn("outbox.sent", sent)) }
   }
 
+  /// Preview mode keeps none between launches: each screenshot starts from
+  /// the made-up board, not from what the last one changed.
+  private static var keepsOutbox: Bool {
+    #if DEBUG
+      return !PreviewMode.isOn
+    #else
+      return true
+    #endif
+  }
+
   private func saveOutbox() {
+    guard Self.keepsOutbox else { return }
     if let data = try? JSONEncoder().encode(outbox) { UserDefaults.standard.set(data, forKey: Self.outboxKey) }
   }
 
   private func loadOutbox() {
-    guard let data = UserDefaults.standard.data(forKey: Self.outboxKey),
+    guard Self.keepsOutbox, let data = UserDefaults.standard.data(forKey: Self.outboxKey),
       let items = try? JSONDecoder().decode([TasksOutboxItem].self, from: data)
     else { return }
     outbox = items
