@@ -275,7 +275,8 @@ struct TasksTaskMenu: View {
             Task { await reschedule(to: choice.value(now: now, holidays: model.tasks.holidayDays)) }
           }
         }
-        if task.dueAt != nil {
+        // A repeating task needs its date (`tasks_repeat_needs_due_check`).
+        if task.dueAt != nil && task.repeatEvery == nil {
           Divider()
           Button(tt("resched.clear"), role: .destructive) { Task { await reschedule(to: nil) } }
         }

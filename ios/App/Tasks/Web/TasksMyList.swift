@@ -336,11 +336,8 @@ struct TasksNotePage: View {
     for await event in events {
       guard case .change = event, let fresh = try? await repo.note(id: id) else { continue }
       self.note = fresh
-      // Lines: each the server's, but the one being typed in keeps what is typed.
-      items = fresh.items.map { remote in
-        if remote.id == focusLine, let mine = items.first(where: { $0.id == remote.id }) { return mine }
-        return remote
-      }
+      // Lines: the server's; the row being typed in keeps its own text (its guard).
+      items = fresh.items
       if title == saved.title && bodyText == saved.body {
         title = fresh.title
         bodyText = fresh.body

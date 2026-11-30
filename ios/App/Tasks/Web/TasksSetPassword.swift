@@ -11,6 +11,8 @@ struct TasksSetPasswordCover: View {
   @State private var password = ""
   @State private var confirmPassword = ""
   @State private var saving = false
+  /// What went wrong, said here: a toast would sit under this screen.
+  @State private var problem: String?
 
   var body: some View {
     NavigationStack {
@@ -19,6 +21,14 @@ struct TasksSetPasswordCover: View {
           VStack(alignment: .leading, spacing: 6) {
             Text(tt("auth.setPassword.title")).font(.web(22, .semibold)).foregroundStyle(palette.slate(900))
             Text(tt("auth.setPassword.subtitle")).font(.web(14)).foregroundStyle(palette.slate(500))
+          }
+          if let problem {
+            Text(problem)
+              .font(.web(13, .medium))
+              .foregroundStyle(palette[.red(700)])
+              .padding(12)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .background(palette[.red(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
           }
           Field(tt("auth.newPassword")) {
             TextInput(text: $password, secure: true, contentType: .newPassword)
@@ -47,8 +57,9 @@ struct TasksSetPasswordCover: View {
 
   private func save() async {
     guard let auth = model.services?.auth, !saving else { return }
-    if password.count < 8 || password.count > 72 { return model.show(TasksActionError("action.checkFields")) }
-    if password != confirmPassword { return model.show(TasksActionError("action.passwordsMismatch")) }
+    if password.count < 8 || password.count > 72 { return problem = tt("auth.passwordHint") }
+    if password != confirmPassword { return problem = tt("action.passwordsMismatch") }
+    problem = nil
     saving = true
     defer { saving = false }
     do {
@@ -57,7 +68,8 @@ struct TasksSetPasswordCover: View {
       model.confirm(tt("password.wasChanged"))
       onDone()
     } catch {
-      model.show(error)
+      Haptics.play(.error)
+      problem = (error as? MahamError)?.message ?? error.localizedDescription
     }
   }
 }

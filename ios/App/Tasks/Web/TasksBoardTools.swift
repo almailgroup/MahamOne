@@ -128,6 +128,8 @@ struct TasksBulkBar: View {
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// One bulk action at a time: a second tap would act on what is already gone.
+  @State private var busy = false
 
   var body: some View {
     StickyActions {
@@ -141,12 +143,16 @@ struct TasksBulkBar: View {
       } label: {
         Text(tt("task.moveTo")).font(.web(14, .medium)).padding(.horizontal, 12).frame(minHeight: 40)
       }
-      WebButton(tt("common.delete"), icon: .trash2, variant: .outline) { Task { await delete() } }
+      .disabled(busy)
+      WebButton(tt("common.delete"), icon: .trash2, variant: .outline, loading: busy) { Task { await delete() } }
       WebButton(icon: .x, label: tt("bulk.clearSelection")) { onClear() }
     }
   }
 
   private func move(to status: TaskStatus) async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     let start = (Date().timeIntervalSince1970 * 1000).rounded()
     var failed = 0
     for (index, task) in tasks.enumerated() {
@@ -168,22 +174,31 @@ struct TasksBulkBar: View {
   }
 
   private func delete() async {
+    guard !busy else { return }
+    busy = true
+    defer { busy = false }
     var gone: [TaskItem] = []
     for task in tasks {
       if (try? await model.tasks.trash(task)) != nil { gone.append(task) }
     }
     onDone()
     router.reload()
-    if gone.count < tasks.count {
+    let partial = gone.count < tasks.count
+    guard !gone.isEmpty else {
       model.toast = Toast(
         kind: .error, message: tt("table.partialFail", ["tasks": ttn("count.tasks", tasks.count - gone.count)]))
+      return
     }
-    guard !gone.isEmpty else { return }
     Haptics.play(.warning)
     let model = model
     let router = router
-    model.confirm(
-      tt("table.deleted", ["tasks": ttn("count.tasks", gone.count)]),
+    // Some could not be deleted: said in the same toast as the Undo of the rest.
+    let message =
+      partial
+      ? tt("table.partialFail", ["tasks": ttn("count.tasks", tasks.count - gone.count)])
+      : tt("table.deleted", ["tasks": ttn("count.tasks", gone.count)])
+    model.toast = Toast(
+      kind: partial ? .error : .success, message: message,
       action: ToastAction(label: tt("common.undo")) {
         Task {
           var back = 0
@@ -248,7 +263,9 @@ struct TasksQuickAdd: View {
         .focused($focused)
         WebButton(icon: .expand, label: tt("palette.newTask"), variant: .ghost, size: .iconSmall) {
           open = false
-          router.create(in: projectId, status: status)
+          // What was typed goes with it.
+          router.create(in: projectId, status: status, title: title.trimmingCharacters(in: .whitespacesAndNewlines))
+          title = ""
         }
         WebButton(icon: .x, label: tt("common.cancel"), variant: .ghost, size: .iconSmall) {
           title = ""

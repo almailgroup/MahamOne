@@ -21,8 +21,7 @@ struct SwLinkFields: View {
   @Binding var draft: JSONValue
   @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
-  @Environment(ShellRouter.self) private var router: ShellRouter?
-  @Environment(SuiteState.self) private var suite: SuiteState?
+
 
   private var links: [JSONValue] { draft["links"]?.array ?? [] }
   private var room: Bool { links.count < CompanyLinks.maxLinks }
@@ -139,15 +138,11 @@ struct SwLinkFields: View {
       HStack(spacing: 8) {
         if let problem = CompanyLinks.problem(link), !link.str("label").isEmpty || !link.str("url").isEmpty {
           Text(t(problem)).font(.web(14)).foregroundStyle(palette[.red(700)])
-        } else if let url, let address = URL(string: url) {
-          WebButton(t("Try the link"), icon: .externalLink, variant: .ghost, size: .sm) {
-            // A Maham page opens here in the app, never the website.
-            if let router, let suite {
-              MahamLinks.open(url, router: router, suite: suite, openURL: openURL)
-            } else if !MahamLinks.isMaham(address) {
-              openURL(address)
-            }
-          }
+        } else if let url, let address = URL(string: url), !MahamLinks.isMaham(address) {
+          // A Maham page is never the website from the app, and leaving this
+          // unsaved form to open it in the app would lose the edits: once
+          // saved, the link opens it in the app from the menu.
+          WebButton(t("Try the link"), icon: .externalLink, variant: .ghost, size: .sm) { openURL(address) }
         }
         Spacer(minLength: 0)
         WebButton(t("Remove"), icon: .trash2, variant: .ghost, size: .sm) {

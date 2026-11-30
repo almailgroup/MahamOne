@@ -6,6 +6,8 @@ import SwiftUI
 /// sign-in and lock screens stay as they were, in the system's fonts.
 struct RootView: View {
   @Environment(AppModel.self) private var model
+  /// Toasts are drawn in their own window, above sheets (`ToastWindowHost`).
+  @State private var toastWindowed = false
 
   var body: some View {
     @Bindable var model = model
@@ -35,7 +37,9 @@ struct RootView: View {
       }
     }
     .animation(.smooth(duration: 0.35), value: model.phase)
-    .webToast($model.toast)
+    // In a window above sheets once it is up; here until then.
+    .webToast(toastWindowed ? .constant(nil) : $model.toast)
+    .task { toastWindowed = ToastWindowHost.shared.install(model: model) }
     .webTheme()
   }
 }

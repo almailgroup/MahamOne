@@ -36,10 +36,13 @@ struct TasksTaskPage: View {
   /// The milestone chosen ("" for none).
   @State private var milestoneId: String
 
-  init(task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo, milestoneId: String? = nil) {
+  init(
+    task: TaskItem?, projectId: String? = nil, status: TaskStatus = .todo, milestoneId: String? = nil,
+    title: String = ""
+  ) {
     self.task = task
     _current = State(initialValue: task)
-    var draft = task.map { TaskDraft($0) } ?? TaskDraft(status: status, projectId: projectId)
+    var draft = task.map { TaskDraft($0) } ?? TaskDraft(title: title, status: status, projectId: projectId)
     // Added under a milestone on the timeline: it goes under it.
     if task == nil, let milestoneId { draft.milestone = .set(milestoneId) }
     _draft = State(initialValue: draft)
