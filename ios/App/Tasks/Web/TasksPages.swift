@@ -301,6 +301,8 @@ private struct TasksBusyCard: View {
 /// over the titles and descriptions.
 struct TasksBrowserPage: View {
   let filter: TaskFilter
+  /// Words already in the search box (`?q=`, the search's "All tasks matching …").
+  let initialQuery: String
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -322,6 +324,12 @@ struct TasksBrowserPage: View {
   @State private var chosen: Set<String> = []
 
   private var current: TaskFilter { shown ?? filter }
+
+  init(filter: TaskFilter, initialQuery: String = "") {
+    self.filter = filter
+    self.initialQuery = initialQuery
+    _query = State(initialValue: initialQuery)
+  }
 
   var body: some View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -352,7 +360,7 @@ struct TasksBrowserPage: View {
             }
           }
           if !model.tasks.labels.isEmpty { labelMenu }
-          sortMenu
+          TasksSortMenu(sort: $sort, withProject: true)
           if !rows.isEmpty {
             WebButton(icon: .download, label: tt("browser.exportLabel"), variant: .outline, size: .iconSmall) {
               export(rows)
@@ -378,7 +386,7 @@ struct TasksBrowserPage: View {
         let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
         LazyVStack(spacing: 0) {
           ForEach(rows) { task in
-            TasksTaskCard(task: task, selection: choosing ? $chosen : nil)
+            TasksTaskCard(task: task, selection: choosing ? $chosen : nil, swipeable: true)
           }
         }
         .padding(.top, -1)
@@ -389,6 +397,10 @@ struct TasksBrowserPage: View {
     }
     .task(id: "\(current.rawValue)-\(router.reloadTick)") { await load() }
     .onChange(of: filter) { _, next in shown = next }
+    // Words that arrive from the search while this page is already open.
+    .onChange(of: initialQuery) { _, next in
+      if !next.isEmpty { query = next }
+    }
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if choosing && !chosen.isEmpty { bulkBar(rows.filter { chosen.contains($0.id) }) }
     }
@@ -554,47 +566,6 @@ struct TasksBrowserPage: View {
     }
   }
 
-  /// `TaskSortMenu`: each field ascending, then descending, then the board's order.
-  private var sortMenu: some View {
-    Menu {
-      ForEach(TasksSort.Key.allCases, id: \.self) { key in
-        Button {
-          Haptics.play(.selection)
-          sort = TasksSort.next(sort, key)
-        } label: {
-          if sort?.key == key {
-            Label(tt(key.labelKey), systemImage: sort?.ascending == true ? "arrow.up" : "arrow.down")
-          } else {
-            Text(tt(key.labelKey))
-          }
-        }
-      }
-      if sort != nil {
-        Button(tt("table.boardOrder")) { sort = nil }
-      }
-    } label: {
-      HStack(spacing: 4) {
-        IconView(.arrowUpDown, size: 14)
-        Text(
-          sort.map {
-            tt(
-              "sort.current",
-              ["field": tt($0.key.labelKey), "direction": tt($0.ascending ? "sort.ascending" : "sort.descending")])
-          } ?? tt("sort.label")
-        )
-        .lineLimit(1)
-      }
-      .font(.web(12, .medium))
-      .foregroundStyle(palette.slate(700))
-      .padding(.horizontal, 10)
-      .frame(height: 32)
-      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
-    }
-  }
-
   /// `tasksToCsv`, shared from the iPhone: "<filter> Tasks-2026-11-29.csv".
   private func export(_ rows: [TaskItem]) {
     let header = ["title", "project", "status", "priority", "due", "assignees", "created", "description"]
@@ -645,6 +616,55 @@ struct TasksBrowserPage: View {
   }
 }
 
+/// `TaskSortMenu`: each field ascending, then descending, then the board's
+/// order; by project only on a list that spans more than one.
+struct TasksSortMenu: View {
+  @Binding var sort: TasksSort?
+  /// Offers sorting by project (the Tasks page, not a project's own list).
+  var withProject = false
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Menu {
+      ForEach(TasksSort.Key.allCases.filter { $0 != .project || withProject }, id: \.self) { key in
+        Button {
+          Haptics.play(.selection)
+          sort = TasksSort.next(sort, key)
+        } label: {
+          if sort?.key == key {
+            Label(tt(key.labelKey), systemImage: sort?.ascending == true ? "arrow.up" : "arrow.down")
+          } else {
+            Text(tt(key.labelKey))
+          }
+        }
+      }
+      if sort != nil {
+        Button(tt("table.boardOrder")) { sort = nil }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        IconView(.arrowUpDown, size: 14)
+        Text(
+          sort.map {
+            tt(
+              "sort.current",
+              ["field": tt($0.key.labelKey), "direction": tt($0.ascending ? "sort.ascending" : "sort.descending")])
+          } ?? tt("sort.label")
+        )
+        .lineLimit(1)
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 10)
+      .frame(height: 32)
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+  }
+}
+
 // MARK: Home
 
 /// One of Home's six tiles.
@@ -686,6 +706,9 @@ struct TasksHomePage: View {
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
       } else if projects.isEmpty && counts.total == 0 {
+        // The guide above the empty message too, as the dashboard has it: a
+        // new workspace is where its steps help most.
+        TasksGuideCard()
         WebEmptyState(
           icon: .folderOpen, title: tt("dash.empty.title"),
           description: can.manages ? tt("dash.empty.create") : tt("dash.empty.wait")
@@ -1005,6 +1028,8 @@ struct TasksListPage: View {
   @State private var followUps: [TaskItem] = []
   /// The list a dragged card is over.
   @State private var dropTarget: TaskStatus?
+  /// The List view's sort (nil: the board's order).
+  @State private var sort: TasksSort?
 
   var body: some View {
     let can = model.tasks.can
@@ -1071,7 +1096,9 @@ struct TasksListPage: View {
       } else if view == 1 {
         followUpList
       } else if view == 3 {
-        listView(rows, canTick: can.manages && project?.archivedAt == nil)
+        listView(
+          rows, canTick: can.manages && project?.archivedAt == nil,
+          canAdd: can.canCreate && project?.archivedAt == nil)
       } else if view == 2, let projectId {
         TasksProjectTimeline(
           projectId: projectId, tasks: rows, allTasks: tasks,
@@ -1083,7 +1110,13 @@ struct TasksListPage: View {
           VStack(alignment: .leading, spacing: 4) {
             TasksSectionCard(
               title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
-              draggable: project?.archivedAt == nil
+              draggable: project?.archivedAt == nil,
+              onDropOnto: project?.archivedAt == nil
+                ? { id, target in
+                  guard let task = tasks.first(where: { $0.id == id }) else { return }
+                  Task { await drop(task, on: target.status, onto: target.id) }
+                } : nil,
+              showsAge: true
             )
             // The board's drag and drop (kanban-board.tsx): a card dropped on
             // another status's list moves there, as far as the person may.
@@ -1176,11 +1209,25 @@ struct TasksListPage: View {
     .accessibilityLabel(Text(tt("project.actions")))
   }
 
-  /// A card dropped on a status's list: moved there, with Undo, if the
-  /// person may (only a manager moves a task into or out of Done).
-  private func drop(_ task: TaskItem, on status: TaskStatus) async {
+  /// A card dropped on a status's list, or on a card in it: moved there,
+  /// with Undo, if the person may (only a manager moves a task into or out of
+  /// Done). Dropped on a card it takes that card's place; on the list itself,
+  /// it goes to the foot. Within its own list it is only put in order.
+  private func drop(_ task: TaskItem, on status: TaskStatus, onto target: String? = nil) async {
     dropTarget = nil
-    guard task.status != status else { return }
+    // kanban-board.tsx's `midpoint` either side of where it lands.
+    let position = TasksBoardOrder.position(of: task.id, onto: target, in: tasks.filter { $0.status == status })
+    if task.status == status {
+      guard target != nil, position != task.position else { return }
+      do {
+        _ = try await model.tasks.move(task, to: status, position: position)
+        Haptics.play(.change)
+        await load()
+      } catch {
+        model.show(error)
+      }
+      return
+    }
     guard model.tasks.can.canChangeStatus(task, to: status) else {
       Haptics.play(.error)
       model.show(
@@ -1189,9 +1236,6 @@ struct TasksListPage: View {
       return
     }
     let before = (status: task.status, position: task.position)
-    // To the foot of the list it was dropped on (kanban-board.tsx's `midpoint(last, undefined)`).
-    let last = tasks.filter { $0.status == status }.map(\.position).max()
-    let position = last.map { $0 + TasksNoteLimits.step } ?? TasksNoteLimits.step
     do {
       _ = try await model.tasks.move(task, to: status, position: position)
       Haptics.play(status == .done ? .success : .change)
@@ -1297,18 +1341,27 @@ struct TasksListPage: View {
     .clipShape(shape)
   }
 
-  /// The List view (task-table.tsx): the tasks as rows, in board order, a
-  /// manager's Select to tick them for Move to or Delete.
-  @ViewBuilder private func listView(_ rows: [TaskItem], canTick: Bool) -> some View {
-    if canTick && !rows.isEmpty {
-      HStack {
-        Spacer(minLength: 0)
+  /// The List view (task-table.tsx): the tasks as rows, in board order or
+  /// the Sort menu's, a manager's Select to tick them for Move to or Delete,
+  /// and the quick add above them (project-workspace.tsx, general-tasks.tsx).
+  @ViewBuilder private func listView(_ rows: [TaskItem], canTick: Bool, canAdd: Bool) -> some View {
+    HStack(spacing: 8) {
+      Spacer(minLength: 0)
+      if canTick && !rows.isEmpty {
         WebButton(choosing ? tt("common.cancel") : tt("table.select"), variant: .ghost, size: .sm) {
           withAnimation(WebMotion.fade) {
             choosing.toggle()
             chosen = []
           }
         }
+      }
+      // A project's own list, so no sorting by project.
+      TasksSortMenu(sort: $sort)
+    }
+    // A title and Return makes a To Do task here; its expand button opens the whole form.
+    if canAdd {
+      TasksQuickAdd(projectId: projectId, status: .todo, label: tt("quick.addTask")) {
+        Task { await load() }
       }
     }
     if rows.isEmpty {
@@ -1317,10 +1370,12 @@ struct TasksListPage: View {
         .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
     } else {
       let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+      let rank = { (status: TaskStatus) in TaskStatus.allCases.firstIndex(of: status) ?? 0 }
+      let board = rows.sorted { (rank($0.status), $0.position) < (rank($1.status), $1.position) }
       LazyVStack(spacing: 0) {
-        let rank = { (status: TaskStatus) in TaskStatus.allCases.firstIndex(of: status) ?? 0 }
-        ForEach(rows.sorted { (rank($0.status), $0.position) < (rank($1.status), $1.position) }) { task in
-          TasksTaskCard(task: task, selection: choosing ? $chosen : nil)
+        // Sorted from the board's order, so equal rows keep it.
+        ForEach(sort?.apply(board) ?? board) { task in
+          TasksTaskCard(task: task, selection: choosing ? $chosen : nil, swipeable: true)
         }
       }
       .padding(.top, -1)

@@ -17,6 +17,10 @@ struct IwIssueFormPage: View {
   @State private var rows: [IwIssueRow] = [IwIssueRow()]
   @State private var saving = false
   @State private var error: String?
+  /// Who items can be issued to, as the cloud gave them to this page.
+  @State private var remote: [JSONValue]?
+  /// The cloud didn't answer the last time it was asked.
+  @State private var remoteFailed = false
 
   init() {
     _warehouseId = State(initialValue: IwIntent.takeIssueWarehouse() ?? "")
@@ -30,9 +34,12 @@ struct IwIssueFormPage: View {
     let inventory = InvInventoryCache.inventory(one)
     let link = IwSave.link(model)
     let approver = IwStockIssues.isApprover(link)
-    let sources = issueSources(inventory, link: link)
+    // `access.issuesFrom`: none until the company's server has issuing.
+    let offered = IwStockIssues.issuesOffered(link)
+    let sources = offered ? issueSources(inventory, link: link) : []
     let from = sources.contains { $0.rid == warehouseId } ? warehouseId : (sources.first?.rid ?? "")
     let waiting = IwIssueForm.waiting(one)
+    let people = recipients()
     WebPage {
       PageHeader(
         t("Issue items"),
@@ -46,11 +53,13 @@ struct IwIssueFormPage: View {
         Card {
           WebEmptyState(
             icon: .shirt, title: t("There is no warehouse you can issue items from"),
-            description: t("The owner, an admin or an accountant sets up sub-warehouses and who issues items from them."))
+            description: offered
+              ? t("The owner, an admin or an accountant sets up sub-warehouses and who issues items from them.")
+              : t("Issuing items needs the latest database update. Ask the owner to run it."))
         }
       } else {
         VStack(alignment: .leading, spacing: 24) {
-          headCard(sources, inventory: inventory, from: from)
+          headCard(sources, inventory: inventory, from: from, people: people)
           linesCard(inventory, from: from, waiting: waiting, format: format)
           Card {
             CardBody {
@@ -66,10 +75,11 @@ struct IwIssueFormPage: View {
       WebButton(t("Cancel"), variant: .outline) { router.back() }
       if IwGate.issues && !sources.isEmpty {
         WebButton(approver ? t("Issue items") : t("Send for approval"), icon: approver ? Icon.shirt : Icon.send, loading: saving) {
-          save(from: from, inventory: inventory, link: link)
+          save(from: from, inventory: inventory, link: link, people: people.list)
         }
       }
     }
+    .task(id: remoteKey) { await loadRecipients() }
   }
 
   /// Warehouses the person may issue from; a sub-warehouse they look after first.
@@ -78,15 +88,50 @@ struct IwIssueFormPage: View {
     return allowed.filter { $0.text("parentId") != nil } + allowed.filter { $0.text("parentId") == nil }
   }
 
+  // MARK: Who receives them
+
+  /// The account and company the cloud is asked about (`useIssueRecipients`'
+  /// key); nil for those who see People, who have the employees on this iPhone.
+  private var remoteKey: String? {
+    let one = model.one
+    guard let link = one.writeLink, !Roles.canSeePeople(link.role), let company = one.companyId else { return nil }
+    return "\(link.userId) \(company)"
+  }
+
+  /// `useIssueRecipients()`: who items can be issued to (nil while the cloud
+  /// is asked), and why there is nobody to choose.
+  private func recipients() -> (list: [JSONValue]?, error: String?) {
+    guard let key = remoteKey else { return (IwIssueForm.recipients(model.one), nil) }
+    // The list the cloud last gave while the app is open, when it can't answer now.
+    let list = (remoteFailed ? nil : remote) ?? IwIssueForm.lastRecipients[key]
+    let unreachable = (model.one.teamAPI == nil || remoteFailed) && list == nil
+    return (list, unreachable ? t("Connect to the internet to see who items can be issued to.") : nil)
+  }
+
+  /// Whoever looks after a sub-warehouse doesn't see People: the cloud gives
+  /// them the current employees' names and titles only (stock_issue_recipients).
+  private func loadRecipients() async {
+    guard let key = remoteKey, let api = model.one.teamAPI, let company = model.one.companyId else { return }
+    do {
+      let list = try await api.stockIssueRecipients(company: company).map { IwIssueForm.recipient($0) }
+      IwIssueForm.lastRecipients[key] = list
+      if Task.isCancelled { return }
+      remoteFailed = false
+      remote = list
+    } catch {
+      // Forgotten once the cloud refuses that account.
+      if CloudError.from(error).code == .permission { IwIssueForm.lastRecipients[key] = nil }
+      if !Task.isCancelled { remoteFailed = true }
+    }
+  }
+
   // MARK: Who and where
 
-  private func headCard(_ sources: [JSONValue], inventory: InvInventory, from: String) -> some View {
-    let people = IwIssueForm.recipients(model.one)
-    let canSee = Roles.canSeePeople(model.one.writeLink?.role)
-    let unknown = people.isEmpty && !canSee
+  private func headCard(
+    _ sources: [JSONValue], inventory: InvInventory, from: String, people: (list: [JSONValue]?, error: String?)
+  ) -> some View {
     let noEmployee = error != nil && (employeeId ?? "").isEmpty
-    let fieldError: String? =
-      unknown ? t("Connect to the internet to see who items can be issued to.") : (noEmployee ? error : nil)
+    let fieldError: String? = people.error ?? (noEmployee ? error : nil)
     return Card {
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
@@ -106,13 +151,14 @@ struct IwIssueFormPage: View {
                   employeeId = value
                   error = nil
                 }),
-              options: people.map { person in
+              options: (people.list ?? []).map { person in
                 ComboOption(
                   value: person.str("employeeId"), label: InvIssues.recipientLabel(person, arabic: InvText.arabic),
                   detail: person.str("number"),
                   keywords: "\(person.str("name")) \(person.str("nameAr")) \(person.str("jobTitle")) \(person.str("number"))")
-              }, placeholder: t("Choose an employee…"), searchPlaceholder: t("Search employees…"),
-              emptyText: t("No matches"))
+              }, placeholder: people.list != nil ? t("Choose an employee…") : t("Loading…"),
+              searchPlaceholder: t("Search employees…"), emptyText: t("No matches"))
+            .disabled(people.list == nil)
           }
         }
       }
@@ -183,9 +229,8 @@ struct IwIssueFormPage: View {
     return model.session?.user.authorName ?? ""
   }
 
-  private func save(from: String, inventory: InvInventory, link: IwStockIssues.Link?) {
-    let people = IwIssueForm.recipients(model.one)
-    guard let recipient = people.first(where: { $0.str("employeeId") == (employeeId ?? "") }) else {
+  private func save(from: String, inventory: InvInventory, link: IwStockIssues.Link?, people: [JSONValue]?) {
+    guard let recipient = people?.first(where: { $0.str("employeeId") == (employeeId ?? "") }) else {
       error = t("Choose the employee who receives the items.")
       return
     }
@@ -219,6 +264,11 @@ struct IwIssueFormPage: View {
 /// The issue form's rules.
 @MainActor
 enum IwIssueForm {
+  /// Who items can be issued to as the cloud last gave them, by account and
+  /// company (`lastRecipients`): a keeper who goes offline still chooses. In
+  /// memory only, never stored, and forgotten once the cloud refuses that account.
+  static var lastRecipients: [String: [JSONValue]] = [:]
+
   /// Who items can be issued to: the current employees, as an issue names
   /// them (`recipientOf`), by name.
   static func recipients(_ one: OneData) -> [JSONValue] {
@@ -235,6 +285,19 @@ enum IwIssueForm {
           "jobTitleAr": .string(employee.str("jobTitleAr")),
         ])
       }
+  }
+
+  /// One of the cloud's recipients (stock_issue_recipients), as an issue
+  /// names them; in the order the cloud gives them, by name.
+  static func recipient(_ row: IssueRecipientRow) -> JSONValue {
+    .object([
+      "employeeId": .string(row.id),
+      "number": .string(row.number),
+      "name": .string(row.name),
+      "nameAr": .string(row.nameAr),
+      "jobTitle": .string(row.jobTitle),
+      "jobTitleAr": .string(row.jobTitleAr),
+    ])
   }
 
   /// `waitingQuantities(waitingIssueRequests(companyId))`: asked for and not issued yet.

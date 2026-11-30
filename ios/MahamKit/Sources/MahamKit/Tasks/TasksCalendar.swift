@@ -72,3 +72,37 @@ extension TasksRepository {
     try await db.count("tasks", schema: .tasks, [.isNull("deleted_at"), .isNull("due_at")])
   }
 }
+
+/// The sidebar clock's answer to "how far away is that?" (lib/dates.ts):
+/// whole calendar days, said as "Today", "In 12 days", "9 days ago", and
+/// broken into weeks for anything a fortnight or more away.
+public enum TasksDayGap {
+  /// `daysBetween`: calendar days from one day to the other, whatever the
+  /// time of day or a clock change between them.
+  public static func days(from: Date, to: Date, calendar: Calendar = .current) -> Int {
+    calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? 0
+  }
+
+  /// `describeDayGap`.
+  public static func describe(
+    _ days: Int, t: (String) -> String, tn: (String, Int) -> String
+  ) -> String {
+    switch days {
+    case 0: t("gap.today")
+    case 1: t("gap.tomorrow")
+    case -1: t("gap.yesterday")
+    default: days > 0 ? tn("gap.inDays", days) : tn("gap.daysAgo", -days)
+    }
+  }
+
+  /// `describeDayGapDetail`: "1 week, 5 days", or nil under a fortnight.
+  public static func detail(
+    _ days: Int, t: (String) -> String, tn: (String, Int) -> String
+  ) -> String? {
+    let total = abs(days)
+    guard total >= 14 else { return nil }
+    let weeks = tn("gap.weeks", total / 7)
+    let rest = total % 7
+    return rest == 0 ? weeks : weeks + t("gap.join") + tn("gap.days", rest)
+  }
+}

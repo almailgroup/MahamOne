@@ -180,15 +180,22 @@ struct TasksSearchScreen: View {
     }
     var groups: [ResultGroup] = []
     if !results.tasks.isEmpty {
-      groups.append(
-        ResultGroup(
-          id: "tasks", label: tt("palette.group.tasks"),
-          entries: results.tasks.map { task in
-            Entry(
-              id: "t:\(task.id)", title: task.title,
-              subtitle: model.tasks.project(task.projectId)?.name ?? tt("palette.general"), icon: .checkSquare,
-              action: .task(task))
-          }))
+      var found = results.tasks.map { task in
+        Entry(
+          id: "t:\(task.id)", title: task.title,
+          subtitle: model.tasks.project(task.projectId)?.name ?? tt("palette.general"), icon: .checkSquare,
+          action: .task(task))
+      }
+      // Eight is a list; more than that is a search, and the Tasks page can
+      // show every match with the filters beside it.
+      if results.tasks.count >= 8 {
+        let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        found.append(
+          Entry(
+            id: "t:all", title: tt("palette.allMatching", ["query": words]), icon: .search,
+            action: .page(.tasks(.all, query: words))))
+      }
+      groups.append(ResultGroup(id: "tasks", label: tt("palette.group.tasks"), entries: found))
     }
     let more: [(TasksSearchHit.Kind, String, Icon)] = [
       (.comment, "palette.group.comments", .messageSquare), (.file, "palette.group.files", .paperclip),

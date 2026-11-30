@@ -90,6 +90,16 @@ final class AppModel {
     tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
     Navigator.handler = { [weak self] in self?.open($0) }
+    // People given a task hear of it now, as from the website, not on the
+    // daily run: Maham Tasks' server sends what the assignment queued.
+    if let auth = services?.auth {
+      TasksAssignedNotice.setSender { taskId in
+        Task {
+          guard let token = try? await auth.validSession().accessToken else { return }
+          _ = try? await URLSession.shared.data(for: TasksAssignedNotice.request(taskId: taskId, token: token))
+        }
+      }
+    }
   }
 
   // MARK: Starting
@@ -161,6 +171,7 @@ final class AppModel {
       if one.companyId == id { one.close() }
       try? FileManager.default.removeItem(at: OneData.directory(userId: userId, companyId: id))
     }
+    AppFiles.clear()
     await business.refresh()
     openCompanyData()
   }
@@ -209,6 +220,8 @@ final class AppModel {
     ai.signedOut()
     await services?.auth.signOut()
     services?.cache.clear()
+    // Payslips, papers and cost sheets opened here don't wait for the next person.
+    AppFiles.clear()
     tasks.reset()
     business.reset()
     if let userId { one.removeAll(userId: userId) } else { one.close() }

@@ -16,6 +16,8 @@ struct DcLineContext {
   let currency: String
   let categories: [ComboOption]
   let defaultAccount: String?
+  /// The account stock items always post to (`inventoryAccount`): their lines take it and keep it.
+  let inventoryAccount: String?
   let language: String
   /// Every line of the document, so lines of the same item count together in the stock hint.
   var lines: [JSONValue] = []
@@ -146,17 +148,19 @@ struct DcLinesCard: View {
     let arabicDocument = language.isEmpty || language == "ar" || language == "ar-en"
     let anyArabic = items.contains { !($0.text("nameAr") ?? "").isEmpty }
     let companyId = company?.rid ?? ""
-    let expense = one.records(.accounts)
-      .filter { $0.str("companyId") == companyId && $0.str("role") == "expense" }
-      .min { $0.rid < $1.rid }
+    // `roleMap(accounts).expense` and the inventory account, as the bill editor finds them.
+    let accounts = DcBooks.purchaseCategories(
+      one.records(.accounts).filter { $0.str("companyId") == companyId }, company: company)
+    let keep = items.map { $0.str("accountId") } + [accounts.inventory].compactMap { $0 }
     return DcLineContext(
       type: type, products: DcOptions.products(one, format: one.format, purchase: type.isPurchase),
       taxRates: one.records(.taxRates).filter { $0.str("companyId") == companyId },
       showTaxes: type.isPurchase || lineTaxes || items.contains { !$0.list("taxes").isEmpty },
       showArabic: type.isPurchase ? type == .purchaseOrder : (arabicDocument || anyArabic),
       currency: doc.text("currency") ?? company?.str("currency") ?? "KWD",
-      categories: type.isPurchase ? DcOptions.categories(one, keep: items.map { $0.str("accountId") }) : [],
-      defaultAccount: expense?.rid, language: language, lines: items, stock: DcStock(model))
+      categories: type.isPurchase ? DcOptions.categories(one, keep: keep) : [],
+      defaultAccount: accounts.expense, inventoryAccount: accounts.inventory, language: language, lines: items,
+      stock: DcStock(model))
   }
 
   private func setItems(_ items: [JSONValue]) {
@@ -169,14 +173,16 @@ struct DcLinesCard: View {
     setItems(doc.list("items") + [DcDocuments.newLine(id: MahamKit.shortId(), taxes: lineTaxes ? defaultTaxes : [])])
   }
 
-  /// A new line takes the taxes and the category of the one above it.
+  /// A new line takes the taxes and the category of the one above it
+  /// (`accountId ?? defaultAccount`: a line without one, or with none, gets
+  /// the expense account, "" when the chart has none).
   private func addPurchaseLine(_ context: DcLineContext) {
     let lines = doc.list("items").filter { $0.str("kind") == "item" }
     let last = lines.last
     let taxes = last?.list("taxes") ?? defaultTaxes
     var line = DcDocuments.newLine(id: MahamKit.shortId(), taxes: taxes)
-    let account = last?["accountId"] ?? context.defaultAccount.map { JSONValue.string($0) }
-    if let account { line.set("accountId", account) }
+    let above = last?["accountId"].flatMap { $0.isNull ? nil : $0 }
+    line.set("accountId", above ?? .string(context.defaultAccount ?? ""))
     setItems(doc.list("items") + [line])
   }
 
@@ -307,9 +313,11 @@ struct DcLineCard: View {
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .top, spacing: 8) {
         miniField(t("Category")) {
+          // Stock items always post to inventory: their category is shown and can't be changed.
           Combobox(
             selection: accountBinding, options: context.categories, placeholder: t("Choose a category…"),
             searchPlaceholder: t("Search accounts…"))
+          .disabled(isStock(line.str("productId")))
         }
         WebButton(icon: .trash2, label: t("Remove line {number}", ["number": String(index + 1)])) { onRemove() }
           .disabled(itemCount <= 1)
@@ -450,7 +458,8 @@ struct DcLineCard: View {
 
   // MARK: Bindings
 
-  /// Typed over a product: the line is a plain one again.
+  /// Typed over a product: the line is a plain one again (over a stock item
+  /// on a bill: a plain expense, `accountId: defaultAccount`).
   private var nameBinding: Binding<String> {
     Binding<String>(
       get: { line.str("name") },
@@ -460,8 +469,8 @@ struct DcLineCard: View {
         if next.str("productId") != "" {
           next.set("productId", .null)
           next.set("sku", nil)
-          if context.type.isPurchase, isStock(line.str("productId")), let account = context.defaultAccount {
-            next.set("accountId", .string(account))
+          if context.type.isPurchase, isStock(line.str("productId")) {
+            next.set("accountId", .string(context.defaultAccount ?? ""))
           }
         }
         line = next
@@ -521,9 +530,14 @@ struct DcLineCard: View {
       })
   }
 
+  /// `(stockItem ? inventoryAccount : accountId) || defaultAccount`: a stock
+  /// item's line shows the inventory account whatever it holds.
   private var accountBinding: Binding<String?> {
     Binding<String?>(
-      get: { line.text("accountId") ?? context.defaultAccount },
+      get: {
+        let own = isStock(line.str("productId")) ? context.inventoryAccount : line.text("accountId")
+        return [own, context.defaultAccount].compactMap { $0 }.first { !$0.isEmpty }
+      },
       set: { account in
         if let account { line.set("accountId", .string(account)) }
       })
@@ -566,10 +580,14 @@ struct DcLineCard: View {
       ])
   }
 
-  /// The bill editor's pick: the cost price, and the inventory account for stock items.
+  /// The bill editor's pick: the cost price, and the inventory account for
+  /// stock items (`accountId: stock ? inventoryAccount : item.accountId`,
+  /// null when the chart has none); other items keep the line's category.
   private func pickedForPurchase(_ product: JSONValue) -> JSONValue {
     let sku = product.str("sku").trimmingCharacters(in: .whitespacesAndNewlines)
     let cost = product.num("costPrice")
+    let stock = product.str("kind") == "stock"
+    let account: JSONValue? = stock ? (context.inventoryAccount.map(JSONValue.string) ?? .null) : line["accountId"]
     return DcDocuments.applying(
       line,
       [
@@ -580,6 +598,7 @@ struct DcLineCard: View {
         ("unitId", product["unitId"]),
         ("sku", sku.isEmpty ? Optional<JSONValue>.none : JSONValue.string(sku)),
         ("unitPrice", cost != 0 ? JSONValue.number(cost) : line["unitPrice"]),
+        ("accountId", account),
       ])
   }
 }

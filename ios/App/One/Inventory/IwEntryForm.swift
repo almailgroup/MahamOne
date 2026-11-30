@@ -19,6 +19,8 @@ struct IwEntryFormPage: View {
   @State private var rows: [IwEntryRow]
   @State private var saving = false
   @State private var error: String?
+  /// Send stock: the sub-warehouse the page was opened to send stock to.
+  @State private var sendTo: String?
 
   init() {
     let intent = IwIntent.takeEntry()
@@ -26,6 +28,7 @@ struct IwEntryFormPage: View {
     _warehouseId = State(initialValue: intent.from ?? "")
     _toWarehouseId = State(initialValue: intent.to ?? "")
     _rows = State(initialValue: [IwEntryRow(productId: intent.item ?? "")])
+    _sendTo = State(initialValue: intent.to)
   }
 
   static let kinds = ["adjustment", "transfer", "opening"]
@@ -97,10 +100,15 @@ struct IwEntryFormPage: View {
 
   // MARK: Warehouses
 
-  /// A sub-warehouse's stock is changed directly by the owner, an admin or an accountant only.
+  /// A sub-warehouse's stock is changed directly by the owner, an admin or
+  /// an accountant only (the cloud refuses anyone else), once the company's
+  /// server keeps sub-warehouses; before that, by anyone who edits, as the
+  /// warehouses tab's Send stock offers it.
   private func activeWarehouses(_ inventory: InvInventory) -> [JSONValue] {
-    let manages = IwStockIssues.managesWarehouses(IwSave.link(model))
-    return inventory.warehouses.filter { !$0.flag("archived") && (manages || $0.text("parentId") == nil) }
+    let access = IwWarehouseAccess(model)
+    return inventory.warehouses.filter {
+      !$0.flag("archived") && (access.manages || !access.offered || $0.text("parentId") == nil)
+    }
   }
 
   private func chosenFrom(_ inventory: InvInventory, active: [JSONValue]) -> String {
@@ -111,6 +119,10 @@ struct IwEntryFormPage: View {
 
   private func chosenTo(_ active: [JSONValue], from: String) -> String {
     if active.contains(where: { $0.rid == toWarehouseId && $0.rid != from }) { return toWarehouseId }
+    // The warehouse Send stock was for, no longer one this person may send
+    // to (archived, or the server's rules changed meanwhile): left empty, so
+    // the stock is never posted to another one in its place.
+    if let sendTo, toWarehouseId == sendTo, !active.contains(where: { $0.rid == sendTo }) { return "" }
     return active.first { $0.rid != from }?.rid ?? ""
   }
 

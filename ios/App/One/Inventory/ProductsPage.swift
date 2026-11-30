@@ -117,10 +117,11 @@ struct InvProductsPage: View {
       if visible.isEmpty {
         InvNothingMatches()
       } else {
+        selectAllRow(visible, picked: picked)
         ForEach(visible.prefix(shown).map(Rec.init)) { record in
           HStack(spacing: 0) {
             InvSelectBox(
-              checked: selected.contains(record.id), name: InvText.name(record.raw)
+              checked: selected.contains(record.id), label: t("Select {name}", ["name": InvText.name(record.raw)])
             ) { toggle(record.id) }
             InvProductRow(
               product: record.raw, inventory: inventory, format: format, sameSku: shared.contains(record.id)
@@ -154,6 +155,29 @@ struct InvProductsPage: View {
     .background(palette.primary(50).opacity(0.6))
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text(t("Selected items")))
+  }
+
+  /// The list's header box (the web's "Select all"): ticked once every item
+  /// shown is, it picks them all, the ones further down too; unticked, it
+  /// clears the selection.
+  private func selectAllRow(_ visible: [JSONValue], picked: [String]) -> some View {
+    let all = picked.count == visible.count
+    let toggleAll = { selected = all ? [] : Set(visible.map(\.rid)) }
+    return HStack(spacing: 0) {
+      InvSelectBox(checked: all, label: t("Select all"), toggle: toggleAll)
+      Text(t("Select all"))
+        .font(.web(12, .medium))
+        .foregroundStyle(palette.slate(500))
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture {
+          Haptics.play(.selection)
+          toggleAll()
+        }
+        .accessibilityHidden(true)
+    }
+    .background(palette.slate(50).opacity(0.6))
+    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
   }
 
   private func toggle(_ id: String) {
@@ -361,7 +385,8 @@ struct InvProductRow: View {
 /// A row's checkbox, 44pt square around the web's 16pt box.
 private struct InvSelectBox: View {
   let checked: Bool
-  let name: String
+  /// What it reads out: "Select {name}", or "Select all".
+  let label: String
   let toggle: () -> Void
   @Environment(\.palette) private var palette
 
@@ -382,7 +407,7 @@ private struct InvSelectBox: View {
     }
     .buttonStyle(.plain)
     .padding(.leading, 4)
-    .accessibilityLabel(Text(t("Select {name}", ["name": name])))
+    .accessibilityLabel(Text(label))
     .accessibilityAddTraits(checked ? .isSelected : [])
   }
 }

@@ -77,6 +77,11 @@ final class TasksStore {
 
   func label(_ id: String) -> TasksLabel? { labels.first { $0.id == id } }
 
+  /// The labels a task carries, by name (`useLabelsFor`); ones since deleted are left out.
+  func labels(for ids: [String]) -> [TasksLabel] {
+    ids.compactMap { label($0) }.sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+  }
+
   func project(_ id: String?) -> TasksProject? {
     guard let id else { return nil }
     return projects.first { $0.id == id }
@@ -272,16 +277,27 @@ final class TasksStore {
     changed()
   }
 
-  @discardableResult
-  func addComment(_ taskId: String, _ text: String) async throws -> TaskComment {
+  /// A comment on a task: the one posted, or nil when there was no connection.
+  /// Then it is kept to send later (comment-thread.tsx's "kept"), and is not
+  /// in the thread yet: it waits under it, marked, until it goes (`unsentComments`).
+  func postComment(_ taskId: String, _ text: String) async throws -> TaskComment? {
     guard let repo, let me else { throw MahamError.notInTasks }
     do {
       return try await repo.addComment(taskId: taskId, content: text, by: me.id)
     } catch MahamError.offline {
-      let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      keep(.comment(taskId: taskId, content: words), showing: nil)
-      return TaskComment(id: "outbox-\(UUID().uuidString)", taskId: taskId, userId: me.id, content: words, createdAt: Date())
+      keep(.comment(taskId: taskId, content: text.trimmingCharacters(in: .whitespacesAndNewlines)), showing: nil)
+      return nil
     }
+  }
+
+  /// As `postComment`, with one kept offline handed back as if posted (for a
+  /// thread that does not show the kept ones apart).
+  @discardableResult
+  func addComment(_ taskId: String, _ text: String) async throws -> TaskComment {
+    guard let me else { throw MahamError.notInTasks }
+    if let posted = try await postComment(taskId, text) { return posted }
+    let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return TaskComment(id: "outbox-\(UUID().uuidString)", taskId: taskId, userId: me.id, content: words, createdAt: Date())
   }
 
   @discardableResult
@@ -320,6 +336,23 @@ final class TasksStore {
   /// The tasks with a change waiting to send (`outbox.waiting`).
   var waitingToSend: Set<String> { TasksOutbox.waiting(outbox) }
 
+  /// A comment written with no connection, on its way once there is one.
+  struct UnsentComment: Identifiable, Equatable {
+    let id: String
+    let content: String
+  }
+
+  /// This person's comments on a task still waiting to send, oldest first
+  /// (comment-thread.tsx's `unsent`). Kept with the outbox, so they are still
+  /// there when the task is opened again, until they are sent.
+  func unsentComments(on taskId: String) -> [UnsentComment] {
+    guard let me else { return [] }
+    return TasksOutbox.changes(for: me.id, in: outbox).compactMap { item in
+      guard case .comment(let id, let content) = item.change, id == taskId else { return nil }
+      return UnsentComment(id: item.id, content: content)
+    }
+  }
+
   /// Sends the kept changes, oldest first: one the database refuses is said
   /// and dropped; with no connection still, the rest wait.
   func flushOutbox() async {
@@ -357,12 +390,23 @@ final class TasksStore {
     if sent > 0 { onNotice?(ttn("outbox.sent", sent)) }
   }
 
+  /// Preview mode keeps none between launches: each screenshot starts from
+  /// the made-up board, not from what the last one changed.
+  private static var keepsOutbox: Bool {
+    #if DEBUG
+      return !PreviewMode.isOn
+    #else
+      return true
+    #endif
+  }
+
   private func saveOutbox() {
+    guard Self.keepsOutbox else { return }
     if let data = try? JSONEncoder().encode(outbox) { UserDefaults.standard.set(data, forKey: Self.outboxKey) }
   }
 
   private func loadOutbox() {
-    guard let data = UserDefaults.standard.data(forKey: Self.outboxKey),
+    guard Self.keepsOutbox, let data = UserDefaults.standard.data(forKey: Self.outboxKey),
       let items = try? JSONDecoder().decode([TasksOutboxItem].self, from: data)
     else { return }
     outbox = items

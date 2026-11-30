@@ -1,10 +1,13 @@
 import MahamKit
+import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 // The register's forms, saved natively (src/features/renewals): a
 // document added, edited, archived, deleted or made confidential
-// (`DocumentDialog`), a paper renewed with its fee (`RenewDialog`), and a
-// vehicle (`VehicleDialog`). Each saves through the ports of the web's
+// (`DocumentDialog`), a paper renewed with its fee and new copy
+// (`RenewDialog`), and a vehicle (`VehicleDialog`). Each saves through the ports of the web's
 // writes (MahamKit/Write/Suite), only once the kinds it changes can be
 // saved from this iPhone (`OneWritable`).
 
@@ -602,12 +605,22 @@ private struct SwRenewDialog: ViewModifier {
     let input = form.input(entry, fees: SwComplianceGate.fees)
     let words = SwSave.words
     let document = SuCompliance.title(entry)
-    let date = model.one.format.date(form.newExpiry)
+    let format = model.one.format
+    let date = format.date(form.newExpiry)
     saving = true
     Task {
       do {
-        try await model.one.write { ctx in try SwRenewals.renew(ctx, input, words: words) }
-        model.confirm(t("{document} renewed until {date}", ["document": document, "date": date]))
+        let expense = try await model.one.write { ctx in try SwRenewals.renew(ctx, input, words: words).expense }
+        let done = t("{document} renewed until {date}", ["document": document, "date": date])
+        // The fee's expense under it, as the web's toast describes the renewal.
+        if let expense {
+          let recorded = t(
+            "Expense {number} of {amount} recorded",
+            ["number": expense.str("number"), "amount": format.money(expense.num("amount"))])
+          model.confirm("\(done)\n\(recorded)")
+        } else {
+          model.confirm(done)
+        }
         self.renewing = nil
       } catch {
         form.error = SwSave.message(error)
@@ -629,6 +642,8 @@ struct SwRenewForm {
   var paidFrom: String?
   var reference = ""
   var note = ""
+  /// The renewed paper's new copy (#18), kept with the document and marked as it.
+  var copy: SwFile?
   var error: String?
 
   init() {}
@@ -655,7 +670,8 @@ struct SwRenewForm {
     return SwRenewInput(
       key: entry.key, newExpiry: newExpiry, renewedOn: renewedOn, number: typed.isEmpty ? nil : typed, note: note,
       fee: recorded
-        ? SwRenewalFee(amount: fee, accountId: category, paidFromAccountId: paidFrom, reference: reference) : nil)
+        ? SwRenewalFee(amount: fee, accountId: category, paidFromAccountId: paidFrom, reference: reference) : nil,
+      copy: copy)
   }
 }
 
@@ -664,6 +680,10 @@ private struct SwRenewFields: View {
   @Binding var form: SwRenewForm
   let model: AppModel
   @Environment(\.palette) private var palette
+  @State private var photo: PhotosPickerItem?
+  @State private var choosingPhoto = false
+  @State private var importing = false
+  @State private var camera = false
 
   private static let newFeeAccount = "__fee_account__"
 
@@ -679,9 +699,116 @@ private struct SwRenewFields: View {
         }
       }
       if SwComplianceGate.fees { feeBox }
+      // The copy is a file kept with the record: only where files can be saved from this iPhone.
+      if SwComplianceGate.files { copyField }
       Field(t("Note"), optional: true) { SwTextArea(text: $form.note, lines: 2) }
       SwFormError(text: form.error)
     }
+  }
+
+  // MARK: The new copy
+
+  /// The renewed paper's new copy (#18): kept with the document (an
+  /// employee's own paper in their personnel file), marked as its copy
+  /// valid until the new expiry. A photo or a PDF, as the app attaches files.
+  private var copyField: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 4) {
+          Text(t("New copy")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
+          Text(verbatim: "(\(t("optional")))").font(.web(14)).foregroundStyle(palette.slate(500))
+        }
+        Text(
+          entry.recordId == nil
+            ? t("A scan of the renewed paper. It goes to the employee’s personnel file.")
+            : t("A scan of the renewed paper. It is kept with the document.")
+        )
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+      }
+      if let copy = form.copy { chosenCopy(copy) }
+      Menu {
+        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+          Button(t("Take a photo"), systemImage: "camera") { camera = true }
+        }
+        Button(t("Add a photo"), systemImage: "photo") { choosingPhoto = true }
+        Button(t("Add a PDF"), systemImage: "doc") { importing = true }
+      } label: {
+        HStack(spacing: 6) {
+          IconView(.paperclip, size: 16)
+          Text(form.copy == nil ? t("Add the new copy") : t("Choose another file"))
+        }
+        .font(.web(14, .medium))
+        .foregroundStyle(palette.slate(700))
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(300), lineWidth: 1))
+      }
+    }
+    .photosPicker(isPresented: $choosingPhoto, selection: $photo, matching: .images)
+    .onChange(of: photo) { _, item in
+      guard let item else { return }
+      Task {
+        let data = try? await item.loadTransferable(type: Data.self)
+        photo = nil
+        guard let data, let image = UIImage(data: data) else {
+          model.toast = Toast(kind: .error, message: t("Could not read the file."))
+          return
+        }
+        takePhoto(image)
+      }
+    }
+    .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
+      guard case .success(let url) = result else { return }
+      let open = url.startAccessingSecurityScopedResource()
+      defer { if open { url.stopAccessingSecurityScopedResource() } }
+      guard let data = try? Data(contentsOf: url) else {
+        model.toast = Toast(kind: .error, message: t("Could not read the file."))
+        return
+      }
+      guard data.count <= AppReceipts.maxBytes else {
+        model.toast = Toast(kind: .error, message: t("Choose a file smaller than 10 MB."))
+        return
+      }
+      let file = AppReceipts.fromPDF(data)
+      form.copy = SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl)
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let image { takePhoto(image) }
+      }
+      .ignoresSafeArea()
+    }
+  }
+
+  /// A photo as the web keeps one (`receiptFromFile`): at most 1600 px, as JPEG.
+  private func takePhoto(_ image: UIImage) {
+    guard let file = AppReceipts.fromImage(image) else {
+      model.toast = Toast(kind: .error, message: t("Could not read the file."))
+      return
+    }
+    form.copy = SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl)
+  }
+
+  /// The copy chosen: its name, whether it is a PDF or a photo, and taking it off.
+  private func chosenCopy(_ copy: SwFile) -> some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    return HStack(spacing: 8) {
+      IconView(copy.type == "application/pdf" ? .fileText : .imageIcon, size: 16).foregroundStyle(palette.slate(400))
+      VStack(alignment: .leading, spacing: 0) {
+        Text(copy.name).font(.web(14, .medium)).foregroundStyle(palette.slate(800)).lineLimit(1)
+        Text(copy.type == "application/pdf" ? t("PDF") : t("Photo")).font(.web(12)).foregroundStyle(palette.slate(500))
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      WebButton(icon: .x, label: t("Remove {name}", ["name": copy.name]), variant: .ghost, size: .iconSmall) {
+        form.copy = nil
+      }
+    }
+    .padding(8)
+    .background(palette.surface, in: shape)
+    .border(palette.slate(200), in: shape)
   }
 
   private var feeBox: some View {

@@ -591,6 +591,8 @@ struct CtContactBody: View {
         }
       }
     }
+    // A customer's contracts and papers in the register; never a vendor's.
+    if data.kind == .customer { CtClientPapers(client: data.contact) }
     CtContactDetailsCard(data: data)
   }
 

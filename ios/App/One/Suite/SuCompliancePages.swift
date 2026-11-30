@@ -357,8 +357,8 @@ private struct SuCalendarRow: View {
 
 // MARK: The documents register
 
-/// One line of the register as the list shows it.
-private struct SuDocumentRow: Identifiable {
+/// One line of the register as the list shows it (and a customer's page, `ClientDocuments`).
+struct SuDocumentRow: Identifiable {
   let entry: SuEntry
   let info: SuExpiry
   let owner: String
@@ -647,17 +647,7 @@ private struct SuRegisterRow: View {
         VStack(alignment: .leading, spacing: 2) {
           FlowLayout(spacing: 8, lineSpacing: 4) {
             Text(row.title).font(.web(16, .medium)).foregroundStyle(palette.slate(900))
-            if entry.confidential {
-              HStack(spacing: 4) {
-                IconView(.lock, size: 12)
-                Text(t("Confidential"))
-              }
-              .font(.web(12, .medium))
-              .foregroundStyle(palette[.violet(700)])
-              .padding(.horizontal, 8)
-              .padding(.vertical, 2)
-              .background(palette[.violet(50)], in: Capsule())
-            }
+            if entry.confidential { SuConfidentialBadge() }
           }
           let kind = entry.title.isEmpty ? "" : t(SuDocTypes.label(entry.type))
           let line = suJoin([kind, entry.number])
@@ -698,6 +688,24 @@ private struct SuRegisterRow: View {
     } else {
       onOpen(row)
     }
+  }
+}
+
+/// "Confidential" with its lock, by a paper's name: only owners, admins and
+/// accountants ever see one.
+struct SuConfidentialBadge: View {
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    HStack(spacing: 4) {
+      IconView(.lock, size: 12)
+      Text(t("Confidential"))
+    }
+    .font(.web(12, .medium))
+    .foregroundStyle(palette[.violet(700)])
+    .padding(.horizontal, 8)
+    .padding(.vertical, 2)
+    .background(palette[.violet(50)], in: Capsule())
   }
 }
 
@@ -766,10 +774,12 @@ private struct SuDriverRow: View {
   }
 }
 
-/// A stored paper's details, read only: what the edit dialog of the web shows.
-private struct SuDocumentDetail: View {
+/// A stored paper's details, read only: what the edit dialog of the web
+/// shows, its files opening in the iPhone's viewer.
+struct SuDocumentDetail: View {
   let row: SuDocumentRow
   let format: CompanyFormat
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -796,6 +806,11 @@ private struct SuDocumentDetail: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(.top, 12)
       }
+      // The files only open: the web's form lets nothing be added or removed when view only.
+      if let recordId = entry.recordId, (row.files ?? 0) > 0 {
+        SwFileRows(ownerId: recordId, removed: .constant([]), model: model, editable: false)
+          .padding(.top, 12)
+      }
     }
   }
 
@@ -809,7 +824,6 @@ private struct SuDocumentDetail: View {
       InfoRow(t("Issue date"), format.date(entry.issueDate)),
       InfoRow(t("Expiry date"), format.date(entry.expiryDate)),
       InfoRow(t("Renewal cost"), entry.renewalCost > 0 ? format.money(entry.renewalCost) : ""),
-      InfoRow(t("Files"), row.files.map { $0 > 0 ? tp($0, "{count} file", "{count} files") : "" } ?? ""),
     ]
     return list.filter { !$0.value.isEmpty }
   }

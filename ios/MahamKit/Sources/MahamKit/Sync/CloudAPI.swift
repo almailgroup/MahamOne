@@ -280,3 +280,42 @@ public final class SupabaseCloudAPI: CloudAPI {
     _ = try await call("create_company", ["p_id": .string(id), "p_name": .string(name)])
   }
 }
+
+/// Someone items can be issued to (`IssueRecipientRow`): a current
+/// employee's number, names, job titles and department, and nothing else of
+/// People.
+public struct IssueRecipientRow: Sendable, Equatable {
+  public let id: String
+  public let number: String
+  public let name: String
+  public let nameAr: String
+  public let jobTitle: String
+  public let jobTitleAr: String
+  public let department: String
+
+  public init(
+    id: String, number: String, name: String, nameAr: String, jobTitle: String, jobTitleAr: String, department: String
+  ) {
+    self.id = id
+    self.number = number
+    self.name = name
+    self.nameAr = nameAr
+    self.jobTitle = jobTitle
+    self.jobTitleAr = jobTitleAr
+    self.department = department
+  }
+}
+
+extension SupabaseCloudAPI {
+  /// `stockIssueRecipients(companyId)` (stock_issue_recipients): who items
+  /// can be issued to, for whoever looks after a sub-warehouse and doesn't
+  /// see People; the cloud refuses anyone else (permission).
+  public func stockIssueRecipients(company: String) async throws -> [IssueRecipientRow] {
+    Self.rows(try await call("stock_issue_recipients", ["p_company": .string(company)])).map { row in
+      IssueRecipientRow(
+        id: Self.text(row["id"]), number: Self.text(row["number"]), name: Self.text(row["name"]),
+        nameAr: Self.text(row["name_ar"]), jobTitle: Self.text(row["job_title"]),
+        jobTitleAr: Self.text(row["job_title_ar"]), department: Self.text(row["department"]))
+    }
+  }
+}

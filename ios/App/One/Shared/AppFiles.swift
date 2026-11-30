@@ -58,16 +58,30 @@ enum FileViewer {
 
 /// Files opened on this iPhone: kept in the caches, by content, under their own names.
 enum AppFiles {
-  static func write(_ data: Data, name: String, type: String, key: String) throws -> URL {
+  /// Where they are kept.
+  private static var root: URL {
     let caches =
       FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
+    return caches.appendingPathComponent("Maham/files", isDirectory: true)
+  }
+
+  static func write(_ data: Data, name: String, type: String, key: String) throws -> URL {
     let safeKey = key.filter { $0.isLetter || $0.isNumber || $0 == "-" }
-    let folder = caches.appendingPathComponent("Maham/files/\(safeKey.isEmpty ? "file" : safeKey)", isDirectory: true)
+    let folder = root.appendingPathComponent(safeKey.isEmpty ? "file" : safeKey, isDirectory: true)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let url = folder.appendingPathComponent(fileName(name, type: type))
-    try data.write(to: url, options: .atomic)
+    // Payslips, papers and cost sheets among them: unreadable while the iPhone is locked.
+    try data.write(to: url, options: [.atomic, .completeFileProtection])
     return url
+  }
+
+  /// Every file opened or made here goes: on a switch of company, on leaving
+  /// one, and when the role no longer sees People. The website keeps none (it
+  /// opens them from short-lived links), so a payslip opened as an accountant
+  /// must not outlast the role that could open it.
+  static func clear() {
+    try? FileManager.default.removeItem(at: root)
   }
 
   /// The name to show: without slashes, with the extension of its type when it has none.

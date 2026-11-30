@@ -12,8 +12,9 @@ enum TasksPage: Hashable {
   /// `/dashboard` ("Home" on the tab bar).
   case home
   case today
-  /// `/tasks?filter=`.
-  case tasks(TaskFilter)
+  /// `/tasks?filter=&q=`: the chips' filter, and the words already in the
+  /// search box (the search's "All tasks matching …").
+  case tasks(TaskFilter, query: String = "")
   case myList
   case general
   case project(String)
@@ -40,11 +41,16 @@ enum TasksPage: Hashable {
     case "dashboard": self = .home
     case "today": self = .today
     case "tasks":
-      let filter = query.split(separator: "&").compactMap { pair -> TaskFilter? in
+      var filter = TaskFilter.all
+      var words = ""
+      for pair in query.split(separator: "&") {
         let kv = pair.split(separator: "=", maxSplits: 1).map(String.init)
-        return kv.count == 2 && kv[0] == "filter" ? TaskFilter(rawValue: kv[1]) : nil
-      }.first
-      self = .tasks(filter ?? .all)
+        guard kv.count == 2 else { continue }
+        if kv[0] == "filter", let chosen = TaskFilter(rawValue: kv[1]) { filter = chosen }
+        // `encodeURIComponent`'s, and a form's "+" for a space.
+        if kv[0] == "q" { words = (kv[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? kv[1]) }
+      }
+      self = .tasks(filter, query: words)
     case "my-list": self = .myList
     case "general": self = .general
     case "calendar": self = .calendar
@@ -102,6 +108,9 @@ final class TasksRouter {
   var creating: TaskCreation?
   /// A page asked for search (the guide's "Try it").
   var wantsSearch = false
+  /// A task whose due date is being picked by hand (its long-press menu's
+  /// "Pick a date and time"), in a sheet over the page.
+  var reschedulingDue: TaskItem?
   /// Bumped when what the pages show may have changed (a task saved, moved or deleted).
   private(set) var reloadTick = 0
 
@@ -131,6 +140,9 @@ final class TasksRouter {
   }
 
   func open(_ task: TaskItem) { opened = task }
+
+  /// "Pick a date and time": the sheet with the date and time, over the page.
+  func pickDue(for task: TaskItem) { reschedulingDue = task }
 
   func create(in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil, title: String = "") {
     creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone, title: title)
@@ -249,6 +261,11 @@ struct TasksShell: View {
         .environment(model)
         .environment(router)
     }
+    .sheet(item: $router.reschedulingDue) { task in
+      TasksDueDateSheet(task: task)
+        .environment(model)
+        .environment(router)
+    }
     .sheet(isPresented: $inboxOpen) {
       TasksBellSheet()
         .environment(model)
@@ -340,7 +357,7 @@ struct TasksPageView: View {
       TasksHomePage()
     case .home: TasksHomePage()
     case .today: TasksTodayPage()
-    case .tasks(let filter): TasksBrowserPage(filter: filter)
+    case .tasks(let filter, let query): TasksBrowserPage(filter: filter, initialQuery: query)
     case .myList: TasksMyListPage()
     case .general: TasksListPage(projectId: nil)
     case .project(let id): TasksListPage(projectId: id)
@@ -599,9 +616,12 @@ struct TasksDrawer: View {
       }
       .scrollBounceBehavior(.basedOnSize)
 
-      TasksAssistantLauncher(action: onAssistant)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+      VStack(spacing: 4) {
+        TasksAssistantLauncher(action: onAssistant)
+        TasksSidebarClock()
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
 
       account
         .padding(.horizontal, 12)

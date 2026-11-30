@@ -1565,7 +1565,11 @@ private struct PeIssuedItemsTab: View {
         a.str("date") != b.str("date") ? a.str("date") > b.str("date") : a.str("createdAt") > b.str("createdAt")
       }
     let held = heldItems(issues)
-    let issuing = IwGate.issues && IwGate.edits(model)
+    // issued-items-tab.tsx: offered when there is a warehouse this person
+    // issues from, which there is none of until the company's server has issuing.
+    let issuing =
+      IwGate.issues && IwGate.edits(model)
+      && InvIssueAccess.canIssue(InvInventoryCache.inventory(one), access: IwWarehouseAccess(model))
     if issues.isEmpty {
       Card {
         WebEmptyState(

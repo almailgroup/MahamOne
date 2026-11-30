@@ -39,6 +39,12 @@ struct TasksTeamPage: View {
               Text(tt("twoStep.neededTitle")).font(.web(15, .semibold)).foregroundStyle(palette.slate(900))
             }
             Text(tt("twoStep.neededBody")).font(.web(14)).foregroundStyle(palette.slate(500))
+            // two-step-needed.tsx: the way to it, on Profile.
+            WebButton(tt("twoStep.setUp"), size: .sm) {
+              Haptics.play(.tap)
+              router.go(.profile)
+            }
+            .padding(.top, 4)
           }
           .padding(16)
         }
@@ -123,7 +129,9 @@ struct TasksTeamPage: View {
       }
       .buttonStyle(.plain)
       .accessibilityLabel(Text(tt("person.open", ["name": profile.displayName])))
-      if isAdmin && twoStep {
+      // Positions don't wait for two-step sign-in; roles and two-step do
+      // (profile-actions.ts), so an admin without it still sets positions.
+      if isAdmin {
         adminMenu(profile, me: me)
       } else {
         Badge(tt("role.\(profile.role.rawValue)"), tone: profile.role == .admin ? .violet : profile.role == .manager ? .blue : .gray)
@@ -136,7 +144,7 @@ struct TasksTeamPage: View {
   /// An admin's controls: the role (not your own), the position, and two-step.
   private func adminMenu(_ profile: TasksProfile, me: Bool) -> some View {
     Menu {
-      if !me {
+      if !me && twoStep {
         Picker(
           tt("team.role"),
           selection: Binding(
@@ -162,7 +170,7 @@ struct TasksTeamPage: View {
           Button(tt("position.clear"), role: .destructive) { Task { await setPosition(profile, nil) } }
         }
       }
-      if !me {
+      if !me && twoStep {
         Button(tt("team.removeTwoStep"), role: .destructive) { askRemoveTwoStep(profile) }
       }
     } label: {

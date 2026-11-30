@@ -95,9 +95,10 @@ struct InvInventoryPage: View {
     }
   }
 
-  /// The sub-warehouses the person looks after (and may issue from).
+  /// The sub-warehouses the person looks after (and may issue from); none
+  /// until the company's server has issuing.
   private func keptByMe(_ inventory: InvInventory) -> [JSONValue] {
-    guard let userId = model.session?.user.id, !userId.isEmpty else { return [] }
+    guard IwWarehouseAccess(model).offered, let userId = model.session?.user.id, !userId.isEmpty else { return [] }
     return inventory.warehouses.filter { warehouse in
       warehouse.text("parentId") != nil && !warehouse.flag("archived")
         && warehouse.obj("keeper")?.text("userId") == userId

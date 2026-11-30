@@ -189,6 +189,9 @@ struct SuRequestActions: View {
     let mine = !role.userId.isEmpty && request.str("requestedBy") == role.userId
     let kind = SuRequestKind(request)
     VStack(alignment: .leading, spacing: 8) {
+      if kind == .issue && approver && (pending || approved) {
+        issueNotes(pending: pending)
+      }
       if approved && kind != .payroll && kind != .letter && model.one.decisionUnsent(request.rid).unsent {
         Text(waitingText(kind))
           .font(.web(12))
@@ -268,10 +271,37 @@ struct SuRequestActions: View {
       guard let cheque = one.record(.securityCheques, request.str("subjectId")) else { return true }
       return !PmChequeApprovals.cashedChequeChanged(request, cheque)
     case .issue:
-      let request = self.request
-      return (one.peek { ctx in IwStockIssues.issueRequestProblem(ctx, request) } ?? nil) == nil
+      return issueProblem == nil
     case .payroll, .letter:
       return true
+    }
+  }
+
+  /// `issueRequestProblem(request)`: what keeps items to issue from being
+  /// confirmed (an item that isn't a stock item, a quantity that isn't
+  /// positive…), or nil.
+  private var issueProblem: WriteFailure? {
+    let request = self.request
+    return model.one.peek { ctx in IwStockIssues.issueRequestProblem(ctx, request) } ?? nil
+  }
+
+  /// As the web's issue card says them: why Confirm is off, or else what
+  /// the warehouse no longer holds of what is asked (`issueShortfall`): the
+  /// approver may still confirm it, and the stock goes below zero.
+  @ViewBuilder
+  private func issueNotes(pending: Bool) -> some View {
+    let request = self.request
+    if let problem = issueProblem {
+      Text(t(problem.message, problem.vars))
+        .font(.web(14))
+        .foregroundStyle(palette[.red(700)])
+    } else if pending, let shortfall = model.one.peek({ ctx in IwStockIssues.issueShortfall(ctx, request) }) ?? nil {
+      Text(
+        verbatim:
+          "\(t(shortfall.message, shortfall.vars)) \(t("Confirming it takes the stock below zero; send more stock to the warehouse first."))"
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.amber(700)])
     }
   }
 

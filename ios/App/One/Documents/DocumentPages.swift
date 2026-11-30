@@ -502,7 +502,10 @@ struct DocumentPage: View {
       if let doc {
         SuDocumentApprovals(docId: doc.rid)
         InfoCard(t("Summary"), rows: summary(doc, status: status, format: format, currency: currency))
-        DocumentLinesCard(doc: doc, type: type, format: format, currency: currency)
+        if type == .invoice || type == .bill {
+          DocumentWaitingChequesNote(doc: doc, format: format)
+        }
+        DocumentLinesCard(doc: doc, type: type, format: format, currency: currency, billed: billed(doc))
         TextCard(title: t("Introduction"), text: doc.text("intro"))
         TextCard(title: t("Notes"), text: doc.text("notes"))
         TextCard(title: t("Terms"), text: doc.text("terms"))
@@ -533,6 +536,7 @@ struct DocumentPage: View {
               editable: DcWrite.can([.attachments, .activities]) && DcWrite.edits(model))
           }
         }
+        DocumentActivityCard(docId: doc.rid, format: format)
       }
     }
     .modifier(DcActionDialogs(state: actionState))
@@ -542,14 +546,23 @@ struct DocumentPage: View {
 }
 
 extension DocumentPage {
+  /// A purchase's rows around its total.
+  typealias PurchaseTaxRows = (beforeTotal: [InfoRow], afterTotal: [InfoRow])
+
   /// The summary card's rows: dates, references, the totals and what happened to it.
   func summary(_ doc: JSONValue, status: String, format: CompanyFormat, currency: String) -> [InfoRow] {
     let totals = doc.obj("totals")
     let money = { (value: Double) in format.money(value, currency) }
     let optional = { (value: Double) in value == 0 ? "" : money(value) }
+    // `overdueDays`: an overdue invoice or bill says how many days late it is, in red.
+    let due = type.secondDate(doc)
+    let late = status == "overdue" ? (due.flatMap { ISODates.daysBetween($0, DocRules.today) } ?? 0) : 0
     var rows = [
       InfoRow(t("Issue date"), format.date(doc.text("issueDate"))),
-      InfoRow(t(type.secondDateLabel), format.date(type.secondDate(doc))),
+      InfoRow(
+        t(type.secondDateLabel),
+        late > 0 ? "\(format.date(due)) · \(tp(late, "{count} day late", "{count} days late"))" : format.date(due),
+        tone: late > 0 ? .red(600) : nil),
       InfoRow(
         type.isPurchase ? t("Vendor reference") : t("PO number"),
         doc.str(type.isPurchase ? "vendorReference" : "poNumber")),
@@ -557,13 +570,28 @@ extension DocumentPage {
       InfoRow(t("Received by"), doc.str("receiverName")),
       InfoRow(t("Currency"), currency == format.currency ? "" : currency),
     ]
+    // A bill or vendor credit in another currency: the rate its books use.
+    if type == .bill || type == .vendorCredit, currency != format.currency {
+      let rate = doc.num("exchangeRate")
+      rows.append(
+        InfoRow(
+          t("Exchange rate"), rate != 0 ? "1 \(currency) = \(Money.jsString(rate)) \(format.currency)" : t("Not set"),
+          tabular: true))
+    }
     if type.priced {
-      let balance = totals?.num("balance") ?? 0
+      // A void document is owed nothing: voiding keeps the stored balance, and the web shows 0.
+      let balance = doc.str("status") == "void" ? 0 : (totals?.num("balance") ?? 0)
       let owes: [DocType] = [.invoice, .bill, .credit, .vendorCredit]
+      let taxes: PurchaseTaxRows? = type.isPurchase ? purchaseTaxes(doc, format: format, currency: currency) : nil
       rows.append(InfoRow(t("Subtotal"), money(totals?.num("subtotal") ?? 0), tabular: true))
       rows.append(InfoRow(t("Discount"), optional(-(totals?.num("discount") ?? 0)), tabular: true))
-      rows.append(InfoRow(t("Tax"), optional(totals?.num("taxTotal") ?? 0), tabular: true))
+      if let taxes {
+        rows += taxes.beforeTotal
+      } else {
+        rows.append(InfoRow(t("Tax"), optional(totals?.num("taxTotal") ?? 0), tabular: true))
+      }
       rows.append(InfoRow(t("Total"), money(totals?.num("total") ?? 0), strong: true, tabular: true))
+      rows += taxes?.afterTotal ?? []
       rows.append(InfoRow(t("Deposit"), optional(doc.num("deposit")), tabular: true))
       rows.append(InfoRow(t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
       rows.append(
@@ -576,15 +604,51 @@ extension DocumentPage {
     rows.append(InfoRow(t("Reason"), doc.str("voidReason")))
     return rows
   }
+
+  /// A purchase's charges and each tax with its rate, as `computeDocument`
+  /// gives them (bill-view.tsx): taxes before the total ("Includes …" when the
+  /// prices include them), reverse charge after it, as the vendor charges none.
+  private func purchaseTaxes(_ doc: JSONValue, format: CompanyFormat, currency: String) -> PurchaseTaxRows {
+    let vendor = model.one.record(.clients, doc.str("clientId"))
+    let result = DcCalc.computeDocument(
+      doc, paid: doc.obj("totals")?.num("paid") ?? 0, taxExempt: DcCalc.documentTaxExempt(doc, contact: vendor))
+    let money = { (value: Double) in format.money(value, currency) }
+    let named = { (tax: DcTaxSummary) in "\(tax.name) \(format.percent(tax.rate))" }
+    var charged: [InfoRow] = doc.list("charges").map { charge in
+      let label = charge.str("label")
+      return InfoRow(label.isEmpty ? t("Charge") : label, money(charge.num("amount")), tabular: true)
+    }
+    for tax in result.taxes where tax.kind != "reverse_charge" {
+      let label = doc.flag("pricesIncludeTax") ? t("Includes {tax}", ["tax": named(tax)]) : named(tax)
+      charged.append(InfoRow(label, money(tax.amount), tabular: true))
+    }
+    let reverse = result.taxes.filter { $0.kind == "reverse_charge" }.map { tax in
+      InfoRow(t("Reverse charge {tax}", ["tax": named(tax)]), money(tax.amount), tabular: true)
+    }
+    return (charged, reverse)
+  }
+
+  /// A purchase order's lines: how much of each is on bills (`progressOf`, `invoiced`).
+  private func billed(_ doc: JSONValue) -> [String: Double] {
+    guard type == .purchaseOrder else { return [:] }
+    let runner = DcActionRunner(model: model, router: router, state: actionState, type: type, doc: doc)
+    var quantities: [String: Double] = [:]
+    for line in runner.progress { quantities[line.line.rid] = line.invoiced }
+    return quantities
+  }
 }
 
 /// The document's lines: each item's name and description, "quantity unit ×
-/// price" and its amount; section headings in between.
+/// price" and its amount; section headings in between. A purchase's lines
+/// also show their taxes and category, and a purchase order's what is billed.
 struct DocumentLinesCard: View {
   let doc: JSONValue
   let type: DocType
   let format: CompanyFormat
   let currency: String
+  /// A purchase order's quantities on bills, by line.
+  var billed: [String: Double] = [:]
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -614,9 +678,27 @@ struct DocumentLinesCard: View {
                       .foregroundStyle(palette.slate(500))
                       .lineLimit(3)
                   }
+                  if type.isPurchase {
+                    if !line.list("taxes").isEmpty {
+                      Text(taxesText(line))
+                        .font(.web(12))
+                        .foregroundStyle(palette.slate(500))
+                    }
+                    Text("\(t("Category")): \(categoryText(line))")
+                      .font(.web(12))
+                      .foregroundStyle(palette.slate(600))
+                  }
                   Text(quantityText(line))
                     .font(.web(12, tabular: true))
                     .foregroundStyle(palette.slate(500))
+                  if type == .purchaseOrder {
+                    // All of it billed: in green, as the web marks it.
+                    let done = billed[line.rid] ?? 0
+                    let all = done >= line.num("quantity") && line.num("quantity") > 0
+                    Text("\(t("Billed")) \(format.quantity(done))")
+                      .font(.web(12, all ? .medium : .regular, tabular: true))
+                      .foregroundStyle(all ? palette[.emerald(700)] : palette.slate(500))
+                  }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if type.priced {
@@ -651,6 +733,21 @@ struct DocumentLinesCard: View {
       text += " · " + t("Discount") + " " + off
     }
     return text
+  }
+
+  /// "VAT 5%, Levy 1%": the line's taxes with their rates.
+  private func taxesText(_ line: JSONValue) -> String {
+    line.list("taxes").map { "\($0.str("name")) \(format.percent($0.num("rate")))" }.joined(separator: ", ")
+  }
+
+  /// `accountName`: the line's account, "6000 General expenses", or General
+  /// expenses when it has none the company knows.
+  private func categoryText(_ line: JSONValue) -> String {
+    let one = model.one
+    guard let id = line.text("accountId"), let account = one.record(.accounts, id),
+      account.str("companyId") == one.companyId ?? ""
+    else { return t("General expenses") }
+    return "\(account.str("code")) \(localName(account))"
   }
 }
 
@@ -719,5 +816,176 @@ struct DocumentLinksCard: View {
     let ids = Set(found.map(\.rid))
     found += one.records(.documents).filter { $0.str("sourceId") == id && !ids.contains($0.rid) }
     return found
+  }
+}
+
+/// `WaitingChequesNote`: on an invoice or bill, the cheques for it that wait
+/// for an approver's confirmation, so nobody records the cheque a second
+/// time. They don't count towards its balance until they are confirmed.
+struct DocumentWaitingChequesNote: View {
+  let doc: JSONValue
+  let format: CompanyFormat
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let waiting = requests
+    if !waiting.isEmpty {
+      let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+      HStack(alignment: .top, spacing: 12) {
+        IconView(.hourglass, size: 20)
+          .foregroundStyle(palette[.amber(600)])
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          ForEach(waiting.map(Rec.init)) { record in
+            Text(
+              t(
+                "Cheque {number} of {amount} for this document is waiting for confirmation. It counts once an approver confirms it.",
+                ["number": record.raw.str("subjectNumber"), "amount": amount(record.raw)]))
+          }
+          // The web opens the register's waiting cheques; the app's register opens on its first tab.
+          Button {
+            Haptics.play(.tap)
+            router.push(.cheques)
+          } label: {
+            Text(t("Cheques waiting for confirmation")).font(.web(14, .medium)).underline()
+          }
+          .buttonStyle(.plain)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .font(.web(14))
+      .foregroundStyle(palette[.amber(900)])
+      .padding(16)
+      .background(palette[.amber(50)], in: shape)
+      .overlay { shape.strokeBorder(palette[.amber(200)], lineWidth: 1) }
+    }
+  }
+
+  /// `usePendingChequeRequests`: the company's new cheques waiting for an
+  /// approver whose payment would settle this document.
+  private var requests: [JSONValue] {
+    let companyId = model.one.companyId ?? ""
+    let id = doc.rid
+    return model.one.records(.approvals).filter { request in
+      guard request.str("companyId") == companyId, request.str("status") == "pending",
+        PmConfirm.isChequeRequest(request), request.str("kind") == "cheque_create",
+        let payment = Self.payment(request)
+      else { return false }
+      return payment.list("allocations").contains { $0.str("documentId") == id }
+    }
+  }
+
+  /// The payment `chequeSummary(request)` reads a new cheque from: the one
+  /// proposed, else the one before; a security cheque settles no document.
+  private static func payment(_ request: JSONValue) -> JSONValue? {
+    if let proposal = PmConfirm.proposedPayment(request) { return proposal }
+    return request.str("subjectTbl") == "securityCheques" ? nil : request["before"]
+  }
+
+  /// `fmt.money(summary.amount, summary.currency)`.
+  private func amount(_ request: JSONValue) -> String {
+    let payment = Self.payment(request)
+    return format.money(payment?["amount"]?.double ?? 0, payment?.text("currency"))
+  }
+}
+
+/// `Activity`: the document's log, the twelve latest first, each with when
+/// it happened and by whom when that is known.
+struct DocumentActivityCard: View {
+  let docId: String
+  let format: CompanyFormat
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let entries = model.one.records(.activities).filter { $0.str("documentId") == docId }
+      .sorted { $0.str("at") > $1.str("at") }
+      .prefix(12)
+    Card {
+      CardHeader(t("Activity"))
+      if entries.isEmpty {
+        Text(t("No activity yet."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, 20)
+          .padding(.vertical, 12)
+      } else {
+        // A line down the side with a dot at each entry.
+        VStack(alignment: .leading, spacing: 16) {
+          ForEach(Array(entries).map(Rec.init)) { record in
+            HStack(alignment: .top, spacing: 12) {
+              Circle()
+                .fill(palette.primary(500))
+                .overlay { Circle().strokeBorder(palette.surface, lineWidth: 2) }
+                .frame(width: 10, height: 10)
+                .padding(.top, 5)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(DcActivity.text(record.raw, format: format))
+                  .font(.web(14))
+                  .foregroundStyle(palette.slate(700))
+                Text(DcActivity.byline(record.raw, when: format.dateTime(record.raw.text("at"))))
+                  .font(.web(12))
+                  .foregroundStyle(palette.slate(500))
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }
+        .background(alignment: .leading) {
+          Rectangle().fill(palette.slate(200)).frame(width: 1).padding(.leading, 4.5)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+      }
+    }
+  }
+}
+
+/// The words of an activity entry (src/db/activity.ts).
+@MainActor
+enum DcActivity {
+  /// `activityText(activity, fmt)`: the message in the reader's language,
+  /// its dates and amounts as the company writes them.
+  static func text(_ entry: JSONValue, format: CompanyFormat) -> String {
+    let key = entry.str("messageKey")
+    if key.isEmpty { return dates(entry.str("message"), format) }
+    var vars: [String: String] = [:]
+    let arabic = LanguageStore.shared.isArabic ? entry.obj("messageVarsAr") : nil
+    for (name, value) in entry.obj("messageVars")?.object ?? [:] {
+      // `names[key] ?? value`: an Arabic name when there is one.
+      let own = arabic?[name]
+      let shown = own.flatMap { $0.isNull ? nil : $0 } ?? value
+      if let text = shown.string {
+        vars[name] = dates(text, format)
+      } else if let number = shown.double {
+        vars[name] = Money.jsString(number)
+      }
+    }
+    for (name, money) in entry.obj("messageMoney")?.object ?? [:] {
+      vars[name] = format.money(money.num("amount"), money.text("currency"))
+    }
+    return t(key, vars)
+  }
+
+  /// `activityByline(activity, when)`: "{when} · by {name}" once who did it is known.
+  static func byline(_ entry: JSONValue, when: String) -> String {
+    let name = entry.str("byName").trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? when : t("{when} · by {name}", ["when": when, "name": name])
+  }
+
+  /// Every day written as "2026-11-30" (`/\b\d{4}-\d{2}-\d{2}\b/g`) in the company's format.
+  private static func dates(_ text: String, _ format: CompanyFormat) -> String {
+    let pattern = "(?<![A-Za-z0-9_])[0-9]{4}-[0-9]{2}-[0-9]{2}(?![A-Za-z0-9_])"
+    guard let iso = try? NSRegularExpression(pattern: pattern) else { return text }
+    var out = text
+    // From the end, so the ranges still ahead stay where they were.
+    for match in iso.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+      guard let range = Range(match.range, in: out) else { continue }
+      out.replaceSubrange(range, with: format.date(String(out[range])))
+    }
+    return out
   }
 }

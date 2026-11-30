@@ -115,10 +115,14 @@ struct TasksFilesPanel: View {
       Task { await open(file) }
     } label: {
       HStack(spacing: 10) {
-        IconView(link ? .link2 : file.isImage ? .imageIcon : .fileText, size: 16)
-          .foregroundStyle(palette.slate(500))
-          .frame(width: 32, height: 32)
-          .background(palette.slate(100), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        if file.isImage && !link {
+          TasksFileThumb(file: file)
+        } else {
+          IconView(link ? .link2 : .fileText, size: 16)
+            .foregroundStyle(palette.slate(500))
+            .frame(width: 32, height: 32)
+            .background(palette.slate(100), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        }
         VStack(alignment: .leading, spacing: 2) {
           Text(file.name).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
           Text(
@@ -277,5 +281,46 @@ struct TasksFilesPanel: View {
     } catch {
       model.show(error)
     }
+  }
+}
+
+/// A picture's thumbnail in the Files list (attachment-panel.tsx's preview):
+/// read once and kept while the app runs; the picture icon until then, or if
+/// it can't be read.
+private struct TasksFileThumb: View {
+  let file: TasksAttachment
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var image: UIImage?
+  @MainActor private static let kept = NSCache<NSString, UIImage>()
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
+    ZStack {
+      if let image {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        IconView(.imageIcon, size: 16).foregroundStyle(palette.slate(500))
+      }
+    }
+    .frame(width: 40, height: 40)
+    .background(palette.slate(100), in: shape)
+    .clipShape(shape)
+    .accessibilityHidden(true)
+    .task(id: file.id) { await load() }
+  }
+
+  private func load() async {
+    if let thumb = Self.kept.object(forKey: file.id as NSString) {
+      image = thumb
+      return
+    }
+    guard let repo = model.tasks.repository, let data = try? await repo.attachmentData(file),
+      let full = UIImage(data: data)
+    else { return }
+    // Drawn small away from the screen's thread: a photo can be large.
+    guard let thumb = await full.byPreparingThumbnail(ofSize: CGSize(width: 120, height: 120)) else { return }
+    Self.kept.setObject(thumb, forKey: file.id as NSString)
+    image = thumb
   }
 }

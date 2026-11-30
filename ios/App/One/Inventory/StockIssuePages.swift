@@ -7,7 +7,6 @@ import SwiftUI
 struct InvStockIssuesPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
-  @Environment(SuiteState.self) private var suite: SuiteState?
   @State private var show = "all"
   @State private var warehouseId = ""
   @State private var query = ""
@@ -19,8 +18,7 @@ struct InvStockIssuesPage: View {
     let inventory = InvInventoryCache.inventory(one)
     let rows = InvIssues.rows(issues: one.records(.stockIssues), requests: one.records(.approvals))
     let visible = filtered(rows)
-    let canIssue =
-      IwGate.issues && InvIssueAccess.canIssue(inventory, role: suite?.role, userId: model.session?.user.id)
+    let canIssue = IwGate.issues && InvIssueAccess.canIssue(inventory, access: IwWarehouseAccess(model))
     WebPage(refresh: { [model] in await model.one.sync() }) {
       header(canIssue: canIssue)
       ListCard {
@@ -145,12 +143,11 @@ struct InvIssueListRow: View {
 @MainActor
 enum InvIssueAccess {
   /// Whether the person may issue items from some warehouse in use
-  /// (`issuesFrom`): those who manage warehouses from any, anyone else from
-  /// the sub-warehouse they look after.
-  static func canIssue(_ inventory: InvInventory, role: MemberRole?, userId: String?) -> Bool {
-    inventory.warehouses.contains { warehouse in
-      !warehouse.flag("archived") && Roles.issuesFromWarehouse(role, userId: userId, warehouse)
-    }
+  /// (`access.issuesFrom`): nobody until the company's server has issuing;
+  /// then those who manage warehouses from any, anyone else from the
+  /// sub-warehouse they look after.
+  static func canIssue(_ inventory: InvInventory, access: IwWarehouseAccess) -> Bool {
+    inventory.warehouses.contains { access.issuesFrom($0) }
   }
 
   /// The number, the employee's names, number and job title, and the items' names.
@@ -339,13 +336,16 @@ enum InvIssueNames {
 }
 
 /// A request to issue items, as it waits or was decided
-/// (`IssueRequestCard`, read only): who issued what to whom, from where and
-/// when, who asked, and what was decided.
+/// (`IssueRequestCard`): who issued what to whom, from where and when, who
+/// asked, what was decided, and what the person may do with it: confirm or
+/// reject it (approvers), take it back (whoever asked), carry it out again.
+/// The decisions are the Approvals page's own (`SuRequestActions`).
 struct InvIssueRequestCard: View {
   let request: JSONValue
   let issue: JSONValue
   let warehouse: String
   let format: CompanyFormat
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -368,6 +368,7 @@ struct InvIssueRequestCard: View {
           .foregroundStyle(palette.slate(500))
         reason
         decision(meta)
+        SuRequestActions(request: request)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(20)
@@ -442,7 +443,8 @@ struct InvIssueRequestCard: View {
         .font(.web(12))
         .foregroundStyle(palette.slate(500))
     }
-    if status == "approved" {
+    // Confirmed here and not in the cloud yet: the actions say it is recorded once it is.
+    if status == "approved" && !model.one.decisionUnsent(request.rid).unsent {
       Text(
         t(
           "Confirmed, but not recorded yet on this device. Carry it out again, or reject it if it can’t be recorded."

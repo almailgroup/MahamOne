@@ -365,9 +365,10 @@ private struct SwTaxRateRow: View {
 
 // MARK: People's compliance settings
 
-/// The reminders, statutory deadlines and end-of-service settings, and the
-/// drivers' licence check (`ComplianceSettingsDialog`'s People settings,
-/// `savePeopleSettings`). Staff and viewers never have People's settings.
+/// The reminders, statutory deadlines and end-of-service settings, the
+/// expiry reminders and the drivers' licence check
+/// (`ComplianceSettingsDialog`'s People settings, `savePeopleSettings`).
+/// Staff and viewers never have People's settings.
 struct SwPeopleComplianceSettings: View {
   @Environment(AppModel.self) private var model
   @State private var days = ""
@@ -376,6 +377,8 @@ struct SwPeopleComplianceSettings: View {
   @State private var divisor = 0.0
   @State private var target = 0.0
   @State private var licences = false
+  /// The expiry reminders (#18): People's settings, off until turned on.
+  @State private var expiry = SwExpiryDraft()
   @State private var loadedFrom: JSONValue??
   @State private var saving = false
 
@@ -403,6 +406,8 @@ struct SwPeopleComplianceSettings: View {
         Field(t("Kuwaiti staff target (%)"), hint: t("The Kuwaitization share set for your sector."), optional: true) {
           SwNumberField(value: $target, blankZero: true)
         }
+        // The company is in the cloud and its server has the reminders in Updates.
+        SwExpiryReminderFields(draft: $expiry, updatesAvailable: model.one.cloud?.has("document_alerts") == true)
         Switch(
           t("Check drivers’ licences"),
           description: t(
@@ -428,6 +433,7 @@ struct SwPeopleComplianceSettings: View {
     divisor = settings.eosDailyDivisor
     target = settings.kuwaitizationTarget ?? 0
     licences = settings.drivingLicences
+    expiry = SwExpiryReminders.draft(raw)
     loadedFrom = .some(raw)
   }
 
@@ -446,11 +452,132 @@ struct SwPeopleComplianceSettings: View {
     input.set("eosDailyDivisor", .number(divisor))
     input.set("kuwaitizationTarget", target > 0 ? .number(target) : .null)
     input.set("drivingLicences", .bool(licences))
-    let given = input
+    // `...expirySettings(expiry)`: whatever is off is left out, so nothing changes from before.
+    let given = SwExpiryReminders.applying(expiry, to: input)
     if await PwSave.run(model, success: t("Settings saved"), { ctx in try PwSettings.savePeopleSettings(ctx, given) })
       != nil
     {
       loadedFrom = nil
     }
+  }
+}
+
+/// Compliance settings → expiry reminders (`ExpiryReminderSettings`, #18):
+/// lead times by document type, reminders again after expiry, the new copy
+/// asked for after a renewal, and the reminders in Updates. Each starts
+/// off; off, nothing differs from before.
+private struct SwExpiryReminderFields: View {
+  @Binding var draft: SwExpiryDraft
+  /// The company is in the cloud and its server has the reminders in Updates.
+  let updatesAvailable: Bool
+  @Environment(\.palette) private var palette
+  /// The type chosen to add.
+  @State private var adding = ""
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    VStack(alignment: .leading, spacing: 16) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(t("Expiry reminders")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+        Text(
+          t(
+            "For the morning email alerts and the register. Each is off until you turn it on; while off, reminders work as before."
+          )
+        )
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+      }
+      Switch(
+        t("Reminders by document type"),
+        description: t(
+          "Some papers take longer to renew. A type listed here is reminded of on its own days; the others on the days above, and a document’s own days come first."
+        ), isOn: Binding(get: { draft.byType }, set: { draft.setByType($0) }))
+      if draft.byType { typeList }
+      Switch(
+        t("Remind again after expiry"),
+        description: t(
+          "An expired paper is in the next email again every few days until it is renewed, instead of only in Sunday’s summary."
+        ), isOn: $draft.remindAgain)
+      if draft.remindAgain {
+        Field(t("Remind every (days) after expiry")) {
+          SwNumberField(value: $draft.repeatDays, blankZero: false).frame(width: 128)
+        }
+      }
+      Switch(
+        t("Ask for the new copy after a renewal"),
+        description: t(
+          "A paper renewed with Renew from today on is marked “New copy missing” until a file is added as its new copy, valid until the new expiry, and the email reminds you of it."
+        ), isOn: $draft.newCopy)
+      if draft.newCopy {
+        Field(t("Ask for the new copy within (days)")) {
+          SwNumberField(value: $draft.graceDays, blankZero: false).frame(width: 128)
+        }
+      }
+      if updatesAvailable {
+        Switch(
+          t("Show the reminders in Updates"),
+          description: t(
+            "The owner and the approvers who get the changes of the team also find them under the bell, each morning. Employees’ papers show there without names."
+          ), isOn: $draft.updates)
+      }
+    }
+    .padding(16)
+    .border(palette.slate(200), in: shape)
+  }
+
+  /// Each type listed with its days, and a type to add.
+  private var typeList: some View {
+    let free = draft.freeTypes
+    return VStack(alignment: .leading, spacing: 8) {
+      ForEach(draft.rows) { row in
+        typeRow(row)
+      }
+      if !free.isEmpty {
+        HStack(spacing: 8) {
+          Select(
+            selection: $adding,
+            options: [SelectOption("", t("Choose a document type…"))]
+              + free.map { SelectOption($0, t(SwDocTypes.info($0).label)) }
+          )
+          .accessibilityLabel(Text(t("Document type")))
+          WebButton(t("Add type"), icon: .plus, variant: .outline, size: .sm) {
+            draft.addType(adding)
+            adding = ""
+          }
+          .disabled(adding.isEmpty)
+        }
+      }
+      Text(t("For example 90, 60, 30, 7. Up to five reminders a type."))
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+    }
+  }
+
+  private func typeRow(_ row: SwExpiryRow) -> some View {
+    let label = t(SwDocTypes.info(row.type).label)
+    return HStack(spacing: 8) {
+      Text(label)
+        .font(.web(14))
+        .foregroundStyle(palette.slate(800))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      TextInput(text: days(row.type), keyboard: .numbersAndPunctuation)
+        .environment(\.layoutDirection, .leftToRight)
+        .frame(width: 140)
+        .accessibilityLabel(Text(t("Days before expiry for {type}", ["type": label])))
+      WebButton(icon: .x, label: t("Remove {name}", ["name": label]), variant: .ghost, size: .iconSmall) {
+        draft.rows.removeAll { $0.type == row.type }
+      }
+    }
+  }
+
+  /// A listed type's days as typed (each type is listed once).
+  private func days(_ type: String) -> Binding<String> {
+    Binding(
+      get: { draft.rows.first { $0.type == type }?.days ?? "" },
+      set: { value in
+        guard let index = draft.rows.firstIndex(where: { $0.type == type }) else { return }
+        draft.rows[index].days = value
+      })
   }
 }

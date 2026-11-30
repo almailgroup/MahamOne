@@ -9,7 +9,7 @@ import SwiftUI
 /// the phone's time zone: "29 Nov, 2:00 PM", the year only when it isn't this one.
 @MainActor
 enum TasksWhen {
-  private static var locale: Locale {
+  static var locale: Locale {
     Locale(identifier: LanguageStore.shared.isArabic ? "ar-AE@numbers=latn" : "en-AE")
   }
 
@@ -132,19 +132,85 @@ struct TasksTaskCard: View {
   var hidesStatus = false
   /// Choosing tasks (a manager's bulk actions): a tap ticks the card instead of opening it.
   var selection: Binding<Set<String>>?
+  /// A list of tasks (task-table.tsx's `SwipeCard`): swiped towards the end
+  /// of the line it moves the work on, towards the start it is put off to
+  /// the next working day, each with Undo. The long-press menu has the same
+  /// moves, so nobody has to know the gesture exists.
+  var swipeable = false
+  /// The board's card (task-card.tsx): how long the task has been open.
+  var showsAge = false
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
+  @Environment(\.layoutDirection) private var direction
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// How far the card has slid, along the line: positive towards its end.
+  @State private var slide: CGFloat = 0
+  @State private var width: CGFloat = 0
+  /// Undecided until the finger has gone far enough to tell a swipe from a scroll.
+  @State private var sideways: Bool?
+  /// Which side shows underneath (1 the end's move on, -1 the start's put
+  /// off), held until the card is home, so it does not vanish on the way back.
+  @State private var side = 0
+  /// When the last swipe let go: the lift that ends one is not a tap on the card.
+  @State private var swipedAt = Date.distantPast
 
   var body: some View {
     // As it will be once a change kept offline is sent (`withPending`).
     let task = TasksOutbox.applied([self.task], model.tasks.outbox).first ?? self.task
+    if swipeable {
+      // Not while choosing, as the long-press menu with the same moves is not.
+      let actions = selection == nil ? TasksSwipe.actions(for: task, can: model.tasks.can) : TasksSwipe.Actions()
+      card(task)
+        // The slide is a physical distance, so it is applied left to right
+        // and the card's own layout keeps the page's direction (as the
+        // anchored panels do).
+        .environment(\.layoutDirection, direction)
+        .offset(x: slide * (direction == .rightToLeft ? -1 : 1))
+        .environment(\.layoutDirection, .leftToRight)
+        .background {
+          if side != 0 {
+            TasksSwipeUnderlay(
+              side: side, forward: actions.forward?.status,
+              progress: TasksSwipe.progress(Double(slide), width: Double(width)),
+              armed: TasksSwipe.armed(Double(slide), width: Double(width)))
+          }
+        }
+        .overlay(alignment: .top) { divider }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // UIKit's pan, which starts only on a drag more sideways than up or
+        // down: an up-and-down one stays the list's to scroll. (A SwiftUI
+        // drag on the card held the scrolling of a list that is mostly cards.)
+        .gesture(
+          TasksSidewaysPan(enabled: actions.any) { translation in
+            follow(translation, actions)
+          } onEnded: { cancelled in
+            if !cancelled {
+              release(task, actions)
+            } else if sideways != nil {
+              // Taken away before it was let go (the system, a long press): home again.
+              sideways = nil
+              settle()
+            }
+          })
+    } else {
+      card(task).overlay(alignment: .top) { divider }
+    }
+  }
+
+  private var divider: some View {
+    Rectangle().fill(palette.slate(100)).frame(height: 1)
+  }
+
+  private func card(_ task: TaskItem) -> some View {
     let waiting = model.tasks.waitingToSend.contains(task.id)
     let project = model.tasks.project(task.projectId)
     let people = model.tasks.assignees(of: task)
     let late = TasksWhen.overdue(task)
     let chosen = selection?.wrappedValue.contains(task.id) ?? false
-    Button {
+    return Button {
+      // The lift that ends a swipe is not a tap on the card.
+      if sideways == true || Date().timeIntervalSince(swipedAt) < 0.4 { return }
       if let selection {
         Haptics.play(.selection)
         if chosen { selection.wrappedValue.remove(task.id) } else { selection.wrappedValue.insert(task.id) }
@@ -219,6 +285,9 @@ struct TasksTaskCard: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(ttn("dependency.waitingOnCount", task.waitingOn)))
           }
+          if showsAge, let created = task.createdAt {
+            TasksAgeBadge(since: created)
+          }
           if waiting {
             Badge(tt("outbox.waiting"), tone: .amber)
           }
@@ -230,10 +299,67 @@ struct TasksTaskCard: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
-    .background(chosen ? palette.primary(50) : Color.clear)
-    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+    // Opaque on a list that swipes, unlike a clear row: what a swipe reveals sits beneath.
+    .background(chosen ? palette.primary(50) : swipeable ? palette.surface : Color.clear)
     .contextMenu { if selection == nil { TasksTaskMenu(task: task) } }
     .accessibilityAddTraits(chosen ? .isSelected : [])
+  }
+
+  // MARK: The swipe (swipe-card.tsx)
+
+  /// The card under the finger, once the drag is a sideways one.
+  private func follow(_ translation: CGSize, _ actions: TasksSwipe.Actions) {
+    // Along the line: the screen's distance, turned round in Arabic.
+    let dx = Double(translation.width) * (direction == .rightToLeft ? -1 : 1)
+    let dy = Double(translation.height)
+    if sideways == nil {
+      if TasksSwipe.isSideways(dx: dx, dy: dy) {
+        sideways = true
+      } else if abs(dy) > TasksSwipe.startDistance {
+        sideways = false
+      }
+    }
+    guard sideways == true else { return }
+    let next = TasksSwipe.offset(dx, width: Double(width), actions: actions)
+    // A tick under the finger as it crosses the line, either way.
+    if TasksSwipe.armed(Double(slide), width: Double(width)) != TasksSwipe.armed(next, width: Double(width)) {
+      Haptics.play(.selection)
+    }
+    slide = CGFloat(next)
+    if next != 0 { side = next > 0 ? 1 : -1 }
+  }
+
+  /// Let go: past the line it acts; either way the card slides home.
+  private func release(_ task: TaskItem, _ actions: TasksSwipe.Actions) {
+    defer { sideways = nil }
+    guard sideways == true else { return }
+    swipedAt = Date()
+    let action = TasksSwipe.released(at: Double(slide), width: Double(width), actions: actions)
+    settle()
+    guard let action else { return }
+    Task {
+      switch action {
+      case .status(let status):
+        await TasksTaskActions.move(task, to: status, model: model, router: router)
+      case .nextWorkingDay:
+        let when = TasksQuickDate.nextWorkingDay.value(holidays: model.tasks.holidayDays)
+        await TasksTaskActions.reschedule(task, to: when, model: model, router: router)
+      }
+    }
+  }
+
+  /// Home again; what was underneath goes once the card covers it.
+  private func settle() {
+    guard slide != 0, !reduceMotion else {
+      slide = 0
+      side = 0
+      return
+    }
+    withAnimation(.easeOut(duration: 0.3)) {
+      slide = 0
+    } completion: {
+      if slide == 0 { side = 0 }
+    }
   }
 }
 
@@ -249,7 +375,7 @@ struct TasksTaskMenu: View {
     let can = model.tasks.can
     if let next = can.forward(task) {
       Button {
-        Task { await move(to: next) }
+        Task { await TasksTaskActions.move(task, to: next, model: model, router: router) }
       } label: {
         Label(next == .done ? tt("swipe.done") : next == .inProgress ? tt("swipe.start") : tt("swipe.review"), systemImage: "arrow.forward.circle")
       }
@@ -259,7 +385,9 @@ struct TasksTaskMenu: View {
     if !others.isEmpty {
       Menu {
         ForEach(others, id: \.self) { status in
-          Button(tt("status.\(status.rawValue)")) { Task { await move(to: status) } }
+          Button(tt("status.\(status.rawValue)")) {
+            Task { await TasksTaskActions.move(task, to: status, model: model, router: router) }
+          }
         }
       } label: {
         Label(tt("task.moveTo"), systemImage: "arrow.left.arrow.right")
@@ -272,13 +400,21 @@ struct TasksTaskMenu: View {
         ForEach(TasksQuickDate.options(includeToday: Calendar.current.component(.hour, from: now) < 17), id: \.self) {
           choice in
           Button(tt(choice.key)) {
-            Task { await reschedule(to: choice.value(now: now, holidays: model.tasks.holidayDays)) }
+            Task {
+              await TasksTaskActions.reschedule(
+                task, to: choice.value(now: now, holidays: model.tasks.holidayDays), model: model, router: router)
+            }
           }
         }
+        Divider()
+        // Any other day and time, in a sheet over the page: a menu closes
+        // as soon as something in it is chosen.
+        Button(tt("resched.pick")) { router.pickDue(for: task) }
         // A repeating task needs its date (`tasks_repeat_needs_due_check`).
         if task.dueAt != nil && task.repeatEvery == nil {
-          Divider()
-          Button(tt("resched.clear"), role: .destructive) { Task { await reschedule(to: nil) } }
+          Button(tt("resched.clear"), role: .destructive) {
+            Task { await TasksTaskActions.reschedule(task, to: nil, model: model, router: router) }
+          }
         }
       } label: {
         Label(tt("resched.moveDueDate"), systemImage: "calendar")
@@ -293,13 +429,39 @@ struct TasksTaskMenu: View {
     }
   }
 
-  /// On to `status`, with Undo (not when closing a repeating task: that
-  /// already opened the next one).
-  private func move(to status: TaskStatus) async {
-    let before = (status: task.status, position: task.position)
+  /// To the bin, no question asked, with Undo for ten seconds.
+  private func delete() async {
     do {
-      _ = try await model.tasks.setStatus(task, to: status)
+      try await model.tasks.trash(task)
+      Haptics.play(.warning)
+      model.confirm(tt("task.deletedToast"), action: TasksUndoDelete.action(task, model: model, router: router))
+      router.reload()
+    } catch {
+      model.show(error)
+    }
+  }
+}
+
+/// What a task's long-press menu, its card's swipes and its "Pick a date and
+/// time" do (swipe-card.tsx's `perform`, reschedule-menu.tsx's `apply`), so
+/// each says the same and offers the same Undo.
+@MainActor
+enum TasksTaskActions {
+  /// On to `status`, with Undo (not when closing a repeating task: that
+  /// already opened the next one, which an undo here could not take back).
+  @discardableResult
+  static func move(_ task: TaskItem, to status: TaskStatus, model: AppModel, router: TasksRouter) async -> Bool {
+    let before = (status: task.status, position: task.position)
+    let waiting = Set(model.tasks.outbox.map(\.id))
+    do {
+      // To the foot of its new list, as the website's swipe and Move to put
+      // it (swipe-card.tsx's `position: Date.now()`), not wherever it stood.
+      let foot = (Date().timeIntervalSince1970 * 1000).rounded()
+      _ = try await model.tasks.move(task, to: status, position: foot)
       Haptics.play(status == .done ? .success : .change)
+      router.reload()
+      // No signal: kept, shown moved until it is sent, and said so ("outbox.kept") by the store.
+      if kept(since: waiting, model: model) { return true }
       let undo =
         status == .done && task.repeatEvery != nil
         ? nil
@@ -315,18 +477,23 @@ struct TasksTaskMenu: View {
         }
       model.confirm(
         tt("swipe.moved", ["title": task.title, "status": tt("status.\(status.rawValue)")]), action: undo)
-      router.reload()
+      return true
     } catch {
       model.show(error)
+      return false
     }
   }
 
   /// A new due date (or none), with Undo.
-  private func reschedule(to when: Date?) async {
+  @discardableResult
+  static func reschedule(_ task: TaskItem, to when: Date?, model: AppModel, router: TasksRouter) async -> Bool {
     let before = task.dueAt
+    let waiting = Set(model.tasks.outbox.map(\.id))
     do {
       _ = try await model.tasks.reschedule(task, to: when)
       Haptics.play(.change)
+      router.reload()
+      if kept(since: waiting, model: model) { return true }
       model.confirm(
         when.map { tt("resched.movedTo", ["when": TasksWhen.dateTime($0)]) } ?? tt("resched.cleared"),
         action: ToastAction(label: tt("common.undo")) {
@@ -339,22 +506,17 @@ struct TasksTaskMenu: View {
             }
           }
         })
-      router.reload()
+      return true
     } catch {
       model.show(error)
+      return false
     }
   }
 
-  /// To the bin, no question asked, with Undo for ten seconds.
-  private func delete() async {
-    do {
-      try await model.tasks.trash(task)
-      Haptics.play(.warning)
-      model.confirm(tt("task.deletedToast"), action: TasksUndoDelete.action(task, model: model, router: router))
-      router.reload()
-    } catch {
-      model.show(error)
-    }
+  /// A change was kept to send later (the outbox has one it did not have
+  /// before): there is nothing to undo yet, and the store has said so.
+  private static func kept(since waiting: Set<String>, model: AppModel) -> Bool {
+    model.tasks.outbox.contains { !waiting.contains($0.id) }
   }
 }
 
@@ -389,8 +551,15 @@ struct TasksSectionCard: View {
   var hidesStatus = false
   /// The board: its cards can be dragged to another status's list.
   var draggable = false
+  /// The board: a card dropped on one of these takes its place (the dragged
+  /// task's id, and the card it landed on).
+  var onDropOnto: ((String, TaskItem) -> Void)?
+  /// The board: each card says how long its task has been open (task-card.tsx).
+  var showsAge = false
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// The card a dragged one is over.
+  @State private var over: String?
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
@@ -410,7 +579,7 @@ struct TasksSectionCard: View {
       .padding(.vertical, 12)
       ForEach(tasks) { task in
         if draggable {
-          TasksTaskCard(task: task, hidesStatus: hidesStatus)
+          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge)
             .draggable(task.id) {
               Text(task.title)
                 .font(.web(14, .medium))
@@ -421,8 +590,25 @@ struct TasksSectionCard: View {
                 .frame(maxWidth: 280, alignment: .leading)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
             }
+            .overlay {
+              if over == task.id {
+                Rectangle().strokeBorder(palette.primary(400), lineWidth: 2).allowsHitTesting(false)
+              }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+              over = nil
+              guard let id = ids.first, id != task.id, let onDropOnto else { return false }
+              onDropOnto(id, task)
+              return true
+            } isTargeted: { on in
+              if on {
+                over = task.id
+              } else if over == task.id {
+                over = nil
+              }
+            }
         } else {
-          TasksTaskCard(task: task, hidesStatus: hidesStatus)
+          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge)
         }
       }
     }

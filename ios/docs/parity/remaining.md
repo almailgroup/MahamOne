@@ -16,7 +16,21 @@ Nothing known missing.
 
 ## Inventory
 
-Nothing known missing.
+A second audit on 30 November 2026 compared the stock calculations line by line (average cost,
+movements, stock levels, ledger postings, valuation, counts, landed costs): they give the
+website's results. What it found otherwise was closed the same day: a sub-warehouse's keeper
+gets who to issue items to from the cloud; the warehouse form sets who issues from a
+sub-warehouse; an issue request is decided on its own page, with the shortfall warning and
+what blocks confirming; a company whose database lacks issuing is told so; Send stock can't
+post to another warehouse than the one chosen; a stock line on a bill takes and keeps the
+inventory account; bills, vendor credits and orders show their taxes and rates, reverse
+charge, line categories, days late, exchange rate, a waiting cheque, what is billed, and the
+activity; a void document's balance shows 0; Products has Select all; a customer's page has
+Contracts and papers; renewing attaches the new copy; Compliance settings edit the expiry
+reminders.
+
+Still reduced: the note about a cheque waiting for a bill opens the cheque register, not the
+waiting cheques in it.
 
 ## Maham People
 
@@ -51,12 +65,28 @@ missing or reduced:
   changed first; the filter bar, Export and a List view with bulk actions on project and
   General pages; quick add on the board; a new label from the task form; undelivered reminders
   and the admin's faults on Profile; and Tasks-only people starting in Tasks.
+- Since 30 November 2026: the menu's clock, ticking to the second under Maham AI, opens the
+  website's date counter (a month with today marked; pick any day and it says how many days
+  away it is, in weeks too past a fortnight; arrows or a swipe turn the month, double arrows
+  the year). On the board a card dropped on another card takes its place, in its own list or
+  another; dropped on another list's heading it goes to that list's foot. (Within a list the website puts a
+  card dropped on the one below it back where it was; the app moves it below, as the drag
+  shows.)
+- A second audit on 30 November 2026 closed: assignment notices from the app go out at once
+  (the website's server sends a task's queued reminders when the app asks, with the person's
+  own sign-in, `/api/reminders/assigned`), swiping a list card to move it on or put it off,
+  Pick a date and time from the long press, the card's age on the board, the Getting started
+  guide in a new workspace, Sort and quick add on a project's List, All tasks matching from
+  search, the due date picked on a task with none, labels and repeats in a member's view, a
+  comment written offline waiting under the thread, a failed read said as such, positions
+  set by an admin without two-step, and picture thumbnails among a task's files.
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
-  service's email to carry a code, or the app to own the link), reordering cards within a list
-  on the board, the sidebar clock's date calculator, and
-  greying out reminder channels the server isn't set up for.
+  service's email to carry a code, or the app to own the link), and greying out reminder
+  channels the server isn't set up for (the website reads its own server's settings for
+  that; the app has no way to ask, so it offers every channel and an undelivered reminder
+  shows on Profile).
 - Maham AI (the menu's panel) is in the app since 29 November 2026. It asks the model through
   Maham One's AI service with the person's own sign-in (the website's Worker key never reaches a
   phone) and answers from the website's built-in rules when that can't be reached. Its own

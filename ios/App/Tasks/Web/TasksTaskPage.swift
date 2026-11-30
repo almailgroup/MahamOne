@@ -17,6 +17,12 @@ struct TasksTaskPage: View {
   @State private var steps: [ChecklistItem] = []
   @State private var comments: [TaskComment] = []
   @State private var activity: [TasksActivity]?
+  /// Whether the steps, the comments or the activity could not be read: said,
+  /// rather than "none" on a task that may have twenty (comment-thread.tsx's
+  /// `loadFailed`), which invites somebody to add again what is already there.
+  @State private var stepsFailed = false
+  @State private var commentsFailed = false
+  @State private var activityFailed = false
   @State private var tab = 0
   @State private var stepText = ""
   @State private var commentText = ""
@@ -104,6 +110,7 @@ struct TasksTaskPage: View {
           comments.removeAll { $0.id == gone }
         } else if let fresh = try? await repo.comments(taskId: taskId) {
           comments = fresh
+          commentsFailed = false
           reactions = (try? await repo.reactions(commentIds: fresh.map(\.id))) ?? reactions
         }
         activity = nil
@@ -226,20 +233,31 @@ struct TasksTaskPage: View {
   private var dueField: some View {
     Field(tt("task.dueDateTime")) {
       VStack(alignment: .leading, spacing: 8) {
-        if let due = draft.dueAt {
-          HStack(spacing: 8) {
-            DatePicker(
-              tt("task.dueDateTime"),
-              selection: Binding(get: { due }, set: { draft.dueAt = $0 }),
-              displayedComponents: [.date, .hourAndMinute]
-            )
-            .labelsHidden()
-            .datePickerStyle(.compact)
-            Spacer(minLength: 0)
+        // Always there, as the website's date-and-time input is: any day and
+        // hour, picked straight away, on a task with no date too. With none it
+        // opens on the next working day at 17:00 (the end of the working day,
+        // as the quick dates), dimmed, and sets nothing until one is picked.
+        // One picker either way, so a pick does not close it under the finger.
+        HStack(spacing: 8) {
+          DatePicker(
+            tt("task.dueDateTime"),
+            selection: Binding(
+              get: { draft.dueAt ?? TasksQuickDate.nextWorkingDay.value(holidays: model.tasks.holidayDays) },
+              set: { draft.dueAt = $0 }),
+            displayedComponents: [.date, .hourAndMinute]
+          )
+          .labelsHidden()
+          .datePickerStyle(.compact)
+          .opacity(draft.dueAt == nil ? 0.5 : 1)
+          if draft.dueAt == nil {
+            Text(tt("resched.noDueDate")).font(.web(13)).foregroundStyle(palette.slate(500))
           }
+          Spacer(minLength: 0)
         }
         if can.canReschedule {
           FlowLayout(spacing: 6, lineSpacing: 6) {
+            // "Later today" whatever the hour, as the website's quick dates
+            // offer it (`quickDateOptions`: 17:00 today; only a follow-up goes without).
             ForEach(TasksQuickDate.options(includeToday: true), id: \.self) { choice in
               chip(tt(choice.key)) {
                 draft.dueAt = choice.value(holidays: model.tasks.holidayDays)
@@ -393,6 +411,22 @@ struct TasksTaskPage: View {
 
   private func readOnly(_ task: TaskItem) -> some View {
     VStack(alignment: .leading, spacing: 14) {
+      // Its labels above the rest, as the dialog shows them to a member
+      // (`LabelPills`, max 8): more than that collapse into "+n".
+      let labels = model.tasks.labels(for: task.labelIds)
+      if !labels.isEmpty {
+        FlowLayout(spacing: 4, lineSpacing: 4) {
+          ForEach(labels.prefix(8)) { label in TasksLabelPill(label: label) }
+          if labels.count > 8 {
+            Text("+\(labels.count - 8)")
+              .font(.web(11, .medium, tabular: true))
+              .foregroundStyle(palette.slate(500))
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(palette.slate(100), in: Capsule())
+          }
+        }
+      }
       Text(task.title).font(.web(20, .semibold)).foregroundStyle(palette.slate(900))
       Text(task.description?.isEmpty == false ? task.description! : tt("readonly.noDescription"))
         .font(.web(15))
@@ -406,9 +440,24 @@ struct TasksTaskPage: View {
       VStack(alignment: .leading, spacing: 8) {
         line(tt("sort.priority")) { TasksPriorityBars(priority: task.priority, showsLabel: true) }
         line(tt("meta.dueDate")) {
-          Text(task.dueAt.map { TasksWhen.dateTime($0) } ?? tt("readonly.none"))
-            .font(.web(14))
-            .foregroundStyle(TasksWhen.overdue(task) ? palette[.amber(700)] : palette.slate(800))
+          if let due = task.dueAt {
+            FlowLayout(spacing: 8, lineSpacing: 4) {
+              Text(TasksWhen.dateTime(due))
+                .font(.web(14))
+                .foregroundStyle(TasksWhen.overdue(task) ? palette[.amber(700)] : palette.slate(800))
+              // `RepeatBadge` beside the date: a repeating task says how often.
+              if let every = task.repeatEvery {
+                HStack(spacing: 4) {
+                  IconView(.repeat, size: 12).accessibilityHidden(true)
+                  Text(repeats(every, task.repeatInterval))
+                }
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+              }
+            }
+          } else {
+            Text(tt("readonly.none")).font(.web(14)).foregroundStyle(palette.slate(500))
+          }
         }
         line(tt("table.assignees")) {
           let people = model.tasks.assignees(of: task)
@@ -422,6 +471,19 @@ struct TasksTaskPage: View {
         .foregroundStyle(palette.slate(500))
         .padding(12)
         .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+    }
+  }
+
+  /// `RepeatBadge`'s words: "Repeats monthly", or "Repeats every 2 weeks".
+  private func repeats(_ every: RepeatUnit, _ interval: Int) -> String {
+    guard interval == 1 else {
+      return tt("task.repeatsEvery", ["n": String(interval), "unit": tt("task.repeatUnit.\(every.rawValue)")])
+    }
+    switch every {
+    case .day: return tt("task.repeatsDaily")
+    case .week: return tt("task.repeatsWeekly")
+    case .month: return tt("task.repeatsMonthly")
+    case .year: return tt("task.repeatsYearly")
     }
   }
 
@@ -446,7 +508,10 @@ struct TasksTaskPage: View {
             .foregroundStyle(palette.slate(500))
         }
       }
-      if steps.isEmpty && !can.canEditSteps {
+      if stepsFailed && steps.isEmpty {
+        // checklist-panel.tsx's words when its read fails.
+        Text(tt("common.somethingWrong")).font(.web(13)).foregroundStyle(palette.slate(500))
+      } else if steps.isEmpty && !can.canEditSteps {
         Text(tt("checklist.none")).font(.web(13)).foregroundStyle(palette.slate(500))
       }
       ForEach(steps) { step in
@@ -565,11 +630,19 @@ struct TasksTaskPage: View {
       default: activityPanel
       }
     }
+    // A comment kept offline has gone: the thread again, with it in its
+    // place (the website reads the page again once kept changes are sent).
+    .onChange(of: model.tasks.unsentComments(on: task.id).count) { before, now in
+      if now < before { Task { await reloadComments(task) } }
+    }
   }
 
   private func commentsPanel(_ task: TaskItem) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if comments.isEmpty {
+    let unsent = model.tasks.unsentComments(on: task.id)
+    return VStack(alignment: .leading, spacing: 12) {
+      if commentsFailed && comments.isEmpty {
+        Text(tt("comment.loadFailed")).font(.web(13)).foregroundStyle(palette.slate(500))
+      } else if comments.isEmpty && unsent.isEmpty {
         Text(tt("comment.empty")).font(.web(13)).foregroundStyle(palette.slate(500))
       }
       ForEach(comments) { comment in
@@ -595,6 +668,28 @@ struct TasksTaskPage: View {
             }
           }
         }
+      }
+      // Written with no connection: under the thread, faded and marked
+      // "Waiting to send", until they go (comment-thread.tsx's `unsent`).
+      ForEach(unsent) { item in
+        let me = model.tasks.me
+        HStack(alignment: .top, spacing: 10) {
+          if let me { AvatarView(profile: me, size: 28) } else { Circle().fill(palette.slate(200)).frame(width: 28, height: 28) }
+          VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+              Text(me?.displayName ?? "").font(.web(13, .semibold)).foregroundStyle(palette.slate(900))
+              HStack(spacing: 4) {
+                IconView(.cloudUpload, size: 12).accessibilityHidden(true)
+                Text(tt("outbox.waiting"))
+              }
+              .font(.web(12))
+              .foregroundStyle(palette.slate(400))
+            }
+            Text(mentions(item.content)).font(.web(14)).foregroundStyle(palette.slate(800)).textSelection(.enabled)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .opacity(0.75)
       }
       VStack(alignment: .trailing, spacing: 8) {
         // "@" and the start of a name: the teammates it could be.
@@ -701,7 +796,9 @@ struct TasksTaskPage: View {
   private var activityPanel: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let activity {
-        if activity.isEmpty {
+        if activityFailed {
+          Text(tt("activity.loadFailed")).font(.web(13)).foregroundStyle(palette.slate(500))
+        } else if activity.isEmpty {
           Text(tt("activity.empty")).font(.web(13)).foregroundStyle(palette.slate(500))
         }
         ForEach(activity) { entry in
@@ -831,14 +928,41 @@ struct TasksTaskPage: View {
     }
     async let steps = repo.checklist(taskId: current.id)
     async let comments = repo.comments(taskId: current.id)
-    self.steps = (try? await steps) ?? []
-    self.comments = (try? await comments) ?? []
+    do {
+      self.steps = try await steps
+      stepsFailed = false
+    } catch {
+      if !Task.isCancelled { stepsFailed = true }
+    }
+    do {
+      self.comments = try await comments
+      commentsFailed = false
+    } catch {
+      if !Task.isCancelled { commentsFailed = true }
+    }
     reactions = (try? await repo.reactions(commentIds: self.comments.map(\.id))) ?? [:]
+  }
+
+  /// The thread read again (a comment kept offline was sent).
+  private func reloadComments(_ task: TaskItem) async {
+    guard let repo = model.tasks.repository, let fresh = try? await repo.comments(taskId: task.id) else { return }
+    comments = fresh
+    commentsFailed = false
+    reactions = (try? await repo.reactions(commentIds: fresh.map(\.id))) ?? reactions
+    activity = nil
   }
 
   private func loadActivity() async {
     guard let current, let repo = model.tasks.repository else { return }
-    activity = (try? await repo.activity(taskId: current.id)) ?? []
+    do {
+      activity = try await repo.activity(taskId: current.id)
+      activityFailed = false
+    } catch {
+      // Put aside before it came back (the tab was left): read again when next shown.
+      guard !Task.isCancelled else { return }
+      activityFailed = true
+      activity = []
+    }
   }
 
   /// `validation.repeatNeedsDue` and the draft's own rules.
@@ -955,10 +1079,14 @@ struct TasksTaskPage: View {
     sendingComment = true
     defer { sendingComment = false }
     do {
-      comments.append(try await model.tasks.addComment(task.id, commentText))
+      // None back: kept offline (the store says so), and shown under the
+      // thread as waiting, not in it as posted.
+      if let posted = try await model.tasks.postComment(task.id, commentText) {
+        comments.append(posted)
+        activity = nil
+      }
       commentText = ""
       Haptics.play(.success)
-      activity = nil
     } catch {
       model.show(error)
     }
