@@ -69,7 +69,9 @@ struct AwAccess {
 
   init(_ model: AppModel, _ suite: SuiteState?) {
     role = model.business.company?.role
-    booksEditable = suite.map { $0.access(.books).canEdit } ?? true
+    // Books as the shell has it (the role and the owner's limits, `MemberAccess`);
+    // without the shell, as the company's copy has it.
+    booksEditable = suite.map { $0.access(.books).canEdit } ?? MemberAccess.edits(model, .books)
   }
 
   /// Changes anything in the books.

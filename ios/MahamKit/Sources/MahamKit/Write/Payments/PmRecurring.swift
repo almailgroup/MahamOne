@@ -325,6 +325,17 @@ public enum PmRecurring {
     ctx.all("recurring") { $0["companyId"] == .string(companyId) }
   }
 
+  /// `generateDueInvoices`'s check of one profile as it is stored now: its
+  /// next invoice is due on `asOf` (nothing when the profile or its company
+  /// is gone). For a device that saves each invoice in a write of its own,
+  /// as the web's `issueNow` saves it in a transaction of its own.
+  public static func isDue(_ ctx: WriteContext, profileId: String, asOf: String) -> Bool {
+    guard let profile = ctx.get("recurring", profileId),
+      let company = ctx.get("companies", profile.dcText("companyId"))
+    else { return false }
+    return isDue(profile, company, asOf: asOf, today: ctx.today)
+  }
+
   /// `generateDueInvoices(companyId, asOf)`: every invoice that is due,
   /// catching up missed periods, each saved on its own as on the web: one
   /// that fails leaves nothing of itself and doesn't stop the others.

@@ -162,8 +162,9 @@ struct CtChequesPage: View {
         } else if rows.isEmpty {
           CtEmptyText(t("No cheques match."), centered: true)
         } else {
+          let waitingOn = self.waitingOn
           ForEach(rows.prefix(shown).map(Rec.init)) { record in
-            CtChequeRow(payment: record.raw, outgoing: outgoing, today: today)
+            CtChequeRow(payment: record.raw, outgoing: outgoing, today: today, waiting: waitingOn.contains(record.id))
           }
           if rows.count > shown {
             ListShowMore(remaining: rows.count - shown) { shown += 50 }
@@ -190,6 +191,15 @@ struct CtChequesPage: View {
     model.one.records(.approvals)
       .filter { $0.str("status") == "pending" && CtChequeRequests.onTab($0, tab) }
       .sorted { $0.str("requestedAt") < $1.str("requestedAt") }
+  }
+
+  /// Cheques with a change (or their deletion) waiting for confirmation (`waitingOn`).
+  private var waitingOn: Set<String> {
+    let companyId = model.one.companyId ?? ""
+    return Set(
+      model.one.records(.approvals)
+        .filter { $0.str("companyId") == companyId && $0.str("status") == "pending" && PmConfirm.isChequeRequest($0) }
+        .map { $0.str("subjectId") })
   }
 
   /// Shown once the owner's rules ask for cheques to be confirmed, or while some wait.
@@ -375,8 +385,9 @@ struct CtChequesPage: View {
         } else if rows.isEmpty {
           CtEmptyText(t("No cheques match."), centered: true)
         } else {
+          let waitingOn = self.waitingOn
           ForEach(rows.map(Rec.init)) { record in
-            CtSecurityChequeRow(cheque: record.raw, state: securityActions)
+            CtSecurityChequeRow(cheque: record.raw, state: securityActions, waiting: waitingOn.contains(record.id))
           }
         }
       }
@@ -404,11 +415,15 @@ struct CtChequesPage: View {
 }
 
 /// A cheque in the register: its number and status; the drawer (or payee);
-/// "date · days to maturity · bank"; the amount. It opens its payment.
+/// "date · days to maturity · bank"; the amount. Under its status: replaced,
+/// waiting for confirmation, and a printed cheque's leaf: printed, or changed
+/// after printing (the leaf no longer matches it). It opens its payment.
 struct CtChequeRow: View {
   let payment: JSONValue
   let outgoing: Bool
   let today: String
+  /// A change of it (or its deletion) waits for an approver's confirmation.
+  var waiting = false
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
@@ -425,6 +440,14 @@ struct CtChequeRow: View {
     ) {
       Badge(status: StatusMeta.cheque(status, outgoing: outgoing))
       if cheque.text("replacedById") != nil { Badge(t("Replaced"), tone: .gray) }
+      if waiting { Badge(t("Waiting for confirmation"), tone: .amber) }
+      if cheque.text("printedAt") != nil {
+        if status == "held" && PmChequePrint.printedLeafChanged(payment) {
+          Badge(t("Changed after printing"), tone: .amber)
+        } else {
+          Badge(t("Printed"), tone: .gray)
+        }
+      }
     } action: {
       router.push(.payment(outgoing ? .made : .received, id: payment.rid))
     }
@@ -445,6 +468,8 @@ struct CtSecurityChequeRow: View {
   let cheque: JSONValue
   /// Its actions, once security cheques can be saved here.
   var state: PmSecurityState?
+  /// A change of it (or its deletion) waits for an approver's confirmation.
+  var waiting = false
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
@@ -459,6 +484,7 @@ struct CtSecurityChequeRow: View {
       badges: {
         Badge(status: StatusMeta.securityCheque(cheque.str("status")))
         if cheque.str("direction") == "out" { Badge(t("Given")) }
+        if waiting { Badge(t("Waiting for confirmation"), tone: .amber) }
       },
       action: openPayment)
   }

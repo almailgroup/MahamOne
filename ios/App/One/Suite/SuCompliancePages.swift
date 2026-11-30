@@ -97,7 +97,7 @@ struct SuComplianceCalendarPage: View {
     WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
       SuComplianceHeader(current: .complianceCalendar, extras: register.extras)
         .padding(.bottom, -24)
-      if SwAccess(model).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
+      if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
         FlowLayout(spacing: 8, lineSpacing: 8) {
           WebButton(t("Settings"), icon: .settings2, variant: .outline, size: .sm) {
             router.push(.settings(section: "compliance"))
@@ -394,7 +394,7 @@ struct SuComplianceDocumentsPage: View {
     let format = model.one.format
     WebPage(refresh: { [model] in await model.one.sync() }) {
       SuComplianceHeader(current: .complianceDocuments, extras: register.extras)
-      if SwAccess(model).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
+      if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
         HStack {
           Spacer(minLength: 0)
           WebButton(t("Add document"), icon: .plus, size: .md) {
@@ -441,7 +441,7 @@ struct SuComplianceDocumentsPage: View {
   }
 
   /// Editors change stored documents in the form; the rest see their details.
-  private var canEdit: Bool { SwAccess(model).edits && SwComplianceGate.documents }
+  private var canEdit: Bool { SwAccess(model, app: .compliance).edits && SwComplianceGate.documents }
 
   private func open(_ doc: JSONValue) {
     guard canEdit else { return }
@@ -1055,13 +1055,13 @@ private struct SuVehicleRow: View {
       VStack(alignment: .trailing, spacing: 6) {
         SuExpiryBadge(info: info)
         HStack(spacing: 4) {
-          if SwAccess(model).edits && SwComplianceGate.renews(entry) {
+          if SwAccess(model, app: .compliance).edits && SwComplianceGate.renews(entry) {
             WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .xs) {
               onRenew(entry, vehicle.str("plate"))
             }
             .accessibilityLabel(Text(t("Renew {document}", ["document": SuCompliance.title(entry)])))
           }
-          if SwAccess(model).edits && SwComplianceGate.documents {
+          if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
             WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .xs) { onPaper(doc) }
               .accessibilityLabel(Text(t("Edit {document}", ["document": SuCompliance.title(entry)])))
           }

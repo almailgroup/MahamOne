@@ -1,11 +1,17 @@
 import SwiftUI
 
 /// The page for a web address (`src/app/routes.tsx`): Home and the
-/// documents here, every other area's pages from `AreaPages`.
+/// documents here, every other area's pages from `AreaPages`; an app's
+/// pages through its gate (`AppGate`: view only, or shut).
 struct RouteView: View {
   let route: Route
 
   var body: some View {
+    AppGateView(route: route) { page }
+  }
+
+  @ViewBuilder
+  private var page: some View {
     switch route {
     case .home:
       HomePage()

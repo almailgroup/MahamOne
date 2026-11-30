@@ -78,6 +78,12 @@ struct SwDocDraft: Identifiable {
   var becomesConfidential: Bool {
     !isNew && original["confidential"] != .bool(true) && doc["confidential"] == .bool(true)
   }
+
+  /// The app whose limit it follows (`record_app`): an employee's paper is
+  /// Maham People's, the rest the register's.
+  var app: SuiteAppID {
+    original.str("employeeId").isEmpty && doc.str("employeeId").isEmpty ? .compliance : .people
+  }
 }
 
 extension View {
@@ -143,7 +149,7 @@ private struct SwDocumentDialog: ViewModifier {
 
   @ViewBuilder
   private var footer: some View {
-    let editor = SwAccess(model).edits
+    let editor = SwAccess(model, app: draft?.app ?? .compliance).edits
     if let current = draft, !current.isNew, editor {
       WebButton(
         current.original.flag("archived") ? t("Restore") : t("Archive"),
@@ -230,7 +236,7 @@ private struct SwDocumentFields: View {
   private var extras: Bool { register.extras }
   private var cloudReady: Bool { model.one.cloud?.has("tables_v16") ?? true }
   private var seesPeople: Bool { Roles.canSeePeople(model.business.company?.role) }
-  private var readOnly: Bool { !SwAccess(model).edits }
+  private var readOnly: Bool { !SwAccess(model, app: draft.app).edits }
   private var record: Binding<JSONValue> { $draft.doc }
 
   var body: some View {
@@ -948,7 +954,7 @@ private struct SwVehicleDialog: ViewModifier {
 
   /// View only, or a cloud without the records of version 16.
   private var locked: Bool {
-    !SwAccess(model).edits || !(model.one.cloud?.has("tables_v16") ?? true)
+    !SwAccess(model, app: .compliance).edits || !(model.one.cloud?.has("tables_v16") ?? true)
   }
 
   @ViewBuilder

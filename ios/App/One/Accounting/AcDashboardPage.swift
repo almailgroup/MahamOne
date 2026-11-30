@@ -3,8 +3,9 @@ import SwiftUI
 
 // `/books` (src/apps/books/pages/dashboard.tsx with
 // features/dashboard/model.ts), the classic layout on a phone: the four key
-// figures, who owes the company, what needs attention, cheques due, low
-// stock, invoiced against collected and the recent activity.
+// figures, who owes the company, what needs attention, cheques due,
+// deadlines and renewals, payroll (AcDashboardCards), low stock, invoiced
+// against collected and the recent activity.
 
 /// The dashboard's figures (`dashboardFigures`, `cashAccounts`).
 struct AcDashboardFigures {
@@ -190,6 +191,9 @@ struct AcDashboardPage: View {
       }
       AcAttentionCard(figures: figures)
       AcChequesCard(figures: figures)
+      AcDeadlinesCard()
+      // Only for those who may open Maham People: never staff or viewers.
+      AcPayrollCard()
       AcLowStockCard()
       AcInvoicedCard(figures: figures, period: range?.period)
       AcActivityCard()

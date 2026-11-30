@@ -216,7 +216,7 @@ struct SuPipelinePage: View {
     let followUps = SuPipeline.followUps(quotes, today: today)
     WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Pipeline"), description: t("Your quotes, from draft to won.")) {
-        if !SuRole(model).readOnly {
+        if SwAccess(model, app: .crm).edits {
           WebButton(t("New quote"), icon: .plus, haptic: .press) { router.push(.newSalesDocument(.quote)) }
         }
       }
@@ -429,7 +429,7 @@ struct SuProspectsPage: View {
       clients: one.records(.clients), documents: one.records(.documents), base: one.format.currency)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Prospects"), description: t("Customers who haven’t bought from you yet.")) {
-        if !SuRole(model).readOnly {
+        if SwAccess(model, app: .crm).edits {
           WebButton(t("New client"), icon: .plus, haptic: .press) { router.push(.newContact(.customer)) }
         }
       }

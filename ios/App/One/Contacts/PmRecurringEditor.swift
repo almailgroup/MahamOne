@@ -11,15 +11,48 @@ import SwiftUI
 /// What the recurring pages share.
 @MainActor
 enum PmRecurringActions {
-  /// `generateDueInvoices(companyId)`: every invoice that is due, each saved on its own. How many were made.
+  /// The generation under way, if any: the next one waits for it.
+  private static var running: Task<[JSONValue], Never>?
+
+  /// `generateDueInvoices(companyId)`: every invoice that is due, catching up
+  /// missed periods. One run at a time, so two runs (the app opening, a
+  /// schedule saved) never issue the same invoice. The invoices made.
   @discardableResult
-  static func generate(_ model: AppModel) async -> Int {
-    guard PmUI.recurring, PmUI.edits(model), let companyId = model.one.companyId else { return 0 }
-    let tr = PmUI.words
-    let made = try? await model.one.write { ctx in
-      PmRecurring.generateDueInvoices(ctx, companyId: companyId, tr: tr).count
+  static func generate(_ model: AppModel) async -> [JSONValue] {
+    let previous = running
+    let task = Task { @MainActor () -> [JSONValue] in
+      _ = await previous?.value
+      return await generateNow(model)
     }
-    return made ?? 0
+    running = task
+    return await task.value
+  }
+
+  /// Each invoice saved, marked as sent and its profile moved on in a write
+  /// of its own, as the web's `issueNow` does it in a transaction of its own:
+  /// one the rules refuse (a locked period, a role, an approval rule) leaves
+  /// nothing of itself and doesn't stop the other profiles.
+  private static func generateNow(_ model: AppModel) async -> [JSONValue] {
+    guard PmUI.recurring, PmUI.edits(model), let companyId = model.one.companyId,
+      let found = model.one.peek({ ctx in (PmRecurring.profiles(ctx, companyId: companyId).map(\.rid), ctx.today) })
+    else { return [] }
+    let (ids, asOf) = found
+    let tr = PmUI.words
+    var created: [JSONValue] = []
+    for id in ids {
+      // Guard against runaway loops (a weekly profile left for years).
+      var tries = 0
+      while tries < 120 {
+        tries += 1
+        // Read again before each: the profile as the last invoice left it.
+        guard model.one.companyId == companyId,
+          model.one.peek({ ctx in PmRecurring.isDue(ctx, profileId: id, asOf: asOf) }) == true,
+          let invoice = try? await model.one.write({ ctx in try PmRecurring.issueNow(ctx, profileId: id, tr: tr) })
+        else { break }
+        created.append(invoice)
+      }
+    }
+    return created
   }
 
   /// Saves the profile from the editor, then creates what is due now; the web's toast.
@@ -27,7 +60,7 @@ enum PmRecurringActions {
     do {
       try PmRecurring.checkProfile(profile)
       let saved = try await model.one.write { ctx in try PmRecurring.saveProfile(ctx, profile) }
-      let created = await generate(model)
+      let created = await generate(model).count
       let next = model.one.record(.recurring, saved.rid)?.text("nextIssueDate") ?? saved.text("nextIssueDate")
       if created > 0 {
         model.confirm(tp(created, "Saved — {count} invoice created now", "Saved — {count} invoices created now"))
@@ -207,7 +240,9 @@ struct PmRecurringForm: View {
     let exempt = client?.flag("taxExempt") ?? false
     let result = DcCalc.computeDocument(doc, paid: 0, taxExempt: exempt)
     PmScheduleCard(profile: $profile)
-    DcLinesCard(type: .quote, doc: docBinding(doc), errors: .constant([:]), result: result, defaultTaxes: defaultTaxes)
+    DcLinesCard(
+      type: .quote, doc: docBinding(doc), errors: .constant([:]), result: result, defaultTaxes: defaultTaxes,
+      placeholders: placeholders(client))
     DcTotalsCard(
       type: .quote, doc: docBinding(doc), result: result, defaultTaxes: defaultTaxes, contact: client, exempt: exempt)
     Card {
@@ -225,6 +260,18 @@ struct PmRecurringForm: View {
     Binding<JSONValue>(
       get: { doc },
       set: { changed in profile = PmRecurringActions.applying(changed, to: profile) })
+  }
+
+  /// `datePlaceholderExamples(nextDate, locale)`: on the next invoice
+  /// (`nextIssueDate ?? startDate`), in its document language: the client's,
+  /// else the company's (`placeholderLocale`).
+  private func placeholders(_ client: JSONValue?) -> [(token: String, example: String)] {
+    let company = model.one.company
+    let next = profile["nextIssueDate"].flatMap { $0.isNull ? nil : $0.string } ?? profile.str("startDate")
+    let own = client?["language"].flatMap { $0.isNull ? nil : $0.string }
+    let locale = PmPlaceholders.locale(
+      own ?? company?["language"]?.string, companyLocale: company?["locale"]?.string ?? "en-KW")
+    return PmPlaceholders.examples(date: next, locale: locale)
   }
 
   private func templateText(_ key: String) -> Binding<String> {

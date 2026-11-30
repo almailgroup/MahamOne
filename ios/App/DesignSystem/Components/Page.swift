@@ -42,6 +42,8 @@ struct WebPage<Content: View>: View {
   private let content: Content
   @Environment(\.palette) private var palette
   @Environment(ShellChrome.self) private var chrome: ShellChrome?
+  /// The banner of an app the person may only look at (`AppGateView`).
+  @Environment(\.appViewOnly) private var viewOnly
 
   /// `spacing` between the page's sections (the home's are 20pt apart).
   init(
@@ -54,11 +56,17 @@ struct WebPage<Content: View>: View {
 
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: spacing) { content }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
-        .padding(.bottom, 20)
+      VStack(alignment: .leading, spacing: spacing) {
+        if let viewOnly {
+          // 20pt above the page (`mb-5`), whatever its spacing.
+          AppViewOnlyBanner(text: viewOnly).padding(.bottom, max(0, 20 - spacing))
+        }
+        content
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 16)
+      .padding(.top, 20)
+      .padding(.bottom, 20)
     }
     .scrollDismissesKeyboard(.interactively)
     #if DEBUG

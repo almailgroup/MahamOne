@@ -214,10 +214,9 @@ struct CtRecurringListPage: View {
         }
       }
     }
-    .task(id: model.one.phase == .ready) {
-      // What is due is created as the web creates it when it opens.
-      if model.one.phase == .ready { await PmRecurringActions.generate(model) }
-    }
+    // What is due is created as the app opens, once its copy has caught up
+    // with the team (PmRecurringOnOpen.swift), as the web's layout does: not
+    // here, where the copy may not have synced yet.
   }
 
   private var isDownloading: Bool {

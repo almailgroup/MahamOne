@@ -28,6 +28,10 @@ final class PmDocumentPaymentState {
   var notes = ""
   var accountId = ""
   var cashConfirmed = false
+  /// The payment's id, known before saving so scans can be attached to the payment to be.
+  var paymentId = ""
+  /// A scan of the cheque or the transfer receipt, saved with the payment.
+  var files: [DcDraftFile] = []
   // Apply credit
   var targetId = ""
   var applyAmount: Double = 0
@@ -35,6 +39,24 @@ final class PmDocumentPaymentState {
   var linkProvider = "myfatoorah"
   var linkUrl = ""
   var linkExpires = ""
+
+  /// Record payment on an invoice or bill: its balance, today, by bank transfer.
+  func startRecording(_ doc: JSONValue) {
+    amount = max(0, doc.obj("totals")?.num("balance") ?? 0)
+    date = ISODates.today()
+    method = "bank_transfer"
+    provider = ""
+    fee = 0
+    cheque = nil
+    drawerEdited = false
+    reference = ""
+    notes = ""
+    accountId = ""
+    cashConfirmed = false
+    paymentId = MahamKit.newId()
+    files = []
+    recording = true
+  }
 }
 
 /// The page's payment buttons: Record payment, Apply to invoice (or bill).
@@ -60,18 +82,7 @@ struct PmDocumentPaymentActions: View {
   }
 
   private func startRecording() {
-    state.amount = max(0, doc.obj("totals")?.num("balance") ?? 0)
-    state.date = ISODates.today()
-    state.method = "bank_transfer"
-    state.provider = ""
-    state.fee = 0
-    state.cheque = nil
-    state.drawerEdited = false
-    state.reference = ""
-    state.notes = ""
-    state.accountId = ""
-    state.cashConfirmed = false
-    state.recording = true
+    state.startRecording(doc)
   }
 
   private func startApplying() {
@@ -187,8 +198,11 @@ struct PmDocumentPaymentDialogs: ViewModifier {
     let typed = state.reference.trimmingCharacters(in: .whitespacesAndNewlines)
     let number = (cheque?.str("number") ?? "").trimmingCharacters(in: .whitespaces)
     let fee: JSONValue? = PmMethods.takesFee(state.method, side) && state.fee > 0 ? .number(state.fee) : nil
+    // Known before saving, so its scans are kept with it (`paymentId`).
+    let paymentId = state.paymentId.isEmpty ? MahamKit.newId() : state.paymentId
+    state.paymentId = paymentId
     let patch: DcPatch = [
-      ("direction", .string(side)), ("clientId", doc["clientId"] ?? ""),
+      ("id", .string(paymentId)), ("direction", .string(side)), ("clientId", doc["clientId"] ?? ""),
       ("accountId", state.accountId.isEmpty ? JSONValue.null : JSONValue.string(state.accountId)),
       ("date", .string(state.date)), ("amount", .number(state.amount)), ("currency", doc["currency"] ?? "KWD"),
       ("exchangeRate", doc["exchangeRate"]), ("method", .string(state.method)),
@@ -201,26 +215,35 @@ struct PmDocumentPaymentDialogs: ViewModifier {
     let link = model.one.writeLink
     let tr = PmUI.words
     let amount = model.one.format.money(state.amount, doc.text("currency"))
+    let files = state.files
     state.busy = true
     Task { @MainActor in
       defer { state.busy = false }
-      var input: JSONValue?
       do {
-        try await model.one.write { ctx in
-          let made = PmPayments.createPayment(ctx, companyId: companyId, patch)
-          input = made
-          try PmPayments.savePayment(ctx, made, link: link, tr: tr)
+        let saved = try await model.one.write { ctx in
+          try PmPayments.savePayment(ctx, PmPayments.createPayment(ctx, companyId: companyId, patch), link: link, tr: tr)
         }
-        model.confirm(t("Payment of {amount} recorded", ["amount": amount]))
+        // Then its files, as the web's `attachments.commit` saves them.
+        if await DcDraftFiles.commit(model, files, ownerId: paymentId) {
+          model.confirm(t("Payment of {amount} recorded", ["amount": amount]))
+        } else {
+          model.toast = Toast(
+            kind: .error,
+            message: t(
+              "Payment {number} saved, but its files were not. Attach them again on the payment.",
+              ["number": saved.str("number")]))
+        }
+        state.files = []
         state.recording = false
       } catch let wait as PmChequeConfirmationRequired {
-        // Not a payment yet: it waits for an approver.
-        _ = input
+        // Not a payment yet: it waits for an approver, with its scans.
         do {
           try await model.one.write { ctx in
             try PmChequeApprovals.requestConfirmation(ctx, wait.ask, byName: ctx.userName, link: link, tr: tr)
           }
+          _ = await DcDraftFiles.commit(model, files, ownerId: paymentId)
           model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
+          state.files = []
           state.recording = false
         } catch {
           PmUI.fail(model, error)
@@ -367,7 +390,17 @@ struct PmRecordPaymentFields: View {
       Field(t("Notes"), optional: true) {
         DcTextArea(text: notesBinding, lines: 2)
       }
+      // `AttachmentList` (camera, compact): kept here until the payment is saved.
+      Field(t("Attachments"), optional: true) {
+        DcDraftAttachmentList(
+          files: filesBinding, emptyText: t("A scan of the cheque or the transfer receipt."),
+          editable: OneData.canWrite(.attachments) && PmUI.edits(model))
+      }
     }
+  }
+
+  private var filesBinding: Binding<[DcDraftFile]> {
+    Binding(get: { state.files }, set: { state.files = $0 })
   }
 
   private var contactName: String { model.one.record(.clients, doc.str("clientId"))?.str("name") ?? "" }

@@ -48,10 +48,10 @@ enum DcWrite {
   /// Sending a change of an issued document for approval.
   static var approvals: Bool { can([.approvals, .activities]) }
 
-  /// Viewers only look (the sync rules refuse their changes anyway).
+  /// Changes Books' records: not viewers, nor a member the owner made Books
+  /// view only for (`MemberAccess`; the sync rules refuse their changes anyway).
   static func edits(_ model: AppModel) -> Bool {
-    guard let role = model.one.writeLink?.role else { return false }
-    return role != .viewer
+    MemberAccess.edits(model, .books)
   }
 
   /// A refused save in the reader's language (the web's words through `t`).

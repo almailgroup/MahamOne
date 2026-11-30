@@ -441,12 +441,49 @@ struct PeContactLink: View {
 /// pay, IBAN or Civil ID shows.
 struct PeAllCompaniesPage: View {
   var body: some View {
-    PeGate { PeAllCompaniesView() }
+    // Employees of several companies: each company's own role decides, not the open one's.
+    PeAnyCompanyGate { PeAllCompaniesView() }
+  }
+}
+
+/// `AnyCompanyPeopleGate`: the page is for anyone who sees employees in a
+/// company on this iPhone. With the open company's People, as every People
+/// page (`PeGate`); without, when their role in another company sees them
+/// (that company's limits are read from the cloud as the page loads, and the
+/// open company's employees are left out).
+struct PeAnyCompanyGate<Content: View>: View {
+  @Environment(SuiteState.self) private var suite
+  @Environment(AppModel.self) private var model
+  private let content: () -> Content
+
+  init(@ViewBuilder content: @escaping () -> Content) {
+    self.content = content
+  }
+
+  var body: some View {
+    if !suite.roleKnown {
+      PeLoadingPage()
+    } else if suite.access(.people).canOpen {
+      PeGate(content: content)
+    } else if PeAnyCompany.seesPeopleElsewhere(model) {
+      content()
+    } else {
+      PeLockedPage(role: suite.role)
+    }
+  }
+}
+
+@MainActor
+enum PeAnyCompany {
+  /// A company other than the open one where the person's role sees employees.
+  static func seesPeopleElsewhere(_ model: AppModel) -> Bool {
+    model.business.companies.contains { $0.id != model.one.companyId && $0.role.seesPeople }
   }
 }
 
 private struct PeAllCompaniesView: View {
   @Environment(AppModel.self) private var model
+  @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var view = "current"
@@ -458,10 +495,14 @@ private struct PeAllCompaniesView: View {
   @State private var others: [PeGroupCompany] = []
   @State private var loading = true
 
-  /// The open company, and the others switched on for the search (`included`).
+  /// The person sees the open company's employees (`seesPeopleIn`).
+  private var seesHere: Bool { PeGroupSearch.seesPeopleHere(model, suite: suite) }
+
+  /// The open company (when its employees are the person's to see), and the
+  /// others switched on for the search (`included`).
   private var included: [PeGroupCompany] {
     var list: [PeGroupCompany] = []
-    if let company = model.one.company, model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true {
+    if let company = model.one.company, seesHere, PeGroupSearch.onHere(model) {
       list.append(PeGroupCompany(id: company.rid, record: company, on: true, employees: model.one.peEmployees))
     }
     return list + others.filter(\.on)
@@ -492,6 +533,14 @@ private struct PeAllCompaniesView: View {
       }
       if loading {
         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+      } else if !seesHere && others.isEmpty {
+        // No company on this iPhone where the person sees employees after all.
+        Card {
+          WebEmptyState(
+            icon: .lock, title: t("Payroll and people are private"),
+            description: t(
+              "Your role doesn’t show employees in any company on this device. Ask the owner if you need them."))
+        }
       } else if companies.isEmpty {
         Card {
           WebEmptyState(
@@ -540,7 +589,9 @@ private struct PeAllCompaniesView: View {
           }
         }
       }
-      switches
+      if seesHere || !others.isEmpty {
+        switches
+      }
     }
     .task { await load() }
     .onChange(of: query) { _, _ in shownCount = 50 }
@@ -556,8 +607,8 @@ private struct PeAllCompaniesView: View {
           "For everyone in each company who sees employees: switch on the companies whose employees can be found here and in search."
         ))
       CardBody {
-        // The page is People's: the person sees the open company's employees.
-        PeGroupSearchSwitches(here: true, others: others) { await load() }
+        // The open company's switch only where the person sees its employees.
+        PeGroupSearchSwitches(here: seesHere, others: others) { await load() }
       }
     }
   }

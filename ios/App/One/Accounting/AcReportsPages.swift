@@ -200,13 +200,7 @@ struct AcStatementReport: View {
         if id.comparable { Switch(t("Compare with last year"), isOn: $compare) }
         if id.detailed { Switch(t("Show accounts"), isOn: $detail) }
         statusBadge(report)
-        Segmented(
-          selection: $language,
-          options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
-          small: true
-        )
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(t("Report language")))
+        AcReportLanguagePicker(language: $language)
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(csv(report, stamp: id.asOf ? asOf : "\(range.from)_\(range.to)"))
         }
@@ -574,6 +568,22 @@ struct AcReportRowView: View {
   }
 }
 
+/// `ReportLanguageToggle`: the language a report is read, printed and
+/// exported in, English, Arabic or both ("en", "ar", "both").
+struct AcReportLanguagePicker: View {
+  @Binding var language: String
+
+  var body: some View {
+    Segmented(
+      selection: $language,
+      options: [SegmentOption("en", "English"), SegmentOption("ar", "العربية"), SegmentOption("both", t("Both"))],
+      small: true
+    )
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(t("Report language")))
+  }
+}
+
 /// The words and formats of one report language (`ReportText`): reports are
 /// read, printed and exported in English, Arabic or both, whatever language
 /// the rest of the app is in.
@@ -671,12 +681,19 @@ enum AcReportText {
 
 // MARK: General ledger
 
-/// `GeneralLedgerReport`: every account's movements over a period, or one account's.
+/// `GeneralLedgerReport`: every account's movements over a period, or one
+/// account's, read and exported in the report's language (English, Arabic
+/// or both, `ReportLanguageToggle`): its words, dates, descriptions and
+/// account names ("Cash · النقد" in both).
 struct AcGeneralLedgerReport: View {
+  typealias Texts = (primary: AcReportLang, secondary: AcReportLang?)
+
   @State private var accountId: String?
   @State private var preset: String
   @State private var custom: AcRange
   @State private var limit = 200
+  /// The language the report is read and exported in: English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -695,43 +712,54 @@ struct AcGeneralLedgerReport: View {
   var body: some View {
     let one = model.one
     let books = one.acBooks
-    let format = one.format
+    let texts: Texts = AcReportLang.pair(language, company: one.company)
+    let primary = texts.primary
     let range = AcFiscal.periodRange(preset, books.fiscalYearEnd, custom: custom, today: AcDate.today)
     let shown = range.from == "0000-01-01" ? AcRange(from: firstLineDate(books), to: range.to) : range
     let activity = AcStatements.generalLedger(
       books.lines, books.accounts, shown, books.fiscalYearEnd, accountId: accountId?.isEmpty == false ? accountId : nil)
+    // In the bilingual layout English is first; Arabic alone reads right to left.
+    let direction: LayoutDirection = texts.secondary == nil && primary.isArabic ? .rightToLeft : .leftToRight
     Card {
       AcToolbar {
         Combobox(
-          selection: $accountId, options: accountOptions(books), placeholder: t("All accounts"),
+          selection: $accountId, options: accountOptions(books, primary), placeholder: t("All accounts"),
           searchPlaceholder: t("Search accounts…"))
         AcRangePicker(preset: $preset, custom: $custom, options: AcPeriods.statement)
+        AcReportLanguagePicker(language: $language)
         if !activity.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(ledgerCsv(activity, shown: shown, format: format))
+            CsvExport.share(ledgerCsv(activity, shown: shown, texts: texts))
           }
         }
       }
       AcProblemsNotice(problems: books.problems)
       VStack(spacing: 2) {
-        Text(t("General ledger")).font(.web(20, .semibold)).foregroundStyle(palette.slate(900))
-        Text(t("For the period from {from} to {to}", ["from": format.date(shown.from), "to": format.date(shown.to)]))
-          .font(.web(14))
-          .foregroundStyle(palette.slate(500))
+        Text(primary.t("General ledger")).font(.web(20, .semibold)).foregroundStyle(palette.slate(900))
+        Text(
+          primary.t(
+            "For the period from {from} to {to}", ["from": primary.date(shown.from), "to": primary.date(shown.to)])
+        )
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
       }
       .multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
       .padding(.horizontal, 20)
       .padding(.top, 24)
       .padding(.bottom, 12)
+      .environment(\.layoutDirection, direction)
       if activity.isEmpty {
         AcCardText(t("No transactions in this period."), centered: true)
       } else {
         let blocks = visible(activity)
         let left = remaining(activity, blocks)
-        ForEach(blocks.indices, id: \.self) { index in
-          accountBlock(blocks[index], format: format)
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(blocks.indices, id: \.self) { index in
+            accountBlock(blocks[index], texts: texts)
+          }
         }
+        .environment(\.layoutDirection, direction)
         if left > 0 {
           ListShowMore(remaining: left) { limit += 200 }
         }
@@ -740,21 +768,39 @@ struct AcGeneralLedgerReport: View {
     }
   }
 
-  /// The general ledger's `exportCsv`: each account's opening balance, then its lines.
-  private func ledgerCsv(_ activity: [AcAccountActivity], shown: AcRange, format: CompanyFormat) -> CsvExport {
-    let scale = pow(10, Double(Money.precision(format.currency)))
+  /// `accountName`: in the report's language, both names in the bilingual one.
+  private func accountName(_ account: AcAccount, _ texts: Texts) -> String {
+    let record = AcRecordName(code: account.code, name: account.name, nameAr: account.nameAr)
+    let first = AcReportText.name(record, in: texts.primary)
+    guard let secondary = texts.secondary else { return first }
+    return "\(first) · \(AcReportText.name(record, in: secondary))"
+  }
+
+  /// `lineDescription(line, primary.t)`: generated wording in the report's language.
+  private func lineText(_ line: AcLine, _ primary: AcReportLang) -> String {
+    line.label?.translated(in: primary) ?? line.description
+  }
+
+  /// The general ledger's `exportCsv`: each account's opening balance, then
+  /// its lines, in the report's language.
+  private func ledgerCsv(_ activity: [AcAccountActivity], shown: AcRange, texts: Texts) -> CsvExport {
+    let primary = texts.primary
+    let scale = pow(10, Double(Money.precision(primary.format.currency)))
     let major = { (minor: Int) -> CsvValue in .number(Double(minor) / scale) }
-    let headers = [t("Account"), t("Date"), t("Number"), t("Description"), t("Debit"), t("Credit"), t("Balance")]
+    let headers = [
+      primary.t("Account"), primary.t("Date"), primary.t("Number"), primary.t("Description"), primary.t("Debit"),
+      primary.t("Credit"), primary.t("Balance"),
+    ]
     var rows: [[CsvValue]] = []
     for item in activity {
       rows.append([
-        .text("\(item.account.code) \(localName(item.account.raw))"), .text(shown.from), .empty,
-        .text(t("Opening balance")), .empty, .empty, major(item.opening),
+        .text("\(item.account.code) \(accountName(item.account, texts))"), .text(shown.from), .empty,
+        .text(primary.t("Opening balance")), .empty, .empty, major(item.opening),
       ])
       for entry in item.lines {
         let line = entry.line
         rows.append([
-          .empty, .text(line.date), .text(line.number), .text(line.text),
+          .empty, .text(line.date), .text(line.number), .text(lineText(line, primary)),
           line.amount > 0 ? major(line.amount) : .empty, line.amount < 0 ? major(-line.amount) : .empty,
           major(entry.balance),
         ])
@@ -763,12 +809,14 @@ struct AcGeneralLedgerReport: View {
     return CsvExport(name: "general-ledger-\(shown.from)_\(shown.to)", headers: headers, rows: rows)
   }
 
-  private func accountOptions(_ books: AcBooks) -> [ComboOption] {
+  /// The accounts to choose from, named in the report's language (`primary.name`).
+  private func accountOptions(_ books: AcBooks, _ primary: AcReportLang) -> [ComboOption] {
     var options = [ComboOption(value: "", label: t("All accounts"))]
     for account in AcSort.sortedByCode(books.accounts) {
+      let record = AcRecordName(code: account.code, name: account.name, nameAr: account.nameAr)
       options.append(
         ComboOption(
-          value: account.id, label: "\(account.code) \(localName(account.raw))",
+          value: account.id, label: "\(account.code) \(AcReportText.name(record, in: primary))",
           keywords: "\(account.name) \(account.nameAr ?? "")"))
     }
     return options
@@ -803,11 +851,13 @@ struct AcGeneralLedgerReport: View {
   }
 
   @ViewBuilder
-  private func accountBlock(_ item: (activity: AcAccountActivity, count: Int), format: CompanyFormat) -> some View {
+  private func accountBlock(_ item: (activity: AcAccountActivity, count: Int), texts: Texts) -> some View {
     let activity = item.activity
+    let primary = texts.primary
+    let format = primary.format
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Text(activity.account.code).font(.web(14, tabular: true)).foregroundStyle(palette.slate(500))
-      Text(localName(activity.account.raw)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+      Text(accountName(activity.account, texts)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
         .frame(maxWidth: .infinity, alignment: .leading)
       Text(format.acMoney(activity.opening))
         .font(.web(14, tabular: true))
@@ -820,15 +870,16 @@ struct AcGeneralLedgerReport: View {
     .background(palette.slate(50).opacity(0.4))
     .overlay(alignment: .top) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
     ForEach(0..<item.count, id: \.self) { index in
-      lineRow(activity.lines[index].line, balance: activity.lines[index].balance, format: format)
+      lineRow(activity.lines[index].line, balance: activity.lines[index].balance, primary: primary)
     }
     if item.count == activity.lines.count {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
-        Text(t("Closing balance")).font(.web(14, .medium))
+        Text(primary.t("Closing balance")).font(.web(14, .medium))
           .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .trailing, spacing: 2) {
           Text(format.acMoney(activity.closing)).font(.web(14, .semibold, tabular: true))
-          Text("\(t("Debit")) \(format.acMoney(activity.debit)) · \(t("Credit")) \(format.acMoney(activity.credit))")
+          let debit = "\(primary.t("Debit")) \(format.acMoney(activity.debit))"
+          Text("\(debit) · \(primary.t("Credit")) \(format.acMoney(activity.credit))")
             .font(.web(12, tabular: true))
             .foregroundStyle(palette.slate(500))
         }
@@ -841,22 +892,23 @@ struct AcGeneralLedgerReport: View {
     }
   }
 
-  private func lineRow(_ line: AcLine, balance: Int, format: CompanyFormat) -> some View {
-    AcTapRow(action: { router.push(AcLinks.source(line.source, line.sourceId, one: model.one)) }) {
+  private func lineRow(_ line: AcLine, balance: Int, primary: AcReportLang) -> some View {
+    let format = primary.format
+    return AcTapRow(action: { router.push(AcLinks.source(line.source, line.sourceId, one: model.one)) }) {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {
             Text(line.number).font(.web(14, .medium)).foregroundStyle(palette.primary(700))
-            Text(format.date(line.date)).font(.web(12)).foregroundStyle(palette.slate(500))
+            Text(primary.date(line.date)).font(.web(12)).foregroundStyle(palette.slate(500))
           }
-          Text(line.text).font(.web(13)).foregroundStyle(palette.slate(700)).lineLimit(2)
+          Text(lineText(line, primary)).font(.web(13)).foregroundStyle(palette.slate(700)).lineLimit(2)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .trailing, spacing: 2) {
           Text(format.acMoney(abs(line.amount)))
             .font(.web(14, tabular: true))
             .foregroundStyle(palette.slate(900))
-          Text("\(line.amount > 0 ? t("Debit") : t("Credit")) · \(format.acMoney(balance))")
+          Text("\(line.amount > 0 ? primary.t("Debit") : primary.t("Credit")) · \(format.acMoney(balance))")
             .font(.web(12, tabular: true))
             .foregroundStyle(palette.slate(500))
         }

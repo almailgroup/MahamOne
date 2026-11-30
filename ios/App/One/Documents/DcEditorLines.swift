@@ -86,6 +86,9 @@ struct DcLinesCard: View {
   @Binding var errors: [String: String]
   let result: DcCalcResult
   let defaultTaxes: [JSONValue]
+  /// A recurring invoice's: each date placeholder with what it gives on the
+  /// next invoice (`datePlaceholderExamples`), said under the title.
+  var placeholders: [(token: String, example: String)] = []
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -94,7 +97,11 @@ struct DcLinesCard: View {
     let rows = DcIndexed.list(doc.list("items"))
     let itemCount = rows.filter { $0.record.str("kind") != "heading" }.count
     Card {
-      CardHeader(type.isPurchase ? t("Lines") : t("Items"), description: description)
+      if placeholders.isEmpty {
+        CardHeader(type.isPurchase ? t("Lines") : t("Items"), description: description)
+      } else {
+        DcPlaceholdersHeader(title: t("Items"), examples: placeholders)
+      }
       if let error = errors["items"] {
         Text(error)
           .font(.web(14))
@@ -969,6 +976,50 @@ struct DcChargeRow: View {
         WebButton(icon: .trash2, label: t("Remove charge")) { onRemove() }
       }
       DcTaxPicker(taxes: $charge.dcTaxes, rates: rates)
+    }
+  }
+}
+
+/// The recurring editor's Items title: "Placeholders in the text fill in
+/// the invoice’s period. On the next invoice:", then ":MONTH → November 2026"
+/// for each placeholder offered.
+struct DcPlaceholdersHeader: View {
+  let title: String
+  let examples: [(token: String, example: String)]
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(title).webText(.cardTitle)
+      Text(t("Placeholders in the text fill in the invoice’s period. On the next invoice:"))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
+      FlowLayout(spacing: 16, lineSpacing: 4) {
+        ForEach(Array(examples.enumerated()), id: \.offset) { _, example in
+          HStack(spacing: 4) {
+            Text(verbatim: example.token)
+              .font(.system(size: 12, design: .monospaced))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 4)
+              .background(palette.slate(100), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+              .environment(\.layoutDirection, .leftToRight)
+            IconView(.arrowRight, size: 12)
+              .foregroundStyle(palette.slate(400))
+              .accessibilityHidden(true)
+            Text(verbatim: example.example)
+              .font(.web(14))
+              .foregroundStyle(palette.slate(500))
+          }
+          .accessibilityElement(children: .combine)
+        }
+      }
+      .padding(.top, 4)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 20)
+    .padding(.vertical, 16)
+    .overlay(alignment: .bottom) {
+      Rectangle().fill(palette.slate(100)).frame(height: 1)
     }
   }
 }

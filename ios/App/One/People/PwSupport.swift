@@ -59,6 +59,9 @@ enum PwKinds {
 
   static func can(_ kinds: [RecordKind]) -> Bool {
     for kind in kinds where !OneData.canWrite(kind) { return false }
+    // People's own records: not for a member the owner made Maham People
+    // view only for (`MemberAccess`), whose changes the sync rules refuse.
+    if kinds.contains(where: { Privacy.peopleTables.contains($0.rawValue) }) { return MemberAccess.edits(.people) }
     return true
   }
 }
@@ -286,9 +289,10 @@ struct PwTextArea: View {
   }
 }
 
-/// A month, yyyy-MM, chosen from the months around today.
+/// A month, yyyy-MM, chosen from the months given (the web's own list for each form).
 struct PwMonthSelect: View {
   @Binding var period: String
+  let months: [String]
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -296,14 +300,84 @@ struct PwMonthSelect: View {
   }
 
   private var options: [SelectOption<String>] {
-    let today = ISODates.today()
     let format = model.one.format
-    var list: [SelectOption<String>] = []
-    for offset in stride(from: 3, through: -24, by: -1) {
-      let period = PePayroll.addPeriods(String(today.prefix(7)), offset)
-      list.append(SelectOption(period, PePayroll.formatPeriod(period, format)))
+    return months.map { SelectOption($0, PePayroll.formatPeriod($0, format)) }
+  }
+}
+
+/// A field whose hint becomes an amber warning when there is something to
+/// check: saving is still allowed (the web's `Warning` under a field).
+struct PwWarnField<Content: View>: View {
+  let label: String?
+  var hint: String?
+  var warning: String?
+  var error: String?
+  var optional = false
+  private let content: Content
+  @Environment(\.palette) private var palette
+
+  init(
+    _ label: String?, hint: String? = nil, warning: String? = nil, error: String? = nil, optional: Bool = false,
+    @ViewBuilder content: () -> Content
+  ) {
+    self.label = label
+    self.hint = hint
+    self.warning = warning
+    self.error = error
+    self.optional = optional
+    self.content = content()
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Field(label, hint: warning == nil ? hint : nil, error: error, optional: optional) { content }
+      if error == nil, let warning {
+        Text(warning)
+          .font(.web(12))
+          .foregroundStyle(palette[.amber(700)])
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
     }
-    return list
+  }
+}
+
+/// Things to check, each with the amber triangle (the web's warning lists).
+struct PwWarningLines: View {
+  let texts: [String]
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    if !texts.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(0..<texts.count, id: \.self) { index in
+          HStack(alignment: .top, spacing: 8) {
+            IconView(.triangleAlert, size: 16).foregroundStyle(palette[.amber(500)])
+            Text(texts[index])
+              .font(.web(14))
+              .foregroundStyle(palette[.amber(800)])
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }
+      }
+    }
+  }
+}
+
+/// A line of figures in a slate-50 box (the web's `rounded-lg bg-slate-50 px-3 py-2` notes).
+struct PwSlateNote: View {
+  let text: String
+  @Environment(\.palette) private var palette
+
+  init(_ text: String) { self.text = text }
+
+  var body: some View {
+    Text(text)
+      .font(.web(14))
+      .foregroundStyle(palette.slate(700))
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
+      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
   }
 }
 

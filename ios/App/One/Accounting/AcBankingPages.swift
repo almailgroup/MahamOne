@@ -91,19 +91,27 @@ struct AcBankingPage: View {
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite: SuiteState?
   @State private var transferring = false
+  /// The account "Import statement" starts at (the first one); another can be chosen in it.
+  @State private var importing: JSONValue?
 
   var body: some View {
     let one = model.one
     let books = one.acBooks
     let accounts = AcBanking.moneyAccounts(books)
     let transactions = one.records(.bankTransactions)
-    let canTransfer = AwWrite.journals && AwAccess(model, suite).edits && !accounts.isEmpty
+    let access = AwAccess(model, suite)
+    let canTransfer = AwWrite.journals && access.edits && !accounts.isEmpty
+    // As on an account's page: those who may change the accounting setup.
+    let canImport = AwWrite.statementLines && access.accounting && !accounts.isEmpty
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       PageHeader(
         t("Banking"), description: t("Import statements, match them to your books and keep every account reconciled.")
       ) {
         if canTransfer {
           WebButton(t("Transfer money"), icon: .arrowLeftRight, variant: .outline) { transferring = true }
+        }
+        if canImport, let first = accounts.first {
+          WebButton(t("Import statement"), icon: .fileUp) { importing = first.raw }
         }
       }
       .padding(.bottom, -16)
@@ -128,6 +136,7 @@ struct AcBankingPage: View {
       }
     }
     .awTransferDialog($transferring, accounts: AwPick.money(one), from: nil)
+    .awStatementImportDialog($importing, accounts: AwPick.money(one))
   }
 }
 
@@ -246,7 +255,7 @@ struct AcBankAccountPage: View {
     }
     .awTransferDialog($transferring, accounts: transferAccounts(account), from: id)
     .awStatementLinesDialog($adding)
-    .awStatementImportDialog($importing)
+    .awStatementImportDialog($importing, accounts: AwPick.money(model.one))
     .awMatchDialog($matching)
   }
 

@@ -500,12 +500,25 @@ struct DocumentPage: View {
       }
     } content: {
       if let doc {
+        let progress = self.progress(doc)
+        // The document as it prints, first on a phone as on the web.
+        if !type.isPurchase {
+          DcPdfPreview(type: type, doc: doc)
+        }
         SuDocumentApprovals(docId: doc.rid)
         InfoCard(t("Summary"), rows: summary(doc, status: status, format: format, currency: currency))
         if type == .invoice || type == .bill {
           DocumentWaitingChequesNote(doc: doc, format: format)
         }
-        DocumentLinesCard(doc: doc, type: type, format: format, currency: currency, billed: billed(doc))
+        DocumentLinesCard(doc: doc, type: type, format: format, currency: currency, billed: billed(progress))
+        if type == .purchaseOrder {
+          Card {
+            CardHeader(
+              t("What the supplier receives"), description: t("The purchase order as it prints and downloads."))
+            DcPdfPreview(type: type, doc: doc)
+              .padding(12)
+          }
+        }
         TextCard(title: t("Introduction"), text: doc.text("intro"))
         TextCard(title: t("Notes"), text: doc.text("notes"))
         TextCard(title: t("Terms"), text: doc.text("terms"))
@@ -513,7 +526,13 @@ struct DocumentPage: View {
         if type == .invoice {
           PmPaymentLinkCard(doc: doc, state: paymentState)
         }
-        DocumentPaymentsCard(doc: doc, format: format)
+        // A sales order's progress; an invoice's delivery once something is on a delivery note.
+        if (type == .salesOrder && !progress.isEmpty)
+          || (type == .invoice && progress.contains(where: { $0.delivered != 0 || $0.inDelivery != 0 }))
+        {
+          DocumentOrderProgressCard(type: type, progress: progress, format: format)
+        }
+        DocumentPaymentsCard(doc: doc, type: type, format: format, onAdd: addPayment(doc))
         DocumentLinksCard(doc: doc, format: format)
         // `useQuoteCosting`: the manpower costing a quote was made from, for those who see People.
         if let costing = doc.text("costingId").flatMap({ model.one.record(.staffingCostings, $0) }),
@@ -628,13 +647,29 @@ extension DocumentPage {
     return (charged, reverse)
   }
 
+  /// `progressOf(doc)`: how far each line of a sales order, purchase order or
+  /// invoice has gone, from the documents made from it (none for the others).
+  func progress(_ doc: JSONValue) -> [DcLineProgress] {
+    guard type == .salesOrder || type == .purchaseOrder || type == .invoice else { return [] }
+    return DcActionRunner(model: model, router: router, state: actionState, type: type, doc: doc).progress
+  }
+
   /// A purchase order's lines: how much of each is on bills (`progressOf`, `invoiced`).
-  private func billed(_ doc: JSONValue) -> [String: Double] {
+  private func billed(_ progress: [DcLineProgress]) -> [String: Double] {
     guard type == .purchaseOrder else { return [:] }
-    let runner = DcActionRunner(model: model, router: router, state: actionState, type: type, doc: doc)
     var quantities: [String: Double] = [:]
-    for line in runner.progress { quantities[line.line.rid] = line.invoiced }
+    for line in progress { quantities[line.line.rid] = line.invoiced }
     return quantities
+  }
+
+  /// The payments card's Add: a payment on an issued invoice or an open bill
+  /// (a draft is issued first), where payments can be saved.
+  private func addPayment(_ doc: JSONValue) -> (() -> Void)? {
+    let status = doc.str("status")
+    guard type == .invoice || type == .bill, status == "sent" || status == "partial", PmUI.payments, PmUI.edits(model)
+    else { return nil }
+    let state = paymentState
+    return { state.startRecording(doc) }
   }
 }
 
@@ -751,34 +786,217 @@ struct DocumentLinesCard: View {
   }
 }
 
-/// The payments that settle this document (`allocations`), each opening its page.
+/// On an invoice or bill, `Payments`: the payments that settle it
+/// (`documentIds`), each with what it put against it; on a credit note or
+/// vendor credit, `Applied to`: the applications made from it (`creditId`),
+/// each for its amount. Each row has the date and the cheque's status (or
+/// void), the method with the cheque number or reference, and opens the
+/// payment. Other documents post no payments and have no card.
 struct DocumentPaymentsCard: View {
   let doc: JSONValue
+  let type: DocType
   let format: CompanyFormat
+  /// Add: record a payment against it (an issued invoice or an open bill).
+  var onAdd: (() -> Void)?
   @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
 
   var body: some View {
-    let id = doc.rid
-    let payments = model.one.records(.payments).filter { payment in
-      payment.list("allocations").contains { $0.str("documentId") == id }
-        || payment.list("documentIds").contains { $0.string == id }
-    }
-    .sorted { $0.str("date") > $1.str("date") }
-    RelatedCard(t("Payments"), records: payments.map(Rec.init)) { record in
-      let payment = record.raw
-      let applied = payment.list("allocations").first { $0.str("documentId") == id }?.num("amount")
-      ListRow(
-        title: payment.text("number") ?? t("Payment"),
-        subtitle: format.date(payment.text("date")),
-        amount: format.money(applied ?? payment.num("amount"), payment.text("currency"))
-      ) {
-        if payment.flag("voided") { statusBadge("void") }
-      } action: {
-        let direction: PaymentDirection = payment.str("direction") == "out" ? .made : .received
-        router.push(.payment(direction, id: payment.rid))
+    let credit = type == .credit || type == .vendorCredit
+    let booked: [DocType] = [.invoice, .credit, .bill, .vendorCredit]
+    if booked.contains(type) {
+      let payments = self.payments(credit: credit)
+      CtRowsCard(credit ? t("Applied to") : t("Payments")) {
+        if let onAdd {
+          WebButton(t("Add"), variant: .ghost, size: .sm) { onAdd() }
+        }
+      } rows: {
+        if payments.isEmpty {
+          CtEmptyText(empty)
+        } else {
+          ForEach(payments.map(Rec.init)) { record in
+            DocumentPaymentRow(payment: record.raw, amount: amount(record.raw, credit: credit), format: format)
+          }
+        }
       }
     }
+  }
+
+  /// Newest first (`b.date.localeCompare(a.date)`); the same day in the order they are kept.
+  private func payments(credit: Bool) -> [JSONValue] {
+    let id = doc.rid
+    return model.one.records(.payments)
+      .filter { payment in
+        credit ? payment.str("creditId") == id : payment.list("documentIds").contains { $0.string == id }
+      }
+      .sorted { a, b in
+        let (da, db) = (a.str("date"), b.str("date"))
+        return da != db ? da > db : a.rid < b.rid
+      }
+  }
+
+  /// A credit's application for all of it; a payment for what it put against this document.
+  private func amount(_ payment: JSONValue, credit: Bool) -> Double {
+    if credit { return payment.num("amount") }
+    let id = doc.rid
+    return payment.list("allocations").filter { $0.str("documentId") == id }.reduce(0.0) { $0 + $1.num("amount") }
+  }
+
+  private var empty: String {
+    switch type {
+    case .credit: t("Not applied to any invoice yet.")
+    case .vendorCredit: t("Not applied to any bill yet.")
+    default: t("No payments recorded yet.")
+    }
+  }
+}
+
+/// A payment on a document's card: "date · status", "method · Cheque 100482"
+/// (or the reference), the amount (struck through when void).
+private struct DocumentPaymentRow: View {
+  let payment: JSONValue
+  let amount: Double
+  let format: CompanyFormat
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let voided = payment.flag("voided")
+    Button {
+      Haptics.play(.tap)
+      router.push(.payment(CtPayments.direction(payment), id: payment.rid))
+    } label: {
+      HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          FlowLayout(spacing: 6, lineSpacing: 4) {
+            Text(format.date(payment.text("date")))
+              .font(.web(14, .medium))
+              .foregroundStyle(palette.slate(800))
+            if let status = CtPayments.status(payment) {
+              Badge(status: status)
+            }
+          }
+          Text(detail)
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(format.money(amount, payment.text("currency")))
+          .font(.web(14, voided ? .regular : .medium, tabular: true))
+          .strikethrough(voided)
+          .foregroundStyle(voided ? palette.slate(500) : palette.slate(900))
+          .environment(\.layoutDirection, .leftToRight)
+          .fixedSize()
+      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 10)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressedFill(radius: 0, color: .slate(100)))
+    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+  }
+
+  /// `paymentMethodLabel(method)`, then the cheque's number or the reference.
+  private var detail: String {
+    let method = CtPayments.methodLabel(payment.str("method"))
+    if let number = payment.obj("cheque")?.text("number") {
+      return "\(method) · \(t("Cheque {number}", ["number": number]))"
+    }
+    if let reference = payment.text("reference") { return "\(method) · \(reference)" }
+    return method
+  }
+}
+
+/// `OrderProgressCard`: the ordered, invoiced and delivered quantities of
+/// each line of a sales order, or what of an invoice has gone out on
+/// delivery notes; all of it done in green, what is on draft delivery notes
+/// under what is delivered.
+struct DocumentOrderProgressCard: View {
+  let type: DocType
+  let progress: [DcLineProgress]
+  let format: CompanyFormat
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let invoiced = type == .salesOrder || type == .purchaseOrder
+    let delivered = type == .salesOrder || type == .invoice
+    Card {
+      CardHeader(type == .invoice ? t("Delivery") : t("Order progress"), description: description)
+      Grid(alignment: .topLeading, horizontalSpacing: 12, verticalSpacing: 8) {
+        GridRow {
+          Text(t("Item")).frame(maxWidth: .infinity, alignment: .leading)
+          Text(type == .invoice ? t("Quantity") : t("Ordered")).gridColumnAlignment(.trailing)
+          if invoiced {
+            Text(type == .purchaseOrder ? t("Billed") : t("Invoiced")).gridColumnAlignment(.trailing)
+          }
+          if delivered {
+            Text(t("Delivered")).gridColumnAlignment(.trailing)
+          }
+        }
+        .font(.web(12, .medium))
+        .foregroundStyle(palette.slate(500))
+        ForEach(Array(progress.enumerated()), id: \.offset) { _, line in
+          Rectangle().fill(palette.slate(100)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+          GridRow {
+            Text(name(line.line))
+              .font(.web(14))
+              .foregroundStyle(palette.slate(800))
+              .lineLimit(1)
+              .frame(maxWidth: .infinity, alignment: .leading)
+            Text(ordered(line))
+              .font(.web(14, tabular: true))
+              .foregroundStyle(palette.slate(800))
+              .lineLimit(1)
+            if invoiced {
+              quantity(line.invoiced, of: line.ordered)
+            }
+            if delivered {
+              VStack(alignment: .trailing, spacing: 0) {
+                quantity(line.delivered, of: line.ordered)
+                if line.inDelivery != 0 {
+                  Text(verbatim: "+\(format.quantity(line.inDelivery))")
+                    .font(.web(12, tabular: true))
+                    .foregroundStyle(palette.slate(500))
+                    .accessibilityLabel(Text(verbatim: "\(t("On draft delivery notes")) \(format.quantity(line.inDelivery))"))
+                }
+              }
+            }
+          }
+        }
+      }
+      .padding(.horizontal, 20)
+      .padding(.vertical, 12)
+    }
+  }
+
+  private var description: String {
+    switch type {
+    case .purchaseOrder: t("What has been billed so far.")
+    case .invoice: t("What has gone out on delivery notes.")
+    default: t("What has been invoiced and delivered so far.")
+    }
+  }
+
+  /// `localName(line) || line.description || '—'`.
+  private func name(_ line: JSONValue) -> String {
+    let name = localName(line)
+    if !name.isEmpty { return name }
+    return line.text("description") ?? "—"
+  }
+
+  /// The quantity ordered, with its unit.
+  private func ordered(_ line: DcLineProgress) -> String {
+    let unit = line.line.str("unit")
+    return unit.isEmpty ? format.quantity(line.ordered) : "\(format.quantity(line.ordered)) \(unit)"
+  }
+
+  /// All of it done: in green.
+  private func quantity(_ have: Double, of ordered: Double) -> some View {
+    let done = have >= ordered && ordered > 0
+    return Text(format.quantity(have))
+      .lineLimit(1)
+      .font(.web(14, done ? .medium : .regular, tabular: true))
+      .foregroundStyle(done ? palette[.emerald(700)] : palette.slate(600))
   }
 }
 

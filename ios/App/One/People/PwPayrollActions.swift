@@ -11,19 +11,33 @@ struct PwNewPayRunButton: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var open = false
-  @State private var period = String(ISODates.today().prefix(7))
+  @State private var period = ""
   @State private var saving = false
 
   var body: some View {
     if PwKinds.can(PwKinds.payRun) && !model.one.records(.employees).isEmpty {
-      WebButton(t("New pay run"), icon: .plus, haptic: .press) { open = true }
-        .webDialog(isPresented: $open, title: t("New pay run")) {
-          Field(t("Month")) { PwMonthSelect(period: $period) }
-        } footer: {
-          WebButton(t("Cancel"), variant: .outline) { open = false }
-          WebButton(t("Prepare pay run"), loading: saving) { Task { await prepare() } }
-        }
+      WebButton(t("New pay run"), icon: .plus, haptic: .press) {
+        period = choices.suggested
+        open = true
+      }
+      .webDialog(
+        isPresented: $open, title: t("New pay run"),
+        description: t(
+          "Every employee on the payroll that month is added with their salary, allowances, leave and loan instalments.")
+      ) {
+        Field(t("Month")) { PwMonthSelect(period: $period, months: choices.months) }
+      } footer: {
+        WebButton(t("Cancel"), variant: .outline) { open = false }
+        WebButton(t("Prepare pay run"), loading: saving) { Task { await prepare() } }
+          .disabled(period.isEmpty)
+      }
     }
+  }
+
+  /// `openMonths(runs)`: next month to a year back without a run yet, from
+  /// the month after the latest run (`NewRunDialog`).
+  private var choices: (months: [String], suggested: String) {
+    PwPayRuns.newRunMonths(periods: model.one.records(.payRuns).map { $0.str("period") }, today: ISODates.today())
   }
 
   private func prepare() async {
@@ -48,7 +62,7 @@ struct PwPayRunActions: View {
   @State private var salaryFile: PwSalaryFileState?
 
   enum Dialog: Identifiable {
-    case line, payDate, pay, ask
+    case pay, ask
     var id: Self { self }
   }
 
@@ -132,8 +146,6 @@ struct PwPayRunActions: View {
       WebButton(t("Update from records"), icon: .refreshCw, variant: .outline, size: .sm, loading: busy) {
         Task { await refresh() }
       }
-      WebButton(t("Overtime"), icon: .pencil, variant: .outline, size: .sm) { dialog = .line }
-      WebButton(t("Pay date"), icon: .calendarDays, variant: .outline, size: .sm) { dialog = .payDate }
     }
     if needsApproval(run) {
       if PwKinds.can(PwKinds.approvals) && canAsk(run) {
@@ -205,12 +217,12 @@ struct PwPayRunValues {
   var absent = 0.0
   var adjustments: [PwDraft] = []
   var loans: [PwDraft] = []
-  var payDate = ""
-  var notes = ""
   var paidOn = ""
   var account = ""
   var note = ""
   var saving = false
+  /// Why the line wasn't saved, shown in its dialog.
+  var error = ""
 
   /// What is entered for one employee of the run, as saved.
   mutating func load(line id: String, of run: JSONValue) {
@@ -234,12 +246,6 @@ private struct PwPayRunDialogs: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .webDialog(isPresented: shown(.line), title: t("Overtime")) {
-        PwPayLineEditor(run: run, values: $values) { dialog = nil }
-      }
-      .webDialog(isPresented: shown(.payDate), title: t("Pay date")) {
-        PwPayDateEditor(run: run, values: $values) { dialog = nil }
-      }
       .webDialog(
         isPresented: shown(.pay), title: t("Pay the salaries for {month}", ["month": month]),
         description: t("Records the transfer from the bank: Dr salaries payable, Cr bank.")
@@ -269,8 +275,6 @@ private struct PwPayRunDialogs: ViewModifier {
   /// A dialog opening: its fields as the run has them.
   private func start() {
     var fresh = PwPayRunValues()
-    fresh.payDate = run.str("payDate")
-    fresh.notes = run.str("notes")
     fresh.paidOn = run.str("payDate")
     fresh.account = PwAccounts.defaultCash(model.one)
     values = fresh
@@ -294,10 +298,18 @@ private struct PwPayRunConfirms: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .pwConfirm(
-        shown(.approve), title: t("Approve the payroll for {month}?", ["month": month]), description: posted,
-        confirmLabel: t("Approve")
-      ) { Task { await approve(month) } }
+      .webDialog(
+        isPresented: shown(.approve), title: t("Approve the payroll for {month}?", ["month": month]),
+        description: posted
+      ) {
+        PwApproveNotes(run: run)
+      } footer: {
+        WebButton(t("Cancel"), variant: .outline) { confirming = nil }
+        WebButton(t("Approve")) {
+          confirming = nil
+          Task { await approve(month) }
+        }
+      }
       .pwConfirm(
         shown(.reopen), title: t("Reopen the payroll for {month}?", ["month": month]),
         description: t("Its entries are reversed so you can change it and approve it again."),
@@ -352,74 +364,70 @@ private struct PwPayRunConfirms: ViewModifier {
   }
 }
 
-/// What is entered for one employee of a draft: overtime, absence, additions and deductions, loan recoveries.
-private struct PwPayLineEditor: View {
+/// What is entered for one employee of a draft (`PayLineDialog`): overtime,
+/// absence, loan instalments, additions and deductions; how the pay adds up
+/// and what to check, worked out again as it is typed.
+struct PwPayLineFields: View {
   let run: JSONValue
   @Binding var values: PwPayRunValues
-  let onDone: () -> Void
   @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Field(t("Employee")) {
-        Select(selection: line, options: lines)
-      }
-      if !values.lineId.isEmpty {
-        PwLineFields(values: $values)
-        HStack {
-          WebButton(t("Cancel"), variant: .outline, action: onDone)
-          WebButton(t("Save"), loading: values.saving) { Task { await save() } }
+    let one = model.one
+    let format = one.format
+    let p = one.pePrecision
+    let rules = run["rules"] ?? .object([:])
+    if let line = run.list("lines").first(where: { $0.rid == values.lineId }) {
+      let result = PePayLine(PwPayRuns.previewLine(line, rules: rules, precision: p, values.changes))
+      let daily = PwPayRuns.dailyRate(line, rules: rules)
+      let warnings = PePayroll.warnings(result, PePayRun(run).rules, p).map { PePayroll.warningText($0, format) }
+      VStack(alignment: .leading, spacing: 20) {
+        if result.daysWorked < result.daysInMonth {
+          PeNote(
+            t(
+              "Paid for {days} of {total} days this month.",
+              ["days": String(result.daysWorked), "total": String(result.daysInMonth)]), tone: .blue)
         }
-      }
-    }
-  }
-
-  private var lines: [SelectOption<String>] {
-    [SelectOption("", t("Select an employee to add overtime, absence, additions or deductions."))]
-      + run.list("lines").map { SelectOption($0.rid, localName($0.str("name"), $0.text("nameAr"))) }
-  }
-
-  /// The employee chosen, with what is entered for them as saved.
-  private var line: Binding<String> {
-    Binding<String>(
-      get: { values.lineId },
-      set: { id in values.load(line: id, of: run) })
-  }
-
-  private func save() async {
-    values.saving = true
-    defer { values.saving = false }
-    let v = values
-    let runId = run.rid
-    let id = v.lineId
-    let changes = PwPayRuns.LineChanges(
-      overtime: (v.normal, v.restDay, v.holiday), absentDays: v.absent, adjustments: v.adjustments.map(\.json),
-      loans: v.loans.map(\.json))
-    let name = run.list("lines").first { $0.rid == id }.map { localName($0.str("name"), $0.text("nameAr")) } ?? ""
-    guard
-      await PwSave.run(
-        model, success: t("Pay of {name} updated", ["name": name]),
-        { ctx in try PwPayRuns.updateLine(ctx, runId: runId, lineId: id, changes) }) != nil
-    else { return }
-    onDone()
-  }
-}
-
-private struct PwLineFields: View {
-  @Binding var values: PwPayRunValues
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(t("Overtime hours")).font(.web(14, .medium))
-      Field(t("Working days (+25%)")) { PwNumberField(value: $values.normal) }
-      Field(t("Rest days (+50%)")) { PwNumberField(value: $values.restDay) }
-      Field(t("Public holidays (double)")) { PwNumberField(value: $values.holiday) }
-      Field(t("Unpaid absence (days)")) { PwNumberField(value: $values.absent) }
-      adjustments
-      if !values.loans.isEmpty {
-        Text(t("Loan instalments")).font(.web(14, .medium))
-        ForEach(values.loans.indices, id: \.self) { index in
-          Field(t("Loan recovery")) { PwNumberField(value: $values.loans.row(index).number("amount")) }
+        VStack(alignment: .leading, spacing: 12) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(t("Overtime hours")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            PeHint(t("Hourly rate {rate}: the daily rate over 8 hours.", ["rate": format.money(daily / 8)]))
+          }
+          Field(t("Working days (+25%)")) { PwNumberField(value: $values.normal) }
+          Field(t("Rest days (+50%)")) { PwNumberField(value: $values.restDay) }
+          Field(t("Public holidays (double)")) { PwNumberField(value: $values.holiday) }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          Field(t("Unpaid absence (days)"), hint: t("Deducted at the daily rate of {rate}.", ["rate": format.money(daily)])) {
+            PwNumberField(value: $values.absent)
+          }
+          ForEach(Array(leaveTexts(line, format).enumerated()), id: \.offset) { item in
+            Text(item.element).font(.web(12)).foregroundStyle(palette.slate(600))
+          }
+          let detail = PePayLine(line).leaveDetail
+          ForEach(0..<detail.count, id: \.self) { index in
+            Text(PeLeaveDetailText.text(detail[index], format)).font(.web(12)).foregroundStyle(palette.slate(600))
+          }
+        }
+        if !values.loans.isEmpty {
+          VStack(alignment: .leading, spacing: 12) {
+            Text(t("Loan instalments")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            ForEach(values.loans.indices, id: \.self) { index in
+              Field(loanLabel(values.loans[index].text("loanId"), format)) {
+                PwNumberField(value: $values.loans.row(index).number("amount"))
+              }
+            }
+          }
+        }
+        adjustments
+        PeAmountList(rows: rows(result, format))
+          .padding(.horizontal, 16)
+          .padding(.vertical, 4)
+          .border(palette.slate(200), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+        PwWarningLines(texts: warnings)
+        if !values.error.isEmpty {
+          Text(values.error).font(.web(14)).foregroundStyle(palette[.red(600)])
         }
       }
     }
@@ -427,16 +435,110 @@ private struct PwLineFields: View {
 
   @ViewBuilder
   private var adjustments: some View {
-    Text(t("Additions and deductions")).font(.web(14, .medium))
-    Text(t("Bonuses, commissions, fines or other one-off amounts.")).font(.web(12))
-    ForEach(values.adjustments.indices, id: \.self) { index in
-      PwAdjustmentRow(adjustment: $values.adjustments.row(index)) {
-        if values.adjustments.indices.contains(index) { values.adjustments.remove(at: index) }
+    VStack(alignment: .leading, spacing: 12) {
+      Text(t("Additions and deductions")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+      if values.adjustments.isEmpty {
+        Text(t("Bonuses, commissions, fines or other one-off amounts."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      }
+      ForEach(values.adjustments.indices, id: \.self) { index in
+        PwAdjustmentRow(adjustment: $values.adjustments.row(index)) {
+          if values.adjustments.indices.contains(index) { values.adjustments.remove(at: index) }
+        }
+      }
+      WebButton(t("Add an addition or deduction"), icon: .plus, variant: .outline, size: .sm) {
+        values.adjustments.append(PwDraft(["id": .string(shortId()), "type": "addition", "amount": 0, "note": ""]))
       }
     }
-    WebButton(t("Add an addition or deduction"), icon: .plus, variant: .outline, size: .sm) {
-      values.adjustments.append(PwDraft(["id": "", "type": "addition", "amount": 0, "note": ""]))
+  }
+
+  /// A loan's line: a PIFSS share owed, or the loan with its amount and date (`Loan` when it is gone).
+  private func loanLabel(_ loanId: String, _ format: CompanyFormat) -> String {
+    guard let loan = model.one.record(.staffLoans, loanId) else { return t("Loan") }
+    if let run = loan.text("payRunId"), !run.isEmpty {
+      return t(
+        "PIFSS share owed from {month}",
+        ["month": PePayroll.formatPeriod(String(loan.str("date").prefix(7)), format)])
     }
+    return t(
+      "Loan of {amount} from {date}", ["amount": format.money(loan.num("amount")), "date": format.date(loan.str("date"))])
+  }
+
+  /// `lineLeave(line)`: leave without pay, or at part pay, from the leave records.
+  private func leaveTexts(_ line: JSONValue, _ format: CompanyFormat) -> [String] {
+    let calendarLeave = line.obj("calendarLeave")
+    let calendar = calendarLeave != nil || line.str("leaveBasis") == "calendar"
+    let unpaid = calendarLeave?.num("unpaidDays") ?? line.num("unpaidLeaveDays")
+    let reduced = calendarLeave?.list("reducedPay") ?? line.list("reducedPay")
+    // Days at reduced pay may be a company's reason paid in part, not only sick leave.
+    let partPaid =
+      calendar
+      && line.list("leaveDetail").contains { $0.num("percent") > 0 && $0.num("percent") < 100 }
+    var out: [String] = []
+    if unpaid > 0 {
+      out.append(
+        calendar
+          ? t("From leave records: {days} calendar days without pay.", ["days": format.quantity(unpaid)])
+          : t("From leave records: {days} working days without pay.", ["days": format.quantity(unpaid)]))
+    }
+    for r in reduced {
+      let vars = ["days": format.quantity(r.num("days")), "percent": format.percent(r.num("percent"))]
+      if partPaid {
+        out.append(t("From leave records: {days} calendar days at {percent} pay.", vars))
+      } else if calendar {
+        out.append(t("From leave records: {days} calendar days of sick leave at {percent} pay.", vars))
+      } else {
+        out.append(t("From leave records: {days} working days of sick leave at {percent} pay.", vars))
+      }
+    }
+    return out
+  }
+
+  private func rows(_ line: PePayLine, _ format: CompanyFormat) -> [PeAmount] {
+    var rows = PeAmountRows()
+    rows.add(t("Basic salary"), format.money(line.basic))
+    for allowance in line.allowances { rows.add(allowance.displayName, format.money(allowance.amount)) }
+    if line.overtimePay > 0 { rows.add(t("Overtime"), format.money(line.overtimePay)) }
+    if line.additions > 0 { rows.add(t("Additions"), format.money(line.additions)) }
+    if line.absenceDeduction > 0 { rows.add(t("Unpaid days"), "−" + format.money(line.absenceDeduction)) }
+    rows.add(t("Gross pay"), format.money(line.gross), strong: true)
+    if line.pifssEmployee > 0 { rows.add(t("PIFSS – employee share"), "−" + format.money(line.pifssEmployee)) }
+    if line.pifssOwed > 0 {
+      rows.add(t("Owed by the employee, not covered by this month’s pay"), "+" + format.money(line.pifssOwed))
+    }
+    if line.loanDeduction > 0 { rows.add(t("Loan recovery"), "−" + format.money(line.loanDeduction)) }
+    if line.otherDeductions > 0 { rows.add(t("Other deductions"), "−" + format.money(line.otherDeductions)) }
+    rows.add(t("Net pay"), format.money(line.net), strong: true)
+    if line.pifssEmployer > 0 { rows.add(t("PIFSS – employer share"), format.money(line.pifssEmployer), muted: true) }
+    return rows.rows
+  }
+}
+
+extension PwPayRunValues {
+  /// `{ overtime, absentDays, adjustments, loans }` as typed (`updatePayLine`'s changes).
+  var changes: PwPayRuns.LineChanges {
+    PwPayRuns.LineChanges(
+      overtime: (normal, restDay, holiday), absentDays: absent, adjustments: adjustments.map(\.json),
+      loans: loans.map(\.json))
+  }
+}
+
+/// Saving what is entered for one employee (`updatePayLine(run.id, line.id, changes)`).
+@MainActor
+enum PwPayLineSave {
+  static func run(_ model: AppModel, run: JSONValue, values: Binding<PwPayRunValues>) async -> Bool {
+    let v = values.wrappedValue
+    values.wrappedValue.saving = true
+    values.wrappedValue.error = ""
+    defer { values.wrappedValue.saving = false }
+    let runId = run.rid
+    let id = v.lineId
+    let changes = v.changes
+    let name = run.list("lines").first { $0.rid == id }.map { localName($0.str("name"), $0.text("nameAr")) } ?? ""
+    return await PwSave.run(
+      model, success: t("Pay of {name} updated", ["name": name]), failed: { values.wrappedValue.error = $0 },
+      { ctx in try PwPayRuns.updateLine(ctx, runId: runId, lineId: id, changes) }) != nil
   }
 }
 
@@ -452,7 +554,7 @@ private struct PwAdjustmentRow: View {
           options: [SelectOption("addition", t("Addition")), SelectOption("deduction", t("Deduction"))])
       }
       Field(t("Amount")) { PwNumberField(value: $adjustment.number("amount")) }
-      Field(t("Note"), optional: true) { TextInput(text: $adjustment.text("note")) }
+      Field(t("Note"), optional: true) { TextInput(text: $adjustment.text("note"), placeholder: t("Note")) }
       WebButton(t("Remove"), icon: .trash2, variant: .ghost, size: .sm, action: onRemove)
     }
     .padding(12)
@@ -460,36 +562,86 @@ private struct PwAdjustmentRow: View {
   }
 }
 
-/// The pay date (until paid) and the notes of a run.
-private struct PwPayDateEditor: View {
+/// "Pay date" on a pay run that isn't paid yet, saved as it is chosen
+/// (`updatePayRun(run.id, { payDate })`), approved or not.
+struct PwPayDateCard: View {
   let run: JSONValue
-  @Binding var values: PwPayRunValues
-  let onDone: () -> Void
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Field(t("Pay date"), hint: t("Wages are due within 7 days of the end of the month (art. 56).")) {
-        DateField(value: $values.payDate)
-      }
-      Field(t("Notes"), optional: true) { TextInput(text: $values.notes) }
-      HStack {
-        WebButton(t("Cancel"), variant: .outline, action: onDone)
-        WebButton(t("Save"), loading: values.saving) { Task { await save() } }
+    Card {
+      CardBody {
+        Field(t("Pay date"), hint: t("Wages are due within 7 days of the end of the month (art. 56).")) {
+          DateField(
+            value: Binding(
+              get: { run.str("payDate") },
+              set: { day in if !day.isEmpty && day != run.str("payDate") { Task { await save(day) } } }),
+            required: true)
+        }
+        .disabled(!PwKinds.can(PwKinds.payRun))
       }
     }
   }
 
-  private func save() async {
-    values.saving = true
-    defer { values.saving = false }
+  private func save(_ day: String) async {
     let id = run.rid
-    let date = values.payDate
-    let text = values.notes
-    guard
-      await PwSave.run(model, { ctx in try PwPayRuns.updateRun(ctx, id: id, payDate: date, notes: text) }) != nil
-    else { return }
-    onDone()
+    await PwSave.run(model) { ctx in try PwPayRuns.updateRun(ctx, id: id, payDate: day) }
+  }
+}
+
+/// What the approval's confirmation points out (`approve` of run.tsx): PIFSS
+/// shares the month's pay doesn't cover, and staff whose leave before they
+/// were added here isn't known.
+private struct PwApproveNotes: View {
+  let run: JSONValue
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let texts = notes
+    if !texts.isEmpty {
+      VStack(alignment: .leading, spacing: 8) {
+        ForEach(0..<texts.count, id: \.self) { index in
+          Text(texts[index]).font(.web(14)).foregroundStyle(palette[.amber(800)])
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+    }
+  }
+
+  private var notes: [String] {
+    let one = model.one
+    let format = one.format
+    let p = one.pePrecision
+    let rules = run["rules"] ?? .object([:])
+    let pifssRules = PePayRun(run).rules
+    var out: [String] = []
+    for line in run.list("lines") {
+      let worked = PePayLine(PwPayRuns.previewLine(line, rules: rules, precision: p, PwPayRuns.LineChanges()))
+      for warning in PePayroll.warnings(worked, pifssRules, p) {
+        if case .pifssOwed = warning { out.append(PePayroll.warningText(warning, format)) }
+      }
+    }
+    let inRun = Set(run.list("lines").map { $0.str("employeeId") })
+    let needing = PeLeave.needingOpening(one.peEmployees.filter { inRun.contains($0.id) }, one.peLeaveRecords)
+    let noOpening = needing.filter { $0.leaveOpening == nil }.count
+    let unconfirmed = needing.filter { $0.leaveOpening.map { !$0.confirmed } ?? false }.count
+    if noOpening > 0 {
+      out.append(
+        tp(
+          noOpening,
+          "{count} employee has no opening leave balance: their leave is counted from their hire date.",
+          "{count} employees have no opening leave balance: their leave is counted from their hire date."))
+    }
+    if unconfirmed > 0 {
+      out.append(
+        tp(
+          unconfirmed,
+          "{count} employee in this pay run has leave brought forward that isn’t confirmed: their leave provision counts from the import date, with 0 days before it.",
+          "{count} employees in this pay run have leave brought forward that isn’t confirmed: their leave provision counts from the import date, with 0 days before it."
+        ))
+    }
+    return out
   }
 }
 
