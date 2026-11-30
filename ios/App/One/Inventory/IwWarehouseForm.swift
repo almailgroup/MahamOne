@@ -3,8 +3,8 @@ import SwiftUI
 
 // Warehouses saved natively (`src/apps/books/features/inventory/warehouse-dialog.tsx`
 // and the warehouses tab of `inventory/index.tsx`): a showroom or a store,
-// or a sub-warehouse of a main one looked after by an employee; made the
-// default, archived or restored. Saved through the port of the web's
+// or a sub-warehouse of a main one looked after by an employee, whose
+// account issues items from it; made the default, archived or restored. Saved through the port of the web's
 // `saveWarehouse` (MahamKit/Write/Inventory).
 
 /// A warehouse being added or edited (`WarehouseDialog`'s state).
@@ -111,6 +111,8 @@ private struct IwWarehouseDialog: ViewModifier {
 private struct IwWarehouseFields: View {
   @Binding var draft: IwWarehouseDraft
   @Environment(AppModel.self) private var model
+  /// The members of the company, from the cloud (`useTeam`).
+  @State private var team: [TeamMember] = []
 
   var body: some View {
     let one = model.one
@@ -120,6 +122,8 @@ private struct IwWarehouseFields: View {
     let hasSubs = all.contains { $0.str("parentId") == id && !$0.flag("archived") }
     // Main warehouses it may belong to: in use, not itself, not a sub-warehouse.
     let mains = all.filter { $0.rid != id && !$0.flag("archived") && $0.text("parentId") == nil }
+    // The accounts that may issue from a sub-warehouse: every member but a viewer.
+    let accounts = team.filter { $0.role != .viewer }
     VStack(alignment: .leading, spacing: 16) {
       if access.subsOffered && !draft.original.flag("isDefault") && !hasSubs && !mains.isEmpty {
         Field(t("Belongs to"), hint: t("A sub-warehouse gets its stock from its main warehouse.")) {
@@ -143,6 +147,19 @@ private struct IwWarehouseFields: View {
         TextInput(text: text("nameAr"))
           .environment(\.layoutDirection, .rightToLeft)
       }
+      if access.subsOffered && draft.isSub && !accounts.isEmpty {
+        Field(
+          t("Issues items from it"),
+          hint: t(
+            "The Maham One account that issues items to employees from this sub-warehouse. Each issue waits for an approver."
+          ), optional: true
+        ) {
+          Select(
+            selection: issuerBinding,
+            options: [SelectOption("", t("Nobody: only the owner, admins and accountants issue"))]
+              + accounts.map { SelectOption($0.userId, $0.label) })
+        }
+      }
       Field(t("Address"), optional: true) {
         IwTextArea(text: text("address"))
       }
@@ -154,6 +171,13 @@ private struct IwWarehouseFields: View {
         .disabled(draft.original.flag("isDefault"))
       }
     }
+    .task { await loadTeam() }
+  }
+
+  /// `useTeam()`: a company kept on this iPhone has none; a refusal leaves the list empty.
+  private func loadTeam() async {
+    guard model.one.writeLink != nil, let api = model.one.teamAPI, let company = model.one.companyId else { return }
+    if let members = try? await api.companyTeam(company: company) { team = members }
   }
 
   private func text(_ key: String) -> Binding<String> {
@@ -186,6 +210,25 @@ private struct IwWarehouseFields: View {
     Binding(
       get: { draft.warehouse["keeper"]?["employeeId"]?.string ?? "" },
       set: { value in chooseKeeper(value ?? "") })
+  }
+
+  /// The account that issues items from it (`keeper.userId`): kept with
+  /// whoever looks after it, or on its own when nobody does.
+  private var issuerBinding: Binding<String> {
+    Binding(
+      get: { draft.warehouse["keeper"]?["userId"]?.string ?? "" },
+      set: { value in
+        let userId: JSONValue = value.isEmpty ? .null : .string(value)
+        if var keeper = draft.warehouse.obj("keeper") {
+          keeper.set("userId", userId)
+          draft.warehouse.set("keeper", keeper)
+        } else if !value.isEmpty {
+          draft.warehouse.set(
+            "keeper", .object(["employeeId": .null, "name": "", "jobTitle": "", "userId": userId]))
+        } else {
+          draft.warehouse.set("keeper", .null)
+        }
+      })
   }
 
   /// The current employees (and the one looking after it now), by name.

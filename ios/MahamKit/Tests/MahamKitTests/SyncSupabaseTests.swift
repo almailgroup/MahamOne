@@ -133,4 +133,38 @@ struct SyncSupabaseTests {
     let reserve = try #require(fake.sent.first { $0.path.hasSuffix("reserve_number") })
     #expect(try body(reserve) == ["p_company": "co-1", "p_kind": "invoice", "p_date": "2026-11-25", "p_min": 4])
   }
+
+  @Test("reads who items can be issued to with stock_issue_recipients, and a refusal as permission")
+  func issueRecipients() async throws {
+    let fake = FakeTransport { _ in
+      .init(
+        status: 200,
+        body: #"[{"id":"e1","number":"G-007","name":"Ahmed Ali","name_ar":"أحمد علي","job_title":"Guard","job_title_ar":"حارس","department":"Security"},{"id":"e2","number":"","name":"Sara","name_ar":null,"job_title":"","job_title_ar":"","department":""}]"#
+      )
+    }
+    let rows = try await api(fake).stockIssueRecipients(company: "co-1")
+    #expect(rows == [
+      IssueRecipientRow(
+        id: "e1", number: "G-007", name: "Ahmed Ali", nameAr: "أحمد علي", jobTitle: "Guard", jobTitleAr: "حارس",
+        department: "Security"),
+      IssueRecipientRow(id: "e2", number: "", name: "Sara", nameAr: "", jobTitle: "", jobTitleAr: "", department: ""),
+    ])
+    let request = try #require(fake.sent.first)
+    #expect(request.path == "/rest/v1/rpc/stock_issue_recipients")
+    #expect(request.httpMethod == "POST")
+    #expect(try body(request) == ["p_company": "co-1"])
+
+    let refused = FakeTransport { _ in
+      .init(
+        status: 403,
+        body: #"{"code":"42501","message":"almail:permission Only whoever looks after a sub-warehouse sees who items are issued to."}"#
+      )
+    }
+    do {
+      _ = try await api(refused).stockIssueRecipients(company: "co-1")
+      Issue.record("a refusal was expected")
+    } catch let error as CloudError {
+      #expect(error.code == .permission)
+    }
+  }
 }
