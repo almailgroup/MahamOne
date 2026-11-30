@@ -116,6 +116,7 @@
   "attach.dropHere": "Drop files here, or click and paste a screenshot",
   "attach.dropNow": "Drop to attach",
   "attach.empty": "Nothing attached yet.",
+  "attach.fromPhotos": "Photos",
   "attach.label": "Label",
   "attach.labelPlaceholder": "Design spec",
   "attach.limit": "Up to {limit} per file",

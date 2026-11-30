@@ -18,7 +18,7 @@
 #
 # From the environment:
 #   DEVICE   the simulator's UDID (default: the booted one)
-#   SETTLE   seconds to wait after each launch (default 3)
+#   SETTLE   seconds to wait after each launch (default 5)
 #   ONLY     only the cases whose name matches this regular expression
 #
 # It starts the app afresh on that simulator: the app is reinstalled, the
@@ -124,6 +124,7 @@ CASES=(
   "tasks-settings-light-en||Maham Tasks: Settings (holidays, labels, templates)|$P -MahamDepartment tasks -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "tasks-profile-light-ar||Maham Tasks: Profile, Arabic|$P -MahamDepartment tasks -MahamRoute /profile -MahamScheme light -MahamLanguage ar"
   "tasks-project-light-en||Maham Tasks: a project with its status and members|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001 -MahamScheme light -MahamLanguage en"
+  "tasks-list-light-ar||Maham Tasks: a project's List view and filter bar, Arabic|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=list -MahamScheme light -MahamLanguage ar -MahamScroll 0.5"
   "tasks-timeline-light-en||Maham Tasks: a project's timeline with its milestones|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll 0.45"
   "tasks-timeline-dark-ar||Maham Tasks: a project's timeline in Arabic, dark|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme dark -MahamLanguage ar -MahamScroll 0.45"
   "tasks-timeline-cards-light-en||Maham Tasks: a project's milestone cards|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll bottom"
@@ -178,7 +179,7 @@ esac
 
 APP=${1:-}
 OUT=${2:-screenshots}
-SETTLE=${SETTLE:-3}
+SETTLE=${SETTLE:-5}
 ONLY=${ONLY:-}
 if [ -z "$APP" ] || [ ! -d "$APP" ]; then
   echo "usage: $0 <MahamOne.app> [output folder]   (or --pick-device, --list)" >&2

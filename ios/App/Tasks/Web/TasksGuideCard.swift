@@ -42,7 +42,8 @@ struct TasksGuideCard: View {
         }
       }
     }
-    .task(id: userId) { await load() }
+    // Read again when the search's "Getting started guide" brings it back.
+    .task(id: "\(userId)-\(router.reloadTick)") { await load() }
   }
 
   private func row(_ item: TasksGuide.Item) -> some View {

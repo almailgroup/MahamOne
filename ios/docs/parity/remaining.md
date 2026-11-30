@@ -38,12 +38,26 @@ missing or reduced:
   team chat (new and removed messages, how many are online, who is typing), private messages
   (and the other person typing), a task's comments, task lists and the bell. The pages still
   read again every few seconds too. The chat's column of who is online (a wide-screen layout on
-  the website) is shown as a count.
+  the website) is a tap away, on the "n online" line.
 - Since 29 November 2026 the app also has milestones, the project timeline, Waiting on (task
   dependencies), and the board's drag and drop: on a project's or the general board, a card
   dragged onto another status's list moves there (the phone lists stack by status, as the
   website's do on a phone), within the same rules as the website's board.
+- A parity audit on 29 November 2026 closed: Move to and the due date's quick moves on a task's
+  long press; files from Photos; Maham links on tasks opening in the app; shared lists updating
+  live; Message privately from a person (Team, Home's workload, the chat's list, search); the
+  Getting started guide back from search; Telegram's "/start <code>" (and the bot itself when
+  TASKS_TELEGRAM_BOT is set in Config/Shared.xcconfig); the one-time password asked to be
+  changed first; the filter bar, Export and a List view with bulk actions on project and
+  General pages; quick add on the board; a new label from the task form; undelivered reminders
+  and the admin's faults on Profile; and Tasks-only people starting in Tasks.
+- Still not in the app: phone push for the server's reminders (the website uses the browser's
+  Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
+  reset-password screen (the reset email's link opens the website: it needs the sign-in
+  service's email to carry a code, or the app to own the link), reordering cards within a list
+  on the board, the sidebar clock's date calculator, and
+  greying out reminder channels the server isn't set up for.
 - Maham AI (the menu's panel) is in the app since 29 November 2026. It asks the model through
   Maham One's AI service with the person's own sign-in (the website's Worker key never reaches a
-  phone) and answers from the website's built-in rules when that can't be reached; voice
-  dictation is left out. Avatar pictures show and can be changed from Profile.
+  phone) and answers from the website's built-in rules when that can't be reached. Its own
+  dictation button is left out: the iPhone keyboard's dictation does the same in the box. Avatar pictures show and can be changed from Profile.

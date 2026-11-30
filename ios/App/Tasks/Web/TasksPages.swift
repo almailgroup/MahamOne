@@ -666,6 +666,8 @@ struct TasksHomePage: View {
   @State private var mine: [TaskItem] = []
   @State private var late: [TaskItem] = []
   @State private var workload: [TasksWorkload] = []
+  /// A person from the workload, open over the page (workload-card.tsx's person menu).
+  @State private var person: TasksProfile?
   @State private var attention: [TasksAttentionItem]?
   @State private var attentionFailed = false
   @State private var loaded = false
@@ -709,6 +711,9 @@ struct TasksHomePage: View {
       }
     }
     .task(id: "\(router.reloadTick)-\(model.tasks.me?.id ?? "")") { await load() }
+    .sheet(item: $person) { person in
+      TasksPersonSheet(profile: person).environment(model).environment(router)
+    }
   }
 
   /// "Welcome back, {first name}", else Dashboard.
@@ -909,6 +914,14 @@ struct TasksHomePage: View {
                 .foregroundStyle(palette.slate(500))
             }
             .accessibilityElement(children: .combine)
+            .contentShape(Rectangle())
+            .onTapGesture {
+              guard let person else { return }
+              Haptics.play(.open)
+              self.person = person
+            }
+            .accessibilityAddTraits(person == nil ? [] : .isButton)
+            .accessibilityHint(Text(person.map { tt("person.open", ["name": $0.displayName]) } ?? ""))
           }
         }
         .padding(16)
@@ -966,7 +979,11 @@ struct TasksListPage: View {
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var tasks: [TaskItem] = []
-  @State private var query = ""
+  /// The filter bar's choices (task-filter-bar.tsx), the search among them.
+  @State private var filters = TasksListFilters()
+  /// The List view's ticked tasks (a manager's bulk actions).
+  @State private var choosing = false
+  @State private var chosen: Set<String> = []
   @State private var loaded = false
   @State private var failed = false
   @State private var offline = false
@@ -981,6 +998,7 @@ struct TasksListPage: View {
     #if DEBUG
       // Preview mode's screenshots can open on the timeline.
       if PreviewMode.isOn && PreviewMode.options.route.contains("view=timeline") { return 2 }
+      if PreviewMode.isOn && PreviewMode.options.route.contains("view=list") { return 3 }
     #endif
     return 0
   }()
@@ -991,8 +1009,7 @@ struct TasksListPage: View {
   var body: some View {
     let can = model.tasks.can
     let project = model.tasks.project(projectId) ?? fetched
-    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let rows = term.isEmpty ? tasks : tasks.filter { TasksBrowserPage.matches($0, term) }
+    let rows = tasks.filter(filters.matches)
     WebPage(spacing: 16, refresh: { await load() }) {
       if let project, project.archivedAt != nil {
         Text(tt("project.archivedNote"))
@@ -1026,21 +1043,35 @@ struct TasksListPage: View {
       if loaded && !tasks.isEmpty {
         pulse
         TextInput(
-          text: $query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
+          text: $filters.query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
           leadingIcon: .search)
+        if view != 1 {
+          TasksFilterBar(filters: $filters, shown: rows.count, total: tasks.count) {
+            TasksExport.share(rows, title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")), model: model)
+          }
+        }
       }
       if projectId == nil && loaded {
         Segmented(
           selection: $view,
-          options: [SegmentOption(0, tt("view.board")), SegmentOption(1, tt("view.followUps"), count: followUps.count)])
+          options: [
+            SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+            SegmentOption(1, tt("view.followUps"), count: followUps.count),
+          ])
       } else if projectId != nil && loaded {
         Segmented(
-          selection: $view, options: [SegmentOption(0, tt("view.board")), SegmentOption(2, tt("view.timeline"))])
+          selection: $view,
+          options: [
+            SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+            SegmentOption(2, tt("view.timeline")),
+          ])
       }
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
       } else if view == 1 {
         followUpList
+      } else if view == 3 {
+        listView(rows, canTick: can.manages && project?.archivedAt == nil)
       } else if view == 2, let projectId {
         TasksProjectTimeline(
           projectId: projectId, tasks: rows, allTasks: tasks,
@@ -1074,29 +1105,34 @@ struct TasksListPage: View {
                 dropTarget = nil
               }
             }
-            // The column's "+" (`kanban.addTo`): a new task with this status.
+            // The column's quick add (`QuickAddTask`): a title and Return, in
+            // this status; its expand button opens the whole form.
             if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
-              Button {
-                Haptics.play(.open)
-                router.create(in: projectId, status: status)
-              } label: {
-                HStack(spacing: 6) {
-                  IconView(.plus, size: 14)
-                  Text(tt("kanban.addTo", ["column": label]))
-                }
-                .font(.web(13, .medium))
-                .foregroundStyle(palette.slate(600))
-                .frame(minHeight: 44)
-                .padding(.horizontal, 8)
-                .contentShape(Rectangle())
+              TasksQuickAdd(
+                projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
+              ) {
+                Task { await load() }
               }
-              .buttonStyle(.plain)
             }
           }
         }
       }
     }
     .task(id: "\(projectId ?? "general")-\(router.reloadTick)") { await load() }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if view == 3 && choosing && !chosen.isEmpty {
+        TasksBulkBar(
+          tasks: rows.filter { chosen.contains($0.id) }, onClear: { chosen = [] },
+          onDone: {
+            choosing = false
+            chosen = []
+          })
+      }
+    }
+    .onChange(of: view) { _, _ in
+      choosing = false
+      chosen = []
+    }
     .sheet(isPresented: $showsMembers) {
       if let projectId { TasksMembersSheet(projectId: projectId).environment(model) }
     }
@@ -1259,6 +1295,39 @@ struct TasksListPage: View {
     .background(palette.surface, in: shape)
     .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
     .clipShape(shape)
+  }
+
+  /// The List view (task-table.tsx): the tasks as rows, in board order, a
+  /// manager's Select to tick them for Move to or Delete.
+  @ViewBuilder private func listView(_ rows: [TaskItem], canTick: Bool) -> some View {
+    if canTick && !rows.isEmpty {
+      HStack {
+        Spacer(minLength: 0)
+        WebButton(choosing ? tt("common.cancel") : tt("table.select"), variant: .ghost, size: .sm) {
+          withAnimation(WebMotion.fade) {
+            choosing.toggle()
+            chosen = []
+          }
+        }
+      }
+    }
+    if rows.isEmpty {
+      WebEmptyState(icon: .listFilter, title: tt("browser.nothingInView"), description: tt("browser.pickFilter"))
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
+    } else {
+      let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+      LazyVStack(spacing: 0) {
+        let rank = { (status: TaskStatus) in TaskStatus.allCases.firstIndex(of: status) ?? 0 }
+        ForEach(rows.sorted { (rank($0.status), $0.position) < (rank($1.status), $1.position) }) { task in
+          TasksTaskCard(task: task, selection: choosing ? $chosen : nil)
+        }
+      }
+      .padding(.top, -1)
+      .background(palette.surface, in: shape)
+      .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+      .clipShape(shape)
+    }
   }
 
   /// The pulse: how much is done, waiting on review and late.

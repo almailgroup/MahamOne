@@ -24,6 +24,23 @@ struct WebShell: View {
       }
     }
     .animation(WebMotion.department, value: suite.department)
+    // Someone in Maham Tasks with no company of Maham One (a teammate invited
+    // to Tasks only) starts in Tasks, as they would on tasks.mahamone.com,
+    // not on "Create your company".
+    // Decided once per sign-in: someone who then goes to Maham One (to make
+    // a company) stays there after an unlock or a change of language.
+    .task(id: model.business.loadedOnce) {
+      guard model.business.loadedOnce, model.business.companies.isEmpty, suite.department == .one,
+        let userId = model.session?.user.id
+      else { return }
+      let decided = "almail-start-in-tasks:\(userId)"
+      guard !UserDefaults.standard.bool(forKey: decided) else { return }
+      if model.tasks.me == nil && !model.tasks.loadedOnce { await model.tasks.refresh() }
+      if model.tasks.me != nil && !model.tasks.notInTasks && model.business.companies.isEmpty {
+        UserDefaults.standard.set(true, forKey: decided)
+        suite.department = .tasks
+      }
+    }
     // The whole shell is rebuilt in the other language, as the web reloads;
     // the page on screen stays.
     .id(LanguageStore.shared.isArabic)

@@ -398,6 +398,22 @@ struct TasksPersonSheet: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
+  @State private var starting = false
+
+  /// Their private conversation (started if new), over the messages list.
+  private func message() async {
+    guard let repo = model.tasks.repository, let me = model.tasks.me, !starting else { return }
+    starting = true
+    defer { starting = false }
+    do {
+      let id = try await repo.startConversation(with: profile.id, me: me.id)
+      dismiss()
+      router.go(.messages)
+      router.push(.thread(id))
+    } catch {
+      model.show(error)
+    }
+  }
 
   var body: some View {
     NavigationStack {
@@ -421,6 +437,12 @@ struct TasksPersonSheet: View {
           .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
           .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette.slate(200)))
           FlowLayout(spacing: 8, lineSpacing: 8) {
+            // person-menu.tsx's "Message privately": the conversation with them, here.
+            if profile.id != model.tasks.me?.id {
+              WebButton(tt("person.messagePrivately"), icon: .messageSquare, size: .sm, loading: starting) {
+                Task { await message() }
+              }
+            }
             WebButton(tt("person.copyEmail"), icon: .copy, variant: .outline, size: .sm) {
               UIPasteboard.general.string = profile.email
               Haptics.play(.success)

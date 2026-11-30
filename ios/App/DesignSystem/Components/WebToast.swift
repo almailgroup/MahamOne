@@ -6,19 +6,23 @@ import UIKit
 /// four seconds. Each plays the success or error haptic as it shows and is
 /// read out by VoiceOver.
 extension View {
-  func webToast(_ toast: Binding<Toast?>) -> some View {
-    modifier(WebToastModifier(toast: toast))
+  func webToast(_ toast: Binding<Toast?>, onFrame: ((CGRect) -> Void)? = nil) -> some View {
+    modifier(WebToastModifier(toast: toast, onFrame: onFrame))
   }
 }
 
 private struct WebToastModifier: ViewModifier {
   @Binding var toast: Toast?
+  /// Where the card is (window coordinates), or .zero when none shows.
+  var onFrame: ((CGRect) -> Void)?
 
   func body(content: Content) -> some View {
     content
       .overlay(alignment: .bottom) {
         if let current = toast {
           ToastCard(toast: current) { dismiss(current) }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onFrame?($0) }
+            .onDisappear { onFrame?(.zero) }
             .padding(.horizontal, 16)
             .padding(.bottom, 92)
             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -138,5 +142,59 @@ private struct ToastColors {
       border = Color(red: 0.302, green: 0.018, blue: 0.032)
       text = Color(red: 1, green: 0.62, blue: 0.633)
     }
+  }
+}
+
+// MARK: Above everything
+
+/// Toasts in a window of their own, over sheets and full-screen covers (a
+/// toast drawn on the root view sits under them, so an error raised in a
+/// sheet was never seen). Touches pass through except on the card itself.
+@MainActor
+final class ToastWindowHost {
+  static let shared = ToastWindowHost()
+  private var window: ToastPassthroughWindow?
+
+  /// Puts the window up over the active scene; false when there is none yet.
+  func install(model: AppModel) -> Bool {
+    if window != nil { return true }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else {
+      return false
+    }
+    let window = ToastPassthroughWindow(windowScene: scene)
+    window.windowLevel = .alert + 1
+    window.backgroundColor = .clear
+    let host = UIHostingController(
+      rootView: ToastLayer(model: model) { [weak window] frame in window?.toastFrame = frame })
+    host.view.backgroundColor = .clear
+    window.rootViewController = host
+    window.isHidden = false
+    self.window = window
+    return true
+  }
+}
+
+final class ToastPassthroughWindow: UIWindow {
+  var toastFrame: CGRect = .zero
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard toastFrame.contains(point) else { return nil }
+    return super.hitTest(point, with: event)
+  }
+}
+
+private struct ToastLayer: View {
+  @Bindable var model: AppModel
+  let onFrame: (CGRect) -> Void
+
+  var body: some View {
+    Color.clear
+      .ignoresSafeArea()
+      .allowsHitTesting(false)
+      .webToast($model.toast, onFrame: onFrame)
+      .webTheme()
+      // Rebuilt with the language, as the app's own windows are.
+      .id(LanguageStore.shared.isArabic)
   }
 }

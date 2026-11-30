@@ -132,8 +132,8 @@ final class TasksRouter {
 
   func open(_ task: TaskItem) { opened = task }
 
-  func create(in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil) {
-    creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone)
+  func create(in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil, title: String = "") {
+    creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone, title: title)
   }
 
   func reload() { reloadTick += 1 }
@@ -147,6 +147,8 @@ struct TaskCreation: Identifiable {
   var status: TaskStatus = .todo
   /// The milestone it was added under, on the timeline.
   var milestoneId: String?
+  /// The title typed in a quick add before it opened the whole form.
+  var title = ""
 }
 
 /// The Maham Tasks department.
@@ -160,6 +162,8 @@ struct TasksShell: View {
   @State private var drawerOpen = false
   @State private var inboxOpen = false
   @State private var searchOpen = false
+  /// The account still has an admin's one-time password: one of their own first.
+  @State private var mustChoosePassword = false
   /// Maham AI, and its conversation (kept while the panel is closed).
   @State private var assistantOpen = false
   @State private var assistant = TasksAssistantChat()
@@ -240,7 +244,8 @@ struct TasksShell: View {
     }
     .sheet(item: $router.creating, onDismiss: { router.reload() }) { creation in
       TasksTaskPage(
-        task: nil, projectId: creation.projectId, status: creation.status, milestoneId: creation.milestoneId)
+        task: nil, projectId: creation.projectId, status: creation.status, milestoneId: creation.milestoneId,
+        title: creation.title)
         .environment(model)
         .environment(router)
     }
@@ -260,6 +265,13 @@ struct TasksShell: View {
     }
     // Tasks changed by teammates and new notifications, as they happen.
     .modifier(TasksLiveUpdates(router: router))
+    .task(id: model.tasks.me?.id) {
+      guard model.tasks.me != nil, let auth = model.services?.auth else { return }
+      mustChoosePassword = (try? await auth.mustChangePassword()) ?? false
+    }
+    .fullScreenCover(isPresented: $mustChoosePassword) {
+      TasksSetPasswordCover { mustChoosePassword = false }.environment(model)
+    }
     // Back in the app: changes kept offline go now.
     .onChange(of: scenePhase) { _, phase in
       if phase == .active { Task { await model.tasks.flushOutbox() } }

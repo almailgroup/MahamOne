@@ -120,6 +120,7 @@ targets:
         SupabaseURL: https://$(SUPABASE_HOST)
         SupabasePublishableKey: $(SUPABASE_PUBLISHABLE_KEY)
         KeychainGroup: $(KEYCHAIN_GROUP)
+        TasksTelegramBot: $(TASKS_TELEGRAM_BOT)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)

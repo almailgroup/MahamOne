@@ -17,4 +17,9 @@ SUPABASE_HOST = gagdyhintrxdkiqhahzh.supabase.co
 // app refuses anyway.
 SUPABASE_PUBLISHABLE_KEY = sb_publishable_KyVAkWtemw_XDnNK8ZKRpA_-5x4pk8d
 
+// Maham Tasks' Telegram bot, without the @ (the website's TELEGRAM_BOT_USERNAME):
+// Profile then names it and opens it with the link code. Empty: the code is
+// still shown and copied as "/start <code>".
+TASKS_TELEGRAM_BOT =
+
 #include? "Local.xcconfig"

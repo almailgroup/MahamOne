@@ -1,4 +1,5 @@
 import MahamKit
+import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,9 @@ import UniformTypeIdentifiers
 struct TasksFilesPanel: View {
   let task: TaskItem
   @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(SuiteState.self) private var suite: SuiteState?
+  @Environment(ShellRouter.self) private var shellRouter: ShellRouter?
   @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
   @State private var files: [TasksAttachment]?
@@ -19,6 +23,7 @@ struct TasksFilesPanel: View {
   @State private var linkURL = ""
   @State private var uploading = false
   @State private var opening: String?
+  @State private var photos: [PhotosPickerItem] = []
 
   private var canAttach: Bool { model.tasks.can.canAttach(task) }
 
@@ -29,6 +34,22 @@ struct TasksFilesPanel: View {
           WebButton(tt("attach.upload"), icon: .upload, variant: .outline, size: .sm, loading: uploading) {
             picking = true
           }
+          // The iPhone's own way to the pictures (and screenshots) a phone's browser offers.
+          PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
+            HStack(spacing: 6) {
+              IconView(.imageIcon, size: 14)
+              Text(tt("attach.fromPhotos"))
+            }
+            .font(.web(13, .medium))
+            .foregroundStyle(palette.slate(700))
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(300)))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+          }
+          .disabled(uploading)
           if UIImagePickerController.isSourceTypeAvailable(.camera) {
             WebButton(tt("attach.takePhoto"), icon: .camera, variant: .outline, size: .sm) { camera = true }
           }
@@ -63,6 +84,11 @@ struct TasksFilesPanel: View {
       }
     }
     .task { await load() }
+    .onChange(of: photos) { _, picked in
+      guard !picked.isEmpty else { return }
+      photos = []
+      Task { await upload(picked) }
+    }
     .fileImporter(isPresented: $picking, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
       if case .success(let urls) = result { Task { await upload(urls) } }
     }
@@ -148,6 +174,28 @@ struct TasksFilesPanel: View {
     }
   }
 
+  /// Pictures from Photos: kept as they are when PNG or JPEG, else made a
+  /// JPEG (HEIC, which the website's pages can't show).
+  private func upload(_ items: [PhotosPickerItem]) async {
+    for (index, item) in items.enumerated() {
+      guard let data = try? await item.loadTransferable(type: Data.self) else {
+        model.show(TasksActionError("attach.uploadFailed"))
+        continue
+      }
+      let kind = item.supportedContentTypes.first
+      let stamp = "\(tt("attach.screenshot")) \(TasksWorkWeek.isoDay(Date()))-\(index + 1)"
+      if kind?.conforms(to: .png) == true {
+        await send(name: stamp + ".png", data: data, type: "image/png")
+      } else if kind?.conforms(to: .jpeg) == true {
+        await send(name: stamp + ".jpg", data: data, type: "image/jpeg")
+      } else if let jpeg = UIImage(data: data)?.jpegData(compressionQuality: 0.85) {
+        await send(name: stamp + ".jpg", data: jpeg, type: "image/jpeg")
+      } else {
+        model.show(TasksActionError("attach.uploadFailed"))
+      }
+    }
+  }
+
   private func send(name: String, data: Data, type: String?) async {
     guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
     if data.count > TasksAttachments.maxBytes {
@@ -186,8 +234,13 @@ struct TasksFilesPanel: View {
 
   private func open(_ file: TasksAttachment) async {
     if file.kind == "link" {
-      // Maham's own sites never open from the app.
-      if let text = file.url, let url = URL(string: text), !MahamLinks.isMaham(url) { openURL(url) }
+      guard let text = file.url, let url = URL(string: text) else { return }
+      if MahamLinks.isMaham(url) {
+        // Maham's own pages open here in the app, never the website.
+        openInApp(url)
+      } else {
+        openURL(url)
+      }
       return
     }
     guard let repo = model.tasks.repository, opening == nil else { return }
@@ -199,6 +252,20 @@ struct TasksFilesPanel: View {
       FileViewer.show(url)
     } catch {
       model.show(error)
+    }
+  }
+
+  /// A link to a Maham page: its page here (the task closes first). A Maham
+  /// site the app has no page for does nothing, as company links do.
+  private func openInApp(_ url: URL) {
+    guard let suite else { return }
+    if MahamLinks.isTasks(url) {
+      router.opened = nil
+      suite.tasksLink = url.path + (url.query.map { "?" + $0 } ?? "")
+    } else if let path = MahamLinks.path(url), let shellRouter {
+      router.opened = nil
+      suite.department = .one
+      shellRouter.go(path: path)
     }
   }
 

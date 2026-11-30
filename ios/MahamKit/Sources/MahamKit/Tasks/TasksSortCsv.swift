@@ -108,3 +108,53 @@ public enum TasksCsv {
     return "\(slug.isEmpty ? "tasks" : slug)-\(String(TasksDays.stamp(now).prefix(10))).csv"
   }
 }
+
+/// The filter bar of a project's or the General list (`TaskListFilters`,
+/// `matchesFilters` in task-filters.ts): status, priority, who it is
+/// assigned to (or nobody), a label, and words in the title or description.
+public struct TasksListFilters: Sendable, Equatable {
+  /// What "nobody" is in `assignee`.
+  public static let unassigned = "unassigned"
+
+  public var query = ""
+  public var status: TaskStatus?
+  public var priority: TaskPriority?
+  /// A person's id, `unassigned`, or nil for anyone.
+  public var assignee: String?
+  public var label: String?
+
+  public init(
+    query: String = "", status: TaskStatus? = nil, priority: TaskPriority? = nil, assignee: String? = nil,
+    label: String? = nil
+  ) {
+    self.query = query
+    self.status = status
+    self.priority = priority
+    self.assignee = assignee
+    self.label = label
+  }
+
+  /// `filtersActive`.
+  public var isActive: Bool {
+    !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status != nil || priority != nil
+      || assignee != nil || label != nil
+  }
+
+  /// `matchesFilters`.
+  public func matches(_ task: TaskItem) -> Bool {
+    if let status, task.status != status { return false }
+    if let priority, task.priority != priority { return false }
+    if assignee == Self.unassigned {
+      if !task.assigneeIds.isEmpty { return false }
+    } else if let assignee, !task.assigneeIds.contains(assignee) {
+      return false
+    }
+    if let label, !task.labelIds.contains(label) { return false }
+    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if !needle.isEmpty {
+      let haystack = "\(task.title) \(task.description ?? "")".lowercased()
+      if !haystack.contains(needle) { return false }
+    }
+    return true
+  }
+}

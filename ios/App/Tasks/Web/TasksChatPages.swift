@@ -211,9 +211,74 @@ private struct TasksChatScaffold<Header: View>: View {
 
 // MARK: Team chat
 
+/// Who is in the room (team-chat.tsx's column): online first, then by name,
+/// each with Online, typing… or Away.
+private struct TasksChatPeopleSheet: View {
+  let here: [String: Bool]
+  let me: String
+  /// A person tapped: the list closes and their card opens.
+  let onPick: (TasksProfile) -> Void
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @Environment(\.dismiss) private var dismiss
+
+  var body: some View {
+    let team = model.tasks.team.contains { $0.id == me } ? model.tasks.team : model.tasks.team + [model.tasks.me].compactMap { $0 }
+    let people = team.sorted { a, b in
+      let x = here[a.id] != nil, y = here[b.id] != nil
+      if x != y { return x }
+      return a.displayName.localizedCaseInsensitiveCompare(b.displayName) == .orderedAscending
+    }
+    NavigationStack {
+      ScrollView {
+        VStack(spacing: 0) {
+          ForEach(people) { person in
+            let online = here[person.id] != nil
+            Button {
+              Haptics.play(.tap)
+              onPick(person)
+            } label: {
+            HStack(spacing: 10) {
+              AvatarView(profile: person, size: 32)
+                .overlay(alignment: .bottomTrailing) {
+                  if online {
+                    Circle().fill(palette[.emerald(500)]).frame(width: 10, height: 10)
+                      .overlay(Circle().strokeBorder(palette.surface, lineWidth: 2))
+                  }
+                }
+              Text(person.displayName).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+              Spacer(minLength: 0)
+              Text(here[person.id] == true ? tt("chat.typing") : online ? tt("chat.online") : tt("chat.offline"))
+                .font(.web(12))
+                .foregroundStyle(online ? palette[.emerald(700)] : palette.slate(400))
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            }
+            .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+            .accessibilityElement(children: .combine)
+          }
+        }
+        .padding(.vertical, 8)
+      }
+      .background(palette.page.ignoresSafeArea())
+      .navigationTitle(ttn("chat.onlineCount", here.count))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) {
+          Button(tt("common.close")) { dismiss() }
+        }
+      }
+    }
+    .presentationDetents([.medium, .large])
+  }
+}
+
 /// Team chat: one room for the whole team.
 struct TasksChatPage: View {
   @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.palette) private var palette
   @State private var messages: [TasksChatMessage] = []
@@ -226,6 +291,8 @@ struct TasksChatPage: View {
   /// What this person last said about typing, said again only when it changes.
   @State private var typingSaid = false
   @State private var typingIdle: Task<Void, Never>?
+  @State private var showsPeople = false
+  @State private var person: TasksProfile?
 
   /// `TYPING_IDLE_MS`: after this long without a keystroke somebody has stopped typing.
   private static let typingIdle: Duration = .milliseconds(2500)
@@ -243,11 +310,22 @@ struct TasksChatPage: View {
       VStack(alignment: .leading, spacing: 0) {
         TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
         if !here.isEmpty {
-          HStack(spacing: 6) {
-            Circle().fill(palette[.emerald(500)]).frame(width: 8, height: 8)
-            Text(ttn("chat.onlineCount", here.count)).font(.web(12)).foregroundStyle(palette.slate(500))
+          // The website's column of the team, as a list a tap away.
+          Button {
+            Haptics.play(.open)
+            showsPeople = true
+          } label: {
+            HStack(spacing: 6) {
+              Circle().fill(palette[.emerald(500)]).frame(width: 8, height: 8)
+              Text(ttn("chat.onlineCount", here.count)).font(.web(12)).foregroundStyle(palette.slate(500))
+              IconView(.chevronRight, size: 12).foregroundStyle(palette.slate(400))
+                .flipsForRightToLeftLayoutDirection(true)
+            }
+            .frame(minHeight: 32)
+            .contentShape(Rectangle())
           }
-          .padding(.bottom, 12)
+          .buttonStyle(.plain)
+          .padding(.bottom, 8)
         }
         if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
@@ -283,6 +361,20 @@ struct TasksChatPage: View {
         }
       }
       here = [:]
+    }
+    .sheet(isPresented: $showsPeople) {
+      TasksChatPeopleSheet(here: here, me: me) { picked in
+        showsPeople = false
+        Task {
+          // After the list has gone: one sheet at a time.
+          try? await Task.sleep(for: .milliseconds(450))
+          person = picked
+        }
+      }
+      .environment(model)
+    }
+    .sheet(item: $person) { person in
+      TasksPersonSheet(profile: person).environment(model).environment(router)
     }
     .onChange(of: draft) { _, text in
       announceTyping(!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

@@ -22,6 +22,7 @@ struct SwLinkFields: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
 
+
   private var links: [JSONValue] { draft["links"]?.array ?? [] }
   private var room: Bool { links.count < CompanyLinks.maxLinks }
   /// Each integration once.
@@ -137,7 +138,10 @@ struct SwLinkFields: View {
       HStack(spacing: 8) {
         if let problem = CompanyLinks.problem(link), !link.str("label").isEmpty || !link.str("url").isEmpty {
           Text(t(problem)).font(.web(14)).foregroundStyle(palette[.red(700)])
-        } else if let url, let address = URL(string: url) {
+        } else if let url, let address = URL(string: url), !MahamLinks.isMaham(address) {
+          // A Maham page is never the website from the app, and leaving this
+          // unsaved form to open it in the app would lose the edits: once
+          // saved, the link opens it in the app from the menu.
           WebButton(t("Try the link"), icon: .externalLink, variant: .ghost, size: .sm) { openURL(address) }
         }
         Spacer(minLength: 0)

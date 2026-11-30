@@ -38,3 +38,18 @@ extension TasksTaskRef {
     TasksTaskRef(id: id, title: title, status: status)
   }
 }
+
+@Suite("Task counts on cards")
+struct TaskCardCountsTests {
+  @Test("a task reads its steps and what it waits on, and keeps them on the iPhone")
+  func counts() throws {
+    let json = #"{"id":"t","title":"T","status":"todo","priority":"medium","position":1,"repeat_interval":1,"checklist":[{"done":true},{"done":false},{"done":true}],"waiting_on":2}"#
+    let task = try MahamJSON.decoder().decode(TaskItem.self, from: Data(json.utf8))
+    #expect(task.stepsDone == 2 && task.stepsTotal == 3 && task.waitingOn == 2)
+    let kept = try MahamJSON.decoder().decode(TaskItem.self, from: MahamJSON.encoder().encode(task))
+    #expect(kept.stepsDone == 2 && kept.stepsTotal == 3 && kept.waitingOn == 2)
+    let plain = try MahamJSON.decoder().decode(
+      TaskItem.self, from: Data(#"{"id":"t","title":"T","status":"todo","priority":"medium"}"#.utf8))
+    #expect(plain.stepsTotal == 0 && plain.waitingOn == 0)
+  }
+}

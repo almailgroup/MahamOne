@@ -8,6 +8,16 @@ import SwiftUI
 struct TasksProfilePage: View {
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @Environment(\.openURL) private var openURL
+
+  /// Maham Tasks' Telegram bot from the app's settings (`TasksTelegramBot`),
+  /// when one is set: letters, digits and _ only, as Telegram's names are.
+  static var telegramBot: String? {
+    let given = (Bundle.main.object(forInfoDictionaryKey: "TasksTelegramBot") as? String) ?? ""
+    let name = given.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
+    guard name.count >= 5, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }) else { return nil }
+    return name
+  }
   @State private var name = ""
   @State private var savingName = false
   @State private var current = ""
@@ -21,6 +31,11 @@ struct TasksProfilePage: View {
   @State private var twoStepCode = ""
   @State private var twoStepBusy = false
   @State private var confirm: AwConfirm?
+  /// Reminders that couldn't be delivered (yours; the team's for an admin)
+  /// and, for an admin, the recent faults (delivery-failures.tsx, error-log.tsx).
+  @State private var myFailures: [TasksReminderFailure] = []
+  @State private var teamFailures: [TasksReminderFailure] = []
+  @State private var faults: [TasksAppError] = []
   @State private var picture: PhotosPickerItem?
   @State private var pictureBusy = false
 
@@ -37,6 +52,8 @@ struct TasksProfilePage: View {
         twoStepCard(me)
         remindersCard(me)
         accessCard(me)
+        if me.role == .admin && !faults.isEmpty { faultsCard }
+        if !myFailures.isEmpty || !teamFailures.isEmpty { failuresCard }
       } else {
         Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
       }
@@ -296,13 +313,19 @@ struct TasksProfilePage: View {
           WebButton(tt("remind.connectTelegram"), variant: .outline, size: .sm) { Task { await linkTelegram() } }
         }
         if let telegramCode {
+          let bot = Self.telegramBot
           VStack(alignment: .leading, spacing: 6) {
-            Text(tt("remind.openBot", ["bot": tt("remind.yourBot")])).font(.web(13)).foregroundStyle(palette.slate(700))
+            Text(tt("remind.openBot", ["bot": bot.map { "@" + $0 } ?? tt("remind.yourBot")]))
+              .font(.web(13)).foregroundStyle(palette.slate(700))
+            // reminder-settings.tsx: the bot opened with the code, or "/start <code>" to send it.
+            if let bot, let link = URL(string: "https://t.me/\(bot)?start=\(telegramCode)") {
+              WebButton("@" + bot, icon: .send, size: .sm) { openURL(link) }
+            }
             HStack(spacing: 8) {
-              Text(telegramCode).font(.system(size: 18, weight: .semibold, design: .monospaced))
+              Text("/start \(telegramCode)").font(.system(size: 16, weight: .semibold, design: .monospaced))
                 .foregroundStyle(palette.slate(900)).textSelection(.enabled)
               WebButton(tt("remind.copyCode"), icon: .copy, variant: .outline, size: .sm) {
-                UIPasteboard.general.string = telegramCode
+                UIPasteboard.general.string = "/start \(telegramCode)"
                 model.confirm(tt("remind.copied"))
               }
             }
@@ -338,6 +361,67 @@ struct TasksProfilePage: View {
     guard let me = model.tasks.me, let repo = model.tasks.repository else { return }
     if name.isEmpty { name = me.fullName ?? "" }
     prefs = (try? await repo.reminderPrefs(userId: me.id)) ?? prefs
+    myFailures = (try? await repo.myReminderFailures()) ?? []
+    // Only an admin may ask about the team's, and the faults.
+    if me.role == .admin {
+      teamFailures = (try? await repo.teamReminderFailures()) ?? []
+      faults = (try? await repo.recentErrors()) ?? []
+    }
+  }
+
+  // MARK: What went wrong
+
+  private var failuresCard: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(tt("delivery.title")).font(.web(14, .medium)).foregroundStyle(palette[.amber(800)])
+      Text(tt("delivery.subtitle")).font(.web(12)).foregroundStyle(palette[.amber(700)])
+      ForEach(Array(myFailures.prefix(10).enumerated()), id: \.offset) { _, failure in
+        failureLine(failure, person: nil)
+      }
+      if !teamFailures.isEmpty {
+        Text(tt("delivery.acrossTeam")).font(.web(12, .medium)).foregroundStyle(palette[.amber(800)]).padding(.top, 4)
+        ForEach(Array(teamFailures.prefix(20).enumerated()), id: \.offset) { _, failure in
+          failureLine(failure, person: failure.person)
+        }
+      }
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette[.amber(200)]))
+  }
+
+  private func failureLine(_ failure: TasksReminderFailure, person: String?) -> some View {
+    let parts = [person, tt(failure.channelKey), TasksWhen.dateTime(failure.failedAt)].compactMap { $0 }
+    return VStack(alignment: .leading, spacing: 1) {
+      Text(parts.joined(separator: " · ")).font(.web(12, .medium)).foregroundStyle(palette[.amber(800)])
+      if let reason = failure.lastError, !reason.isEmpty {
+        Text(reason).font(.web(12)).foregroundStyle(palette[.amber(700)]).lineLimit(3)
+      }
+    }
+  }
+
+  private var faultsCard: some View {
+    Card {
+      CardHeader(tt("errors.title"), description: tt("errors.subtitle"))
+      VStack(alignment: .leading, spacing: 10) {
+        ForEach(Array(faults.prefix(20).enumerated()), id: \.offset) { _, fault in
+          VStack(alignment: .leading, spacing: 2) {
+            Text(fault.message).font(.web(13, .medium)).foregroundStyle(palette.slate(900)).lineLimit(3)
+            Text(
+              [
+                fault.route, tt(fault.source == "browser" ? "errors.browser" : "errors.server"),
+                fault.seen > 1 ? tt("errors.times", ["n": String(fault.seen)]) : nil,
+                TasksWhen.dateTime(fault.occurredAt),
+              ].compactMap { $0 }.joined(separator: " · ")
+            )
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+          }
+        }
+      }
+      .padding(16)
+    }
   }
 
   private func saveName(_ me: TasksProfile) async {
