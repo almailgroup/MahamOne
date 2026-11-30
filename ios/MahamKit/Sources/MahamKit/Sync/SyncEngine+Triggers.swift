@@ -19,7 +19,7 @@ extension SyncEngine {
 
   /// Starts syncing: now, then every minute, and on the other triggers.
   public func start() {
-    guard !started else { return }
+    guard !started, !closed else { return }
     started = true
     let interval = config.interval
     let clock = config.clock

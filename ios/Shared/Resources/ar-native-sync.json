@@ -1,0 +1,40 @@
+{
+  "Put this copy aside and download again": "وضع هذه النسخة جانباً والتنزيل من جديد",
+  "Put this copy aside?": "وضع هذه النسخة جانباً؟",
+  "{count} changes in it have not reached the cloud. The copy is kept on this device and the company is downloaded again.": {
+    "one": "فيها تغيير واحد لم يصل إلى السحابة. تبقى النسخة على هذا الجهاز وتُنزَّل الشركة من جديد.",
+    "two": "فيها تغييران لم يصلا إلى السحابة. تبقى النسخة على هذا الجهاز وتُنزَّل الشركة من جديد.",
+    "few": "فيها {count} تغييرات لم تصل إلى السحابة. تبقى النسخة على هذا الجهاز وتُنزَّل الشركة من جديد.",
+    "many": "فيها {count} تغييراً لم تصل إلى السحابة. تبقى النسخة على هذا الجهاز وتُنزَّل الشركة من جديد.",
+    "other": "فيها {count} تغيير لم تصل إلى السحابة. تبقى النسخة على هذا الجهاز وتُنزَّل الشركة من جديد."
+  },
+  "The copy on this device can’t be opened. It is kept as it is, and the company is downloaded again.": "تعذّر فتح النسخة الموجودة على هذا الجهاز. تبقى كما هي، وتُنزَّل الشركة من جديد.",
+  "Download again": "التنزيل من جديد",
+  "{count} copies kept on this device are not being sent": {
+    "one": "نسخة واحدة محفوظة على هذا الجهاز لا تُرسَل",
+    "two": "نسختان محفوظتان على هذا الجهاز لا تُرسَلان",
+    "few": "{count} نسخ محفوظة على هذا الجهاز لا تُرسَل",
+    "many": "{count} نسخة محفوظة على هذا الجهاز لا تُرسَل",
+    "other": "{count} نسخة محفوظة على هذا الجهاز لا تُرسَل"
+  },
+  "They hold changes that never reached the cloud and can’t be sent from here. Delete a copy when you no longer need it.": "فيها تغييرات لم تصل إلى السحابة ولا يمكن إرسالها من هنا. احذف النسخة عندما لا تعود بحاجة إليها.",
+  "Put aside on {date}.": "وُضعت جانباً في {date}.",
+  "{count} changes never reached the cloud.": {
+    "one": "تغيير واحد لم يصل إلى السحابة.",
+    "two": "تغييران لم يصلا إلى السحابة.",
+    "few": "{count} تغييرات لم تصل إلى السحابة.",
+    "many": "{count} تغييراً لم تصل إلى السحابة.",
+    "other": "{count} تغيير لم تصل إلى السحابة."
+  },
+  "What it holds can’t be read.": "تعذّرت قراءة ما فيها.",
+  "{count} changes in it never reached the cloud and will be lost.": {
+    "one": "فيها تغيير واحد لم يصل إلى السحابة وسيضيع.",
+    "two": "فيها تغييران لم يصلا إلى السحابة وسيضيعان.",
+    "few": "فيها {count} تغييرات لم تصل إلى السحابة وستضيع.",
+    "many": "فيها {count} تغييراً لم تصل إلى السحابة وستضيع.",
+    "other": "فيها {count} تغيير لم تصل إلى السحابة وستضيع."
+  },
+  "Nothing in it is waiting for the cloud.": "ليس فيها ما ينتظر الإرسال إلى السحابة.",
+  "What it holds can’t be read. Anything in it that never reached the cloud will be lost.": "تعذّرت قراءة ما فيها. سيضيع كل ما فيها مما لم يصل إلى السحابة.",
+  "A copy of this company on this device could not be opened and was put aside. See Settings → Cloud and sync.": "تعذّر فتح نسخة من هذه الشركة على هذا الجهاز فوُضعت جانباً. راجع الإعدادات ← السحابة والمزامنة."
+}

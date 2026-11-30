@@ -127,27 +127,43 @@ final class SuiteState {
 
   /// The owner's limits on the person in the company on screen
   /// (`link.permissions`), as its copy on this iPhone keeps them
-  /// (`OwnerLimits.limits`). Read when asked, so the shell follows the copy.
+  /// (`OwnerLimits.limits`): with Maham People shut until the copy has been
+  /// told them. Read when asked, so the shell follows the copy.
   @ObservationIgnored var readLimits: @MainActor () -> Roles.Permissions = {
     OwnerLimits.limits(AppModel.shared)
+  }
+
+  /// Whether the copy has been told the owner's limits on the person
+  /// (`OwnerLimits.known`); the owner has none to wait for.
+  @ObservationIgnored var limitsKnown: @MainActor () -> Bool = {
+    OwnerLimits.known(AppModel.shared)
   }
 
   /// What the person may do in an app (`appAccess`, `OwnerLimits`): their
   /// role's access lowered by the owner's limits on them, in every app the
   /// owner can limit (Sales and Inventory follow Books'; CRM is never more
   /// open than Books). Until the role is known nothing of People shows and
-  /// the rest is only looked at; Books (and Sales and Inventory, its pages)
-  /// is never hidden.
+  /// the rest is only looked at; nor does People show until the owner's
+  /// limits on the person are known (`readLimits`). Books (and Sales and
+  /// Inventory, its pages) is never hidden.
   func access(_ id: SuiteAppID) -> SuiteAccess {
     guard apps.contains(where: { $0.id == id }) else { return .hidden }
     if !roleKnown { return id == .people ? .hidden : .view }
     return OwnerLimits.access(id, role: role, limits: readLimits())
   }
 
+  /// Whether the person is shown payroll and people data
+  /// (`access.people !== 'none'`): Maham People, employees' papers and
+  /// confidential ones. Their role sees them, the owner's limits on them are
+  /// known, and the owner didn't turn People off for them.
+  var opensPeople: Bool { roleKnown && access(.people).canOpen }
+
   /// What an app's pages say before them (`Limited` of `AppGate`): the
-  /// view-only banner or the app shut; nothing until the role is known.
+  /// view-only banner or the app shut; nothing until the role is known, and
+  /// nothing of People while it is shut only until the limits are known.
   func notice(_ id: SuiteAppID) -> Roles.AppNotice? {
     guard roleKnown, apps.contains(where: { $0.id == id }) else { return nil }
+    if id == .people, Roles.canSeePeople(role), !limitsKnown() { return nil }
     return OwnerLimits.notice(id, role: role, limits: readLimits())
   }
 

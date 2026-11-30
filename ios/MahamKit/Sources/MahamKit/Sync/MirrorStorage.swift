@@ -254,9 +254,9 @@ enum MirrorFiles {
   static func readGeneration(_ folder: URL) throws -> (MirrorData, snapshotBytes: Int, journalBytes: Int) {
     var (data, bytes) = try readState(folder)
 
-    let revsData = try FileIO.read(folder.appendingPathComponent(revsFile))
+    let revsData = try readPart(folder.appendingPathComponent(revsFile))
     bytes += revsData.count
-    for (table, entries) in try SyncJSON.parse(revsData).object ?? [:] {
+    for (table, entries) in try parsePart(revsData, revsFile).object ?? [:] {
       var revs: [String: SyncRev] = [:]
       for (id, value) in entries.object ?? [:] {
         if let rev = value.int64Value {
@@ -278,16 +278,16 @@ enum MirrorFiles {
     }
     for name in names {
       guard let table = tableName(fromFile: name) else { continue }
-      let content = try FileIO.read(folder.appendingPathComponent(name))
+      let content = try readPart(folder.appendingPathComponent(name))
       bytes += content.count
-      guard case .object(let records) = try SyncJSON.parse(content) else {
+      guard case .object(let records) = try parsePart(content, name) else {
         throw MirrorError.corrupt("The mirror's \(table) file is unreadable.")
       }
       data.tables[table] = records
     }
 
     let journalURL = folder.appendingPathComponent(journal)
-    let journalData = (try? FileIO.read(journalURL)) ?? Data()
+    let journalData = try readJournal(journalURL)
     let good = try Journal.replay(journalData, into: &data)
     if good < journalData.count { try FileIO.truncate(journalURL, to: good) }
     data.reindex()
@@ -296,8 +296,8 @@ enum MirrorFiles {
 
   /// A generation's state file: the sync state, the outbox and the file queue.
   static func readState(_ folder: URL) throws -> (MirrorData, bytes: Int) {
-    let stateData = try FileIO.read(folder.appendingPathComponent(stateFile))
-    let stateJSON = try SyncJSON.parse(stateData)
+    let stateData = try readPart(folder.appendingPathComponent(stateFile))
+    let stateJSON = try parsePart(stateData, stateFile)
     guard let state = stateJSON["state"].flatMap(SyncState.init(json:)) else {
       throw MirrorError.corrupt("The mirror's state file is unreadable.")
     }
@@ -322,12 +322,48 @@ enum MirrorFiles {
   /// changing anything on disk. The records the journal carries are dropped.
   static func readBookkeeping(_ folder: URL) throws -> MirrorData {
     var (data, _) = try readState(folder)
-    let journalData = (try? FileIO.read(folder.appendingPathComponent(journal))) ?? Data()
+    let journalData = try readJournal(folder.appendingPathComponent(journal))
     _ = try Journal.replay(journalData, into: &data)
     data.tables = [:]
     data.revs = [:]
     data.documentNumbers = [:]
     return data
+  }
+
+  /// A file of the generation `CURRENT` names (read just before, so the
+  /// copy's files can be read now). One that isn't there is a damaged copy
+  /// (`corrupt`): the generation was complete before `CURRENT` named it.
+  /// One that is there but can't be read now is `io`: nothing is known of it.
+  static func readPart(_ url: URL) throws -> Data {
+    do {
+      return try FileIO.read(url)
+    } catch {
+      guard FileManager.default.fileExists(atPath: url.path) else {
+        throw MirrorError.corrupt("The mirror's \(url.lastPathComponent) file is missing.")
+      }
+      throw error
+    }
+  }
+
+  /// A snapshot file's JSON: one the mirror didn't write whole is a damaged copy.
+  static func parsePart(_ data: Data, _ name: String) throws -> JSONValue {
+    do {
+      return try SyncJSON.parse(data)
+    } catch {
+      throw MirrorError.corrupt("The mirror's \(name) file is unreadable.")
+    }
+  }
+
+  /// The generation's journal: empty when there is none yet (its appender
+  /// makes it). One that is there but can't be read is never taken for
+  /// empty: the changes not sent yet are in it.
+  static func readJournal(_ url: URL) throws -> Data {
+    do {
+      return try FileIO.read(url)
+    } catch {
+      guard FileManager.default.fileExists(atPath: url.path) else { return Data() }
+      throw error
+    }
   }
 }
 
@@ -467,10 +503,29 @@ enum FileIO {
       FileIO.syncDirectory(url.deletingLastPathComponent())
     }
 
-    /// Appends and syncs to disk: once this returns, the entry survives a crash.
+    /// For tests: the next append writes only this many bytes and fails, as
+    /// a disk that fills part way through an entry does.
+    var failNextAfter: Int?
+
+    /// Appends and syncs to disk: once this returns, the entry survives a
+    /// crash. When it throws, part of the entry (or all of it, not synced)
+    /// may be in the file: the caller cuts it back (`cut`).
     func append(_ data: Data) throws {
+      if let part = failNextAfter {
+        failNextAfter = nil
+        try FileIO.writeAll(fd, data.prefix(max(0, min(part, data.count))))
+        throw MirrorError.io("Couldn't write (\(ENOSPC)).")
+      }
       try FileIO.writeAll(fd, data)
       guard fsync(fd) == 0 else { throw MirrorError.io("Couldn't save the journal (\(errno)).") }
+    }
+
+    /// Cuts the journal back to its first `length` bytes, synced: what a
+    /// failed append left after them is gone.
+    func cut(to length: Int) throws {
+      guard ftruncate(fd, off_t(length)) == 0, fsync(fd) == 0 else {
+        throw MirrorError.io("Couldn't cut the journal (\(errno)).")
+      }
     }
 
     deinit { close(fd) }

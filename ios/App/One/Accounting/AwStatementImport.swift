@@ -329,6 +329,13 @@ private struct AwStatementImportDialog: ViewModifier {
         model.toast = Toast(kind: .error, message: t("This file has no rows."))
         return
       }
+      // The account chosen now: it may have been changed while the file was
+      // read (`chosenAccount.current`). The table is then laid out with that
+      // account's remembered layout, never with the first one's.
+      if view.str("kind") != "ofx", chosen?.rid != owner?.rid {
+        await layOut(data, name: name)
+        return
+      }
       state.name = name
       state.data = data
       state.view = view
@@ -347,7 +354,10 @@ private struct AwStatementImportDialog: ViewModifier {
         let next = try await PDFRenderer.shared.statement(input)
         guard var fields = state.view?.object, let changed = next.object else { return }
         for (key, value) in changed { fields[key] = value }
-        if input["op"]?.string == "start" { state.remember = false; fields["remembered"] = false }
+        // Another start row (`startAt`): the layout is no longer the one
+        // remembered, but whether to remember it stays as it was, so the
+        // corrected layout is kept for the account.
+        if input["op"]?.string == "start" { fields["remembered"] = false }
         state.view = .object(fields)
       } catch {
         model.toast = Toast(kind: .error, message: DcWrite.message(error))

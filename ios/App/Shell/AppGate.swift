@@ -38,11 +38,42 @@ enum OwnerLimits {
 
   /// The owner's limits on the signed-in person in the company on screen,
   /// as its copy on this iPhone was last told them (the sync engine asks the
-  /// cloud every few minutes); none until that copy is open.
+  /// cloud every few minutes). Until that copy is open and has been told
+  /// them (a company still downloading, a role that just changed), Maham
+  /// People is shut for everyone but the owner (`Roles.heldLimits`): the
+  /// cloud sends payroll and people data by the role alone, so the app is
+  /// the only lock for a member the owner closed People to, and nothing of
+  /// People shows on a guess, as before the role is known.
   static func limits(_ model: AppModel) -> Roles.Permissions {
+    Roles.heldLimits(model.business.company?.role, copy: openCopy(model))
+  }
+
+  /// Whether the copy has been told the owner's limits on the person
+  /// (`Roles.limitsKnown`); the owner has none to wait for.
+  static func known(_ model: AppModel) -> Bool {
+    Roles.limitsKnown(model.business.company?.role, copy: openCopy(model))
+  }
+
+  /// Whether the signed-in person is shown payroll and people data of the
+  /// company on screen (`access.people !== 'none'`): Maham People, pay runs
+  /// and letters waiting for approval, employees' papers and confidential
+  /// ones. Their role sees them (of the companies list's role and the
+  /// copy's, the one that sees less decides, as `WebShell.syncRole`), the
+  /// owner's limits on them are known, and People isn't turned off for them.
+  static func opensPeople(_ model: AppModel) -> Bool {
+    guard let company = model.business.company, let state = openCopy(model), Roles.canSeePeople(state.role) else {
+      return false
+    }
+    return Roles.opensPeople(company.role, copy: state)
+  }
+
+  /// The copy of the company on screen as the sync engine keeps it now; nil
+  /// until it is open. Read with its bookkeeping (`OneData.link`), so the
+  /// gates follow the limits the moment the cloud tells them.
+  private static func openCopy(_ model: AppModel) -> SyncState? {
     let one = model.one
-    guard let open = one.companyId, open == model.business.company?.id else { return Roles.Permissions() }
-    return Roles.permissions(apps: one.syncState?.permissions)
+    guard let open = one.companyId, open == model.business.company?.id else { return nil }
+    return one.link
   }
 
   /// Whether the person changes records of an app, for the write gates that
@@ -142,7 +173,9 @@ extension EnvironmentValues {
 /// view only for them) says so above each page; one the owner turned off
 /// for them shows why in its place. People keeps its own lock card for the
 /// roles that don't see it (`PeGate`). Nothing is said until the role is
-/// known, and the page stays the same view when a limit becomes known.
+/// known, and the page stays the same view when a limit becomes known. A
+/// page of Maham People waits with the spinner until the owner's limits on
+/// the person are known: neither the page nor a lock card on a guess.
 struct AppGateView<Content: View>: View {
   let route: Route
   private let content: () -> Content
@@ -155,16 +188,34 @@ struct AppGateView<Content: View>: View {
 
   var body: some View {
     let gate = self.gate
-    if let gate, case .off(let byOwner) = gate.notice {
+    if waitsForLimits {
+      PeLoadingPage()
+    } else if let gate, case .off(let byOwner) = gate.notice {
       AppOffPage(name: gate.name, byOwner: byOwner)
     } else {
       content().environment(\.appViewOnly, gate.flatMap { banner($0) })
     }
   }
 
+  /// A page of Maham People opened before the company's copy has been told
+  /// the owner's limits on the person (still downloading, or their role just
+  /// changed): People is shut until then (`OwnerLimits.limits`), and the
+  /// page shows the spinner as it does before the role is known. The roles
+  /// that never see People get their lock card (`PeGate`); the employees of
+  /// several companies have their own gate (`PeAnyCompanyGate`).
+  private var waitsForLimits: Bool {
+    guard let suite, suite.roleKnown, route != .allCompanies else { return false }
+    guard suite.appFor(path: route.path, last: nil) == .people else { return false }
+    return Roles.canSeePeople(suite.role) && !suite.limitsKnown()
+  }
+
   /// The app the page is of, what to say about it and the name to say it with.
   private var gate: (notice: Roles.AppNotice, name: String)? {
     guard let suite, suite.roleKnown else { return nil }
+    // Employees of several companies (`/people/all`): each company's own
+    // role and limits decide, not the open one's (`PeAnyCompanyGate`), as
+    // the web keeps that page out of People's `AppGate`.
+    if route == .allCompanies { return nil }
     let path = route.path
     guard let id = suite.appFor(path: path, last: nil), let notice = suite.notice(id) else { return nil }
     // People's own lock card, for the roles that don't see it.

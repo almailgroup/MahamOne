@@ -122,6 +122,50 @@ struct PwFormsTests {
     #expect(back["name"]?.string == "Phone allowance")
   }
 
+  /// `DepartmentSelect`'s `onBlur` (src/features/people/department-select.tsx): a name typed
+  /// with "Other…" that is a department of the list is kept by the list's English name.
+  @Test func aDepartmentTypedIsTheListsOwn() {
+    let settings: JSONValue = [
+      "departments": [
+        ["id": "d1", "name": "Sales", "nameAr": "المبيعات"],
+        ["id": "d2", "name": "Front  Office", "nameAr": ""],
+        ["id": "d3", "name": "Stores", "nameAr": "المخازن", "archived": true],
+      ]
+    ]
+    #expect(PwEmployees.listedDepartment("المبيعات", settings: settings) == "Sales")
+    #expect(PwEmployees.listedDepartment("  sales ", settings: settings) == "Sales")
+    #expect(PwEmployees.listedDepartment("Sales", settings: settings) == "Sales")
+    #expect(PwEmployees.listedDepartment("front office", settings: settings) == "Front Office")
+    // Not of the list, or of an archived one: kept as typed.
+    #expect(PwEmployees.listedDepartment("Sales East", settings: settings) == nil)
+    #expect(PwEmployees.listedDepartment("المخازن", settings: settings) == nil)
+    #expect(PwEmployees.listedDepartment("stores", settings: settings) == nil)
+    #expect(PwEmployees.listedDepartment("", settings: settings) == nil)
+    #expect(PwEmployees.listedDepartment("   ", settings: settings) == nil)
+    // No list, or no settings yet.
+    #expect(PwEmployees.listedDepartment("Sales", settings: ["departments": []]) == nil)
+    #expect(PwEmployees.listedDepartment("Sales", settings: nil) == nil)
+  }
+
+  // MARK: Rows of a list being edited
+
+  /// The web keys a pay line's additions and deductions and an employee's allowances by their
+  /// own ids (line-dialog.tsx, employee-form.tsx): the rows left keep theirs when one is removed.
+  @Test func rowsAreKnownByTheirOwnIds() {
+    let rows: [JSONValue] = [
+      ["id": "a", "amount": 10], ["id": "b", "amount": 20], ["id": "c", "amount": 30],
+    ]
+    #expect(PwRows.keys(rows) == ["a", "b", "c"])
+    // The first row removed: the others are still known as they were, not by their new places.
+    #expect(PwRows.keys(Array(rows.dropFirst())) == ["b", "c"])
+    #expect(PwRows.keys([]).isEmpty)
+    // A row without an id, or with the id of a row before it, is known by its place: no two alike.
+    let odd: [JSONValue] = [["id": "a"], ["id": ""], ["amount": 5], ["id": "a"], ["id": "d"], ["id": 7]]
+    let keys = PwRows.keys(odd)
+    #expect(keys == ["a", "\u{0}1", "\u{0}2", "\u{0}3", "d", "\u{0}5"])
+    #expect(Set(keys).count == odd.count)
+  }
+
   // MARK: Pay runs and loans
 
   @Test func newPayRunMonths() {

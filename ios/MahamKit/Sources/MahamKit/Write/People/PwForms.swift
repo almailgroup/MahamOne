@@ -92,6 +92,35 @@ extension PwEmployees {
     }
     return next
   }
+
+  /// A department's name typed with "Other…", as the field is left
+  /// (`DepartmentSelect`'s `onBlur`): a department of the company's list,
+  /// typed in English or Arabic, is that department, kept by its English
+  /// name. Nil when it is none of the list's, or an archived one: the name
+  /// stays as typed.
+  public static func listedDepartment(_ typed: String, settings: JSONValue?) -> String? {
+    let list = PwSettings.normalizeDepartments(settings?["departments"])
+    guard let found = PwSettings.findDepartment(list, typed), found["archived"]?.bool != true else { return nil }
+    return found.pwStr("name")
+  }
+}
+
+// MARK: - Rows of a list being edited
+
+/// The rows of a list a form edits (a pay line's additions and deductions,
+/// an employee's allowances), told apart on screen as the web tells them apart.
+public enum PwRows {
+  /// What each row is known by: its own id (the web's `key={a.id}`), so a
+  /// field being typed in stays with its row when another row is removed. A
+  /// row with no id, or with the id of a row before it, is known by its place.
+  public static func keys(_ rows: [JSONValue]) -> [String] {
+    var seen = Set<String>()
+    return rows.enumerated().map { index, row -> String in
+      let id = row.pwStr("id")
+      if !id.isEmpty && seen.insert(id).inserted { return id }
+      return "\u{0}" + String(index)
+    }
+  }
 }
 
 // MARK: - Recording leave

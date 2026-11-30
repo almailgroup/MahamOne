@@ -248,6 +248,8 @@ private struct PwLeaveForm: View {
   }
 
   private func save() async {
+    // A day still being typed is used first, as the web's click on Save leaves its field.
+    DateFieldTyping.use()
     let one = model.one
     let v = values
     guard let companyId = one.companyId, let employee = one.peEmployee(v.who) else {
@@ -673,6 +675,8 @@ private struct PwOpeningsSheet: View {
   }
 
   private func apply(_ ready: [PwLeaveSheet.Row]) async {
+    // A date still being typed is used first, as the web's click leaves its field.
+    DateFieldTyping.use()
     busy = true
     error = ""
     defer { busy = false }
@@ -729,7 +733,11 @@ struct PwLeaveOpeningButtons: View {
         Field(t("Days brought forward")) { PwNumberField(value: $days) }
       } footer: {
         WebButton(t("Cancel"), variant: .outline) { open = false }
-        WebButton(t("Save and confirm"), loading: saving) { Task { await save(date: date, days: days) } }
+        WebButton(t("Save and confirm"), loading: saving) {
+          // A date still being typed is used first, as the web's click leaves its field.
+          DateFieldTyping.use()
+          Task { await save(date: date, days: days) }
+        }
       }
     }
   }
@@ -871,6 +879,8 @@ private struct PwLoanForm: View {
   }
 
   private func save() async {
+    // A date still being typed is used first, as the web's click leaves its field.
+    DateFieldTyping.use()
     let one = model.one
     let v = values
     guard let companyId = one.companyId, !v.who.isEmpty else {

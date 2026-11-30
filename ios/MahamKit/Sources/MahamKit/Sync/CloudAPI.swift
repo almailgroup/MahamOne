@@ -47,17 +47,33 @@ public protocol CloudAPI: Sendable {
 public final class SupabaseCloudAPI: CloudAPI {
   private let db: DatabaseClient
   private let timeout: TimeInterval
+  /// The account this speaks for, when it is tied to one (see `init`).
+  private let account: String?
   /// Functions this server doesn't have, until when (asked again after ten minutes).
   private let missingUntil = Mutex<[String: Date]>([:])
   private static let recheck: TimeInterval = 10 * 60
 
   /// `timeout`: how long one request may go unanswered (the web gives up after two minutes).
-  public init(db: DatabaseClient, timeout: TimeInterval = 120) {
+  /// `account`: the account whose copy this serves (a sync engine's). Every
+  /// request goes out with whatever session the device holds at that moment,
+  /// so one made for this account is refused (`auth`) once the session is
+  /// someone else's or gone: a company's changes are never sent as another person.
+  public init(db: DatabaseClient, timeout: TimeInterval = 120, account: String? = nil) {
     self.db = db
     self.timeout = timeout
+    self.account = account
+  }
+
+  /// Refuses a request once the device's session is no longer this API's account's.
+  func checkAccount() async throws {
+    guard let account else { return }
+    guard await db.auth.currentSession?.user.id == account else {
+      throw CloudError(.auth, "This device is signed in with another account, or with none.")
+    }
   }
 
   func call(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue {
+    try await checkAccount()
     let data: Data
     do {
       data = try await db.rpcData(name, schema: .maham, body: SyncJSON.data(.object(params)), timeout: timeout)
@@ -76,6 +92,7 @@ public final class SupabaseCloudAPI: CloudAPI {
   /// it yet (PostgREST answers PGRST202 or 404) or answers with nothing.
   func optionalCall(_ name: String, _ params: [String: JSONValue]) async throws -> JSONValue? {
     if let until = missingUntil.withLock({ $0[name] }), until > Date() { return nil }
+    try await checkAccount()
     let data: Data
     do {
       data = try await db.rpcData(name, schema: .maham, body: SyncJSON.data(.object(params)), timeout: timeout)
@@ -180,6 +197,7 @@ public final class SupabaseCloudAPI: CloudAPI {
   }
 
   public func getRecord(company: String, table: String, id: String) async throws -> CloudRecord? {
+    try await checkAccount()
     let rows: [RecordRow]
     do {
       rows = try await db.select(
@@ -199,6 +217,7 @@ public final class SupabaseCloudAPI: CloudAPI {
   }
 
   public func recordsAfter(company: String, since: Int64, limit: Int) async throws -> [PulledRow] {
+    try await checkAccount()
     let rows: [PagedRow]
     do {
       rows = try await db.select(
@@ -220,6 +239,7 @@ public final class SupabaseCloudAPI: CloudAPI {
     var out: [JSONValue] = []
     var since: Int64 = 0
     while true {
+      try await checkAccount()
       let rows: [PagedRow]
       do {
         rows = try await db.select(

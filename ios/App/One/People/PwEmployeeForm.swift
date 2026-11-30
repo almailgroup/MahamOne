@@ -28,6 +28,8 @@ struct PwEmployeeFormPage: View {
   @State private var openedAt: String?
   /// Their own leave days as saved, when editing (`saved`): a change that reaches back is flagged.
   @State private var saved: PwOwnDays?
+  /// The department the form opened with: one typed since is matched to the company's list on saving.
+  @State private var openedDepartment = ""
   @State private var errors: [String: String] = [:]
   @State private var saving = false
 
@@ -72,6 +74,7 @@ struct PwEmployeeFormPage: View {
     } else {
       draft = PwDraft(PwEmployees.create(companyId: companyId, today: ISODates.today()))
     }
+    openedDepartment = draft.text("department")
     loaded = true
   }
 
@@ -112,7 +115,22 @@ struct PwEmployeeFormPage: View {
     return found
   }
 
+  /// A department typed with "Other…" and still being typed in when Save is
+  /// tapped: on the web, clicking Save leaves the field first, which makes a
+  /// department of the company's list (typed in English or Arabic) that
+  /// department. One the form opened with is left as it is, as there.
+  private func settleDepartment() {
+    let typed = draft.text("department")
+    guard typed != openedDepartment,
+      let match = PwEmployees.listedDepartment(typed, settings: model.one.pePeopleSettings.raw), match != typed
+    else { return }
+    draft.fields["department"] = .string(match)
+  }
+
   private func save() async {
+    // A date still being typed is used first, as the web's click on Save leaves its field.
+    DateFieldTyping.use()
+    settleDepartment()
     errors = validate()
     if !errors.isEmpty {
       model.toast = Toast(kind: .error, message: t("Please fix the highlighted fields."))
@@ -501,6 +519,8 @@ private struct PwDepartmentField: View {
   @Environment(AppModel.self) private var model
   /// "Other…" chosen: a name typed instead.
   @State private var typing: Bool?
+  /// The name typed with "Other…" is being typed in.
+  @FocusState private var typingName: Bool
 
   private static let other = "\u{0}other"
 
@@ -548,17 +568,21 @@ private struct PwDepartmentField: View {
           }),
         options: options)
       if isTyping {
-        TextInput(
-          text: $department, placeholder: t("Department name"),
-          onSubmit: {
-            // A department of the list, typed in English or Arabic, is that department.
-            if let match = PePeople.findDepartment(list, department), !match.archived {
-              department = match.name
-              typing = false
-            }
-          })
+        TextInput(text: $department, placeholder: t("Department name"), onSubmit: { settle() })
+          .focused($typingName)
+          // Left for another field, as the web's `onBlur`.
+          .onChange(of: typingName) { _, now in
+            if !now { settle() }
+          }
       }
     }
+  }
+
+  /// A department of the list, typed in English or Arabic, is that department.
+  private func settle() {
+    guard let match = PwEmployees.listedDepartment(department, settings: model.one.pePeopleSettings.raw) else { return }
+    department = match
+    typing = false
   }
 
   /// Departments the company's employees have, suggested when there is no list.
@@ -674,8 +698,10 @@ private struct PwAllowancesEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(t("Allowances")).font(.web(14, .medium))
-      ForEach(allowances.indices, id: \.self) { index in
-        PwAllowanceRow(allowance: binding(index)) { remove(index) }
+      // Each allowance known by its own id, as the web keys them (`key={a.id}`): an
+      // amount being typed stays with its allowance when another one is removed.
+      ForEach(Array(PwRows.keys(allowances).enumerated()), id: \.element) { row in
+        PwAllowanceRow(allowance: binding(row.offset)) { remove(row.offset) }
       }
       WebButton(t("Add allowance"), icon: .plus, variant: .outline, size: .sm) {
         draft.fields["allowances"] = .array(allowances + [PwEmployees.newAllowance()])

@@ -6,7 +6,11 @@ import SwiftUI
 // sync), Sync now and, for the owner, Clean up files; then what needs the
 // person: changes the cloud refused (Try again, Undo my change, Send for
 // approval or confirmation instead), documents and items that share a
-// number or an SKU, and deleted files the cloud kept.
+// number or an SKU, and deleted files the cloud kept. The app adds what the
+// website has no need of (its copies are never put aside): a copy of the
+// company that can't be opened can be put aside and downloaded again, and
+// copies kept on this iPhone that are not sent by themselves (put aside, or
+// of a company the account has left) are listed until the person deletes them.
 
 /// A refused change about to be sent for an approver instead.
 private struct SuParkedAsk: Identifiable {
@@ -16,13 +20,26 @@ private struct SuParkedAsk: Identifiable {
   let confirmation: Bool
 }
 
+/// What the lists of kept copies are read again for.
+private struct SuKeptWatch: Equatable {
+  var revision: Int
+  var failed: Bool
+  var userId: String?
+  /// The account's companies as the cloud lists them; nil while not known.
+  var members: [String]?
+}
+
 /// The company on screen and its problems with the cloud (`CompanyCloud`).
 struct SuCloudSettings: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
-  /// The action under way: "sync", "files", "cleanup", "retry", "ask", or a record's key.
+  /// The action under way: "sync", "files", "cleanup", "retry", "ask", "aside", a record's key or a kept copy's id.
   @State private var busy: String?
+  /// The copy of the company on screen that couldn't be opened (`OneData.stuckCopy`).
+  @State private var stuck: OneStuckCopy?
+  /// Copies kept on this iPhone that wait for the person to decide (`OneData.keptToDecide`).
+  @State private var kept: [MirrorFolders.Kept] = []
   @State private var asking: SuParkedAsk?
   @State private var reason = ""
   @State private var reasonError: String?
@@ -34,6 +51,9 @@ struct SuCloudSettings: View {
     let link = one.link
     let problems = one.problems
     let email = model.session?.user.email ?? ""
+    let watch = SuKeptWatch(
+      revision: one.keptRevision, failed: Self.failed(one.phase), userId: model.session?.user.id,
+      members: model.business.listed ? model.business.companies.map(\.id) : nil)
     Card {
       CardHeader(
         t("Cloud and sync"),
@@ -45,6 +65,7 @@ struct SuCloudSettings: View {
         if !problems.numbers.isEmpty { numbers(problems.numbers) }
         if !problems.skus.isEmpty { skus(problems.skus) }
         if !problems.files.isEmpty { files(problems.files) }
+        if !kept.isEmpty { keptCopies(kept) }
       }
     }
     .webDialog(
@@ -71,6 +92,23 @@ struct SuCloudSettings: View {
       ) { send() }
     }
     .dcConfirm($confirm)
+    .task(id: watch) { await loadKept(watch) }
+  }
+
+  private static func failed(_ phase: OneData.Phase) -> Bool {
+    if case .failed = phase { return true }
+    return false
+  }
+
+  /// Reads what is kept on this iPhone again (off the main thread).
+  private func loadKept(_ watch: SuKeptWatch) async {
+    guard let userId = watch.userId else {
+      stuck = nil
+      kept = []
+      return
+    }
+    stuck = await model.one.stuckCopy()
+    kept = await model.one.keptToDecide(userId: userId, members: watch.members.map { Set($0) })
   }
 
   // MARK: The company
@@ -120,6 +158,13 @@ struct SuCloudSettings: View {
           WebButton(t("Clean up files"), icon: .folderX, variant: .outline, size: .sm, loading: busy == "cleanup") {
             cleanUp()
           }
+        }
+        // The copy here can't be opened: it can be put aside, whole, for a fresh one.
+        if link == nil, stuck != nil {
+          WebButton(
+            t("Put this copy aside and download again"), icon: .cloudDownload, variant: .outline, size: .sm,
+            loading: busy == "aside"
+          ) { askSetAside() }
         }
       }
     }
@@ -299,6 +344,133 @@ struct SuCloudSettings: View {
           }
         }
       }
+    }
+  }
+
+  // MARK: Kept copies
+
+  /// Copies kept on this iPhone that are not sent by themselves: those put
+  /// aside, and those of companies the account is no longer in. Each stays
+  /// until the person deletes it.
+  private func keptCopies(_ copies: [MirrorFolders.Kept]) -> some View {
+    SuProblemBox(fill: palette[.amber(50)].opacity(0.7), ring: palette[.amber(600)].opacity(0.2)) {
+      Text(
+        tp(
+          copies.count, "{count} copy kept on this device is not being sent",
+          "{count} copies kept on this device are not being sent")
+      )
+      .font(.web(14, .medium))
+      .foregroundStyle(palette[.amber(900)])
+      Text(
+        t(
+          "They hold changes that never reached the cloud and can’t be sent from here. Delete a copy when you no longer need it."
+        )
+      )
+      .font(.web(14))
+      .foregroundStyle(palette[.amber(900)].opacity(0.8))
+      .fixedSize(horizontal: false, vertical: true)
+      ForEach(copies) { copy in
+        VStack(alignment: .leading, spacing: 4) {
+          Rectangle().fill(palette[.amber(600)].opacity(0.1)).frame(height: 1).padding(.bottom, 4)
+          Text(Self.keptName(copy))
+            .font(.web(14, .medium))
+            .foregroundStyle(palette.slate(900))
+          Text(keptLine(copy))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(600))
+            .fixedSize(horizontal: false, vertical: true)
+          WebButton(
+            t("Delete from this device"), icon: .trash2, variant: .ghost, size: .xs, loading: busy == copy.id
+          ) { askDelete(copy) }
+        }
+      }
+    }
+  }
+
+  private static func keptName(_ copy: MirrorFolders.Kept) -> String {
+    let name = (copy.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? t("Company") : name
+  }
+
+  /// Why it is kept, and what it holds.
+  private func keptLine(_ copy: MirrorFolders.Kept) -> String {
+    var parts: [String] = []
+    if let at = copy.asideAt {
+      let format = model.one.format
+      parts.append(
+        t("Put aside on {date}.", ["date": Format.dateTime(at, locale: format.locale, dateFormat: format.dateFormat)]))
+    } else {
+      parts.append(t("You are no longer a member of this company."))
+    }
+    if let changes = copy.changes {
+      if changes > 0 {
+        parts.append(
+          tp(changes, "{count} change never reached the cloud.", "{count} changes never reached the cloud."))
+      }
+    } else {
+      parts.append(t("What it holds can’t be read."))
+    }
+    return parts.joined(separator: " ")
+  }
+
+  /// "Delete from this device": only once the person agrees to lose what it holds.
+  private func askDelete(_ copy: MirrorFolders.Kept) {
+    let description: String
+    if let changes = copy.changes {
+      description =
+        changes > 0
+        ? tp(
+          changes, "{count} change in it never reached the cloud and will be lost.",
+          "{count} changes in it never reached the cloud and will be lost.")
+        : t("Nothing in it is waiting for the cloud.")
+    } else {
+      description = t("What it holds can’t be read. Anything in it that never reached the cloud will be lost.")
+    }
+    confirm = DcConfirm(
+      title: t("Remove {name} from this device?", ["name": Self.keptName(copy)]), description: description,
+      confirmLabel: t("Delete from this device"), danger: true
+    ) { delete(copy) }
+  }
+
+  private func delete(_ copy: MirrorFolders.Kept) {
+    guard busy == nil, let userId = model.session?.user.id else { return }
+    busy = copy.id
+    let name = Self.keptName(copy)
+    Task {
+      await model.one.discardKept(copy, userId: userId)
+      model.confirm(t("{name} was removed from this device.", ["name": name]))
+      busy = nil
+    }
+  }
+
+  /// "Put this copy aside and download again": the copy that can't be opened
+  /// is kept whole, with whatever it still holds, and listed above.
+  private func askSetAside() {
+    let description: String
+    if let changes = stuck?.changes, changes > 0 {
+      description = tp(
+        changes,
+        "{count} change in it has not reached the cloud. The copy is kept on this device and the company is downloaded again.",
+        "{count} changes in it have not reached the cloud. The copy is kept on this device and the company is downloaded again."
+      )
+    } else {
+      description = t(
+        "The copy on this device can’t be opened. It is kept as it is, and the company is downloaded again.")
+    }
+    confirm = DcConfirm(title: t("Put this copy aside?"), description: description, confirmLabel: t("Download again")) {
+      setAside()
+    }
+  }
+
+  private func setAside() {
+    guard busy == nil else { return }
+    busy = "aside"
+    Task {
+      let moved = await model.one.setAsideAndDownload()
+      if !moved {
+        model.toast = Toast(kind: .error, message: t("Something went wrong. Try again in a moment."))
+      }
+      busy = nil
     }
   }
 

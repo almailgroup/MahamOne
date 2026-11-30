@@ -4,6 +4,46 @@ import SwiftUI
 // Maham Compliance (`src/apps/compliance/pages/compliance`): the calendar of
 // what is due, the documents register and the vehicles with their papers.
 
+// MARK: Whose papers show
+
+/// Which papers of the register the person is shown: an employee's papers
+/// and confidential ones only for someone who may open Maham People (MahamKit
+/// `BooksDashboardCards.showsRegisterPaper`). Never for staff or viewers,
+/// whose copy of the company holds none, nor for a member the owner closed
+/// People to, whose copy holds them (the cloud sends them by the role
+/// alone), as Home's Needs attention leaves them out (`loadHomeAlertData`).
+@MainActor
+struct SuPaperGate {
+  let role: MemberRole?
+  /// Maham People opens for the person (`OwnerLimits.opensPeople`).
+  let people: Bool
+
+  init(role: MemberRole?, people: Bool) {
+    self.role = role
+    self.people = people
+  }
+
+  init(_ model: AppModel) {
+    self.init(role: model.business.company?.role, people: OwnerLimits.opensPeople(model))
+  }
+
+  /// A line of the register.
+  func shows(_ entry: SuEntry) -> Bool {
+    BooksDashboardCards.showsRegisterPaper(
+      role: role, peopleOpens: people,
+      employeeOwned: entry.ownerType == "employee" || !(entry.employeeId ?? "").isEmpty,
+      confidential: entry.confidential)
+  }
+
+  /// A document kept in the register.
+  func shows(document doc: JSONValue) -> Bool {
+    BooksDashboardCards.showsRegisterPaper(
+      role: role, peopleOpens: people,
+      employeeOwned: doc.str("ownerType") == "employee" || !doc.str("employeeId").isEmpty,
+      confidential: doc["confidential"]?.bool == true)
+  }
+}
+
 // MARK: The header and its tabs
 
 /// "Compliance" with the Calendar / Documents tabs, and Vehicles with the
@@ -93,7 +133,10 @@ struct SuComplianceCalendarPage: View {
 
   var body: some View {
     let register = SuRegister(model.one)
-    let items = calendar(register)
+    // An employee's papers and confidential ones only with Maham People open to the person.
+    let papers = SuPaperGate(model)
+    let entries = register.entries.filter { papers.shows($0) }
+    let items = calendar(register, entries: entries)
     WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
       SuComplianceHeader(current: .complianceCalendar, extras: register.extras)
         .padding(.bottom, -24)
@@ -111,7 +154,7 @@ struct SuComplianceCalendarPage: View {
       if suLoading(model, empty: register.company == nil) {
         SuLoadingCard()
       } else {
-        stats(items, register: register)
+        stats(items, tracked: entries.count)
         notice(register)
         if items.isEmpty {
           Card {
@@ -131,17 +174,17 @@ struct SuComplianceCalendarPage: View {
     .swDocumentDialog($adding, model: model)
   }
 
-  private func calendar(_ register: SuRegister) -> [SuCalendarItem] {
+  private func calendar(_ register: SuRegister, entries: [SuEntry]) -> [SuCalendarItem] {
     let today = DocRules.today
     let marks = Set(model.one.records(.complianceMarks).map { $0.str("key") })
     let since = SuDeadlines.overdueSince(register.company?.str("createdAt") ?? "", from: today)
     return SuDeadlines.calendar(
-      SuDeadlines.context(register), entries: register.entries, marks: marks, from: today, days: Self.windowDays,
+      SuDeadlines.context(register), entries: entries, marks: marks, from: today, days: Self.windowDays,
       overdueSince: since)
   }
 
   @ViewBuilder
-  private func stats(_ items: [SuCalendarItem], register: SuRegister) -> some View {
+  private func stats(_ items: [SuCalendarItem], tracked: Int) -> some View {
     let format = model.one.format
     let overdue = items.filter { $0.status == .overdue }.count
     let dueIn30 = items.filter { $0.status != .overdue && $0.status != .done && $0.daysLeft <= 30 }.count
@@ -152,7 +195,7 @@ struct SuComplianceCalendarPage: View {
       SuStat(t("Due in 30 days"), value: format.quantity(Double(dueIn30))) {
         Text(t("Not done yet"))
       }
-      SuStat(t("Tracked documents"), value: format.quantity(Double(register.entries.count))) {
+      SuStat(t("Tracked documents"), value: format.quantity(Double(tracked))) {
         SuLink(t("Open the register"), size: 12) { router.go(.complianceDocuments) }
       }
     }
@@ -165,7 +208,9 @@ struct SuComplianceCalendarPage: View {
     let hasLicence = register.documents.contains {
       $0.str("type") == "commercial_licence" && !$0.flag("archived")
     }
-    let editor = !SuRole(model).readOnly
+    // `!readOnly` inside Compliance's gate: not for staff, nor a member the
+    // owner made Compliance view only for (the form it opens saves nothing).
+    let editor = SwAccess(model, app: .compliance).edits
     if (!hasLicence && editor) || !kuwait {
       SuNotice {
         if !kuwait {
@@ -386,11 +431,11 @@ struct SuComplianceDocumentsPage: View {
 
   var body: some View {
     let register = SuRegister(model.one)
-    let role = SuRole(model)
+    let papers = SuPaperGate(model)
     let clients = clientsById(register)
-    let rows = documentRows(register, clients: clients, role: role)
-    let archived = register.documents.filter { $0.flag("archived") }
-    let drivers = role.seesPeople ? register.missing : []
+    let rows = documentRows(register, clients: clients, papers: papers)
+    let archived = register.documents.filter { $0.flag("archived") && papers.shows(document: $0) }
+    let drivers = papers.people ? register.missing : []
     let format = model.one.format
     WebPage(refresh: { [model] in await model.one.sync() }) {
       SuComplianceHeader(current: .complianceDocuments, extras: register.extras)
@@ -417,7 +462,7 @@ struct SuComplianceDocumentsPage: View {
       } else {
         SuRegisterList(
           register: register, rows: rows, archived: archived, drivers: drivers, clients: clients,
-          checksDrivers: register.drivingLicences && role.seesPeople, status: $status, owner: $owner,
+          checksDrivers: register.drivingLicences && papers.people, status: $status, owner: $owner,
           customer: $customer, query: $query,
           onRenew: { row in renewing = SwRenewing(entry: row.entry, owner: row.owner) },
           onArchived: { doc in open(doc) }
@@ -456,10 +501,13 @@ struct SuComplianceDocumentsPage: View {
     return map
   }
 
-  /// The register's lines (confidential ones only for those who see People), by expiry.
-  private func documentRows(_ register: SuRegister, clients: [String: JSONValue], role: SuRole) -> [SuDocumentRow] {
+  /// The register's lines (an employee's papers and confidential ones only
+  /// for those Maham People is open to), by expiry.
+  private func documentRows(_ register: SuRegister, clients: [String: JSONValue], papers: SuPaperGate)
+    -> [SuDocumentRow]
+  {
     let today = DocRules.today
-    let shown = register.entries.filter { role.seesPeople || !$0.confidential }
+    let shown = register.entries.filter { papers.shows($0) }
     let rows = shown.map { entry in
       SuDocumentRow(
         entry: entry, info: SuCompliance.expiry(entry.expiryDate, entry.reminderDays, on: today),
@@ -1023,18 +1071,18 @@ private struct SuVehicleRow: View {
 
   /// "Driver: Sara", for those who see employees.
   private var driver: String {
-    guard SuRole(model).seesPeople, let employee = register.employee(vehicle.text("driverEmployeeId")) else {
+    guard OwnerLimits.opensPeople(model), let employee = register.employee(vehicle.text("driverEmployeeId")) else {
       return ""
     }
     return t("Driver: {name}", ["name": localName(employee)])
   }
 
-  /// Its papers (confidential ones only for those who see People), the first to expire first.
+  /// Its papers (confidential ones only for those Maham People is open to), the first to expire first.
   private var ownPapers: [JSONValue] {
-    let people = SuRole(model).seesPeople
+    let papers = SuPaperGate(model)
     let id = vehicle.rid
     let own = register.documents.filter { doc in
-      doc.str("vehicleId") == id && !doc.flag("archived") && (people || doc["confidential"]?.bool != true)
+      doc.str("vehicleId") == id && !doc.flag("archived") && papers.shows(document: doc)
     }
     return own.sorted { ($0.text("expiryDate") ?? "9999") < ($1.text("expiryDate") ?? "9999") }
   }

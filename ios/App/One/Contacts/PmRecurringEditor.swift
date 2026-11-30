@@ -1,5 +1,6 @@
 import MahamKit
 import SwiftUI
+import UIKit
 
 // The recurring invoice editor (`src/apps/books/pages/recurring/editor.tsx`)
 // and the list's actions (`recurring/list.tsx`): the schedule, the invoice
@@ -45,7 +46,11 @@ enum PmRecurringActions {
       while tries < 120 {
         tries += 1
         // Read again before each: the profile as the last invoice left it.
-        guard model.one.companyId == companyId,
+        // Not once the app is in the background: iOS may stop it there for
+        // hours, and a run that carried on afterwards would work from the
+        // copy as it was then. What is left is made when the app is back,
+        // once it has synced (PmRecurringOnOpen.swift).
+        guard model.one.companyId == companyId, UIApplication.shared.applicationState != .background,
           model.one.peek({ ctx in PmRecurring.isDue(ctx, profileId: id, asOf: asOf) }) == true,
           let invoice = try? await model.one.write({ ctx in try PmRecurring.issueNow(ctx, profileId: id, tr: tr) })
         else { break }

@@ -14,6 +14,51 @@ extension Roles {
     readPermissions(.object(["apps": .object((apps ?? [:]).mapValues { .string($0) })]))
   }
 
+  /// Whether a company's copy on this device has been told the owner's
+  /// limits on its person (`my_permissions`, asked with every sync and again
+  /// after a change of role). The owner has none to wait for. A copy still
+  /// being downloaded, or one whose role just changed, hasn't been told yet;
+  /// a server without the owner's limits (no `super_admin`) has none to tell.
+  public static func limitsKnown(_ role: MemberRole?, copy: SyncState?) -> Bool {
+    if role == .owner { return true }
+    guard let copy else { return false }
+    if copy.permissionsAt != nil { return true }
+    guard let features = copy.features else { return false }
+    return !features.contains("super_admin")
+  }
+
+  /// The owner's limits the app's gates go by: as the copy keeps them and,
+  /// until it has been told them (`limitsKnown`), Maham People shut. The
+  /// server sends payroll and people data by the role alone, so the app is
+  /// the only lock for a member the owner closed People to: nothing of
+  /// People shows on a guess, as before the role is known.
+  public static func heldLimits(_ role: MemberRole?, copy: SyncState?) -> Permissions {
+    var held = permissions(apps: copy?.permissions)
+    if !limitsKnown(role, copy: copy) { held.apps[.people] = .noAccess }
+    return held
+  }
+
+  /// Whether someone is shown payroll and people data (Maham People, pay
+  /// runs and letters waiting for approval, employees' papers and
+  /// confidential ones): their role sees them (`canSeePeople`; nobody before
+  /// it is known), the owner's limits on them are known (`limitsKnown`), and
+  /// the owner didn't turn People off for them.
+  public static func opensPeople(_ role: MemberRole?, copy: SyncState?) -> Bool {
+    guard let role, canSeePeople(role) else { return false }
+    return appLimit(role, heldLimits(role, copy: copy), .people) != .noAccess
+  }
+
+  /// Whether someone chooses if a register document is confidential
+  /// (`!peopleHidden` of the web's `DocumentDialog`): their role alone, never
+  /// `opensPeople`. A customer's cost sheet they add starts confidential by
+  /// it. A member the owner closed Maham People to (or whose limits aren't
+  /// known yet) isn't shown confidential papers in the app, but what they add
+  /// is still marked, as on the web: stored open, the sheet and its files
+  /// would go to staff and viewers.
+  public static func choosesConfidential(_ role: MemberRole?) -> Bool {
+    canSeePeople(role)
+  }
+
   /// `appAccess(app, role, true, permissions)`: what someone may do in an
   /// app, from what their role may do there (`roleAccess`, the app's
   /// manifest) and the owner's limits on them, which only take away and

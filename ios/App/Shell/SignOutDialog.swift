@@ -12,8 +12,11 @@ extension View {
 /// Signing out on this iPhone (`sign-out-dialog.tsx`, keeping the
 /// companies): changes that haven't reached the cloud yet are pointed out,
 /// with how many there are in all of the account's companies here. They
-/// stay on this iPhone, for this account only, and are sent the next time
-/// it signs in here (`OneData.signOut`).
+/// stay on this iPhone, for this account only (`OneData.signOut`), and are
+/// sent the next time it signs in here, whichever company it opens
+/// (`OneData.sendKept`). What can't be sent that way (a copy put aside, or
+/// one of a company the account has left) is not counted: Settings → Cloud
+/// and sync lists those.
 private struct SignOutDialog: ViewModifier {
   @Binding var isPresented: Bool
   @Environment(AppModel.self) private var model
@@ -44,7 +47,8 @@ private struct SignOutDialog: ViewModifier {
       }
       .task(id: isPresented) {
         guard isPresented, let userId = model.session?.user.id else { return }
-        pending = await model.one.unsentEverywhere(userId: userId)
+        let members: Set<String>? = model.business.listed ? Set(model.business.companies.map(\.id)) : nil
+        pending = await model.one.unsentEverywhere(userId: userId, members: members)
       }
   }
 

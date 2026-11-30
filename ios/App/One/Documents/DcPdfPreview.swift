@@ -10,7 +10,7 @@ import UIKit
 // its sheets one under the other. What was made is kept for the document as
 // it is, so coming back to the page shows it at once, and Download PDF
 // uses it instead of making it again; a change of the document, its
-// contact or the company makes it again.
+// contact or the company, or a new day, makes it again.
 
 /// The PDFs made for documents' pages, kept while the app is open.
 @MainActor
@@ -31,7 +31,11 @@ enum DcPdfPreviews {
   static let maxPages = 20
 
   /// What a document's PDF is made from: the document as it is, its contact,
-  /// the company's settings and the language.
+  /// the company's settings, the language, and the day. The printed payment
+  /// link and its QR are chosen by today's date (`paymentLinkOf(doc,
+  /// company, today())`: the document's own until it expires, then the
+  /// company's), so a PDF kept from another day is made again, as the web
+  /// makes it at every opening.
   static func key(_ model: AppModel, doc: JSONValue) -> Int {
     var hasher = Hasher()
     hasher.combine(doc)
@@ -40,6 +44,7 @@ enum DcPdfPreviews {
     hasher.combine(company?.text("id"))
     hasher.combine(company?.text("updatedAt"))
     hasher.combine(LanguageStore.shared.isArabic)
+    hasher.combine(ISODates.today())
     return hasher.finalize()
   }
 

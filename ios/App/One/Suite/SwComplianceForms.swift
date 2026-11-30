@@ -79,10 +79,13 @@ struct SwDocDraft: Identifiable {
     !isNew && original["confidential"] != .bool(true) && doc["confidential"] == .bool(true)
   }
 
-  /// The app whose limit it follows (`record_app`): an employee's paper is
-  /// Maham People's, the rest the register's.
+  /// The app whose limit the form follows (`record_app`), by the document as
+  /// it was opened: an employee's paper is Maham People's, the rest the
+  /// register's. An employee chosen in the form doesn't lock it, as on the
+  /// web: the form stays as it is, and the save is refused with the web's
+  /// words for a member the owner limited in People (`OutboxRules.byRole`).
   var app: SuiteAppID {
-    original.str("employeeId").isEmpty && doc.str("employeeId").isEmpty ? .compliance : .people
+    original.str("employeeId").isEmpty ? .compliance : .people
   }
 }
 
@@ -235,7 +238,16 @@ private struct SwDocumentFields: View {
   private var doc: JSONValue { draft.doc }
   private var extras: Bool { register.extras }
   private var cloudReady: Bool { model.one.cloud?.has("tables_v16") ?? true }
-  private var seesPeople: Bool { Roles.canSeePeople(model.business.company?.role) }
+  /// Sees employees, for the list to choose one from: the role, and the
+  /// owner didn't close Maham People to them (`OwnerLimits.opensPeople`).
+  private var seesPeople: Bool { OwnerLimits.opensPeople(model) }
+  /// Chooses whether a document is confidential (`!peopleHidden`): the role
+  /// alone, as on the web, whatever the owner's limit on Maham People
+  /// (`Roles.choosesConfidential`), never `seesPeople`. A customer's cost
+  /// sheet starts confidential by it (`setType`): without the switch, the
+  /// sheet of a member the owner closed People to would be stored open and
+  /// go to staff and viewers with its files.
+  private var choosesConfidential: Bool { Roles.choosesConfidential(model.business.company?.role) }
   private var readOnly: Bool { !SwAccess(model, app: draft.app).edits }
   private var record: Binding<JSONValue> { $draft.doc }
 
@@ -330,7 +342,10 @@ private struct SwDocumentFields: View {
     }
   }
 
+  /// The employees to choose from: none for someone who doesn't see them
+  /// (staff and viewers hold none; a member the owner closed People to does).
   private var employeeOptions: [ComboOption] {
+    guard seesPeople else { return [] }
     let chosen = doc.str("employeeId")
     let list = register.employees.filter { $0.str("status") != "left" || $0.rid == chosen }
     return list.sorted { localName($0).localizedCompare(localName($1)) == .orderedAscending }.map { employee in
@@ -476,7 +491,7 @@ private struct SwDocumentFields: View {
 
   private var showsConfidential: Bool {
     doc.str("ownerType") != "employee"
-      && ((extras && seesPeople) || draft.original["confidential"] == .bool(true))
+      && ((extras && choosesConfidential) || draft.original["confidential"] == .bool(true))
       && SwComplianceGate.confidential
   }
 
@@ -1024,7 +1039,7 @@ private struct SwVehicleFields: View {
       Field(t("Model"), optional: true) { TextInput(text: SwBind.text(record, ["model"]), placeholder: "Hilux") }
       Field(t("Year made"), optional: true) { SwNumberField(value: yearBinding, placeholder: "2022") }
       Field(t("Chassis number"), optional: true) { TextInput(text: SwBind.text(record, ["chassisNumber"])) }
-      if Roles.canSeePeople(model.business.company?.role) {
+      if OwnerLimits.opensPeople(model) {
         Field(t("Driver"), hint: t("Needs a valid driving licence when the company checks them."), optional: true) {
           Combobox(
             selection: SwBind.choice(record, ["driverEmployeeId"]),

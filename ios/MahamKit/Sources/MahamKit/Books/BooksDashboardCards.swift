@@ -7,7 +7,9 @@ import Foundation
 // with the owner's limits), never for staff or viewers. The deadlines card is
 // everyone's, but an employee's papers and confidential ones are people data
 // too: someone whose role doesn't see people never gets them (their copy of
-// the company holds none, as on the web; this keeps it so whatever is there).
+// the company holds none, as on the web; this keeps it so whatever is there),
+// nor does a member the owner closed Maham People to (their copy holds them:
+// the app is the only lock, as Home's Needs attention already is).
 
 public enum BooksDashboardCards {
   /// Days ahead the deadlines card looks (`COMPLIANCE_DAYS`).
@@ -96,9 +98,15 @@ public enum BooksDashboardCards {
     }
   }
 
-  /// Whether a paper of the register goes on the deadlines card: an
-  /// employee's paper or a confidential one only for a role that sees people.
-  public static func showsRegisterPaper(role: MemberRole?, employeeOwned: Bool, confidential: Bool) -> Bool {
-    Roles.canSeePeople(role) || (!employeeOwned && !confidential)
+  /// Whether a paper of the register is shown (the deadlines card, the
+  /// compliance calendar and the register): an employee's paper or a
+  /// confidential one only for someone who may open Maham People
+  /// (`peopleOpens`: the owner's limits, once they are known) and whose role
+  /// sees people. Never for staff or viewers, nor for a member the owner
+  /// closed People to.
+  public static func showsRegisterPaper(
+    role: MemberRole?, peopleOpens: Bool, employeeOwned: Bool, confidential: Bool
+  ) -> Bool {
+    (peopleOpens && Roles.canSeePeople(role)) || (!employeeOwned && !confidential)
   }
 }

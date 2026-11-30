@@ -232,6 +232,8 @@ private struct PePayRunView: View {
     WebPage(spacing: 0, refresh: { [model] in await model.one.sync() }) {
       if let run {
         PePayRunBody(run: run) { line in
+          // A pay date still being typed is saved first, as the web's click on the row leaves its field.
+          DateFieldTyping.use()
           openLine = line
           if editable(run) {
             var fresh = PwPayRunValues()

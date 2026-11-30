@@ -19,16 +19,32 @@ struct BooksDashboardCardsTests {
     for role: MemberRole? in [.staff, .viewer] {
       #expect(!Cards.showsPayroll(role: role, peopleOpens: true, currentEmployees: 12))
       #expect(!Cards.showsPayroll(role: role, peopleOpens: false, currentEmployees: 12))
-      #expect(!Cards.showsRegisterPaper(role: role, employeeOwned: true, confidential: false))
-      #expect(!Cards.showsRegisterPaper(role: role, employeeOwned: false, confidential: true))
-      #expect(Cards.showsRegisterPaper(role: role, employeeOwned: false, confidential: false))
+      for opens in [true, false] {
+        #expect(!Cards.showsRegisterPaper(role: role, peopleOpens: opens, employeeOwned: true, confidential: false))
+        #expect(!Cards.showsRegisterPaper(role: role, peopleOpens: opens, employeeOwned: false, confidential: true))
+        #expect(Cards.showsRegisterPaper(role: role, peopleOpens: opens, employeeOwned: false, confidential: false))
+      }
     }
     for role: MemberRole? in [nil, .owner, .admin, .accountant] {
       #expect(Cards.showsPayroll(role: role, peopleOpens: true, currentEmployees: 3))
       // The owner turned People off for them, or nobody is employed now.
       #expect(!Cards.showsPayroll(role: role, peopleOpens: false, currentEmployees: 3))
       #expect(!Cards.showsPayroll(role: role, peopleOpens: true, currentEmployees: 0))
-      #expect(Cards.showsRegisterPaper(role: role, employeeOwned: true, confidential: true))
+      #expect(Cards.showsRegisterPaper(role: role, peopleOpens: true, employeeOwned: true, confidential: true))
+    }
+  }
+
+  /// A member the owner closed Maham People to (or whose limits aren't known
+  /// yet) gets the company's own papers, never an employee's or a
+  /// confidential one, though their role would see them.
+  @Test func employeesAndConfidentialPapersNeedPeopleOpen() {
+    for role: MemberRole? in [.admin, .accountant] {
+      #expect(!Cards.showsRegisterPaper(role: role, peopleOpens: false, employeeOwned: true, confidential: false))
+      #expect(!Cards.showsRegisterPaper(role: role, peopleOpens: false, employeeOwned: false, confidential: true))
+      #expect(!Cards.showsRegisterPaper(role: role, peopleOpens: false, employeeOwned: true, confidential: true))
+      #expect(Cards.showsRegisterPaper(role: role, peopleOpens: false, employeeOwned: false, confidential: false))
+      #expect(Cards.showsRegisterPaper(role: role, peopleOpens: true, employeeOwned: true, confidential: false))
+      #expect(Cards.showsRegisterPaper(role: role, peopleOpens: true, employeeOwned: false, confidential: true))
     }
   }
 

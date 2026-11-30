@@ -91,8 +91,9 @@ enum SuApprovals {
     let one = model.one
     guard let link = one.writeLink, DcApprovals.approverOf(link), let companyId = one.companyId else { return }
     // `requestShownTo(request, link)`: a pay run's or a letter's is left to
-    // approvers the owner didn't close Maham People to.
-    func peopleClosed(_ link: DcLink) -> Bool { link.role != .owner && one.myLimits["people"] == "none" }
+    // approvers the owner didn't close Maham People to, and to the next
+    // look while the owner's limits on this one aren't known yet.
+    func peopleClosed(_ link: DcLink) -> Bool { !Roles.opensPeople(link.role, copy: one.link) }
     // Nothing waited too long: nothing to catch up for.
     let due =
       one.peek { ctx in
@@ -136,10 +137,14 @@ struct SuApprovalsPage: View {
 
   var body: some View {
     let role = SuRole(model)
-    // Requests about People data stay out of sight of those who don't see
-    // People, or whom the owner gave no access to it (`requestShownTo`).
+    // Requests about People data (a pay run's, a letter's) stay out of sight
+    // of those who don't see People, or whom the owner gave no access to it
+    // (`requestShownTo`), and of everyone but the owner until the company's
+    // copy has been told the owner's limits (`OwnerLimits.opensPeople`): the
+    // cloud sends them to admins and accountants whatever their limits.
+    let people = OwnerLimits.opensPeople(model)
     let all = model.one.records(.approvals).filter {
-      role.opensPeople || !Privacy.isPrivateRecord("approvals", $0)
+      people || !Privacy.isPrivateRecord("approvals", $0)
     }
     let shown = SuApprovals.shown(all, tab: tab, userId: role.userId)
     let waiting = all.filter { $0.str("status") == "pending" }.count
@@ -346,6 +351,16 @@ struct SuRequestCard: View {
     return model.one.record(.documents, request.str("subjectId"))
   }
 
+  /// The card is on its subject's own page (a document's `DocumentApprovals`,
+  /// a payment's `ChequeApprovals`, which the web shows without
+  /// `showSubject`): a link there would open the page it is on again.
+  private func onItsPage(_ route: Route) -> Bool {
+    let shown = router.current
+    // A payment's page, whichever list it was opened from.
+    if case .payment(_, let id) = route, case .payment(_, let open) = shown { return id == open }
+    return shown == route
+  }
+
   /// "Invoice INV-0042", opening the document when it is here.
   @ViewBuilder
   private var subject: some View {
@@ -353,11 +368,15 @@ struct SuRequestCard: View {
     let id = request.str("subjectId")
     let one = model.one
     if let doc, let type = DocType(rawValue: doc.str("type")) {
-      SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+      // Not named again on the document's own page.
+      if !onItsPage(type.route(doc.rid)) {
+        SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+      }
     } else if PmConfirm.isChequeRequest(request) {
       // "Cheque received 000123", "Security cheque given S-55"…
       let title = "\(t(SuApprovals.chequeWhat(PmChequeChanges.summary(request)))) \(number)"
-      if let route = chequeRoute {
+      // Plain words on the payment's own page, as while the cheque is only asked for.
+      if let route = chequeRoute, !onItsPage(route) {
         SuLink(title) { router.push(route) }
       } else {
         Text(verbatim: title).font(.web(14)).foregroundStyle(palette.slate(600))

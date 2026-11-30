@@ -10,11 +10,10 @@ import SwiftUI
 
 @MainActor
 enum PeGroupSearch {
-  /// `seesPeopleIn` for the company open here: its role sees People and the
-  /// owner didn't turn People off for them.
+  /// `seesPeopleIn` for the company open here: its role sees People, the
+  /// owner's limits on them are known and People isn't turned off for them.
   static func seesPeopleHere(_ model: AppModel, suite: SuiteState) -> Bool {
-    model.one.company != nil && suite.roleKnown && Roles.canSeePeople(suite.role)
-      && model.one.myLimits["people"] != "none"
+    model.one.company != nil && suite.opensPeople
   }
 
   /// The open company is switched on (`PeopleSettings.groupSearch`).

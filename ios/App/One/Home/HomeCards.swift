@@ -510,8 +510,9 @@ enum HomeStats {
     let compliance = suite.access(.compliance).canOpen
     let finance = split && suite.access(.books).canOpen
     guard compliance || finance else { return }
-    // `access.people !== 'none'`: the role sees People and the owner didn't turn it off.
-    let people = Roles.canSeePeople(suite.role) && one.myLimits["people"] != "none"
+    // `access.people !== 'none'`: the role sees People, the owner's limits
+    // on the person are known and People isn't turned off for them.
+    let people = suite.opensPeople
     let alerts = HomeAlerts.collect(one, today: today, books: finance, compliance: compliance, people: people)
     func line(_ topics: Set<HomeAlert.Topic>) -> String {
       let due = alerts.filter { topics.contains($0.topic) }.count

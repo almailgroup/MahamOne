@@ -111,7 +111,13 @@ private struct PwSettlementFormCard: View {
       Field(t("Reason"), error: form.reason.isEmpty ? t("Choose the reason for leaving.") : nil) {
         Select(
           selection: Binding(
-            get: { form.reason }, set: { reason in restart(self.form?.leavingDate ?? form.leavingDate, reason) }),
+            get: { form.reason },
+            set: { reason in
+              // The reason already chosen, picked again, changes nothing (the web's
+              // select says nothing then): what was typed is not worked out afresh.
+              guard reason != (self.form?.reason ?? form.reason) else { return }
+              restart(self.form?.leavingDate ?? form.leavingDate, reason)
+            }),
           options: [SelectOption("", t("Choose a reason"))]
             + PePeople.leavingReasons.map { SelectOption($0, PePeople.leavingReasonLabel($0)) })
       }
@@ -250,8 +256,14 @@ private struct PwSettlementFormCard: View {
       if !error.isEmpty {
         Text(error).font(.web(14)).foregroundStyle(palette[.red(600)])
       }
-      WebButton(t("Post settlement"), loading: busy) { confirming = true }
-        .disabled(figures.net < 0)
+      WebButton(t("Post settlement"), loading: busy) {
+        // A leaving date still being typed is used first, as the web's click
+        // leaves its field. The figures are then worked out again for it:
+        // posting is asked for once they show.
+        DateFieldTyping.use()
+        if self.setup != nil { confirming = true }
+      }
+      .disabled(figures.net < 0)
     }
   }
 
@@ -314,7 +326,8 @@ private struct PwSettlementFormCard: View {
   }
 
   private func post() async {
-    guard let input = form, !input.reason.isEmpty else { return }
+    // Never while the figures are being worked out again for another date or reason.
+    guard let input = form, !input.reason.isEmpty, setup != nil else { return }
     busy = true
     error = ""
     defer { busy = false }
@@ -373,6 +386,8 @@ private struct PwSettlementRecordActions: View {
   private var name: String { model.one.peEmployee(settlement.str("employeeId"))?.displayName ?? "" }
 
   private func pay() async {
+    // A date still being typed is used first, as the web's click leaves its field.
+    DateFieldTyping.use()
     busy = true
     defer { busy = false }
     let id = settlement.rid

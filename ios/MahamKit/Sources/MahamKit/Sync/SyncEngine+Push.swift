@@ -49,6 +49,9 @@ extension SyncEngine {
     let companyId = self.companyId
     let userId = self.userId
     let rules = config.rules
+    // Shut down (signing out): nothing more is saved through this engine,
+    // rather than into a copy that may be leaving the device.
+    if closed { throw SyncWriteError.refused("This company is still being downloaded. Try again in a moment.") }
     let outcome = try mirror.write { tx -> PerformOutcome in
       guard tx.state.userId == userId else {
         throw SyncWriteError.refused("This company is kept for another account on this device.")
@@ -133,6 +136,7 @@ extension SyncEngine {
     let state = mirror.state
     let total = state.status == .uploading ? (state.total ?? 0) : 0
     while true {
+      try stillOpen()
       let entries = Array(mirror.read { $0.outbox.filter { !$0.parked } }.prefix(Self.pushBatch * 5))
       if entries.isEmpty { return }
       let plan = try await buildBatch(entries, &result, role: mirror.state.role)

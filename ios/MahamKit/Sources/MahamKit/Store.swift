@@ -29,9 +29,18 @@ public struct DiskCache: Sendable {
     try? FileManager.default.removeItem(at: url(key))
   }
 
-  /// Everything, on signing out: nothing of the account stays behind.
+  /// Everything the cache wrote, on signing out: nothing of the account
+  /// stays behind. Only its own files go, never a folder next to them: the
+  /// app's cache folder is also where earlier versions kept the companies'
+  /// copies (`mirrors`), and one still there may hold changes not sent yet.
   public func clear() {
-    try? FileManager.default.removeItem(at: directory)
+    let manager = FileManager.default
+    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? [] {
+      let url = directory.appendingPathComponent(name)
+      var folder: ObjCBool = false
+      guard manager.fileExists(atPath: url.path, isDirectory: &folder), !folder.boolValue else { continue }
+      try? manager.removeItem(at: url)
+    }
   }
 
   private func url(_ key: String) -> URL {

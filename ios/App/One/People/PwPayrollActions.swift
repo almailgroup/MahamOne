@@ -140,6 +140,9 @@ struct PwPayRunActions: View {
       path: "/payroll/runs/\(run.rid)/summary", name: "Payroll by department \(run.str("period"))", paperSizes: true)
   }
 
+  /// A pay date still being typed (`PwPayDateCard`) is saved before the run is
+  /// updated, sent, approved, paid or reopened, as the web's click on the
+  /// button leaves the field first (`DateFieldTyping`).
   @ViewBuilder
   private func draftButtons(_ run: JSONValue) -> some View {
     if PwKinds.can(PwKinds.payRun) {
@@ -149,10 +152,16 @@ struct PwPayRunActions: View {
     }
     if needsApproval(run) {
       if PwKinds.can(PwKinds.approvals) && canAsk(run) {
-        WebButton(t("Ask for approval"), icon: .send, size: .sm) { dialog = .ask }
+        WebButton(t("Ask for approval"), icon: .send, size: .sm) {
+          DateFieldTyping.use()
+          dialog = .ask
+        }
       }
     } else if PwKinds.can(PwKinds.posting) {
-      WebButton(t("Approve"), icon: .check, size: .sm) { confirming = .approve }
+      WebButton(t("Approve"), icon: .check, size: .sm) {
+        DateFieldTyping.use()
+        confirming = .approve
+      }
     }
     if PwKinds.can(PwKinds.payRun) && run.list("reversalJournalIds").isEmpty {
       WebButton(t("Delete draft"), icon: .trash2, variant: .ghost, size: .sm) { confirming = .delete }
@@ -162,8 +171,14 @@ struct PwPayRunActions: View {
   @ViewBuilder
   private var approvedButtons: some View {
     if PwKinds.can(PwKinds.posting) {
-      WebButton(t("Record payment"), icon: .banknote, size: .sm) { dialog = .pay }
-      WebButton(t("Reopen"), icon: .rotateCcw, variant: .outline, size: .sm) { confirming = .reopen }
+      WebButton(t("Record payment"), icon: .banknote, size: .sm) {
+        DateFieldTyping.use()
+        dialog = .pay
+      }
+      WebButton(t("Reopen"), icon: .rotateCcw, variant: .outline, size: .sm) {
+        DateFieldTyping.use()
+        confirming = .reopen
+      }
     }
   }
 
@@ -198,8 +213,12 @@ struct PwPayRunActions: View {
   }
 
   private func refresh() async {
+    DateFieldTyping.use()
     busy = true
     defer { busy = false }
+    // A pay date just chosen is saved first: prepared from the run as it was
+    // before, the update would put the earlier pay date back.
+    await PwPayDateSaving.finished()
     let id = runId
     await PwSave.run(model, success: t("Pay run updated from the records")) { ctx in try PwPayRuns.refresh(ctx, id: id) }
   }
@@ -442,9 +461,11 @@ struct PwPayLineFields: View {
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
       }
-      ForEach(values.adjustments.indices, id: \.self) { index in
-        PwAdjustmentRow(adjustment: $values.adjustments.row(index)) {
-          if values.adjustments.indices.contains(index) { values.adjustments.remove(at: index) }
+      // Each row known by its own id, as the web keys them (`key={a.id}`): an
+      // amount being typed stays with its row when another row is removed.
+      ForEach(Array(PwRows.keys(values.adjustments.map(\.json)).enumerated()), id: \.element) { row in
+        PwAdjustmentRow(adjustment: $values.adjustments.row(row.offset)) {
+          if values.adjustments.indices.contains(row.offset) { values.adjustments.remove(at: row.offset) }
         }
       }
       WebButton(t("Add an addition or deduction"), icon: .plus, variant: .outline, size: .sm) {
@@ -532,6 +553,8 @@ enum PwPayLineSave {
     values.wrappedValue.saving = true
     values.wrappedValue.error = ""
     defer { values.wrappedValue.saving = false }
+    // A pay date just chosen is saved first: the line is saved into the run with it.
+    await PwPayDateSaving.finished()
     let runId = run.rid
     let id = v.lineId
     let changes = v.changes
@@ -575,7 +598,9 @@ struct PwPayDateCard: View {
           DateField(
             value: Binding(
               get: { run.str("payDate") },
-              set: { day in if !day.isEmpty && day != run.str("payDate") { Task { await save(day) } } }),
+              set: { day in
+                if !day.isEmpty && day != run.str("payDate") { PwPayDateSaving.last = Task { await save(day) } }
+              }),
             required: true)
         }
         .disabled(!PwKinds.can(PwKinds.payRun))
@@ -586,6 +611,18 @@ struct PwPayDateCard: View {
   private func save(_ day: String) async {
     let id = run.rid
     await PwSave.run(model) { ctx in try PwPayRuns.updateRun(ctx, id: id, payDate: day) }
+  }
+}
+
+/// A pay date on its way to being saved. The web's saves run one after the
+/// other; here, one started before the pay date is in reads the run without it.
+@MainActor
+enum PwPayDateSaving {
+  static var last: Task<Void, Never>?
+
+  /// Returns once the pay date last chosen is saved (or refused).
+  static func finished() async {
+    if let saving = last { await saving.value }
   }
 }
 
@@ -667,6 +704,8 @@ private struct PwPayRunPayment: View {
   }
 
   private func pay() async {
+    // A date still being typed is used first, as the web's click leaves its field.
+    DateFieldTyping.use()
     values.saving = true
     defer { values.saving = false }
     let id = run.rid
@@ -746,7 +785,8 @@ struct PwDeductionAccountCard: View {
           Select(
             selection: Binding(
               get: { run.text("deductionAccountId") ?? "" },
-              set: { value in Task { await save(value) } }),
+              // The account already chosen, picked again, saves nothing (the web's select says nothing then).
+              set: { value in if value != (run.text("deductionAccountId") ?? "") { Task { await save(value) } } }),
             options: options)
         }
         .disabled(!PwKinds.can(PwKinds.payRun))

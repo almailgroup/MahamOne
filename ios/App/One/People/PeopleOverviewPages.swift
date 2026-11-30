@@ -450,7 +450,9 @@ struct PeAllCompaniesPage: View {
 /// company on this iPhone. With the open company's People, as every People
 /// page (`PeGate`); without, when their role in another company sees them
 /// (that company's limits are read from the cloud as the page loads, and the
-/// open company's employees are left out).
+/// open company's employees are left out). While the open company's People
+/// is shut only until the owner's limits on the person are known, the
+/// spinner, not a lock card on a guess.
 struct PeAnyCompanyGate<Content: View>: View {
   @Environment(SuiteState.self) private var suite
   @Environment(AppModel.self) private var model
@@ -467,6 +469,8 @@ struct PeAnyCompanyGate<Content: View>: View {
       PeGate(content: content)
     } else if PeAnyCompany.seesPeopleElsewhere(model) {
       content()
+    } else if Roles.canSeePeople(suite.role), !suite.limitsKnown() {
+      PeLoadingPage()
     } else {
       PeLockedPage(role: suite.role)
     }

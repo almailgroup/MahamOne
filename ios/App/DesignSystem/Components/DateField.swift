@@ -1,3 +1,4 @@
+import MahamKit
 import SwiftUI
 
 /// A day as the web keeps it: "yyyy-MM-dd", in the Gregorian calendar.
@@ -120,6 +121,40 @@ struct CalendarDay: Hashable, Comparable, Sendable {
   }
 }
 
+/// The date field being typed in, for a button tapped while it still is.
+/// On the web the click leaves the field first (`onBlur={settle}` in
+/// `date-field.tsx`), so a date that waits for that ("30/11/26", "3/10") is
+/// used before the button's action reads the form. On iPhone a tap on a
+/// button leaves the field as it is, with the keyboard up, so the action
+/// asks for it: `DateFieldTyping.use()` before anything else.
+@MainActor
+enum DateFieldTyping {
+  private static var field: UUID?
+  private static var typed: (@MainActor () -> Void)?
+
+  /// The text of a field changed while it is typed in; `use` uses it as
+  /// leaving the field would.
+  static func changed(in field: UUID, use: @escaping @MainActor () -> Void) {
+    self.field = field
+    typed = use
+  }
+
+  /// The field was left, which used its text, or is gone.
+  static func ended(in field: UUID) {
+    guard self.field == field else { return }
+    self.field = nil
+    typed = nil
+  }
+
+  /// Uses what is typed in the field that has the keyboard, once for each
+  /// text typed. Nothing happens when no date field is being typed in.
+  static func use() {
+    guard let useTyped = typed else { return }
+    typed = nil
+    useTyped()
+  }
+}
+
 /// The web's date field (`src/components/ui/date-field.tsx`): the date in
 /// the company's format (dd/MM/yyyy), typed or picked from a calendar that
 /// opens from the `CalendarDays` button. Keeps "yyyy-MM-dd", or "" when
@@ -132,6 +167,8 @@ struct DateField: View {
   var placeholder: String
   @State private var text = ""
   @State private var open = false
+  /// This field, to `DateFieldTyping`.
+  @State private var typing = UUID()
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
 
@@ -189,24 +226,39 @@ struct DateField: View {
     }
     .onChange(of: text) { _, typed in
       // A full date is used at once; anything shorter when leaving the field.
-      if focused, typed.count >= 8, let parsed = CalendarDay.parse(typed) { commit(parsed.iso) }
+      // Full is a whole year, as the web's `isCompleteDateText`: "30/11/20"
+      // on its way to 30/11/2026 is not the year 2020 yet.
+      if focused, DateInput.isCompleteDateText(typed), let parsed = CalendarDay.parse(typed) { commit(parsed.iso) }
+      // A button tapped before the field is left uses the rest (`DateFieldTyping`).
+      if focused { DateFieldTyping.changed(in: typing) { if focused { useTyped() } } }
     }
     .onChange(of: focused) { _, now in
-      if !now { settle() }
+      if !now {
+        DateFieldTyping.ended(in: typing)
+        settle()
+      }
     }
+    .onDisappear { DateFieldTyping.ended(in: typing) }
   }
 
   private func commit(_ next: String) {
     if next != value { value = next }
   }
 
-  private func settle() {
+  /// What is typed, used as leaving the field uses it. The text stays as
+  /// typed: for a button tapped while the field keeps the keyboard, where a
+  /// date saved as it is chosen (a pay run's pay date) is not back to show yet.
+  private func useTyped() {
     let typed = text.trimmingCharacters(in: .whitespaces)
     if typed.isEmpty {
       if !required { commit("") }
     } else if let parsed = CalendarDay.parse(typed) {
       commit(parsed.iso)
     }
+  }
+
+  private func settle() {
+    useTyped()
     text = shownValue
   }
 }

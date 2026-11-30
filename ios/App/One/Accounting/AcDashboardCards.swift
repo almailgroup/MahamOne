@@ -5,7 +5,8 @@ import SwiftUI
 // (`ComplianceCard` and `PayrollCard` of src/apps/books/pages/dashboard.tsx),
 // with the web's gates (MahamKit `BooksDashboardCards`): the payroll card
 // only for someone who may open Maham People, never staff or viewers; an
-// employee's papers and confidential ones only for a role that sees people.
+// employee's papers and confidential ones only for them too, never for a
+// member the owner closed People to (whose copy of the company holds them).
 
 /// The role the cards are shown for: a viewer's until it is known, so no
 /// people data shows on a guess.
@@ -13,6 +14,15 @@ import SwiftUI
 private func acCardsRole(_ suite: SuiteState?, _ model: AppModel) -> MemberRole {
   if let suite { return suite.roleKnown ? (suite.role ?? .viewer) : .viewer }
   return model.one.writeLink?.role ?? .viewer
+}
+
+/// `useAppAccess().people !== 'none'`: whether the person may open Maham
+/// People (their role, and the owner's limits on them once those are known).
+/// Nothing of People before the role or the limits are known.
+@MainActor
+private func acPeopleOpens(_ suite: SuiteState?, _ model: AppModel) -> Bool {
+  if let suite { return suite.opensPeople }
+  return OwnerLimits.opensPeople(model)
 }
 
 /// `ComplianceCard`: statutory deadlines and papers that expire in the next
@@ -51,17 +61,14 @@ struct AcDeadlinesCard: View {
   }
 
   /// `upcomingCompliance(company, today, 30)`: the register's papers this
-  /// role may see and the company's statutory deadlines.
+  /// person may see (an employee's and confidential ones only with Maham
+  /// People open to them) and the company's statutory deadlines.
   private var items: [SuCalendarItem] {
     let one = model.one
     let register = SuRegister(one)
     let today = DocRules.today
-    let role = acCardsRole(suite, model)
-    let entries = register.entries.filter { entry in
-      BooksDashboardCards.showsRegisterPaper(
-        role: role, employeeOwned: entry.ownerType == "employee" || !(entry.employeeId ?? "").isEmpty,
-        confidential: entry.confidential)
-    }
+    let papers = SuPaperGate(role: acCardsRole(suite, model), people: acPeopleOpens(suite, model))
+    let entries = register.entries.filter { papers.shows($0) }
     let marks = Set(one.records(.complianceMarks).map { $0.str("key") })
     let since = SuDeadlines.overdueSince(register.company?.str("createdAt") ?? "", from: today)
     return SuDeadlines.calendar(
@@ -116,8 +123,9 @@ struct AcPayrollCard: View {
   var body: some View {
     let one = model.one
     let role = acCardsRole(suite, model)
-    // `useAppAccess().people !== 'none'`: nothing of People before the role is known.
-    let peopleOpens = suite.map { $0.roleKnown && $0.access(.people).canOpen } ?? Roles.canSeePeople(role)
+    // `useAppAccess().people !== 'none'`: nothing of People before the role
+    // and the owner's limits are known.
+    let peopleOpens = acPeopleOpens(suite, model)
     let employees = peopleOpens && Roles.canSeePeople(role) ? one.peEmployees.filter(\.isCurrent).count : 0
     if BooksDashboardCards.showsPayroll(role: role, peopleOpens: peopleOpens, currentEmployees: employees) {
       Card {

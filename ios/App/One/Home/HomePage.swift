@@ -44,12 +44,24 @@ struct HomePage: View {
       if books || compliance {
         NeedsAttentionCard(
           alerts: HomeAlerts.collect(
-            model.one, books: books, compliance: compliance, people: SuRole(model).opensPeople))
+            model.one, books: books, compliance: compliance, people: suite.opensPeople))
       }
       if books {
         AtAGlanceCard()
       }
     }
+    // `ApprovalsCard`'s effect: requests that waited longer than the rules
+    // allow are cancelled on approvers' iPhones from Home too, not only once
+    // Approvals itself is opened (again once the company's records are here).
+    .task(id: expiryKey) { await SuApprovals.expirePending(model) }
+  }
+
+  /// The company, whether the person approves in it, and whether its
+  /// records are here: what the expiry runs again for.
+  private var expiryKey: String {
+    let one = model.one
+    let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
+    return "\(one.companyId ?? "")|\(approver)|\(one.phase == .ready)"
   }
 
   /// Before 12:00, before 18:00, after.
@@ -110,7 +122,10 @@ struct HomeApprovalsCard: View {
     let one = model.one
     if let link = one.writeLink {
       let approver = DcApprovals.approverOf(link)
-      let closed = !Roles.canSeePeople(model.business.company?.role)
+      // `requestShownTo(request, link)`: a pay run's or a letter's request
+      // isn't counted for someone Maham People isn't open to (their role, or
+      // the owner turned it off for them), as Approvals leaves it out.
+      let closed = !OwnerLimits.opensPeople(model)
       // `approvalsWaiting(requests.filter(requestShownTo), { approver, userId })`.
       let count = one.records(.approvals).filter { request in
         request.str("status") == "pending" && PmApprovals.requestShownTo(request, peopleClosed: closed)

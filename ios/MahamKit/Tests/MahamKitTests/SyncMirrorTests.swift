@@ -91,6 +91,51 @@ struct SyncMirrorTests {
     #expect(third.record("clients", "c2") == nil)
   }
 
+  @Test("a save that fails part way leaves nothing in the journal: what is saved after it survives a restart")
+  func partialAppend() throws {
+    let directory = temporaryDirectory()
+    defer { FileIO.remove(directory) }
+    let mirror = try newMirror(directory)
+    try mirror.write { tx in tx.put("clients", "c1", record("c1", ["name": "A"])) }
+    let journal = directory.appendingPathComponent("g1").appendingPathComponent(MirrorFiles.journal)
+    let before = try Data(contentsOf: journal)
+    // The disk fills part way through the entry: some of its bytes reach the file.
+    mirror.failNextSave(afterBytes: 25)
+    #expect(throws: MirrorError.self) {
+      try mirror.write { tx in
+        tx.put("clients", "c2", record("c2", ["name": "B"]))
+        tx.addOutbox(table: "clients", id: "c2", op: .put, at: Date(), group: nil)
+      }
+    }
+    // Nothing changed here, and the journal is as it was before the save.
+    #expect(mirror.record("clients", "c2") == nil)
+    #expect(mirror.outbox.isEmpty)
+    #expect(try Data(contentsOf: journal) == before)
+    // Space is freed and the work goes on.
+    try mirror.write { tx in
+      tx.put("clients", "c3", record("c3", ["name": "C"]))
+      tx.addOutbox(table: "clients", id: "c3", op: .put, at: Date(), group: "g1")
+    }
+    try mirror.write { tx in tx.put("clients", "c4", record("c4", ["name": "D"])) }
+    // The next start has everything saved after the failure, and not the failed save.
+    let again = try Mirror.open(directory: directory)
+    #expect(again.everything() == mirror.everything())
+    #expect(again.record("clients", "c3")?["name"] == "C")
+    #expect(again.record("clients", "c4")?["name"] == "D")
+    #expect(again.record("clients", "c2") == nil)
+    #expect(again.outbox == mirror.outbox)
+    #expect(again.outbox.count == 1)
+    #expect(MirrorFolders.waiting(in: directory) == 1)
+    // An entry written whole but never synced is a failed save too: it doesn't come back.
+    again.failNextSave(afterBytes: .max)
+    #expect(throws: MirrorError.self) { try again.write { tx in tx.put("clients", "c5", record("c5")) } }
+    try again.write { tx in tx.put("clients", "c6", record("c6")) }
+    let third = try Mirror.open(directory: directory)
+    #expect(third.record("clients", "c5") == nil)
+    #expect(third.record("clients", "c6") != nil)
+    #expect(third.everything() == again.everything())
+  }
+
   @Test("tells screens what changed, after it is saved")
   func notifications() async throws {
     let mirror = try newMirror()

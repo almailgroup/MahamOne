@@ -100,6 +100,114 @@ struct AppAccessTests {
     #expect(Roles.permissions(apps: [:]) == Roles.Permissions())
   }
 
+  /// A company's copy as the sync engine keeps it: `asked` once it was told
+  /// the owner's limits (`my_permissions`), on a server that has them or not.
+  func copy(
+    _ role: MemberRole, limits: [String: String]? = nil, asked: Bool,
+    features: [String]? = ["tables_v16", "super_admin"], status: SyncState.Status = .ready
+  ) -> SyncState {
+    var state = SyncState(companyId: "co-1", userId: "user-1", role: role, status: status, name: "Made-up")
+    state.features = features
+    state.permissions = limits
+    state.permissionsAt = asked ? Date(timeIntervalSince1970: 1_800_000_000) : nil
+    return state
+  }
+
+  @Test func limitsNotToldYetAreNotNoLimits() {
+    // A new copy (still downloading), or a role just changed: not told yet.
+    for role: MemberRole in [.admin, .accountant, .staff, .viewer] {
+      #expect(!Roles.limitsKnown(role, copy: copy(role, asked: false, status: .downloading)))
+      #expect(!Roles.limitsKnown(role, copy: copy(role, asked: false)))
+      // What the server has isn't known either.
+      #expect(!Roles.limitsKnown(role, copy: copy(role, asked: false, features: nil)))
+      // No copy open.
+      #expect(!Roles.limitsKnown(role, copy: nil))
+      #expect(Roles.limitsKnown(role, copy: copy(role, asked: true)))
+      // A server without the owner's limits has none to tell.
+      #expect(Roles.limitsKnown(role, copy: copy(role, asked: false, features: ["tables_v16"])))
+    }
+    // The owner has no limits to wait for.
+    #expect(Roles.limitsKnown(.owner, copy: copy(.owner, asked: false, status: .downloading)))
+    #expect(Roles.limitsKnown(.owner, copy: nil))
+    // Nobody's role: nothing is known.
+    #expect(!Roles.limitsKnown(nil, copy: nil))
+  }
+
+  @Test func peopleIsShutUntilTheLimitsAreKnown() {
+    for role: MemberRole in [.admin, .accountant] {
+      // The owner closed People to them, and the copy hasn't been told yet:
+      // nothing of People opens on a guess.
+      let downloading = copy(role, asked: false, status: .downloading)
+      #expect(Roles.heldLimits(role, copy: downloading) == Roles.Permissions(apps: [.people: .noAccess]))
+      #expect(!Roles.opensPeople(role, copy: downloading))
+      #expect(!Roles.opensPeople(role, copy: nil))
+      #expect(
+        Roles.appAccess(
+          .people, roleAccess: Self.roleAccess(.people, role), role: role,
+          permissions: Roles.heldLimits(role, copy: downloading)) == .noAccess)
+      // The other apps are as the role has them meanwhile.
+      #expect(
+        Roles.appAccess(
+          .books, roleAccess: Self.roleAccess(.books, role), role: role,
+          permissions: Roles.heldLimits(role, copy: downloading)) == .manage)
+      // Told: no limit opens People, "none" keeps it shut, "view" opens it.
+      #expect(Roles.opensPeople(role, copy: copy(role, asked: true)))
+      #expect(Roles.heldLimits(role, copy: copy(role, asked: true)) == Roles.Permissions())
+      #expect(!Roles.opensPeople(role, copy: copy(role, limits: ["people": "none"], asked: true)))
+      #expect(Roles.opensPeople(role, copy: copy(role, limits: ["people": "view"], asked: true)))
+      #expect(Roles.opensPeople(role, copy: copy(role, limits: ["books": "none"], asked: true)))
+      // A role just changed: the limits kept from before stay, People waits to be told.
+      let changed = copy(role, limits: ["books": "view"], asked: false)
+      #expect(Roles.heldLimits(role, copy: changed) == Roles.Permissions(apps: [.books: .view, .people: .noAccess]))
+      #expect(!Roles.opensPeople(role, copy: changed))
+      // A server without the owner's limits: the role's access.
+      #expect(Roles.opensPeople(role, copy: copy(role, asked: false, features: [])))
+    }
+    // The owner, whatever the copy says.
+    let owners = copy(.owner, limits: ["people": "none"], asked: false, status: .downloading)
+    #expect(Roles.opensPeople(.owner, copy: owners))
+    #expect(Roles.opensPeople(.owner, copy: nil))
+    #expect(Roles.heldLimits(.owner, copy: nil) == Roles.Permissions())
+    // Staff and viewers never, and nobody before the role is known.
+    for role: MemberRole in [.staff, .viewer] {
+      #expect(!Roles.opensPeople(role, copy: copy(role, asked: true)))
+    }
+    #expect(!Roles.opensPeople(nil, copy: copy(.admin, asked: true)))
+  }
+
+  /// The register's form marks a customer's cost sheet confidential by the
+  /// role (`!peopleHidden` of `DocumentDialog`), whatever the owner's limit
+  /// on Maham People: closed to People, or not told the limits yet, the
+  /// person isn't shown confidential papers, but the sheet they add is
+  /// marked and saved, never stored open for staff and viewers.
+  @Test func confidentialIsChosenByTheRoleWhateverTheLimitOnPeople() {
+    let marked: JSONValue = [
+      "id": "d1", "ownerType": "other", "clientId": "c1", "type": "customer_cost", "confidential": true,
+    ]
+    let open: JSONValue = ["id": "d1", "ownerType": "other", "clientId": "c1", "type": "customer_cost"]
+    #expect(Privacy.isPrivateRecord("complianceDocuments", marked))
+    #expect(!Privacy.isPrivateRecord("complianceDocuments", open))
+    for role: MemberRole in [.admin, .accountant] {
+      let closed = copy(role, limits: ["people": "none"], asked: true)
+      let notTold = copy(role, asked: false, status: .downloading)
+      for state in [closed, notTold] {
+        #expect(!Roles.opensPeople(role, copy: state))
+        #expect(Roles.choosesConfidential(role))
+        // The marked sheet is the register's, not Maham People's: it saves.
+        let refusal = OutboxRules().refusal(
+          state: state, table: "complianceDocuments", before: nil, after: marked, lookup: { _, _ in nil })
+        #expect(refusal == nil)
+      }
+    }
+    #expect(Roles.choosesConfidential(.owner))
+    // A company kept on this device only has no role.
+    #expect(Roles.choosesConfidential(nil))
+    // Staff and viewers never choose (their copy holds no confidential paper).
+    for role: MemberRole in [.staff, .viewer] {
+      #expect(!Roles.choosesConfidential(role))
+    }
+  }
+
   @Test func theBannerOrTheLockCard() {
     // The owner's limit: the banner says so.
     #expect(notice(.books, .accountant, [.books: .view]) == .viewOnly(byOwner: true))
@@ -148,6 +256,27 @@ struct AppAccessTests {
       let refusal = OutboxRules().refusal(
         state: state(limits), table: item.table, before: nil, after: item.record, lookup: { _, _ in nil })
       #expect(refusal == "The owner has made this app view only for you. Ask the owner if you need to change it.")
+    }
+  }
+
+  /// The register's form stays as it is when a member limited in Maham
+  /// People chooses an employee on it (`DocumentDialog`): the save itself is
+  /// refused, with the web's words, and a paper of the company still saves.
+  @Test func anEmployeesPaperIsRefusedOnSavingForAMemberLimitedInPeople() {
+    let words = "The owner has made this app view only for you. Ask the owner if you need to change it."
+    let companys: JSONValue = ["id": "d1", "ownerType": "company", "type": "commercial_licence"]
+    let employees: JSONValue = ["id": "d1", "ownerType": "employee", "employeeId": "e1", "type": "health_insurance"]
+    for limit in ["view", "none"] {
+      let state = copy(.accountant, limits: ["people": limit], asked: true)
+      let refusal = { (before: JSONValue?, after: JSONValue?) -> String? in
+        OutboxRules().refusal(
+          state: state, table: "complianceDocuments", before: before, after: after, lookup: { _, _ in nil })
+      }
+      #expect(refusal(nil, companys) == nil)
+      #expect(refusal(companys, companys) == nil)
+      // A new paper of an employee, and an employee chosen on the company's paper.
+      #expect(refusal(nil, employees) == words)
+      #expect(refusal(companys, employees) == words)
     }
   }
 }

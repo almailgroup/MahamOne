@@ -92,9 +92,31 @@ public enum CloudFiles {
 /// downloads it when a file is opened, as the signed-in person.
 public struct StorageFiles: AttachmentUploader, Sendable {
   private let db: DatabaseClient
+  /// The account this speaks for, when it is tied to one (see `init`).
+  private let account: String?
 
-  public init(db: DatabaseClient) {
+  /// `account`: the account whose copy this serves (a sync engine's): a
+  /// request made for it is refused (`auth`) once the device's session is
+  /// someone else's or gone, as `SupabaseCloudAPI` refuses it.
+  public init(db: DatabaseClient, account: String? = nil) {
     self.db = db
+    self.account = account
+  }
+
+  /// Refuses a request once the device's session is no longer this account's.
+  private func checkAccount() async throws {
+    guard let account else { return }
+    guard await db.auth.currentSession?.user.id == account else {
+      throw CloudError(.auth, "This device is signed in with another account, or with none.")
+    }
+  }
+
+  /// One request to Storage, for this account only.
+  private func storage(
+    method: String, path: String, body: Data? = nil, headers: [String: String] = [:]
+  ) async throws -> (status: Int, data: Data) {
+    try await checkAccount()
+    return try await db.storage(method: method, path: path, body: body, headers: headers)
   }
 
   public func upload(companyId: String, attachment: JSONValue) async throws -> (
@@ -109,7 +131,7 @@ public struct StorageFiles: AttachmentUploader, Sendable {
   public func put(_ path: String, _ data: Data, _ contentType: String) async throws {
     let answer: (status: Int, data: Data)
     do {
-      answer = try await db.storage(
+      answer = try await storage(
         method: "POST", path: "object/\(CloudFiles.bucket)/\(path)", body: data,
         headers: ["Content-Type": contentType, "x-upsert": "true", "cache-control": "max-age=3600"])
     } catch {
@@ -124,7 +146,7 @@ public struct StorageFiles: AttachmentUploader, Sendable {
   public func download(_ path: String) async throws -> Data {
     let answer: (status: Int, data: Data)
     do {
-      answer = try await db.storage(method: "GET", path: "object/authenticated/\(CloudFiles.bucket)/\(path)")
+      answer = try await storage(method: "GET", path: "object/authenticated/\(CloudFiles.bucket)/\(path)")
     } catch {
       throw CloudError.from(error)
     }
@@ -145,7 +167,7 @@ public struct StorageFiles: AttachmentUploader, Sendable {
       ])
       let answer: (status: Int, data: Data)
       do {
-        answer = try await db.storage(
+        answer = try await storage(
           method: "POST", path: "object/list/\(CloudFiles.bucket)", body: try body.data(),
           headers: ["Content-Type": "application/json"])
       } catch {
@@ -174,7 +196,7 @@ public struct StorageFiles: AttachmentUploader, Sendable {
       let body: JSONValue = .object(["prefixes": .array(batch.map(JSONValue.string))])
       let answer: (status: Int, data: Data)
       do {
-        answer = try await db.storage(
+        answer = try await storage(
           method: "DELETE", path: "object/\(CloudFiles.bucket)", body: try body.data(),
           headers: ["Content-Type": "application/json"])
       } catch {
@@ -201,7 +223,7 @@ extension StorageFiles: FileRemover {
       let body: JSONValue = .object(["prefixes": .array(batch.map(JSONValue.string))])
       let answer: (status: Int, data: Data)
       do {
-        answer = try await db.storage(
+        answer = try await storage(
           method: "DELETE", path: "object/\(CloudFiles.bucket)", body: try body.data(),
           headers: ["Content-Type": "application/json"])
       } catch {
@@ -220,6 +242,7 @@ extension StorageFiles: FileRemover {
   public func storedFiles(company: String, paths: [String]) async throws -> [String]? {
     if paths.isEmpty { return [] }
     let body = SyncJSON.data(.object(["p_company": .string(company), "p_names": .array(paths.map(JSONValue.string))]))
+    try await checkAccount()
     let data: Data
     do {
       data = try await db.rpcData("stored_files", schema: .maham, body: body, timeout: 120)
@@ -247,7 +270,7 @@ extension StorageFiles: FileRemover {
       ])
       let answer: (status: Int, data: Data)
       do {
-        answer = try await db.storage(
+        answer = try await storage(
           method: "POST", path: "object/list/\(CloudFiles.bucket)", body: try body.data(),
           headers: ["Content-Type": "application/json"])
       } catch {

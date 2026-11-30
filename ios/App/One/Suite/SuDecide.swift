@@ -133,8 +133,17 @@ enum SuDecide {
       let companyId = model.one.companyId
     else { return }
     let subject = request.str("subjectId")
-    // Can't tell: the files stay.
-    let inCloud = (try? await model.one.cloudRecord("payments", subject)).map { $0 != nil } ?? true
+    // `(await ctx.api.getRecord(companyId, tbl, id)) !== null`: whether the
+    // cloud has a payment for it, once it could be asked.
+    let inCloud: Bool
+    do {
+      let kept: JSONValue? = try await model.one.cloudRecord("payments", subject)
+      // Asked, and it has none. (Not `kept != nil`: a JSONValue can be written as nil too.)
+      if case .some = kept { inCloud = true } else { inCloud = false }
+    } catch {
+      // Can't tell: the files stay.
+      inCloud = true
+    }
     let link = model.one.writeLink
     _ = try? await model.one.write { ctx in
       PmApprovals.carryOutDecided(ctx, companyId: companyId, ids: [id], link: link, inCloud: { _ in inCloud })

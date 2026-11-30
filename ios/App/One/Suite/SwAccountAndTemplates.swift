@@ -130,8 +130,13 @@ struct SwFullNameCard: View {
     }
   }
 
-  /// `saveProfile(user.id, { fullName, language })`: the name, with the
-  /// interface language, as the web's account form saves them together.
+  /// `saveProfile(user.id, { fullName, language })` for the name alone. The
+  /// web's form sends the language chosen in the form, which is the
+  /// account's own unless the person changes it there; this card has no
+  /// language choice, so the account's language is left as it is (the
+  /// iPhone's language of the moment may differ: the top bar's switch
+  /// changes it here only). The language is saved where it is chosen
+  /// (Settings → Language, `LanguageStore.saveToAccount`).
   private func save() {
     let chosen = name.trimmingCharacters(in: .whitespaces)
     guard !busy else { return }
@@ -140,15 +145,13 @@ struct SwFullNameCard: View {
       return
     }
     guard let services = model.services, let userId = model.session?.user.id else { return }
-    let language = LanguageStore.shared.language.rawValue
     busy = true
     error = nil
     Task {
       do {
         let _: [JSONValue] = try await services.db.update(
-          "profiles", schema: .maham, ["full_name": chosen, "language": language], where: [.eq("id", userId)],
-          returning: "id")
-        try? await services.auth.updateUserData(["full_name": chosen, "language": language])
+          "profiles", schema: .maham, ["full_name": chosen], where: [.eq("id", userId)], returning: "id")
+        try? await services.auth.updateUserData(["full_name": chosen])
         saved = chosen
         model.confirm(t("Your account is saved."))
       } catch {
