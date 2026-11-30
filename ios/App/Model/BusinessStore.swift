@@ -178,10 +178,21 @@ final class BusinessStore {
 
   private var cacheKey: String? { company.map { "company-\($0.id)" } }
 
+  /// Employees and their papers are kept only for a role that sees People:
+  /// after a demotion none stay on disk until the next refresh. The
+  /// company's own papers stay for everyone.
+  private var keepsPeople: Bool { Roles.canSeePeople(company?.role) }
+
+  private func seen(_ papers: [ComplianceDocument]) -> [ComplianceDocument] {
+    keepsPeople ? papers : papers.filter { $0.employeeId == nil }
+  }
+
   private func saveCache() {
     guard let cacheKey else { return }
     services?.cache.save(
-      Cached(invoices: invoices, clients: clients, employees: employees, documents: documents),
+      Cached(
+        invoices: invoices, clients: clients, employees: keepsPeople ? employees : [],
+        documents: seen(documents)),
       as: cacheKey)
   }
 
@@ -189,7 +200,7 @@ final class BusinessStore {
     guard let cacheKey, let cached = services?.cache.load(Cached.self, as: cacheKey) else { return }
     invoices = cached.invoices
     clients = cached.clients
-    employees = cached.employees
-    documents = cached.documents
+    employees = keepsPeople ? cached.employees : []
+    documents = seen(cached.documents)
   }
 }

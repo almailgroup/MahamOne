@@ -67,11 +67,16 @@ struct WebShell: View {
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
       chrome.keyboardVisible = false
     }
-    .onChange(of: model.business.company?.id, initial: true) { _, _ in
+    .onChange(of: model.business.company?.id, initial: true) { old, new in
+      // One company's opened files don't stay for the next.
+      if old != nil, old != new { AppFiles.clear() }
       syncRole()
       model.openCompanyData()
     }
     .onChange(of: model.business.loadedOnce) { _, _ in syncRole() }
+    // A demotion while the app is open, however it is learned.
+    .onChange(of: model.business.company?.role) { _, _ in syncRole() }
+    .onChange(of: model.one.copyRole) { _, _ in syncRole() }
     .onChange(of: router.currentPath, initial: true) { _, path in
       suite.rememberApp(forPath: path)
     }
@@ -87,15 +92,25 @@ struct WebShell: View {
   }
 
   /// The person's role in the company on screen: until the companies are
-  /// loaded it isn't known, and nothing of People shows.
+  /// loaded it isn't known, and nothing of People shows. Of the companies
+  /// list's role and the one the company's copy was last given, the one that
+  /// sees less wins: whichever learns of a demotion first hides People, as the
+  /// web's gate and its copy change together (`role-gates.tsx`, `sync.ts`).
   private func syncRole() {
-    if let company = model.business.company {
-      suite.role = company.role
-      suite.roleKnown = true
-    } else {
+    guard let company = model.business.company else {
       suite.role = nil
       suite.roleKnown = false
+      return
     }
+    let copy = model.one.companyId == company.id ? model.one.copyRole : nil
+    let narrower = copy.flatMap { (copied: MemberRole) -> MemberRole? in Roles.canSeePeople(copied) ? nil : copied }
+    let role = narrower ?? company.role
+    if suite.roleKnown, Roles.canSeePeople(suite.role), !Roles.canSeePeople(role) {
+      // Payslips, papers and cost sheets opened before don't stay on the iPhone.
+      AppFiles.clear()
+    }
+    suite.role = role
+    suite.roleKnown = true
   }
 
   /// A widget, a reminder, Spotlight or Siri asked for something.

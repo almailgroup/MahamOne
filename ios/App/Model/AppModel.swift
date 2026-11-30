@@ -161,6 +161,7 @@ final class AppModel {
       if one.companyId == id { one.close() }
       try? FileManager.default.removeItem(at: OneData.directory(userId: userId, companyId: id))
     }
+    AppFiles.clear()
     await business.refresh()
     openCompanyData()
   }
