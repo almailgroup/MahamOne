@@ -188,6 +188,99 @@ public struct StorageFiles: AttachmentUploader, Sendable {
   }
 }
 
+/// The sync engine's file removals (`SyncConfiguration.files`), as the
+/// signed-in person.
+extension StorageFiles: FileRemover {
+  /// `removeFiles(paths)`, 100 at a time: Storage answers with the objects
+  /// it removed; what its rules hide is skipped.
+  public func removeFiles(_ paths: [String]) async throws -> [String] {
+    var removed: [String] = []
+    var start = 0
+    while start < paths.count {
+      let batch = Array(paths[start..<min(start + 100, paths.count)])
+      let body: JSONValue = .object(["prefixes": .array(batch.map(JSONValue.string))])
+      let answer: (status: Int, data: Data)
+      do {
+        answer = try await db.storage(
+          method: "DELETE", path: "object/\(CloudFiles.bucket)", body: try body.data(),
+          headers: ["Content-Type": "application/json"])
+      } catch {
+        throw CloudError.from(error)
+      }
+      guard (200..<300).contains(answer.status) else {
+        throw CloudFiles.error(status: answer.status, message: CloudFiles.message(answer.data))
+      }
+      removed += CloudFiles.removedPaths(answer.data, batch: batch)
+      start += 100
+    }
+    return removed
+  }
+
+  /// `storedFiles(companyId, paths)` (stored_files): nil on a server without it.
+  public func storedFiles(company: String, paths: [String]) async throws -> [String]? {
+    if paths.isEmpty { return [] }
+    let body = SyncJSON.data(.object(["p_company": .string(company), "p_names": .array(paths.map(JSONValue.string))]))
+    let data: Data
+    do {
+      data = try await db.rpcData("stored_files", schema: .maham, body: body, timeout: 120)
+    } catch let error as MahamError {
+      if case .server(let status, let code, _) = error, status == 404 || code == "PGRST202" { return nil }
+      throw CloudError.from(error)
+    } catch {
+      throw CloudError.from(error)
+    }
+    guard !data.isEmpty, let value = try? SyncJSON.parse(data) else { return [] }
+    return (value.array ?? []).map { item in
+      if case .string(let text) = item { return text }
+      return SyncJSON.string(item)
+    }
+  }
+
+  /// `listFiles(companyId)`: every file kept for the company, with when it was made.
+  public func listFiles(company: String) async throws -> [StoredFile] {
+    var found: [StoredFile] = []
+    var offset = 0
+    while true {
+      let body: JSONValue = .object([
+        "prefix": .string(company), "limit": .number(1000), "offset": .number(Double(offset)),
+        "sortBy": .object(["column": .string("name"), "order": .string("asc")]),
+      ])
+      let answer: (status: Int, data: Data)
+      do {
+        answer = try await db.storage(
+          method: "POST", path: "object/list/\(CloudFiles.bucket)", body: try body.data(),
+          headers: ["Content-Type": "application/json"])
+      } catch {
+        throw CloudError.from(error)
+      }
+      guard (200..<300).contains(answer.status) else {
+        throw CloudFiles.error(status: answer.status, message: CloudFiles.message(answer.data))
+      }
+      let rows = (try? JSONValue.parse(answer.data))?.array ?? []
+      for row in rows {
+        // Folders come back without an id.
+        guard let id = row["id"], id != .null, let name = row["name"]?.string else { continue }
+        found.append(StoredFile(path: "\(company)/\(name)", createdAt: row["created_at"]?.string))
+      }
+      if rows.count < 1000 { return found }
+      offset += 1000
+    }
+  }
+}
+
+extension CloudFiles {
+  /// The paths of `batch` Storage says it removed (each object by its name:
+  /// the whole path, or its last part).
+  static func removedPaths(_ answer: Data, batch: [String]) -> [String] {
+    let items = (try? JSONValue.parse(answer))?.array ?? []
+    return items.compactMap { item -> String? in
+      let name = item["name"]?.string ?? ""
+      if batch.contains(name) { return name }
+      return batch.first { $0.hasSuffix("/\(name)") }
+    }
+  }
+}
+
 /// SHA-256 (FIPS 180-4), in Swift so that it runs wherever MahamKit does.
 enum SHA256Digest {
   private static let k: [UInt32] = [

@@ -112,7 +112,7 @@ struct AccountCard: View {
             .foregroundStyle(palette.slate(900))
             .lineLimit(1)
             .environment(\.layoutDirection, .leftToRight)
-          SyncStatusLine(syncing: model.business.isLoading || model.one.syncing)
+          SyncStatusLine(status: ShellSync.status(model))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         IconView(.chevronsUpDown, size: 16).foregroundStyle(palette.slate(400))
@@ -150,18 +150,7 @@ struct AccountCard: View {
       DropdownSeparator()
       DropdownItem(t("Sign out"), icon: .logOut) { signingOut = true }
     }
-    .webDialog(isPresented: $signingOut, title: t("Sign out?")) {
-      Text(t("You can sign in again at any time."))
-    } footer: {
-      WebButton(t("Cancel"), variant: .outline) { signingOut = false }
-      WebButton(t("Sign out")) {
-        signingOut = false
-        Task {
-          await model.signOut()
-          model.confirm(t("Signed out"))
-        }
-      }
-    }
+    .signOutDialog(isPresented: $signingOut)
   }
 
   private func go(_ route: Route) {
@@ -185,21 +174,82 @@ struct Avatar: View {
   }
 }
 
-/// The sync status in a line: a dot (emerald when synced, sky while
-/// syncing) and its words.
+/// The sync status of the company on screen (`useCloudStatus`), as the
+/// drawer and Settings → Cloud and sync show it.
+@MainActor
+enum ShellSync {
+  static func status(_ model: AppModel) -> CloudStatusView {
+    let one = model.one
+    if one.link != nil { return one.cloudStatus(signedIn: model.session?.user.id) }
+    // No copy open yet: the companies list loading, or the company's first download.
+    switch one.phase {
+    case .failed: return CloudStatusView(kind: .problem)
+    case .downloading: return CloudStatusView(kind: .syncing)
+    default: return CloudStatusView(kind: model.business.isLoading ? .syncing : .synced)
+    }
+  }
+}
+
+/// The status in a line (`SyncStatusLine`): a dot and its words ("Synced",
+/// "Offline – changes will sync", "Sync problem"…), the cloud crossed out
+/// when offline, a spinner while a download or an upload counts up; with
+/// `showPending`, the changes waiting to be sent.
 struct SyncStatusLine: View {
-  let syncing: Bool
+  let status: CloudStatusView
+  var showPending = false
+  var size: CGFloat = 12
   @Environment(\.palette) private var palette
 
   var body: some View {
     HStack(spacing: 6) {
-      Circle()
-        .fill(syncing ? palette[.sky(500)] : palette[.emerald(500)])
-        .frame(width: 8, height: 8)
-      Text(syncing ? t("Syncing…") : t("Synced"))
+      if status.kind == .offline {
+        IconView(.cloudOff, size: 14).foregroundStyle(palette[.amber(600)])
+      } else if status.kind == .syncing, status.progress != nil {
+        SpinningIcon(size: 14).foregroundStyle(palette[.sky(600)])
+      } else {
+        SyncDot(kind: status.kind)
+      }
+      Text(t(status.label.key, status.label.vars))
         .lineLimit(1)
+      if showPending, status.pending > 0, status.kind != .syncing {
+        Text(verbatim: "· " + tp(status.pending, "{count} change waiting", "{count} changes waiting"))
+          .foregroundStyle(palette.slate(500))
+          .lineLimit(1)
+      }
     }
-    .font(.web(12))
+    .font(.web(size))
     .foregroundStyle(palette.slate(600))
+  }
+}
+
+/// A coloured dot for a sync status (`SyncDot`); it pulses while syncing.
+struct SyncDot: View {
+  let kind: CloudStatusKind
+  @Environment(\.palette) private var palette
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    let color = self.color
+    ZStack {
+      if kind == .syncing && !reduceMotion {
+        TimelineView(.animation) { context in
+          let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
+          Circle().fill(color).scaleEffect(1 + phase).opacity(0.6 * (1 - phase))
+        }
+      }
+      Circle().fill(color)
+    }
+    .frame(width: 8, height: 8)
+    .accessibilityHidden(true)
+  }
+
+  private var color: Color {
+    switch kind {
+    case .local: palette.slate(400)
+    case .synced: palette[.emerald(500)]
+    case .syncing: palette[.sky(500)]
+    case .offline, .signedOut: palette[.amber(500)]
+    case .problem, .removed: palette[.red(500)]
+    }
   }
 }

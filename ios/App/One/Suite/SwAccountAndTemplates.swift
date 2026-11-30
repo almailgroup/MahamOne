@@ -130,7 +130,8 @@ struct SwFullNameCard: View {
     }
   }
 
-  /// `saveProfile(user.id, { fullName })`.
+  /// `saveProfile(user.id, { fullName, language })`: the name, with the
+  /// interface language, as the web's account form saves them together.
   private func save() {
     let chosen = name.trimmingCharacters(in: .whitespaces)
     guard !busy else { return }
@@ -139,13 +140,15 @@ struct SwFullNameCard: View {
       return
     }
     guard let services = model.services, let userId = model.session?.user.id else { return }
+    let language = LanguageStore.shared.language.rawValue
     busy = true
     error = nil
     Task {
       do {
         let _: [JSONValue] = try await services.db.update(
-          "profiles", schema: .maham, ["full_name": chosen], where: [.eq("id", userId)], returning: "id")
-        try? await services.auth.updateUserData(["full_name": chosen])
+          "profiles", schema: .maham, ["full_name": chosen, "language": language], where: [.eq("id", userId)],
+          returning: "id")
+        try? await services.auth.updateUserData(["full_name": chosen, "language": language])
         saved = chosen
         model.confirm(t("Your account is saved."))
       } catch {

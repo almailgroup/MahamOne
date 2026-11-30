@@ -80,6 +80,9 @@ public struct SyncConfiguration: Sendable {
   /// Whether the device has a connection (reserve_number is skipped offline).
   public var isOnline: @Sendable () -> Bool = { true }
   public var uploader: (any AttachmentUploader)?
+  /// Removes the files of deleted attachments from Storage (the file
+  /// queue), and cleans up files nothing uses. Without it the queue waits.
+  public var files: (any FileRemover)?
   public var onProgress: (@Sendable (SyncProgress) -> Void)?
   /// Seconds between syncs while the app is open.
   public var interval: Double = 60
@@ -216,6 +219,7 @@ public actor SyncEngine {
       // What the server has decides what may be sent (see heldForServer).
       if state.features == nil { await refreshFeatures() }
       try retryRefusedFiles()
+      try await processFileQueue()
       try await pushAll(&result)
       try await pullAll(&result)
       try await catchUpTables(&result)

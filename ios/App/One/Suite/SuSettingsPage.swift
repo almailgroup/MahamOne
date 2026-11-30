@@ -210,14 +210,14 @@ private struct SuSettingsSectionView: View {
     }
   }
 
-  /// What a section shows beside its fields: the custom wording (Language &
-  /// wording), the chart of accounts and VAT (Accounting), as they are.
+  /// What a section shows beside its fields: the chart of accounts
+  /// (Accounting; VAT returns is one of its fields), as it is.
   @ViewBuilder
   private var extraCards: some View {
     let values = SuSettingsValues(model: model)
     switch path {
-    case "labels", "accounting":
-      ForEach(values.cards(path).dropFirst(path == "labels" ? 1 : 2)) { card in
+    case "accounting":
+      ForEach(values.cards(path).dropFirst(2)) { card in
         SuValuesCard(card.title, description: card.description, rows: card.rows)
       }
     default:
@@ -630,10 +630,7 @@ struct SuSettingsValues {
         description: t(
           "Once a period is reported or filed, lock it so nothing dated on or before the lock date can be added, changed or deleted."
         ), rows: [InfoRow(t("Lock transactions up to and including"), format.date(accounting?.text("lockDate")))]),
-      SuSettingsCard(
-        t("VAT returns"),
-        description: t("Maham Books works out each return from your books. You then submit the figures to the tax office."),
-        rows: [SuSettings.switched(t("Registered for VAT"), accounting?.obj("vat")?.flag("registered") ?? false)]),
+      // VAT returns is edited with the fields (SwAccountingMore), its one card, as on the web.
       SuSettingsCard(
         t("Chart of accounts"),
         description: t(
@@ -708,25 +705,30 @@ private struct SuAccountSettings: View {
         WebButton(t("Sign out"), icon: .logOut, variant: .outline, size: .sm) { signingOut = true }
       }
     }
-    .webDialog(isPresented: $signingOut, title: t("Sign out?")) {
-      Text(t("You can sign in again at any time."))
-    } footer: {
-      WebButton(t("Cancel"), variant: .outline) { signingOut = false }
-      WebButton(t("Sign out")) {
-        signingOut = false
-        Task {
-          await model.signOut()
-          model.confirm(t("Signed out"))
-        }
-      }
-    }
+    .signOutDialog(isPresented: $signingOut)
   }
 
-  /// The interface language, changed at once all over the app.
+  /// The interface language, changed at once all over the app and kept with
+  /// the account (`saveProfile`), so the emails the cloud sends come in it
+  /// and a new device knows it at sign-in.
   private var languageBinding: Binding<Language> {
     Binding(
       get: { LanguageStore.shared.language },
-      set: { LanguageStore.shared.language = $0 })
+      set: { chosen in
+        guard chosen != LanguageStore.shared.language else { return }
+        // Taken now: the app is drawn again in the new language, without this view.
+        let app = model
+        LanguageStore.shared.language = chosen
+        guard let services = app.services, let userId = app.session?.user.id else { return }
+        Task {
+          do {
+            try await LanguageStore.saveToAccount(chosen, db: services.db, auth: services.auth, userId: userId)
+            app.confirm(t("Your account is saved."))
+          } catch {
+            app.toast = Toast(kind: .error, message: SwPasswordCard.message(error))
+          }
+        }
+      })
   }
 
   private var lockTitle: String {
@@ -828,38 +830,6 @@ private struct SuAppearanceSettings: View {
       store.chooseForDevice(id)
     } else {
       store.choose(id)
-    }
-  }
-}
-
-/// Cloud and sync: whether the company is up to date on this iPhone, and Sync now.
-private struct SuCloudSettings: View {
-  @Environment(AppModel.self) private var model
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    Card {
-      CardHeader(t("Cloud and sync")) {
-        WebButton(t("Sync now"), icon: .refreshCw, variant: .outline, size: .sm, loading: model.one.syncing) {
-          Task {
-            await model.refreshAll()
-            model.confirm(t("Sync finished"))
-          }
-        }
-      }
-      CardBody {
-        SyncStatusLine(syncing: model.one.syncing || model.business.isLoading)
-        switch model.one.phase {
-        case .failed(let message):
-          Text(message).font(.web(14)).foregroundStyle(palette[.red(600)])
-        case .downloading(let done, let total) where total > 0:
-          Text(t("Downloading {done} of {total}", ["done": "\(done)", "total": "\(total)"]))
-            .font(.web(14))
-            .foregroundStyle(palette.slate(500))
-        default:
-          EmptyView()
-        }
-      }
     }
   }
 }

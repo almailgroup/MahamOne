@@ -199,6 +199,10 @@ final class AppModel {
   }
 
   private func signedIn() async {
+    // "Your language follows you to every device" (the web's sign-in page).
+    if let services, let userId = session?.user.id {
+      await LanguageStore.shared.followAccount(db: services.db, userId: userId)
+    }
     await refreshAll()
     if Preferences.reminders { await Reminders.requestPermission() }
     // Due-date reminders need the permission first; schedule them now.
@@ -224,7 +228,10 @@ final class AppModel {
     AppFiles.clear()
     tasks.reset()
     business.reset()
-    if let userId { one.removeAll(userId: userId) } else { one.close() }
+    // The company copies leave this iPhone, but for those with changes the
+    // cloud hasn't had yet: they stay for this account, to be sent when it
+    // signs in here again (never opened for anyone else).
+    if let userId { await one.signOut(userId: userId) } else { one.close() }
     SystemSync.signedOut()
     session = nil
     selectedTab = .home

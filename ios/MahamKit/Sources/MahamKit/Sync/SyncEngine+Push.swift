@@ -493,8 +493,8 @@ extension SyncEngine {
         tx.deleteOutbox(tx.outbox.filter { $0.key == key && $0.parked }.map(\.seq))
         if item.change.deleted {
           if key.tbl == "attachments" {
-            // Its file goes from Storage; Storage isn't reached from here yet,
-            // so the removal waits in the file queue.
+            // Its file goes from Storage: the removal waits in the file
+            // queue for the next sync (processFileQueue).
             tx.addFile(path: "\(companyId)/\(key.id)", at: now, attempts: 0, lastError: nil, userId: userId)
           }
           tx.deleteRev(key.tbl, key.id)

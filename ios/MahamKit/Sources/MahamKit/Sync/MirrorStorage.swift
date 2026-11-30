@@ -252,25 +252,7 @@ enum MirrorFiles {
   /// Reads a generation: its snapshot, then its journal (a torn last entry is
   /// dropped and cut off). Returns the data, the snapshot's size and the journal's good length.
   static func readGeneration(_ folder: URL) throws -> (MirrorData, snapshotBytes: Int, journalBytes: Int) {
-    let stateData = try FileIO.read(folder.appendingPathComponent(stateFile))
-    let stateJSON = try SyncJSON.parse(stateData)
-    guard let state = stateJSON["state"].flatMap(SyncState.init(json:)) else {
-      throw MirrorError.corrupt("The mirror's state file is unreadable.")
-    }
-    var data = MirrorData(state: state)
-    var bytes = stateData.count
-    data.pendingCompany = stateJSON["pendingCompany"]?.nonNull
-    data.pendingCompanyRev = stateJSON["pendingCompanyRev"]?.int64Value
-    for entry in stateJSON["outbox"]?.array ?? [] {
-      guard let entry = OutboxEntry(json: entry) else { throw MirrorError.corrupt("An outbox entry is unreadable.") }
-      data.outbox[entry.seq] = entry
-    }
-    for task in stateJSON["fileQueue"]?.array ?? [] {
-      guard let task = FileTask(json: task) else { throw MirrorError.corrupt("A file task is unreadable.") }
-      data.fileQueue[task.seq] = task
-    }
-    data.nextSeq = max(stateJSON["nextSeq"]?.int64Value ?? 1, (data.outbox.keys.max() ?? 0) + 1)
-    data.nextFileSeq = max(stateJSON["nextFileSeq"]?.int64Value ?? 1, (data.fileQueue.keys.max() ?? 0) + 1)
+    var (data, bytes) = try readState(folder)
 
     let revsData = try FileIO.read(folder.appendingPathComponent(revsFile))
     bytes += revsData.count
@@ -312,6 +294,41 @@ enum MirrorFiles {
     return (data, bytes, good)
   }
 
+  /// A generation's state file: the sync state, the outbox and the file queue.
+  static func readState(_ folder: URL) throws -> (MirrorData, bytes: Int) {
+    let stateData = try FileIO.read(folder.appendingPathComponent(stateFile))
+    let stateJSON = try SyncJSON.parse(stateData)
+    guard let state = stateJSON["state"].flatMap(SyncState.init(json:)) else {
+      throw MirrorError.corrupt("The mirror's state file is unreadable.")
+    }
+    var data = MirrorData(state: state)
+    data.pendingCompany = stateJSON["pendingCompany"]?.nonNull
+    data.pendingCompanyRev = stateJSON["pendingCompanyRev"]?.int64Value
+    for entry in stateJSON["outbox"]?.array ?? [] {
+      guard let entry = OutboxEntry(json: entry) else { throw MirrorError.corrupt("An outbox entry is unreadable.") }
+      data.outbox[entry.seq] = entry
+    }
+    for task in stateJSON["fileQueue"]?.array ?? [] {
+      guard let task = FileTask(json: task) else { throw MirrorError.corrupt("A file task is unreadable.") }
+      data.fileQueue[task.seq] = task
+    }
+    data.nextSeq = max(stateJSON["nextSeq"]?.int64Value ?? 1, (data.outbox.keys.max() ?? 0) + 1)
+    data.nextFileSeq = max(stateJSON["nextFileSeq"]?.int64Value ?? 1, (data.fileQueue.keys.max() ?? 0) + 1)
+    return (data, stateData.count)
+  }
+
+  /// A generation's bookkeeping (the sync state, the outbox and the file
+  /// queue) with every complete transaction of its journal, read without
+  /// changing anything on disk. The records the journal carries are dropped.
+  static func readBookkeeping(_ folder: URL) throws -> MirrorData {
+    var (data, _) = try readState(folder)
+    let journalData = (try? FileIO.read(folder.appendingPathComponent(journal))) ?? Data()
+    _ = try Journal.replay(journalData, into: &data)
+    data.tables = [:]
+    data.revs = [:]
+    data.documentNumbers = [:]
+    return data
+  }
 }
 
 /// Journal lines: `<16 hex digits of FNV-1a 64> <JSON array of ops>\n`.

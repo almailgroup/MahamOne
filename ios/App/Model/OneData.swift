@@ -24,10 +24,16 @@ final class OneData {
   }
 
   private(set) var phase: Phase = .idle
-  /// Moves each time the mirror changes, so pages read it again.
+  /// Moves each time the mirror's records change, so pages read it again.
   private(set) var revision = 0
+  /// Moves each time anything of the mirror changes, its bookkeeping too
+  /// (what waits to be sent, what was refused, the last sync): the sync
+  /// status and Settings → Cloud and sync read it.
+  private(set) var syncRevision = 0
   /// The engine is talking to the cloud.
   private(set) var syncing = false
+  /// What the engine is doing, as it last said (nil until a company is open).
+  private(set) var engineStatus: SyncStatus?
   private(set) var companyId: String?
   /// The role the company's copy on this iPhone was last given: the sync
   /// engine's check with the cloud changes it, every 5 minutes.
@@ -43,9 +49,16 @@ final class OneData {
   /// What pages read, per table, until the mirror changes.
   @ObservationIgnored private var cache: [String: [JSONValue]] = [:]
   @ObservationIgnored private var byId: [String: [String: JSONValue]] = [:]
+  @ObservationIgnored private var problemsCache: (revision: Int, value: OneSyncProblems)?
 
   init(services: AppServices?) {
     self.services = services
+    #if DEBUG
+      // The made-up records never touch the real copies.
+      if PreviewMode.isOn { return }
+    #endif
+    // At launch, before any copy is open.
+    if services != nil { Self.prepareStorage() }
   }
 
   // MARK: Reading
@@ -109,13 +122,35 @@ final class OneData {
     let directory = Self.directory(userId: userId, companyId: company.id)
     let api = SupabaseCloudAPI(db: services.db)
     let cloud = CloudCompany(id: company.id, name: company.name, role: company.role, members: company.members)
+    // The copy kept here, if any. One that can't be read now is never
+    // replaced by a download: changes not sent yet may be in it.
+    var existing: Mirror?
+    do {
+      existing = try Mirror.open(directory: directory)
+    } catch MirrorError.missing {
+      existing = nil
+    } catch MirrorError.corrupt(_) {
+      // Damaged files: put aside whole (never deleted), and the company comes again from the cloud.
+      guard MirrorFolders.setAside(directory) != nil else {
+        phase = .failed(t("Something went wrong. Try again in a moment."))
+        return
+      }
+      existing = nil
+    } catch {
+      // Not readable now (the disk, the iPhone locked): tried again the next time it opens.
+      phase = .failed(Self.describe(error))
+      return
+    }
     let opened: Mirror
     do {
-      if let existing = try? Mirror.open(directory: directory), existing.state.status != .removed,
-        existing.state.userId == userId
-      {
+      if let existing, existing.state.status != .removed, existing.state.userId == userId {
         opened = existing
       } else {
+        // A copy that is downloaded again keeps what it was still waiting to send, aside.
+        if let existing, !existing.outbox.isEmpty, MirrorFolders.setAside(directory) == nil {
+          phase = .failed(t("Something went wrong. Try again in a moment."))
+          return
+        }
         phase = .downloading(done: 0, total: 0)
         opened = try await SyncEngine.startDownload(cloud, userId: userId, api: api, directory: directory)
       }
@@ -130,6 +165,8 @@ final class OneData {
     configuration.writableKinds = OneWritable.kinds
     // Attachment content goes to Storage before its record (`uploadContent`).
     configuration.uploader = StorageFiles(db: services.db)
+    // The files of deleted attachments leave Storage (`processFileQueue`), and Clean up files.
+    configuration.files = StorageFiles(db: services.db)
     configuration.onProgress = { [weak self] progress in
       Task { @MainActor in
         guard let self, self.companyId == company.id, progress.kind == .download else { return }
@@ -177,6 +214,8 @@ final class OneData {
           // A demotion may remove no record: the role is read on every change.
           let role = mirror.state.role
           if role != self.copyRole { self.copyRole = role }
+          // The status and the problems follow what waits, what was refused, the last sync.
+          self.syncRevision &+= 1
           // The sync's own bookkeeping (cursor, last sync) changes no record.
           if change.tables.isEmpty { continue }
           self.invalidate()
@@ -188,6 +227,7 @@ final class OneData {
         for await status in updates {
           guard let self, self.companyId == companyId else { return }
           self.syncing = status.phase == .syncing
+          if status != self.engineStatus { self.engineStatus = status }
           if status.syncedOnce, mirror.state.status == .ready {
             self.phase = .ready
           } else if status.phase == .error, case .downloading = self.phase, mirror.state.status == .downloading {
@@ -201,6 +241,7 @@ final class OneData {
     cache = [:]
     byId = [:]
     revision &+= 1
+    syncRevision &+= 1
   }
 
   // MARK: Saving
@@ -364,6 +405,88 @@ final class OneData {
     _ = try? await engine.sync()
   }
 
+  // MARK: Cloud and sync
+
+  /// The company's link as the engine keeps it now, its bookkeeping too
+  /// (the last sync, documents that share a number).
+  var link: SyncState? {
+    _ = syncRevision
+    return mirror?.state
+  }
+
+  /// `useCloudStatus(companyId)` for the company open here; `signedIn` is
+  /// the account signed in on this iPhone.
+  func cloudStatus(signedIn: String?) -> CloudStatusView {
+    let found = problems
+    return CloudStatusView.of(
+      state: link, signedIn: signedIn, runtime: engineStatus, pending: found.pending, refused: found.refusedCount,
+      duplicates: found.numbers.count, unremoved: found.files.count, skus: found.skus.count)
+  }
+
+  /// What Settings → Cloud and sync lists for the open company, worked out
+  /// again when anything of its copy changes.
+  var problems: OneSyncProblems {
+    _ = syncRevision
+    if let problemsCache, problemsCache.revision == syncRevision { return problemsCache.value }
+    guard let mirror, let companyId else { return OneSyncProblems() }
+    let outbox = mirror.outbox
+    let parked = outbox.filter(\.parked)
+    let company = mirror.record("companies", companyId)
+    let rules = Roles.approvalRulesOf(company)
+    let duplicates = mirror.state.duplicates
+    let found = OneSyncProblems(
+      refused: SyncProblems.shownOnce(parked, rules: rules), refusedCount: parked.count,
+      pending: outbox.count - parked.count,
+      numbers: duplicates.isEmpty
+        ? [] : SyncProblems.numberProblems(
+          companyId: companyId, duplicates: duplicates, documents: mirror.recordsById("documents")),
+      skus: SyncProblems.skuProblems(companyId: companyId, company: company, products: mirror.recordsById("products")),
+      files: SyncProblems.failedFileRemovals(mirror.fileQueue), rules: rules)
+    problemsCache = (syncRevision, found)
+    return found
+  }
+
+  /// "Try again" (`retryParked`): the refused changes go again, now.
+  func retryParked() async {
+    guard let engine else { return }
+    try? await engine.retryParked()
+    await syncNow()
+  }
+
+  /// "Undo my change" (`discardParked`): the record as the cloud has it,
+  /// and what was changed with it. A record the cloud never had leaves this
+  /// iPhone only with `deleteNew` (the person agreed).
+  func undoParked(_ entry: OutboxEntry, deleteNew: Bool = false) async throws -> SyncEngine.DiscardOutcome {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    return try await engine.discardParked(table: entry.table, id: entry.id, deleteNew: deleteNew)
+  }
+
+  /// "Send for approval instead" (`sendParkedForApproval`).
+  func sendParkedForApproval(_ entry: OutboxEntry, reason: String) async throws {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    try await engine.sendParkedForApproval(table: entry.table, id: entry.id, reason: reason, byName: author?.name)
+  }
+
+  /// "Send for confirmation instead" (`sendParkedForConfirmation`).
+  func sendParkedForConfirmation(_ entry: OutboxEntry, reason: String) async throws {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    try await engine.sendParkedForConfirmation(
+      table: entry.table, id: entry.id, reason: reason, byName: author?.name, tr: Localization.translator)
+  }
+
+  /// The failed file removals are tried again (`retryFileRemovals`), now.
+  func retryFileRemovals() async {
+    guard let engine else { return }
+    try? await engine.retryFileRemovals()
+    await syncNow()
+  }
+
+  /// "Clean up files" (`cleanupFiles`, owners): how many unused files were removed.
+  func cleanupFiles() async throws -> Int {
+    guard let engine else { throw CloudError(.server) }
+    return try await engine.cleanupFiles()
+  }
+
   // MARK: Syncing
 
   /// Brings in what changed now (pull to refresh, Sync now).
@@ -393,29 +516,111 @@ final class OneData {
     copyRole = nil
     phase = .idle
     syncing = false
+    engineStatus = nil
+    problemsCache = nil
     invalidate()
   }
 
-  /// Signing out: the copies of this account's companies leave the iPhone.
-  func removeAll(userId: String) {
+  // MARK: Signing out
+
+  /// Changes made on this iPhone that the cloud hasn't confirmed yet, in
+  /// every company kept here for `userId`, refused ones included (the
+  /// sign-out dialog's count, `db.outbox` of the account's companies).
+  func unsentEverywhere(userId: String) async -> Int {
+    let open = mirror.map { (path: $0.directory.standardizedFileURL.path, count: $0.outbox.count) }
+    let roots = Self.roots
+    return await Task.detached(priority: .userInitiated) {
+      var total = open?.count ?? 0
+      // A copy put aside is kept, but never sent: not counted.
+      for folder in MirrorFolders.copies(userId: userId, roots: roots)
+      where folder.standardizedFileURL.path != open?.path && !MirrorFolders.isSetAside(folder) {
+        total += MirrorFolders.waiting(in: folder) ?? 0
+      }
+      return total
+    }.value
+  }
+
+  /// Signing out (`signOutCloud`, keeping what isn't sent): the copies of
+  /// this account's companies leave the iPhone, except those with changes
+  /// the cloud hasn't confirmed yet. Those stay in this account's own folder
+  /// (`<root>/<userId>`), are opened again only when this same account signs
+  /// in here (`start` checks the copy's account), and send their changes
+  /// then. Another person signing in here gets their own folder and never
+  /// reads them.
+  func signOut(userId: String) async {
     close()
-    try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(userId, isDirectory: true))
+    let roots = Self.roots
+    _ = await Task.detached(priority: .userInitiated) {
+      MirrorFolders.removeSent(userId: userId, roots: roots)
+    }.value
   }
 
   // MARK: Where the copies live
 
-  private static var root: URL {
+  /// Application Support/Maham/mirrors: kept until the app removes them
+  /// (Caches, where they were, is emptied by iOS when storage runs low, and
+  /// changes not sent yet would go with it), out of iCloud backups (the
+  /// company is in the cloud), and readable once the iPhone has been
+  /// unlocked after it started, as before (the app's default protection).
+  private static let storeRoot: URL = {
+    guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+      return cachesRoot
+    }
+    return support.appendingPathComponent("Maham/mirrors", isDirectory: true)
+  }()
+
+  /// Where earlier versions kept the copies: those still there move at launch.
+  private static let cachesRoot: URL = {
     let caches =
       FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
-    #if DEBUG
-      if PreviewMode.isOn { return caches.appendingPathComponent("MahamPreview/mirrors", isDirectory: true) }
-    #endif
     return caches.appendingPathComponent("Maham/mirrors", isDirectory: true)
+  }()
+
+  private static var root: URL {
+    #if DEBUG
+      if PreviewMode.isOn {
+        return cachesRoot.deletingLastPathComponent().deletingLastPathComponent()
+          .appendingPathComponent("MahamPreview/mirrors", isDirectory: true)
+      }
+    #endif
+    return storeRoot
   }
 
+  /// The earlier place, while copies may still be there (one whose move failed is used from it).
+  private static var legacyRoot: URL? {
+    #if DEBUG
+      if PreviewMode.isOn { return nil }
+    #endif
+    return cachesRoot == storeRoot ? nil : cachesRoot
+  }
+
+  /// Every place a copy may be.
+  private static var roots: [URL] { [root] + (legacyRoot.map { [$0] } ?? []) }
+
+  /// The folder of a company's copy for an account: where it is, or where a new one goes.
   static func directory(userId: String, companyId: String) -> URL {
-    root.appendingPathComponent(userId, isDirectory: true).appendingPathComponent(companyId, isDirectory: true)
+    MirrorFolders.folder(root: root, legacy: legacyRoot, userId: userId, companyId: companyId)
+  }
+
+  /// Once per launch, before any copy opens: the folder is made, kept out
+  /// of backups and protected as the copies were, and the copies kept in
+  /// Caches by earlier versions move into it, each with one rename (a copy
+  /// that can't move stays whole where it was and is used from there).
+  private static let prepared: Void = {
+    let manager = FileManager.default
+    let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+    try? manager.createDirectory(at: storeRoot, withIntermediateDirectories: true, attributes: protection)
+    try? manager.setAttributes(protection, ofItemAtPath: storeRoot.path)
+    var folder = storeRoot
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? folder.setResourceValues(values)
+    if let legacy = legacyRoot { MirrorFolders.move(from: legacy, to: storeRoot) }
+  }()
+
+  private static func prepareStorage() {
+    _ = prepared
   }
 
   private static func describe(_ error: Error) -> String {
@@ -454,4 +659,24 @@ final class OneData {
       invalidate()
     }
   #endif
+}
+
+/// What Settings → Cloud and sync lists for the company open here
+/// (`Problems`, `NumberProblems`, `SkuProblems`, `FileProblems` of the web's
+/// cloud settings), and the counts its status is worked out from.
+struct OneSyncProblems {
+  /// Changes the cloud refused, once per record and once per go (`shownOnce`).
+  var refused: [SyncProblems.Shown] = []
+  /// Refused changes, each counted.
+  var refusedCount = 0
+  /// Changes waiting to be sent.
+  var pending = 0
+  /// Documents that share a number, by number.
+  var numbers: [[JSONValue]] = []
+  /// Items that share an SKU, by SKU.
+  var skus: [[JSONValue]] = []
+  /// Files whose removal from the cloud kept failing.
+  var files: [FileTask] = []
+  /// The company's approval rules: what a refused change may be sent for approval as.
+  var rules: JSONValue?
 }

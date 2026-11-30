@@ -14,6 +14,13 @@ public struct MirrorChange: Sendable, Equatable {
   }
 }
 
+/// A copy's bookkeeping, read without opening it (`Mirror.peek`).
+public struct MirrorPeek: Sendable, Equatable {
+  public var state: SyncState
+  /// Every change waiting for the cloud, oldest first, parked ones included.
+  public var outbox: [OutboxEntry]
+}
+
 /// The local copy of one company kept in the cloud: its records as the web
 /// wrote them (`JSONValue`, keyed by table and id), the server version of
 /// each, the sync state, the outbox and the file queue, in an app-supplied
@@ -106,6 +113,21 @@ public final class Mirror: Sendable {
       inner: Inner(
         data: data, generation: generation, journal: journal, journalBytes: journalBytes,
         snapshotBytes: snapshotBytes))
+  }
+
+  /// What the copy kept in `directory` is waiting to send, read without
+  /// opening it and without changing anything on disk: who it is kept for
+  /// (its sync state) and its outbox, parked changes included. Throws
+  /// `MirrorError.missing` when there is no copy there.
+  public static func peek(directory: URL) throws -> MirrorPeek {
+    let pointer = directory.appendingPathComponent(MirrorFiles.current)
+    guard FileManager.default.fileExists(atPath: pointer.path) else { throw MirrorError.missing }
+    let text = String(decoding: try FileIO.read(pointer), as: UTF8.self)
+    guard let generation = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+      throw MirrorError.corrupt("The mirror's CURRENT file is unreadable.")
+    }
+    let data = try MirrorFiles.readBookkeeping(MirrorFiles.generationURL(directory, generation))
+    return MirrorPeek(state: data.state, outbox: data.outbox.keys.sorted().compactMap { data.outbox[$0] })
   }
 
   /// Removes the mirror's files (the company leaves this device). The
