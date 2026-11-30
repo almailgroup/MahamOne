@@ -49,9 +49,9 @@ enum DcWrite {
   static var approvals: Bool { can([.approvals, .activities]) }
 
   /// Changes Books' records: not viewers, nor a member the owner made Books
-  /// view only for (`MemberAccess`; the sync rules refuse their changes anyway).
+  /// view only for (`OwnerLimits`; the sync rules refuse their changes anyway).
   static func edits(_ model: AppModel) -> Bool {
-    MemberAccess.edits(model, .books)
+    OwnerLimits.edits(model, .books)
   }
 
   /// A refused save in the reader's language (the web's words through `t`).

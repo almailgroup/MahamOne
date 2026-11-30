@@ -60,8 +60,8 @@ enum PwKinds {
   static func can(_ kinds: [RecordKind]) -> Bool {
     for kind in kinds where !OneData.canWrite(kind) { return false }
     // People's own records: not for a member the owner made Maham People
-    // view only for (`MemberAccess`), whose changes the sync rules refuse.
-    if kinds.contains(where: { Privacy.peopleTables.contains($0.rawValue) }) { return MemberAccess.edits(.people) }
+    // view only for (`OwnerLimits`), whose changes the sync rules refuse.
+    if kinds.contains(where: { Privacy.peopleTables.contains($0.rawValue) }) { return OwnerLimits.edits(.people) }
     return true
   }
 }

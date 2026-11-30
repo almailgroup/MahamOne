@@ -127,12 +127,12 @@ final class SuiteState {
 
   /// The owner's limits on the person in the company on screen
   /// (`link.permissions`), as its copy on this iPhone keeps them
-  /// (`MemberAccess.limits`). Read when asked, so the shell follows the copy.
+  /// (`OwnerLimits.limits`). Read when asked, so the shell follows the copy.
   @ObservationIgnored var readLimits: @MainActor () -> Roles.Permissions = {
-    MemberAccess.limits(AppModel.shared)
+    OwnerLimits.limits(AppModel.shared)
   }
 
-  /// What the person may do in an app (`appAccess`, `MemberAccess`): their
+  /// What the person may do in an app (`appAccess`, `OwnerLimits`): their
   /// role's access lowered by the owner's limits on them, in every app the
   /// owner can limit (Sales and Inventory follow Books'; CRM is never more
   /// open than Books). Until the role is known nothing of People shows and
@@ -141,14 +141,14 @@ final class SuiteState {
   func access(_ id: SuiteAppID) -> SuiteAccess {
     guard apps.contains(where: { $0.id == id }) else { return .hidden }
     if !roleKnown { return id == .people ? .hidden : .view }
-    return MemberAccess.access(id, role: role, limits: readLimits())
+    return OwnerLimits.access(id, role: role, limits: readLimits())
   }
 
   /// What an app's pages say before them (`Limited` of `AppGate`): the
   /// view-only banner or the app shut; nothing until the role is known.
   func notice(_ id: SuiteAppID) -> Roles.AppNotice? {
     guard roleKnown, apps.contains(where: { $0.id == id }) else { return nil }
-    return MemberAccess.notice(id, role: role, limits: readLimits())
+    return OwnerLimits.notice(id, role: role, limits: readLimits())
   }
 
   /// The apps the person may open, in the layout's order.

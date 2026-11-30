@@ -56,9 +56,9 @@ enum IwGate {
   static var rebuild: Bool { can(.stockMovements, .warehouses) }
 
   /// Viewers only look, and so does a member the owner made Books (whose
-  /// limit Maham Inventory follows) view only for (`MemberAccess`).
+  /// limit Maham Inventory follows) view only for (`OwnerLimits`).
   static func edits(_ model: AppModel) -> Bool {
-    MemberAccess.edits(model, .books)
+    OwnerLimits.edits(model, .books)
   }
 }
 

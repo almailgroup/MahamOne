@@ -554,7 +554,7 @@ private struct PeDocumentsCard: View {
   @State private var renewing: SwRenewing?
   @State private var editing: SwDocDraft?
 
-  /// Who changes papers here: as the register lets them, in Maham People (`MemberAccess`).
+  /// Who changes papers here: as the register lets them, in Maham People (`OwnerLimits`).
   private var canEdit: Bool { SwAccess(model, app: .people).edits && SwComplianceGate.documents }
 
   var body: some View {

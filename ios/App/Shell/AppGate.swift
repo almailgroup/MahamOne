@@ -14,7 +14,7 @@ import SwiftUI
 
 /// What someone may do in an app.
 @MainActor
-enum MemberAccess {
+enum OwnerLimits {
   /// `roleAccess(app, role)`: what the role alone allows, before any limits;
   /// the same in both layouts.
   static func roleAccess(_ id: SuiteAppID, _ role: MemberRole?) -> SuiteAccess {
