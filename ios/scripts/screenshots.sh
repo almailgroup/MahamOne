@@ -34,7 +34,8 @@
 set -uo pipefail
 
 # name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits;
-#   "seconds~label~seconds" also waits before the tap; ">" between taps made one after another)
+#   "seconds~label~seconds" also waits before the tap; ">" between taps made one after another;
+#   "#name" taps the control with that accessibility identifier instead of a label)
 #   | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
@@ -130,6 +131,8 @@ CASES=(
   "tasks-timeline-cards-light-en||Maham Tasks: a project's milestone cards|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "tasks-assistant-light-en|Maham AI~2|Maham Tasks: the Maham AI panel|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
+  "tasks-clock-light-en|#tasks-clock~2|Maham Tasks: the menu clock's date counter|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
+  "tasks-clock-dark-ar|#tasks-clock~2|Maham Tasks: the menu clock's date counter, dark, Arabic|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme dark -MahamLanguage ar"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
 
@@ -226,6 +229,16 @@ xcrun simctl launch "$UDID" "$BUNDLE_ID" -MahamPreview 1 > /dev/null 2>&1 && sle
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1
 first_settle=$((SETTLE + 4))
 
+# Taps a control by its label, or by its accessibility identifier for "#name"
+# (a control whose label changes, like the menu's clock).
+tap_control() {
+  if [[ $1 == "#"* ]]; then
+    "$AXE" tap --id "${1#\#}" --wait-timeout 5 --udid "$UDID" > /dev/null
+  else
+    "$AXE" tap --label "$1" --wait-timeout 5 --udid "$UDID" > /dev/null
+  fi
+}
+
 for entry in "${CASES[@]}"; do
   IFS='|' read -r name tap description args <<< "$entry"
   if [ -n "$ONLY" ] && ! [[ $name =~ $ONLY ]]; then continue; fi
@@ -264,7 +277,7 @@ for entry in "${CASES[@]}"; do
           result="drawer only"
           echo "  AXe isn't installed: no tap on \"$step\"."
           break
-        elif "$AXE" tap --label "${step%%~*}" --wait-timeout 5 --udid "$UDID" > /dev/null; then
+        elif tap_control "${step%%~*}"; then
           # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
           if [[ $step == *~* ]]; then sleep "${step##*~}"; else sleep 1.5; fi
         else

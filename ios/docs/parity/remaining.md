@@ -51,12 +51,20 @@ missing or reduced:
   changed first; the filter bar, Export and a List view with bulk actions on project and
   General pages; quick add on the board; a new label from the task form; undelivered reminders
   and the admin's faults on Profile; and Tasks-only people starting in Tasks.
+- Since 30 November 2026: the menu's clock, ticking to the second under Maham AI, opens the
+  website's date counter (a month with today marked; pick any day and it says how many days
+  away it is, in weeks too past a fortnight; arrows or a swipe turn the month, double arrows
+  the year). On the board a card dropped on another card takes its place, in its own list or
+  another; dropped on another list's heading it goes to that list's foot. (Within a list the website puts a
+  card dropped on the one below it back where it was; the app moves it below, as the drag
+  shows.)
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
-  service's email to carry a code, or the app to own the link), reordering cards within a list
-  on the board, the sidebar clock's date calculator, and
-  greying out reminder channels the server isn't set up for.
+  service's email to carry a code, or the app to own the link), and greying out reminder
+  channels the server isn't set up for (the website reads its own server's settings for
+  that; the app has no way to ask, so it offers every channel and an undelivered reminder
+  shows on Profile).
 - Maham AI (the menu's panel) is in the app since 29 November 2026. It asks the model through
   Maham One's AI service with the person's own sign-in (the website's Worker key never reaches a
   phone) and answers from the website's built-in rules when that can't be reached. Its own

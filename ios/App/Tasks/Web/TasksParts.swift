@@ -9,7 +9,7 @@ import SwiftUI
 /// the phone's time zone: "29 Nov, 2:00 PM", the year only when it isn't this one.
 @MainActor
 enum TasksWhen {
-  private static var locale: Locale {
+  static var locale: Locale {
     Locale(identifier: LanguageStore.shared.isArabic ? "ar-AE@numbers=latn" : "en-AE")
   }
 
@@ -389,8 +389,13 @@ struct TasksSectionCard: View {
   var hidesStatus = false
   /// The board: its cards can be dragged to another status's list.
   var draggable = false
+  /// The board: a card dropped on one of these takes its place (the dragged
+  /// task's id, and the card it landed on).
+  var onDropOnto: ((String, TaskItem) -> Void)?
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// The card a dragged one is over.
+  @State private var over: String?
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
@@ -420,6 +425,23 @@ struct TasksSectionCard: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: 280, alignment: .leading)
                 .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+            }
+            .overlay {
+              if over == task.id {
+                Rectangle().strokeBorder(palette.primary(400), lineWidth: 2).allowsHitTesting(false)
+              }
+            }
+            .dropDestination(for: String.self) { ids, _ in
+              over = nil
+              guard let id = ids.first, id != task.id, let onDropOnto else { return false }
+              onDropOnto(id, task)
+              return true
+            } isTargeted: { on in
+              if on {
+                over = task.id
+              } else if over == task.id {
+                over = nil
+              }
             }
         } else {
           TasksTaskCard(task: task, hidesStatus: hidesStatus)

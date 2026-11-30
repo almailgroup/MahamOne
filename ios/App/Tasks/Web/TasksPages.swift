@@ -1083,7 +1083,12 @@ struct TasksListPage: View {
           VStack(alignment: .leading, spacing: 4) {
             TasksSectionCard(
               title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
-              draggable: project?.archivedAt == nil
+              draggable: project?.archivedAt == nil,
+              onDropOnto: project?.archivedAt == nil
+                ? { id, target in
+                  guard let task = tasks.first(where: { $0.id == id }) else { return }
+                  Task { await drop(task, on: target.status, onto: target.id) }
+                } : nil
             )
             // The board's drag and drop (kanban-board.tsx): a card dropped on
             // another status's list moves there, as far as the person may.
@@ -1176,11 +1181,25 @@ struct TasksListPage: View {
     .accessibilityLabel(Text(tt("project.actions")))
   }
 
-  /// A card dropped on a status's list: moved there, with Undo, if the
-  /// person may (only a manager moves a task into or out of Done).
-  private func drop(_ task: TaskItem, on status: TaskStatus) async {
+  /// A card dropped on a status's list, or on a card in it: moved there,
+  /// with Undo, if the person may (only a manager moves a task into or out of
+  /// Done). Dropped on a card it takes that card's place; on the list itself,
+  /// it goes to the foot. Within its own list it is only put in order.
+  private func drop(_ task: TaskItem, on status: TaskStatus, onto target: String? = nil) async {
     dropTarget = nil
-    guard task.status != status else { return }
+    // kanban-board.tsx's `midpoint` either side of where it lands.
+    let position = TasksBoardOrder.position(of: task.id, onto: target, in: tasks.filter { $0.status == status })
+    if task.status == status {
+      guard target != nil, position != task.position else { return }
+      do {
+        _ = try await model.tasks.move(task, to: status, position: position)
+        Haptics.play(.change)
+        await load()
+      } catch {
+        model.show(error)
+      }
+      return
+    }
     guard model.tasks.can.canChangeStatus(task, to: status) else {
       Haptics.play(.error)
       model.show(
@@ -1189,9 +1208,6 @@ struct TasksListPage: View {
       return
     }
     let before = (status: task.status, position: task.position)
-    // To the foot of the list it was dropped on (kanban-board.tsx's `midpoint(last, undefined)`).
-    let last = tasks.filter { $0.status == status }.map(\.position).max()
-    let position = last.map { $0 + TasksNoteLimits.step } ?? TasksNoteLimits.step
     do {
       _ = try await model.tasks.move(task, to: status, position: position)
       Haptics.play(status == .done ? .success : .change)

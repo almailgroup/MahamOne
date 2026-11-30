@@ -599,9 +599,12 @@ struct TasksDrawer: View {
       }
       .scrollBounceBehavior(.basedOnSize)
 
-      TasksAssistantLauncher(action: onAssistant)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+      VStack(spacing: 4) {
+        TasksAssistantLauncher(action: onAssistant)
+        TasksSidebarClock()
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 8)
 
       account
         .padding(.horizontal, 12)
