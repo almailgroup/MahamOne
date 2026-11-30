@@ -459,7 +459,7 @@ private struct SuChangesTable: View {
     // A Civil ID stays on the cheque: the request only says it changed.
     if field.hasSuffix("drawerCivilId") { return t("Changed") }
     if field == "allocations", let list = raw.array { return tp(list.count, "{count} document", "{count} documents") }
-    if field == "amount" || field == "fee", let amount = raw.double { return format.money(amount, currency: currency) }
+    if field == "amount" || field == "fee", let amount = raw.double { return format.money(amount, currency) }
     if field.hasSuffix("bank"), let bank = raw.string { return CtCheques.bankName(bank) }
     if let text = raw.string { return ISODates.isISODate(text) ? format.date(text) : text }
     if let number = raw.double { return Money.jsString(number) }

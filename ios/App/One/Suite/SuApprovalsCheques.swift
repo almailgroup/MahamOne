@@ -49,7 +49,7 @@ struct SuChequeDetails: View {
     let out = summary.direction == "out"
     VStack(alignment: .leading, spacing: 4) {
       line(t("Amount")) {
-        Text(format.money(summary.amount, currency: summary.currency))
+        Text(format.money(summary.amount, summary.currency))
           .font(.web(14, .medium, tabular: true))
           .foregroundStyle(palette.slate(900))
       }
