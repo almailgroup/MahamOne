@@ -35,7 +35,8 @@ set -uo pipefail
 
 # name | label to tap after launching ("label~seconds" waits that long after; "~seconds" only waits;
 #   "seconds~label~seconds" also waits before the tap; ">" between taps made one after another;
-#   "#name" taps the control with that accessibility identifier instead of a label)
+#   "#name" taps the control with that accessibility identifier instead of a label;
+#   "swipe:x1,y1,x2,y2[,seconds]" drags a finger between two points, in points)
 #   | what it shows | launch arguments
 P="-MahamPreview 1"
 CASES=(
@@ -115,6 +116,10 @@ CASES=(
   "tasks-light-en||Maham Tasks|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "tasks-home-light-en||Maham Tasks: Home, the tiles and workload|$P -MahamDepartment tasks -MahamRoute /dashboard -MahamScheme light -MahamLanguage en"
   "tasks-browser-light-ar||Maham Tasks: Tasks with its filters, Arabic|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage ar"
+  "tasks-browser-light-en||Maham Tasks: Tasks, the top|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
+  "tasks-browser-scrolled-light-en|swipe:200,720,200,220,0.3~2|Maham Tasks: Tasks scrolled by a finger (the cards' swipe leaves scrolling alone)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
+  "tasks-browser-swiped-light-en|swipe:40,600,380,600,0.6~1.5|Maham Tasks: a card swiped towards the end (moved on, with Undo)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
+  "tasks-browser-swiped-light-ar|swipe:380,600,40,600,0.6~1.5|Maham Tasks: a card swiped towards the end in Arabic (right to left)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage ar"
   "tasks-general-dark-en||Maham Tasks: General tasks by status, dark|$P -MahamDepartment tasks -MahamRoute /general -MahamScheme dark -MahamLanguage en"
   "tasks-mylist-light-en||Maham Tasks: My List|$P -MahamDepartment tasks -MahamRoute /my-list -MahamScheme light -MahamLanguage en"
   "tasks-calendar-light-en||Maham Tasks: Calendar|$P -MahamDepartment tasks -MahamRoute /calendar -MahamScheme light -MahamLanguage en"
@@ -232,7 +237,12 @@ first_settle=$((SETTLE + 4))
 # Taps a control by its label, or by its accessibility identifier for "#name"
 # (a control whose label changes, like the menu's clock).
 tap_control() {
-  if [[ $1 == "#"* ]]; then
+  if [[ $1 == swipe:* ]]; then
+    local x1 y1 x2 y2 seconds
+    IFS=',' read -r x1 y1 x2 y2 seconds <<< "${1#swipe:}"
+    "$AXE" swipe --start-x "$x1" --start-y "$y1" --end-x "$x2" --end-y "$y2" \
+      ${seconds:+--duration "$seconds"} --udid "$UDID" > /dev/null
+  elif [[ $1 == "#"* ]]; then
     "$AXE" tap --id "${1#\#}" --wait-timeout 5 --udid "$UDID" > /dev/null
   else
     "$AXE" tap --label "$1" --wait-timeout 5 --udid "$UDID" > /dev/null
