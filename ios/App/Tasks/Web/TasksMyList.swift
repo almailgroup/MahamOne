@@ -77,7 +77,7 @@ struct TasksMyListPage: View {
         VStack(alignment: .leading, spacing: 3) {
           HStack(spacing: 6) {
             if note.pinned {
-              IconView(.pin, size: 12).foregroundStyle(palette.primary(600)).accessibilityLabel(Text(tt("notes.pin")))
+              IconView(.pin, size: 12).foregroundStyle(palette.primary(600)).accessibilityHidden(true)
             }
             Text(note.title.isEmpty ? tt("notes.new") : note.title)
               .font(.web(14, .medium))

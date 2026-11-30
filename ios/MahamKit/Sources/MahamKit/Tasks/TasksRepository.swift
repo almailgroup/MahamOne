@@ -203,6 +203,7 @@ public struct TasksRepository: Sendable {
         throw TasksActionError("action.assigneesNotSaved")
       }
       task.assigneeIds = draft.assigneeIds
+      TasksAssignedNotice.assigned(task.id)
     }
     if let labels = draft.labelIds, !labels.isEmpty {
       do {
@@ -312,6 +313,7 @@ public struct TasksRepository: Sendable {
     if !toAdd.isEmpty {
       try await db.insert(
         "task_assignments", schema: schema, toAdd.map { ["task_id": task, "user_id": $0] })
+      TasksAssignedNotice.assigned(task)
     }
     if !toRemove.isEmpty {
       try await db.delete(

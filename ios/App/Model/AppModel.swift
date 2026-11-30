@@ -90,6 +90,16 @@ final class AppModel {
     tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
     Navigator.handler = { [weak self] in self?.open($0) }
+    // People given a task hear of it now, as from the website, not on the
+    // daily run: Maham Tasks' server sends what the assignment queued.
+    if let auth = services?.auth {
+      TasksAssignedNotice.setSender { taskId in
+        Task {
+          guard let token = try? await auth.validSession().accessToken else { return }
+          _ = try? await URLSession.shared.data(for: TasksAssignedNotice.request(taskId: taskId, token: token))
+        }
+      }
+    }
   }
 
   // MARK: Starting
