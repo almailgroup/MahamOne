@@ -57,8 +57,7 @@ struct SecondStepView: View {
         .frame(maxWidth: 260)
         .padding(.vertical, 6)
       }
-      .buttonStyle(.glassProminent)
-      .controlSize(.large)
+      .buttonStyle(.capsuleGlass(prominent: true))
       .disabled(working || code.count != 6)
 
       Spacer()
@@ -111,8 +110,7 @@ struct LockView: View {
           .padding(.horizontal, 8)
           .padding(.vertical, 6)
       }
-      .buttonStyle(.glassProminent)
-      .controlSize(.large)
+      .buttonStyle(.capsuleGlass(prominent: true))
       Spacer()
       Button("Sign Out") {
         Task { await model.signOut() }

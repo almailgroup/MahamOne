@@ -191,9 +191,12 @@ private struct CentreButtonBody: View {
     let pressed = configuration.isPressed
     configuration.label
       .contentShape(shape)
-      .glassEffect(
-        Glass.regular.tint(pressed ? palette.color(.primarySolidActive) : palette.primarySolid).interactive(),
-        in: shape)
+      .modifier(
+        ButtonGlass(
+          glass: Glass.regular.tint(pressed ? palette.color(.primarySolidActive) : palette.primarySolid)
+            .interactive(),
+          shape: .rounded(WebRadius.xl))
+      )
       .animation(WebMotion.standard, value: pressed)
       .onChange(of: pressed) { _, now in
         if now { Haptics.prepare(.press) }
