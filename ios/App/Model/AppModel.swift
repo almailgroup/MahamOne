@@ -220,6 +220,8 @@ final class AppModel {
     ai.signedOut()
     await services?.auth.signOut()
     services?.cache.clear()
+    // Payslips, papers and cost sheets opened here don't wait for the next person.
+    AppFiles.clear()
     tasks.reset()
     business.reset()
     if let userId { one.removeAll(userId: userId) } else { one.close() }

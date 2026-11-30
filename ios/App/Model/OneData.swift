@@ -138,11 +138,8 @@ final class OneData {
     }
     let engine = SyncEngine(mirror: opened, api: api, userId: userId, configuration: configuration)
     // A copy kept from when the person saw more than the companies list now
-    // says: what the narrower role may not see leaves it before any of it
-    // shows (the web changes the role and drops the records together,
-    // `sync.ts`). A wider role waits for the engine's own check with the
-    // cloud, which then downloads what it may see.
-    if !Roles.canSeePeople(company.role) && Roles.canSeePeople(opened.state.role) {
+    // says: what the narrower role may not see leaves it before any of it shows.
+    if Self.narrows(company.role, opened.state.role) {
       try? await engine.applyRole(company.role)
       guard companyId == company.id else { return }
     }
@@ -153,6 +150,21 @@ final class OneData {
     phase = opened.state.status == .downloading ? .downloading(done: 0, total: opened.state.total ?? 0) : .ready
     watch(opened, engine: engine, companyId: company.id)
     await engine.start()
+  }
+
+  /// The companies list's role for the open company, when it sees less than
+  /// the copy's: the copy drops what that role may not see now, not at the
+  /// engine's next check with the cloud (up to 5 minutes), as the web
+  /// changes the role and drops the records together (`sync.ts`). A wider
+  /// role waits for that check, which then downloads what it may see.
+  func narrow(to role: MemberRole, companyId id: String) {
+    guard companyId == id, let engine, let mirror, Self.narrows(role, mirror.state.role) else { return }
+    Task { try? await engine.applyRole(role) }
+  }
+
+  /// A role that doesn't see People where the copy's still does.
+  private static func narrows(_ role: MemberRole, _ copy: MemberRole) -> Bool {
+    !Roles.canSeePeople(role) && Roles.canSeePeople(copy)
   }
 
   /// Redraws on every change of the mirror, and follows the engine's status.

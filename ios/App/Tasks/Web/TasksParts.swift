@@ -461,7 +461,10 @@ enum TasksTaskActions {
     let before = (status: task.status, position: task.position)
     let waiting = Set(model.tasks.outbox.map(\.id))
     do {
-      _ = try await model.tasks.setStatus(task, to: status)
+      // To the foot of its new list, as the website's swipe and Move to put
+      // it (swipe-card.tsx's `position: Date.now()`), not wherever it stood.
+      let foot = (Date().timeIntervalSince1970 * 1000).rounded()
+      _ = try await model.tasks.move(task, to: status, position: foot)
       Haptics.play(status == .done ? .success : .change)
       router.reload()
       // No signal: kept, shown moved until it is sent, and said so ("outbox.kept") by the store.

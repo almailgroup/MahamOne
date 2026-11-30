@@ -102,6 +102,8 @@ struct WebShell: View {
       suite.roleKnown = false
       return
     }
+    // The copy itself drops what a narrower role may not see, at once.
+    model.one.narrow(to: company.role, companyId: company.id)
     let copy = model.one.companyId == company.id ? model.one.copyRole : nil
     let narrower = copy.flatMap { (copied: MemberRole) -> MemberRole? in Roles.canSeePeople(copied) ? nil : copied }
     let role = narrower ?? company.role
