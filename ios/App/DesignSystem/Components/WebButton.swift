@@ -100,7 +100,7 @@ private struct WebButtonBody: View {
         minHeight: 44)
       .background(veil(pressed), in: shape)
       .contentShape(shape)
-      .modifier(OptionalGlass(glass: glass(pressed), shape: shape))
+      .modifier(ButtonGlass(glass: glass(pressed), shape: .rounded(WebRadius.md)))
       .opacity(isEnabled ? 1 : 0.5)
       .animation(WebMotion.standard, value: pressed)
       .onChange(of: pressed) { _, now in
@@ -115,27 +115,27 @@ private struct WebButtonBody: View {
     }
   }
 
-  /// The glass, or none for a clear button on a glass bar.
-  private func glass(_ pressed: Bool) -> Glass? {
+  /// The colour of a tinted button, pressed or not.
+  private func tint(_ pressed: Bool) -> Color? {
     switch variant {
-    case .primary:
-      return Glass.regular.tint(WebGlass.primaryTint(palette, pressed: pressed)).interactive()
-    case .danger:
-      return Glass.regular.tint(WebGlass.dangerTint(palette, pressed: pressed)).interactive()
-    case .secondary:
-      return Glass.regular.tint(pressed ? palette.slate(800) : palette.slate(900)).interactive()
-    case .subtle:
-      return Glass.regular.tint(pressed ? palette.primary(100) : palette.primary(50)).interactive()
-    case .outline, .ghost:
-      return onGlass ? nil : Glass.regular.interactive()
+    case .primary: WebGlass.primaryTint(palette, pressed: pressed)
+    case .danger: WebGlass.dangerTint(palette, pressed: pressed)
+    case .secondary: pressed ? palette.slate(800) : palette.slate(900)
+    case .subtle: pressed ? palette.primary(100) : palette.primary(50)
+    case .outline, .ghost: nil
     }
   }
 
-  /// Drawn over the glass, under the label: the pressed veil of clear
-  /// glass, or the fill of a clear button on a glass bar.
+  /// The glass, or none for a button on a glass bar.
+  private func glass(_ pressed: Bool) -> Glass? {
+    onGlass ? nil : Glass.regular.tint(tint(pressed)).interactive()
+  }
+
+  /// Drawn under the label: on a glass bar the button's fill (its own
+  /// colour, or a light veil); otherwise the pressed veil of clear glass.
   private func veil(_ pressed: Bool) -> Color {
+    if onGlass { return tint(pressed) ?? WebGlass.onGlassFill(palette, pressed: pressed) }
     if isTinted { return .clear }
-    if onGlass { return WebGlass.onGlassFill(palette, pressed: pressed) }
     return pressed ? WebGlass.pressedVeil(palette) : .clear
   }
 

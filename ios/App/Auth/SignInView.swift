@@ -67,8 +67,7 @@ struct SignInView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
           }
-          .buttonStyle(.glassProminent)
-          .controlSize(.large)
+          .buttonStyle(.capsuleGlass(prominent: true))
           .disabled(working || email.isEmpty || password.isEmpty)
           .keyboardShortcut(.defaultAction)
 

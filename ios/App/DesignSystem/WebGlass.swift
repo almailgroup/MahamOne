@@ -33,6 +33,13 @@ enum WebGlass {
   static func onGlassFill(_ palette: Palette, pressed: Bool) -> Color {
     palette.slate(900).opacity(pressed ? 0.12 : 0.06)
   }
+
+  /// How far past a button's edge its glass is drawn, to be trimmed off
+  /// again: Liquid Glass lights its own edge with a bright rim, which reads
+  /// as a border round the button, and has no switch for it. The rim falls
+  /// in the part trimmed away, so the button is glass to its edge with no
+  /// line round it.
+  static let rim: CGFloat = 2.5
 }
 
 private struct ButtonOnGlassKey: EnvironmentKey {
@@ -40,9 +47,9 @@ private struct ButtonOnGlassKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-  /// Set by a glass bar (`StickyActions`) for the buttons on it: tinted
-  /// buttons stay glass and blend with the bar; the others take a fill,
-  /// since glass can't sit on glass.
+  /// Set by a glass bar (`StickyActions`) for the buttons on it: they take
+  /// a fill (their own colour, or a light veil), since glass can't sit on
+  /// glass and a bar draws its buttons' glass itself, rim and all.
   var webButtonOnGlass: Bool {
     get { self[ButtonOnGlassKey.self] }
     set { self[ButtonOnGlassKey.self] = newValue }
@@ -52,27 +59,72 @@ extension EnvironmentValues {
 /// The shape of a glass button.
 enum GlassButtonShape: Sendable {
   case circle
+  case capsule
   case rounded(CGFloat)
 
   var shape: AnyShape {
     switch self {
     case .circle: AnyShape(Circle())
+    case .capsule: AnyShape(Capsule())
     case .rounded(let radius): AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+  }
+
+  /// The shape grown all round by `amount`.
+  func grown(by amount: CGFloat) -> AnyShape {
+    switch self {
+    case .circle: AnyShape(Circle().inset(by: -amount))
+    case .capsule: AnyShape(Capsule().inset(by: -amount))
+    case .rounded(let radius):
+      AnyShape(RoundedRectangle(cornerRadius: radius, style: .continuous).inset(by: -amount))
     }
   }
 }
 
-/// Glass, or nothing (for a button sitting on a glass bar).
-struct OptionalGlass<S: Shape>: ViewModifier {
+/// A button's glass without a border, or nothing (for a button sitting on a
+/// glass bar). The glass is drawn a little past the button's edge and
+/// trimmed back to it, which takes off the bright rim Liquid Glass draws
+/// (`WebGlass.rim`) and, with it, the glass's own shadow: a soft one is put
+/// back underneath, so the button still stands off the page.
+struct ButtonGlass: ViewModifier {
   let glass: Glass?
-  let shape: S
+  let shape: GlassButtonShape
 
   func body(content: Content) -> some View {
     if let glass {
-      content.glassEffect(glass, in: shape)
+      content
+        .glassEffect(glass, in: shape.grown(by: WebGlass.rim))
+        .clipShape(shape.shape)
+        .background { GlassButtonShadow(shape: shape.shape) }
     } else {
       content
     }
+  }
+}
+
+/// The soft shadow round a glass button, and nothing under the glass itself
+/// (glass shows what is behind it, so the shadow's own fill is cut away).
+private struct GlassButtonShadow: View {
+  let shape: AnyShape
+  @Environment(\.palette) private var palette
+
+  /// How far the shadow may reach past the button.
+  private static let reach: CGFloat = 24
+
+  var body: some View {
+    shape
+      .fill(Color.black)
+      .shadow(color: .black.opacity(palette.isDark ? 0.28 : 0.09), radius: 7, y: 3)
+      .mask {
+        ZStack {
+          Rectangle()
+          shape.padding(Self.reach).blendMode(.destinationOut)
+        }
+        .compositingGroup()
+        .padding(-Self.reach)
+      }
+      .allowsHitTesting(false)
+      .accessibilityHidden(true)
   }
 }
 
@@ -87,13 +139,13 @@ struct WebGlassButtonStyle: ButtonStyle {
   var tint: Color?
 
   func makeBody(configuration: Configuration) -> some View {
-    WebGlassButtonBody(configuration: configuration, shape: shape.shape, tint: tint)
+    WebGlassButtonBody(configuration: configuration, kind: shape, tint: tint)
   }
 }
 
 private struct WebGlassButtonBody: View {
   let configuration: ButtonStyleConfiguration
-  let shape: AnyShape
+  let kind: GlassButtonShape
   let tint: Color?
   @Environment(\.palette) private var palette
   @Environment(\.isEnabled) private var isEnabled
@@ -101,10 +153,11 @@ private struct WebGlassButtonBody: View {
 
   var body: some View {
     let pressed = configuration.isPressed
+    let shape = kind.shape
     configuration.label
       .background(veil(pressed), in: shape)
       .contentShape(shape)
-      .modifier(OptionalGlass(glass: onGlass ? nil : Glass.regular.tint(tint).interactive(), shape: shape))
+      .modifier(ButtonGlass(glass: onGlass ? nil : Glass.regular.tint(tint).interactive(), shape: kind))
       .opacity(isEnabled ? 1 : 0.5)
       .animation(WebMotion.standard, value: pressed)
       .onChange(of: pressed) { _, now in
@@ -122,6 +175,43 @@ extension ButtonStyle where Self == WebGlassButtonStyle {
   /// Liquid Glass behind the button's own label.
   static func webGlass(_ shape: GlassButtonShape = .rounded(WebRadius.md), tint: Color? = nil) -> WebGlassButtonStyle {
     WebGlassButtonStyle(shape: shape, tint: tint)
+  }
+}
+
+/// The sign-in and lock screens' buttons, in place of the system's `.glass`
+/// and `.glassProminent`: the same capsule of Liquid Glass (tinted with the
+/// accent colour when prominent), without the rim the system's draw.
+struct CapsuleGlassButtonStyle: ButtonStyle {
+  var prominent = false
+
+  func makeBody(configuration: Configuration) -> some View {
+    CapsuleGlassButtonBody(configuration: configuration, prominent: prominent)
+  }
+}
+
+private struct CapsuleGlassButtonBody: View {
+  let configuration: ButtonStyleConfiguration
+  let prominent: Bool
+  @Environment(\.isEnabled) private var isEnabled
+
+  var body: some View {
+    let glass = prominent ? Glass.regular.tint(Color.accentColor) : Glass.regular
+    configuration.label
+      .foregroundStyle(prominent ? Color.white : Color.accentColor)
+      .padding(.horizontal, 20)
+      .padding(.vertical, 8)
+      .frame(minHeight: 50)
+      .contentShape(Capsule())
+      .modifier(ButtonGlass(glass: glass.interactive(), shape: .capsule))
+      .opacity(isEnabled ? 1 : 0.5)
+      .animation(WebMotion.standard, value: configuration.isPressed)
+  }
+}
+
+extension ButtonStyle where Self == CapsuleGlassButtonStyle {
+  /// A capsule of Liquid Glass with no rim (`prominent`: in the accent colour).
+  static func capsuleGlass(prominent: Bool = false) -> CapsuleGlassButtonStyle {
+    CapsuleGlassButtonStyle(prominent: prominent)
   }
 }
 
