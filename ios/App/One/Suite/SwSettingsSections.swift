@@ -194,13 +194,24 @@ enum SwProfileChange {
     return SwCompany.withTidyProfile(company, known: SwCompany.typeOptions(saved.map { [$0] } ?? []))
   }
 
+  /// `(draft.address.country || 'KW').toUpperCase() === 'KW'`.
   static func inKuwait(_ company: JSONValue) -> Bool {
-    (company["address"]?["country"]?.string ?? "KW") == "KW"
+    let country = company["address"]?["country"]?.string ?? ""
+    return (country.isEmpty ? "KW" : country).uppercased() == "KW"
   }
 }
 
 private struct SwProfileFields: View {
   @Binding var draft: JSONValue
+  @Environment(AppModel.self) private var model
+
+  /// `useTaxesEnabled()`: the saved company charges tax (its switch, else
+  /// whether it has tax rates).
+  private var taxesOn: Bool {
+    let company = model.one.company
+    let rates = model.one.records(.taxRates).filter { $0.str("companyId") == (company?.rid ?? draft.rid) }
+    return SwCompany.taxesEnabled(company, rates: rates.count)
+  }
 
   var body: some View {
     SwSettingsCard(t("Business"), description: t("Your names are printed at the top of every document.")) {
@@ -243,11 +254,17 @@ private struct SwProfileFields: View {
           TextInput(text: swText($draft, "registrationNumber"))
         }
         ForEach(Self.kuwaitIds.indices, id: \.self) { index in
-          Field(t(Self.kuwaitIds[index].label)) { TextInput(text: profile(Self.kuwaitIds[index].key)) }
+          let item = Self.kuwaitIds[index]
+          Field(t(item.label), hint: item.hint.map { t($0) }) { TextInput(text: profile(item.key)) }
         }
       } else {
-        Field(t("Registration label")) { TextInput(text: swText($draft, "registrationLabel")) }
+        Field(t("Registration label"), hint: t("e.g. Company No., CR, Trade licence")) {
+          TextInput(text: swText($draft, "registrationLabel"))
+        }
         Field(t("Registration number")) { TextInput(text: swText($draft, "registrationNumber")) }
+      }
+      // A tax number when the business charges tax, or outside Kuwait.
+      if taxesOn || !SwProfileChange.inKuwait(draft) {
         Field(t("Tax number label"), hint: t("e.g. VAT No., TRN, Tax ID")) { TextInput(text: swText($draft, "taxIdLabel")) }
         Field(t("Tax number")) { TextInput(text: swText($draft, "taxId")) }
       }
@@ -337,10 +354,12 @@ private struct SwProfileFields: View {
       })
   }
 
-  private static let kuwaitIds: [(key: String, label: String)] = [
-    ("licenceNumber", "Commercial licence no."), ("mofTaxCardNumber", "MOF tax card no."),
-    ("pamFileNumber", "PAM file no."), ("pifssEmployerNumber", "PIFSS employer no."),
-    ("kcciNumber", "KCCI membership no."), ("digitalCommerceNumber", "Digital commerce registration no."),
+  private static let kuwaitIds: [(key: String, label: String, hint: String?)] = [
+    ("licenceNumber", "Commercial licence no.", nil), ("mofTaxCardNumber", "MOF tax card no.", nil),
+    ("pamFileNumber", "PAM file no.", "Public Authority for Manpower"),
+    ("pifssEmployerNumber", "PIFSS employer no.", "Social security registration"),
+    ("kcciNumber", "KCCI membership no.", "Kuwait Chamber of Commerce and Industry"),
+    ("digitalCommerceNumber", "Digital commerce registration no.", "For businesses that sell online"),
   ]
 
   private var dateFormats: [SelectOption<String>] {
@@ -452,10 +471,17 @@ private struct SwNumberingFields: View {
                   "Until it has run, turn this off: a device still on an older version could issue a draft without its number."
                 ) : ""))
       }
-      Switch(t("Number invoices and credit notes when they are issued"), isOn: SwBind.flag($draft, ["defaults", "numberOnIssue"]))
-        .disabled(!ready && !onNow)
+      Switch(
+        t("Number invoices and credit notes when they are issued"),
+        description: t(
+          "Drafts have no number until they are sent, so a draft that is deleted never uses one up. In a company kept in the cloud, update every device first."
+        ),
+        isOn: SwBind.flag($draft, ["defaults", "numberOnIssue"])
+      )
+      .disabled(!ready && !onNow)
     }
     SwSettingsCard(t("Number formats"), description: t("How new numbers are built. Numbers already used are skipped.")) {
+      SwNumberPlaceholders()
       ForEach(Self.kinds.indices, id: \.self) { index in
         rule(Self.kinds[index].key, label: t(Self.kinds[index].label))
       }
@@ -478,9 +504,15 @@ private struct SwNumberingFields: View {
     return VStack(alignment: .leading, spacing: 8) {
       Text(label).font(.web(14, .semibold))
       Text("\(t("Next:")) \(preview)").font(.web(12, tabular: true))
-      Field(t("Pattern")) {
+      // A pattern without `{counter}` (`/\{counter\}/i`) gets it at the end.
+      Field(
+        t("Pattern"),
+        error: current.pattern.range(of: "{counter}", options: .caseInsensitive) == nil
+          ? t("{counter} will be added at the end") : nil
+      ) {
         TextInput(
           text: Binding(get: { current.pattern }, set: { setRule(key, ["pattern": .string($0)]) }))
+          .environment(\.layoutDirection, .leftToRight)
       }
       HStack(spacing: 8) {
         Field(t("Digits")) {
@@ -506,6 +538,42 @@ private struct SwNumberingFields: View {
       }
     }
     .padding(.bottom, 8)
+  }
+}
+
+/// "Placeholders": what a pattern may hold (`NUMBER_PLACEHOLDERS`), each
+/// token as typed (never translated) with what it stands for.
+private struct SwNumberPlaceholders: View {
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+    VStack(alignment: .leading, spacing: 8) {
+      Text(t("Placeholders")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
+      VStack(alignment: .leading, spacing: 4) {
+        ForEach(Numbering.placeholders.indices, id: \.self) { index in
+          let placeholder = Numbering.placeholders[index]
+          HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: placeholder.token)
+              .font(.system(size: 12, design: .monospaced))
+              .foregroundStyle(palette.primary(700))
+              .padding(.horizontal, 6)
+              .padding(.vertical, 2)
+              .background(palette.surface, in: shape)
+              .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+              .environment(\.layoutDirection, .leftToRight)
+            // `PLACEHOLDER_TEXT`: the same words as the placeholders' descriptions.
+            Text(t(placeholder.description))
+              .font(.web(14))
+              .foregroundStyle(palette.slate(600))
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+      }
+    }
+    .padding(16)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
   }
 }
 
@@ -539,25 +607,7 @@ private struct SwEmailFields: View {
   }
 }
 
-// MARK: Language & wording
-
-private struct SwLanguageFields: View {
-  @Binding var draft: JSONValue
-
-  private static let languages = ["en", "ar", "ar-en", "fr", "es", "de", "pt", "it", "nl"]
-
-  var body: some View {
-    SwSettingsCard(
-      t("Document language"), description: t("Language of the words printed on invoices, quotes and credit notes.")
-    ) {
-      Field(t("Language")) {
-        Select(
-          selection: swText($draft, "language"),
-          options: Self.languages.map { SelectOption($0, t(SuSettings.documentLanguage($0))) })
-      }
-    }
-  }
-}
+// Language & wording: SwLanguageSettings.swift.
 
 // MARK: Accounting
 

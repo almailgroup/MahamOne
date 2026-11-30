@@ -457,7 +457,6 @@ private struct PeAllCompaniesView: View {
   /// The other companies where the person sees employees, as the cloud has them.
   @State private var others: [PeGroupCompany] = []
   @State private var loading = true
-  @State private var switching = false
 
   /// The open company, and the others switched on for the search (`included`).
   private var included: [PeGroupCompany] {
@@ -557,47 +556,9 @@ private struct PeAllCompaniesView: View {
           "For everyone in each company who sees employees: switch on the companies whose employees can be found here and in search."
         ))
       CardBody {
-        if let company = model.one.company {
-          Switch(
-            localName(company),
-            isOn: Binding(
-              get: { model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true },
-              set: { on in
-                switching = true
-                Task {
-                  await SwSave.run(model, done: t("Settings saved")) { ctx in PwSettings.setGroupSearch(ctx, on) }
-                  switching = false
-                }
-              })
-          )
-          .disabled(switching || !PwKinds.can(PwKinds.peopleSettings))
-        }
-        ForEach(others) { group in
-          Switch(
-            localName(group.record),
-            isOn: Binding(get: { group.on }, set: { on in Task { await switchOther(group, on) } })
-          )
-          .disabled(switching)
-        }
+        // The page is People's: the person sees the open company's employees.
+        PeGroupSearchSwitches(here: true, others: others) { await load() }
       }
-    }
-  }
-
-  /// `setGroupSearch(companyId, on)` for a company not open here: saved in the
-  /// cloud for it, then the list read again.
-  private func switchOther(_ group: PeGroupCompany, _ on: Bool) async {
-    guard let api = model.one.teamAPI,
-      let listed = model.business.companies.first(where: { $0.id == group.id })
-    else { return }
-    switching = true
-    defer { switching = false }
-    do {
-      try await PwGroupSearch.set(
-        api, company: group.id, userId: model.one.userId, userName: model.one.userName, role: listed.role, on: on)
-      model.confirm(t("Settings saved"))
-      await load()
-    } catch {
-      model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
     }
   }
 
@@ -605,25 +566,8 @@ private struct PeAllCompaniesView: View {
   /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is shown).
   private func load() async {
     defer { loading = false }
-    guard let api = model.one.teamAPI else { return }
-    var found: [PeGroupCompany] = []
-    for company in model.business.companies where company.id != model.one.companyId && company.role.seesPeople {
-      // `seesPeopleIn`: not where the owner turned People off for them (the server
-      // lets their role read the records, so this is the only lock).
-      guard let limits = try? await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
-        continue
-      }
-      guard let settings = try? await api.records(company: company.id, table: "peopleSettings") else { continue }
-      let on = settings.contains { $0["groupSearch"]?.bool == true }
-      let record = (try? await api.records(company: company.id, table: "companies"))?.first
-        ?? .object(["id": .string(company.id), "name": .string(company.name)])
-      var employees: [PeEmployee] = []
-      if on, let rows = try? await api.records(company: company.id, table: "employees") {
-        employees = rows.map(PeEmployee.init)
-      }
-      found.append(PeGroupCompany(id: company.id, record: record, on: on, employees: employees))
-    }
-    others = found
+    guard model.one.teamAPI != nil else { return }
+    others = await PeGroupSearch.others(model, employees: true)
   }
 
   /// Opens the employee in their company (`openInCompany`).

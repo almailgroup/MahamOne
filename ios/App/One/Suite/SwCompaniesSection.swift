@@ -2,14 +2,18 @@ import MahamKit
 import SwiftUI
 
 // Settings → Companies (src/pages/settings/companies.tsx): the companies on
-// this account, switched to or added, and those the person owns (and so is
-// Super Admin of) with their teams and the requests waiting for approval.
+// this account, switched to or added, those the person owns (and so is
+// Super Admin of) with their teams and the requests waiting for approval,
+// and the employee search across companies.
 
 struct SwCompaniesSection: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(SuiteState.self) private var suite
   @Environment(\.palette) private var palette
   @State private var owned: [OwnedCompany]?
+  /// The other companies where the person sees employees, with their switch; nil until read.
+  @State private var searched: [PeGroupCompany]?
 
   var body: some View {
     let current = model.business.company?.id
@@ -43,14 +47,45 @@ struct SwCompaniesSection: View {
       }
       SwJoinCard()
       if let owned, !owned.isEmpty { ownedCard(owned) }
+      employeeSearch
     }
     .task { await load() }
+    .task { await loadSearch() }
   }
 
   private func load() async {
     guard model.session != nil, let api = model.one.teamAPI else { return }
     // Offline: the list shows again next time.
     owned = (try? await api.ownedCompanies()) ?? nil
+  }
+
+  /// The other companies of the search across companies, as the cloud has them.
+  private func loadSearch() async {
+    searched = await PeGroupSearch.others(model, employees: false)
+  }
+
+  /// `EmployeeSearch`: each company's switch for the employee search across
+  /// companies, shown only where it can find anything: with two companies or
+  /// more whose employees the person sees.
+  @ViewBuilder
+  private var employeeSearch: some View {
+    let here = PeGroupSearch.seesPeopleHere(model, suite: suite)
+    if let others = searched, (here ? 1 : 0) + others.count >= 2 {
+      let included = (here && PeGroupSearch.onHere(model) ? 1 : 0) + others.filter(\.on).count
+      SwSettingsCard(
+        t("Employee search across companies"),
+        description: t(
+          "Find the employees of the companies switched on here from any of them: on People → All companies and in search. Each switch is the company’s, for everyone in it who sees employees. Salaries, IBANs and Civil IDs aren’t shown there."
+        )
+      ) {
+        if included > 1 {
+          WebButton(t("Search all companies"), icon: .search, variant: .outline, size: .sm) {
+            router.push(.allCompanies)
+          }
+        }
+        PeGroupSearchSwitches(here: here, others: others) { await loadSearch() }
+      }
+    }
   }
 
   private func ownedCard(_ owned: [OwnedCompany]) -> some View {
