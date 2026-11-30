@@ -105,7 +105,6 @@ private struct ToastCard: View {
           .foregroundStyle(colors.text)
           .frame(width: 20, height: 20)
           .background(colors.fill, in: Circle())
-          .border(colors.border, in: Circle())
           .frame(width: 44, height: 44)
           .contentShape(Rectangle())
       }

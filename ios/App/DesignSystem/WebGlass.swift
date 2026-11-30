@@ -101,6 +101,30 @@ struct ButtonGlass: ViewModifier {
   }
 }
 
+/// A clear glass button's look for a label that is not a `Button` with a
+/// style (a menu's or a picker's trigger): the same borderless glass, with
+/// `tint` laid over it when the control is on (a filter in use); on a glass
+/// bar, a light fill instead.
+private struct GlassButtonLabel: ViewModifier {
+  let shape: GlassButtonShape
+  let tint: Color?
+  @Environment(\.palette) private var palette
+  @Environment(\.webButtonOnGlass) private var onGlass
+
+  func body(content: Content) -> some View {
+    content
+      .background(tint ?? (onGlass ? WebGlass.onGlassFill(palette, pressed: false) : .clear), in: shape.shape)
+      .modifier(ButtonGlass(glass: onGlass ? nil : Glass.regular.interactive(), shape: shape))
+  }
+}
+
+extension View {
+  /// Borderless glass in a button's shape, for a menu's or a picker's trigger.
+  func glassButtonLabel(_ shape: GlassButtonShape = .rounded(WebRadius.md), tint: Color? = nil) -> some View {
+    modifier(GlassButtonLabel(shape: shape, tint: tint))
+  }
+}
+
 /// Liquid Glass behind a button's own label (icon buttons, a menu's
 /// trigger, the language switch): interactive glass, optionally tinted, a
 /// veil while pressed. The label sets its own size (at least 44pt).

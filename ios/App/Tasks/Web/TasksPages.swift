@@ -428,8 +428,7 @@ struct TasksBrowserPage: View {
             .foregroundStyle(active ? palette.primary(700) : palette.slate(600))
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .background(active ? palette.primary(50) : palette.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(active ? palette.primary(200) : palette.slate(200), lineWidth: 1))
+            .glassButtonLabel(.capsule, tint: active ? palette.primary(50) : nil)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
           }
@@ -559,8 +558,7 @@ struct TasksBrowserPage: View {
       .foregroundStyle(palette.slate(700))
       .padding(.horizontal, 10)
       .frame(height: 32)
-      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .glassButtonLabel()
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
@@ -657,8 +655,7 @@ struct TasksSortMenu: View {
       .foregroundStyle(palette.slate(700))
       .padding(.horizontal, 10)
       .frame(height: 32)
-      .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+      .glassButtonLabel()
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
@@ -1201,8 +1198,7 @@ struct TasksListPage: View {
       IconView(.moreHorizontal, size: 16)
         .foregroundStyle(palette.slate(600))
         .frame(width: 40, height: 36)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+        .glassButtonLabel()
         .frame(minWidth: 44, minHeight: 44)
         .contentShape(Rectangle())
     }

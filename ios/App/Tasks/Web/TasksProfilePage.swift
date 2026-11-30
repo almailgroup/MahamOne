@@ -104,8 +104,7 @@ struct TasksProfilePage: View {
           .foregroundStyle(palette.slate(700))
           .padding(.horizontal, 12)
           .frame(height: 36)
-          .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(300)))
+          .glassButtonLabel()
           .frame(minHeight: 44)
           .contentShape(Rectangle())
         }

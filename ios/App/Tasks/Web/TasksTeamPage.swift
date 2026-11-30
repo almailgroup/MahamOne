@@ -182,8 +182,7 @@ struct TasksTeamPage: View {
       .foregroundStyle(palette.slate(700))
       .padding(.horizontal, 10)
       .frame(height: 30)
-      .background(palette.surface, in: Capsule())
-      .overlay(Capsule().strokeBorder(palette.slate(200)))
+      .glassButtonLabel(.capsule)
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
