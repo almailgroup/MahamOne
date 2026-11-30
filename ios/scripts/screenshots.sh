@@ -117,7 +117,7 @@ CASES=(
   "tasks-home-light-en||Maham Tasks: Home, the tiles and workload|$P -MahamDepartment tasks -MahamRoute /dashboard -MahamScheme light -MahamLanguage en"
   "tasks-browser-light-ar||Maham Tasks: Tasks with its filters, Arabic|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage ar"
   "tasks-browser-light-en||Maham Tasks: Tasks, the top|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
-  "tasks-today-scrolled-light-en|swipe:200,650,200,250,0.5~2|Maham Tasks: Today scrolled by a finger (no swiping cards: the control)|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
+  "tasks-today-scrolled-light-en|swipe:200,560,200,160,0.5~2|Maham Tasks: Today scrolled by a finger (no swiping cards: the control)|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "tasks-browser-scrolled-edge-light-en|swipe:200,340,200,60,0.5~2|Maham Tasks: Tasks scrolled by a finger from outside the cards|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
   "tasks-browser-scrolled-light-en|swipe:200,650,200,250,0.5~2|Maham Tasks: Tasks scrolled by a finger (the cards' swipe leaves scrolling alone)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
   "tasks-browser-swiped-light-en|swipe:40,490,380,490,0.6~1.5|Maham Tasks: the first card swiped towards the end (moved on, with Undo)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"

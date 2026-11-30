@@ -154,7 +154,6 @@ struct TasksTaskCard: View {
   @State private var side = 0
   /// When the last swipe let go: the lift that ends one is not a tap on the card.
   @State private var swipedAt = Date.distantPast
-  @GestureState private var touching = false
 
   var body: some View {
     // As it will be once a change kept offline is sent (`withPending`).
@@ -179,20 +178,21 @@ struct TasksTaskCard: View {
         }
         .overlay(alignment: .top) { divider }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // Beside the list's scrolling, not instead of it: only a mostly
-        // sideways drag moves the card; an up-and-down one still scrolls.
-        .simultaneousGesture(swipe(task, actions), including: actions.any ? .all : .subviews)
-        .onChange(of: touching) { _, now in
-          // A swipe taken away before it was let go (a long press, the
-          // system) ends without `onEnded`: home again.
-          guard !now else { return }
-          Task { @MainActor in
-            if sideways != nil {
+        // UIKit's pan, which starts only on a drag more sideways than up or
+        // down: an up-and-down one stays the list's to scroll. (A SwiftUI
+        // drag on the card held the scrolling of a list that is mostly cards.)
+        .gesture(
+          TasksSidewaysPan(enabled: actions.any) { translation in
+            follow(translation, actions)
+          } onEnded: { cancelled in
+            if !cancelled {
+              release(task, actions)
+            } else if sideways != nil {
+              // Taken away before it was let go (the system, a long press): home again.
               sideways = nil
               settle()
             }
-          }
-        }
+          })
     } else {
       card(task).overlay(alignment: .top) { divider }
     }
@@ -306,13 +306,6 @@ struct TasksTaskCard: View {
   }
 
   // MARK: The swipe (swipe-card.tsx)
-
-  private func swipe(_ task: TaskItem, _ actions: TasksSwipe.Actions) -> some Gesture {
-    DragGesture(minimumDistance: CGFloat(TasksSwipe.startDistance), coordinateSpace: .global)
-      .updating($touching) { _, state, _ in state = true }
-      .onChanged { drag in follow(drag.translation, actions) }
-      .onEnded { _ in release(task, actions) }
-  }
 
   /// The card under the finger, once the drag is a sideways one.
   private func follow(_ translation: CGSize, _ actions: TasksSwipe.Actions) {

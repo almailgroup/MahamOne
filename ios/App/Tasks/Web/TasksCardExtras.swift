@@ -1,5 +1,6 @@
 import MahamKit
 import SwiftUI
+import UIKit
 
 // What a task card shows besides its details, as the website draws it: what
 // a swipe will do (swipe-card.tsx), how long the task has been open
@@ -149,5 +150,62 @@ struct TasksDueDateSheet: View {
     saving = true
     defer { saving = false }
     if await TasksTaskActions.reschedule(task, to: when, model: model, router: router) { dismiss() }
+  }
+}
+
+/// A list card's swipe as UIKit's pan (swipe-card.tsx): it starts only on a
+/// drag that has gone further sideways than up or down, so the list keeps
+/// its scrolling; once it starts, the card's tap is cancelled.
+struct TasksSidewaysPan: UIGestureRecognizerRepresentable {
+  var enabled: Bool
+  /// How far the finger has gone, on the screen.
+  var onChanged: (CGSize) -> Void
+  /// Let go (false), or taken away by the system (true).
+  var onEnded: (Bool) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.delegate = context.coordinator
+    pan.maximumNumberOfTouches = 1
+    pan.isEnabled = enabled
+    return pan
+  }
+
+  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    recognizer.isEnabled = enabled
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+    switch recognizer.state {
+    case .began, .changed:
+      let moved = recognizer.translation(in: nil)
+      onChanged(CGSize(width: moved.x, height: moved.y))
+    case .ended:
+      onEnded(false)
+    case .cancelled, .failed:
+      onEnded(true)
+    default:
+      break
+    }
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    /// Only a drag that has gone well more sideways than up or down
+    /// (`TasksSwipe.isSideways`'s rule, without its distance, which the
+    /// card still asks for before it moves).
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+      let moved = pan.translation(in: nil)
+      return abs(moved.x) > abs(moved.y) * 1.5
+    }
+
+    /// Beside the list's own pan, which has nothing to scroll sideways.
+    func gestureRecognizer(
+      _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+      true
+    }
   }
 }
