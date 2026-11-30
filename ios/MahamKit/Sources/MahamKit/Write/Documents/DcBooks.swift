@@ -54,6 +54,29 @@ public enum DcBooks {
     return roles
   }
 
+  /// The two accounts the bill editor gives a line (bill-editor.tsx): the
+  /// category a line takes when none is chosen, and the inventory account
+  /// stock items always post to.
+  public struct PurchaseCategories: Sendable, Equatable {
+    /// `roleMap(accounts).expense`.
+    public var expense: String?
+    /// `stockAccounts(accounts, accountingSettings(company).template).inventory?.id`.
+    public var inventory: String?
+  }
+
+  /// The bill editor's categories, from the company's accounts read as the
+  /// web reads them (`where('companyId')`: in the order of their ids).
+  public static func purchaseCategories(_ accounts: [JSONValue], company: JSONValue?) -> PurchaseCategories {
+    let ordered = accounts.enumerated().sorted { a, b in
+      let (x, y) = (a.element.dcText("id"), b.element.dcText("id"))
+      return x == y ? a.offset < b.offset : WebJS.less(x, y)
+    }.map(\.element)
+    let template = IwAccountingSettings(company ?? .object([:])).template
+    return PurchaseCategories(
+      expense: roleMap(ordered)["expense"],
+      inventory: IwAccounts.stockAccounts(ordered, template: template).inventory?.dcId)
+  }
+
   /// An account the postings look up by code (`AccountSpec`).
   struct Spec: Sendable {
     let code: String
