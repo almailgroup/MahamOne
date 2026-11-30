@@ -154,8 +154,9 @@ struct TasksDateCounter: View {
     .padding(8)
     .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
-    // A swipe turns the month, as the arrows do.
-    .gesture(
+    // A sideways swipe turns the month, as the arrows do; an up-and-down one
+    // still scrolls.
+    .simultaneousGesture(
       DragGesture(minimumDistance: 24).onEnded { drag in
         let across = drag.translation.width
         guard abs(across) > 60, abs(across) > abs(drag.translation.height) else { return }
@@ -227,7 +228,7 @@ struct TasksDateCounter: View {
     let start = TasksCalendar.firstWeekday - 1
     let initials = Array(calendar.veryShortWeekdaySymbols[start...] + calendar.veryShortWeekdaySymbols[..<start])
     let names = Array(calendar.weekdaySymbols[start...] + calendar.weekdaySymbols[..<start])
-    return zip(initials, names).map { ($0, $1) }
+    return zip(initials, names).map { (initial: $0, name: $1) }
   }
 
   private func shift(months: Int = 0, years: Int = 0) {
