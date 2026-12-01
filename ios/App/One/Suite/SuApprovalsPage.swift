@@ -86,10 +86,18 @@ enum SuApprovals {
   /// parity-tested port in MahamKit); a new cheque's request that expires
   /// leaves its scans once the cloud has it, as the web's sync tidies up
   /// (`settleDecisions`).
+  /// The companies whose overdue requests are being ended now.
+  @MainActor private static var expiring: Set<String> = []
+
   @MainActor
   static func expirePending(_ model: AppModel) async {
     let one = model.one
     guard let link = one.writeLink, DcApprovals.approverOf(link), let companyId = one.companyId else { return }
+    // One run a company at a time (Home and Approvals both ask): a second
+    // one would read the same requests as still waiting and end them twice.
+    guard !expiring.contains(companyId) else { return }
+    expiring.insert(companyId)
+    defer { expiring.remove(companyId) }
     // `requestShownTo(request, link)`: a pay run's or a letter's is left to
     // approvers the owner didn't close Maham People to, and to the next
     // look while the owner's limits on this one aren't known yet.

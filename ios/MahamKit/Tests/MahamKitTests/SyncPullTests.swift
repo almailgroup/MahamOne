@@ -247,6 +247,34 @@ struct SyncPullTests {
     for (table, id) in privateIds { #expect(mirror.record(table, id) != nil) }
   }
 
+  @Test("the owner's limits stay known across a change of role, and are asked again first")
+  func limitsAcrossRoles() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    cloud.set { $0.features = ["tables_v16", "super_admin"]; $0.permissions[ACCOUNTANT] = ["people": "none"] }
+    cloud.addMember(CO, ACCOUNTANT, .accountant)
+    let engine = try await downloadedEngine(cloud, user: ACCOUNTANT, role: .accountant)
+    let mirror = engine.mirror
+    // Asked before the download, so known once it is done.
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state))
+    #expect(mirror.state.permissions?["people"] == "none")
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
+    // Accountant to admin: both see People, the limits still hold (no
+    // People page closes under a form) and are asked again at once.
+    try await engine.applyRole(.admin)
+    #expect(Roles.limitsKnown(.admin, copy: mirror.state))
+    #expect(mirror.state.permissions?["people"] == "none")
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt))
+    // A role that newly sees People waits to be told, as a new copy does.
+    try await engine.applyRole(.staff)
+    try await engine.applyRole(.accountant)
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state) == false)
+    // A sync asks first and knows them again.
+    try await engine.sync()
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state))
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
+  }
+
   @Test("a promotion brings in the people data even when a pull is under way")
   func promotionDuringPull() async throws {
     let cloud = FakeCloud()

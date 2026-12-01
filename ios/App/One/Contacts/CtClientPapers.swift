@@ -52,15 +52,16 @@ struct CtClientPapers: View {
   }
 
   /// The customer's papers not archived, the first to expire first;
-  /// confidential ones never for staff and viewers.
+  /// confidential ones never for staff and viewers, nor for a member the
+  /// owner closed Maham People to (the register's own gate).
   private func papers(_ register: SuRegister) -> [SuDocumentRow] {
-    let seesPeople = SuRole(model).seesPeople
+    let gate = SuPaperGate(model)
     let companyId = register.company?.rid
     let clients = [client.rid: client]
     let today = DocRules.today
     let docs = register.documents.filter { doc in
       doc.str("clientId") == client.rid && (companyId == nil || doc.str("companyId") == companyId)
-        && !doc.flag("archived") && (seesPeople || doc["confidential"]?.bool != true)
+        && !doc.flag("archived") && gate.shows(document: doc)
     }
     let rows = docs.map { doc in
       let entry = SuCompliance.recordEntry(doc, days: register.reminderDays, byType: register.reminderDaysByType)

@@ -280,7 +280,12 @@ public actor AuthService {
   }
 
   private func refresh(_ session: AuthSession) async throws -> AuthSession {
-    if let refreshing { return try await refreshing.value }
+    if let refreshing {
+      // The refresh under way may be for whoever was signed in before.
+      let fresh = try await refreshing.value
+      guard fresh.user.id == session.user.id else { throw MahamError.notSignedIn }
+      return fresh
+    }
     let task = Task { () throws -> AuthSession in
       do {
         let fresh = try await tokenRequest(
@@ -294,12 +299,23 @@ public actor AuthService {
     defer { refreshing = nil }
     do {
       let fresh = try await task.value
+      // Signed out (or someone else signed in) while the request was on its
+      // way: the answer is for a session this iPhone no longer holds, and
+      // keeping it would sign the previous account back in.
+      guard stillHolds(session) else { throw MahamError.notSignedIn }
       store.save(fresh)
       return fresh
     } catch MahamError.sessionExpired {
-      store.clear()
+      // Only the session that expired is cleared, never the next person's.
+      if stillHolds(session) { store.clear() }
       throw MahamError.sessionExpired
     }
+  }
+
+  /// Whether the stored session is still the one a refresh was started for.
+  private func stillHolds(_ session: AuthSession) -> Bool {
+    guard let stored = store.load() else { return false }
+    return stored.user.id == session.user.id && stored.refreshToken == session.refreshToken
   }
 
   // MARK: Signing out and passwords

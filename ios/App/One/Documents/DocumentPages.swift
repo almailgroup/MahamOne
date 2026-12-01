@@ -536,7 +536,7 @@ struct DocumentPage: View {
         DocumentLinksCard(doc: doc, format: format)
         // `useQuoteCosting`: the manpower costing a quote was made from, for those who see People.
         if let costing = doc.text("costingId").flatMap({ model.one.record(.staffingCostings, $0) }),
-          costing.str("companyId") == model.one.companyId ?? "", Roles.canSeePeople(model.business.company?.role)
+          costing.str("companyId") == model.one.companyId ?? "", OwnerLimits.opensPeople(model)
         {
           RelatedCard(t("Manpower costing"), records: [Rec(costing)]) { record in
             ListRow(title: record.raw.str("name"), action: { router.push(.costing(id: record.id)) })

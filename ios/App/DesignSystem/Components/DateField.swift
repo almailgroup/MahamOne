@@ -112,12 +112,28 @@ struct CalendarDay: Hashable, Comparable, Sendable {
     if let first = input.first, first == "+" || first == "-", let days = Int(input.dropFirst()) {
       return today.adding(days: first == "+" ? days : -days)
     }
-    let numbers = input.split(whereSeparator: { "/.- ".contains($0) }).compactMap { Int($0) }
-    guard numbers.count == 2 || numbers.count == 3 else { return nil }
-    var year = numbers.count == 3 ? numbers[2] : today.year
-    if year < 100 { year += 2000 }
+    let parts = input.split(whereSeparator: { "/.- ".contains($0) })
+    let numbers = parts.compactMap { Int($0) }
+    guard numbers.count == parts.count, numbers.count == 2 || numbers.count == 3 else { return nil }
+    var year = today.year
+    if parts.count == 3 {
+      guard let typed = fullYear(String(parts[2]), today: today) else { return nil }
+      year = typed
+    }
+    // The web's `build`: no date before 1900 or after 2200.
+    guard (1900...2200).contains(year) else { return nil }
     let found = CalendarDay(year: year, month: numbers[1], day: numbers[0])
     return isValid(year: found.year, month: found.month, day: found.day) ? found : nil
+  }
+
+  /// The web's `fullYear`: four digits as they are; two are this century up
+  /// to twenty years ahead ("30" is 2030) and the last one beyond ("85" is
+  /// 1985, a date of birth). Anything else ("202", part-typed) is no year.
+  static func fullYear(_ text: String, today: CalendarDay) -> Int? {
+    guard text.utf8.allSatisfy({ (48...57).contains($0) }), let number = Int(text) else { return nil }
+    if text.count == 4 { return number }
+    guard text.count == 2 else { return nil }
+    return number <= today.year % 100 + 20 ? 2000 + number : 1900 + number
   }
 }
 

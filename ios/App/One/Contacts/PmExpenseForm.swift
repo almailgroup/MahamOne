@@ -185,8 +185,12 @@ struct PmExpenseSheet: View {
           Button(t("Cancel")) { dismiss() }
         }
         ToolbarItem(placement: .confirmationAction) {
-          Button(t("Save")) { Task { await save() } }
-            .disabled(saving)
+          Button(t("Save")) {
+            // A date still being typed is used first (`DateFieldTyping`).
+            DateFieldTyping.use()
+            Task { await save() }
+          }
+          .disabled(saving)
         }
       }
     }

@@ -168,7 +168,10 @@ final class AppModel {
   /// "sent the next time you sign in here"), as the website syncs every
   /// company of the account, not only the one on screen.
   private func sendKept() {
-    guard !keptSent, !signingOut, phase == .ready, business.listed, let userId = session?.user.id else { return }
+    // Again after a pass that couldn't send a copy (offline, no answer).
+    guard !keptSent || one.keptUnsent, !signingOut, phase == .ready, business.listed,
+      let userId = session?.user.id
+    else { return }
     #if DEBUG
       if PreviewMode.isOn { return }
     #endif

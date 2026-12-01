@@ -59,11 +59,22 @@ final class OneData {
   /// opening that was under way with them: no copy is opened, moved or
   /// removed before that (a copy is never open twice).
   @ObservationIgnored private var stopping: Task<Void, Never>?
+  /// The same, company by company: opening a company waits only for its
+  /// own engine and opening let go of, not for another company's.
+  @ObservationIgnored private var stoppingFor: [String: Task<Void, Never>] = [:]
   /// Sending what the account's other kept copies still owe (`sendKept`).
   @ObservationIgnored private var keptPass: Task<Void, Never>?
   /// The company whose kept copy is being sent now, and its engine.
   @ObservationIgnored private var keptCompany: String?
   @ObservationIgnored private var keptEngine: SyncEngine?
+  /// The sending of that one copy: stopped alone when its company is
+  /// opened or left, while the pass goes on with the others.
+  @ObservationIgnored private var keptWork: Task<Void, Never>?
+  /// Counts the passes, so one that ends doesn't clear a newer one.
+  @ObservationIgnored private var keptRun = 0
+  /// A kept copy wasn't sent in the last pass (offline, the cloud didn't
+  /// answer): the next refresh starts another (`AppModel.sendKept`).
+  private(set) var keptUnsent = false
   /// Moves when the copies kept on this iPhone may have changed (one put
   /// aside, removed or sent): Settings → Cloud and sync lists them again.
   private(set) var keptRevision = 0
@@ -150,7 +161,7 @@ final class OneData {
   private func begin() {
     guard let asked else { return }
     let token = generation
-    let before = stopping
+    let before = stoppingFor[asked.company.id]
     starting = true
     opening = Task { await start(asked.company, userId: asked.userId, token: token, after: before) }
   }
@@ -172,11 +183,9 @@ final class OneData {
     await before?.value
     guard token == generation else { return }
     if keptCompany == company.id {
-      // Its kept copy is being sent in the background: that ends first.
-      let pass = keptPass
-      pass?.cancel()
-      await keptEngine?.shutDown()
-      await pass?.value
+      // Its kept copy is being sent in the background: that ends first
+      // (the pass goes on with the others; this one now sends its own).
+      await stopKeptCopy()
       guard token == generation else { return }
     }
     let directory = Self.directory(userId: userId, companyId: company.id)
@@ -495,8 +504,15 @@ final class OneData {
   /// The Supabase client, for the Edge Functions (Settings → Email alerts).
   var database: DatabaseClient? { services?.db }
 
-  /// The owner's limits on the signed-in person, app by app ("books": "none").
-  var myLimits: [String: String] { mirror?.state.permissions ?? [:] }
+  /// The owner's limits on the signed-in person, app by app ("books":
+  /// "none"), as the gates hold them: until the copy has been told them,
+  /// Maham People shut for everyone but the owner (`Roles.heldLimits`).
+  var myLimits: [String: String] {
+    guard let state = link else { return [:] }
+    var limits = state.permissions ?? [:]
+    if !Roles.limitsKnown(state.role, copy: state) { limits["people"] = "none" }
+    return limits
+  }
 
   /// The company's files in the cloud (deleting the company removes them first).
   var storageFiles: StorageFiles? { services.map { StorageFiles(db: $0.db) } }
@@ -625,12 +641,18 @@ final class OneData {
     watchers = []
     let engine = self.engine
     if engine != nil || wasOpening != nil {
-      let before = stopping
-      stopping = Task {
-        await before?.value
+      let earlier = companyId.flatMap { stoppingFor[$0] }
+      let stop = Task {
+        await earlier?.value
         // It may be making a copy: it ends first.
         await wasOpening?.value
         await engine?.shutDown()
+      }
+      if let companyId { stoppingFor[companyId] = stop }
+      let before = stopping
+      stopping = Task {
+        await before?.value
+        await stop.value
       }
     }
     self.engine = nil
@@ -651,7 +673,10 @@ final class OneData {
   private func settled() async {
     while let pending = stopping {
       await pending.value
-      if stopping == pending { stopping = nil }
+      if stopping == pending {
+        stopping = nil
+        stoppingFor = [:]
+      }
     }
   }
 
@@ -664,9 +689,21 @@ final class OneData {
     let pass = keptPass
     pass?.cancel()
     keptPass = nil
+    keptUnsent = false
+    let work = keptWork
+    work?.cancel()
     await keptEngine?.shutDown()
+    await work?.value
     await pass?.value
     await settled()
+  }
+
+  /// Stops the sending of the kept copy under way, and only that one.
+  private func stopKeptCopy() async {
+    let work = keptWork
+    work?.cancel()
+    await keptEngine?.shutDown()
+    await work?.value
   }
 
   // MARK: Kept copies
@@ -685,11 +722,21 @@ final class OneData {
     guard let services, keptPass == nil else { return }
     let wanted = companies.filter { Roles.canEdit($0.role) }
     guard !wanted.isEmpty else { return }
+    keptUnsent = false
+    keptRun &+= 1
+    let run = keptRun
     keptPass = Task { [weak self] in
       for company in wanted {
         guard let self, !Task.isCancelled else { return }
-        await self.sendKeptCopy(of: company, userId: userId, services: services)
+        // Each copy on its own: opening or leaving its company stops it
+        // alone (`stopKeptCopy`), and the pass goes on with the next.
+        let work = Task { await self.sendKeptCopy(of: company, userId: userId, services: services) }
+        self.keptWork = work
+        await work.value
+        if self.keptWork == work { self.keptWork = nil }
       }
+      // Done: a copy that couldn't be sent is tried by the next pass.
+      if let self, self.keptRun == run { self.keptPass = nil }
     }
   }
 
@@ -704,7 +751,7 @@ final class OneData {
     }
     // Its own engine, let go of a moment ago when it was the company on
     // screen, has stopped first: a copy is never open twice.
-    await stopping?.value
+    await stoppingFor[company.id]?.value
     guard !Task.isCancelled, companyId != company.id else { return }
     let directory = Self.directory(userId: userId, companyId: company.id)
     // Looked at off the main thread; only a copy that owes something is opened.
@@ -730,7 +777,15 @@ final class OneData {
     // what it may not hold before anything is sent or brought in.
     await engine.apply(
       membership: [CloudCompany(id: company.id, name: company.name, role: company.role, members: company.members)])
-    if !Task.isCancelled { _ = try? await engine.sync() }
+    if !Task.isCancelled {
+      do {
+        _ = try await engine.sync()
+      } catch {
+        // Not when it was stopped on purpose (its company opened or left).
+        // It was opened because it owes something.
+        if !Task.isCancelled { keptUnsent = true }
+      }
+    }
     await engine.shutDown(grace: 0)
     keptRevision &+= 1
   }
@@ -805,12 +860,7 @@ final class OneData {
   /// has it open.
   func forget(companyId id: String, userId: String) async {
     if companyId == id { close() }
-    if keptCompany == id {
-      let pass = keptPass
-      pass?.cancel()
-      await keptEngine?.shutDown()
-      await pass?.value
-    }
+    if keptCompany == id { await stopKeptCopy() }
     await settled()
     let roots = Self.roots
     await Task.detached(priority: .userInitiated) {

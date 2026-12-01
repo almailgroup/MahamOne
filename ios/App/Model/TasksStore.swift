@@ -23,6 +23,8 @@ final class TasksStore {
   var holidayDays: Set<String> { Set(holidays.map(\.day)) }
   private(set) var isLoading = false
   private(set) var loadedOnce = false
+  /// Goes up at each sign-out, so an answer asked for before it is dropped.
+  @ObservationIgnored private var generation = 0
 
   /// Errors the shell shows as a toast.
   var onError: (@MainActor (Error) -> Void)?
@@ -95,32 +97,42 @@ final class TasksStore {
 
   func refresh() async {
     guard let repo else { return }
+    // An answer asked for before a sign-out is the last account's: it is
+    // dropped, never shown, saved or followed by a send.
+    let asked = generation
     isLoading = true
     defer {
       isLoading = false
-      loadedOnce = true
+      if asked == generation { loadedOnce = true }
     }
     do {
       let me = try await repo.me()
+      guard asked == generation else { return }
       self.me = me
       notInTasks = false
       async let tasks = repo.myTasks(userId: me.id)
       async let projects = repo.projects()
       async let team = repo.team()
       async let notifications = repo.notifications()
-      (myTasks, self.projects, self.team, self.notifications) = try await (tasks, projects, team, notifications)
+      let fresh = try await (tasks, projects, team, notifications)
+      guard asked == generation else { return }
+      (myTasks, self.projects, self.team, self.notifications) = fresh
       // Holidays only shape working days: without them, weekends still count.
-      holidays = (try? await repo.holidays()) ?? holidays
-      labels = (try? await repo.labels()) ?? labels
+      let freshHolidays = try? await repo.holidays()
+      let freshLabels = try? await repo.labels()
+      guard asked == generation else { return }
+      holidays = freshHolidays ?? holidays
+      labels = freshLabels ?? labels
       saveCache()
       await flushOutbox()
+      guard asked == generation else { return }
       SystemSync.tasksChanged(myTasks, plan: plan, projects: self.projects)
     } catch MahamError.notInTasks {
-      notInTasks = true
+      if asked == generation { notInTasks = true }
     } catch MahamError.offline {
       // The cached copy stays on screen.
     } catch {
-      onError?(error)
+      if asked == generation { onError?(error) }
     }
   }
 
@@ -133,12 +145,14 @@ final class TasksStore {
 
   /// The bell's list again (a notification arrived live).
   func refreshNotifications() async {
-    guard let repo, me != nil, let fresh = try? await repo.notifications() else { return }
+    let asked = generation
+    guard let repo, me != nil, let fresh = try? await repo.notifications(), asked == generation else { return }
     notifications = fresh
     saveCache()
   }
 
   func reset() {
+    generation &+= 1
     if let liveClient { Task { await liveClient.stop() } }
     liveClient = nil
     me = nil

@@ -116,8 +116,10 @@ enum PmDueRecurring {
     let created = await PmRecurringActions.generate(model)
     let count = created.count + (unsaid.removeValue(forKey: said) ?? 0)
     guard count > 0 else { return }
-    // Said in the company they were made in: one left meanwhile hears of them when the person is back in it.
-    guard one.companyId == companyId else {
+    // Said in the company they were made in, to someone looking: a company
+    // left meanwhile, or an app put away (the toast would be gone by the
+    // return), hears of them with the next run, when the person is back.
+    guard one.companyId == companyId, UIApplication.shared.applicationState != .background else {
       unsaid[said] = count
       return
     }

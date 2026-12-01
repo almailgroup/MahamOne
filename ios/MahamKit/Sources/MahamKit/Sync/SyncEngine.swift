@@ -115,6 +115,16 @@ public actor SyncEngine {
   static let catchUpAtOnce = 8
   static let featuresRecheck: TimeInterval = 10 * 60
   static let permissionsRecheck: TimeInterval = 5 * 60
+  /// `permissionsAt` of limits that still hold but are to be asked again at
+  /// once (the role changed): known, and older than any recheck.
+  static let limitsStale = Date(timeIntervalSince1970: 0)
+
+  /// Whether a sync asks the owner's limits before anything else: never told
+  /// them, or told to ask again.
+  static func asksLimitsFirst(_ at: Date?) -> Bool {
+    guard let at else { return true }
+    return at == limitsStale
+  }
   static let membershipRecheck: Double = 5 * 60
   static let reserveTimeout: Double = 3
   /// Pauses before a refused file is sent again by itself, after each refusal.
@@ -223,6 +233,10 @@ public actor SyncEngine {
     do {
       // What the server has decides what may be sent (see heldForServer).
       if state.features == nil { await refreshFeatures() }
+      // The owner's limits before the download, not after it: Maham People
+      // stays shut until they are known (`Roles.limitsKnown`), and that wait
+      // is then one request. Asked again at once after a change of role too.
+      if Self.asksLimitsFirst(mirror.state.permissionsAt) { await refreshPermissions(now: true) }
       try stillOpen()
       try retryRefusedFiles()
       try await processFileQueue()
@@ -339,6 +353,8 @@ public actor SyncEngine {
       tx.state.removedReason = nil
       tx.state.lastError = nil
       tx.state.lastErrorAt = nil
+      // The owner's limits are from the earlier membership: told again first.
+      tx.state.permissionsAt = nil
     }
   }
 
@@ -798,8 +814,12 @@ public actor SyncEngine {
       guard tx.state.role != role else { return }
       let seesMore = !Roles.canSeePeople(tx.state.role) && Roles.canSeePeople(role)
       tx.state.role = role
-      // The owner's limits and approvers follow the role: asked again.
-      tx.state.permissionsAt = nil
+      // The owner's limits are theirs to set and don't follow the role, so
+      // what the copy was told still holds: it is asked again at once (the
+      // approver's part may differ) without Maham People closing under a
+      // form being filled in. A role that now sees payroll and people data
+      // waits to be told first, as a new copy does.
+      tx.state.permissionsAt = seesMore || tx.state.permissionsAt == nil ? nil : Self.limitsStale
       if seesMore {
         tx.state.cursor = 0
         tx.state.epoch += 1
