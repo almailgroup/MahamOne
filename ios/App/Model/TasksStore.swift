@@ -375,8 +375,11 @@ final class TasksStore {
     guard !mine.isEmpty else { return }
     flushing = true
     defer { flushing = false }
+    let asked = generation
     var sent = 0
     for item in mine {
+      // Signed out meanwhile: the rest wait for this account's next sign-in.
+      guard asked == generation else { break }
       do {
         switch item.change {
         case .move(let id, let status, let position, _): _ = try await repo.move(id, to: status, position: position)
@@ -387,6 +390,9 @@ final class TasksStore {
         }
         sent += 1
       } catch MahamError.offline {
+        break
+      } catch MahamError.notSignedIn, MahamError.sessionExpired {
+        // Not the database's refusal: kept, to be sent once signed in again.
         break
       } catch {
         let what: String =

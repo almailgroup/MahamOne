@@ -248,6 +248,14 @@ public enum BooksOverview {
       ? ISODates.addDays(yearEndIn(day.year - 1, end), 1) : ISODates.addDays(endThisYear, 1)
   }
 
+  /// `fiscalYearEnd(date, end)` of `src/lib/accounting/statements.ts`: the
+  /// last day of the financial year containing `date`.
+  public static func fiscalYearEnd(_ date: String, _ end: FiscalYearEnd) -> String {
+    guard let day = ISODates.parse(date) else { return ISODates.invalid }
+    let endThisYear = yearEndIn(day.year, end)
+    return !WebJS.less(endThisYear, date) ? endThisYear : yearEndIn(day.year + 1, end)
+  }
+
   /// Last day of the financial year that ends in `year` (Feb 29 clamps to
   /// Feb 28), with `new Date(…)`'s roll-over of months and days.
   static func yearEndIn(_ year: Int, _ end: FiscalYearEnd) -> String {

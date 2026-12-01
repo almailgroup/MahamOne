@@ -302,13 +302,23 @@ public actor AuthService {
       // Signed out (or someone else signed in) while the request was on its
       // way: the answer is for a session this iPhone no longer holds, and
       // keeping it would sign the previous account back in.
-      guard stillHolds(session) else { throw MahamError.notSignedIn }
+      guard stillHolds(session) else {
+        // The same account kept a newer session meanwhile (the widget, the
+        // second step): that one is used.
+        if let stored = store.load(), stored.user.id == session.user.id { return stored }
+        throw MahamError.notSignedIn
+      }
       store.save(fresh)
       return fresh
     } catch MahamError.sessionExpired {
-      // Only the session that expired is cleared, never the next person's.
-      if stillHolds(session) { store.clear() }
-      throw MahamError.sessionExpired
+      // Only the session that expired is cleared and signed out, never a
+      // newer one or the next person's.
+      if stillHolds(session) {
+        store.clear()
+        throw MahamError.sessionExpired
+      }
+      if let stored = store.load(), stored.user.id == session.user.id { return stored }
+      throw MahamError.notSignedIn
     }
   }
 

@@ -615,6 +615,8 @@ private struct SwEmailFields: View {
 private struct SwAccountingFields: View {
   @Binding var draft: JSONValue
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
 
   /// `accountingSettings(company)`: the company's, or the defaults of its country.
   private var settings: [String: JSONValue] {
@@ -651,6 +653,14 @@ private struct SwAccountingFields: View {
         Select(
           selection: dayBinding, options: (1...SuDates.daysIn(year: 2023, month: month)).map { SelectOption($0, "\($0)") })
       }
+      let year = AccountingSettings.currentYear(ISODates.today(), FiscalYearEnd(month: month, day: day))
+      Text(
+        t(
+          "Current financial year: {from} – {to}",
+          ["from": model.one.format.date(year.from), "to": model.one.format.date(year.to)])
+      )
+      .font(.web(14))
+      .foregroundStyle(palette.slate(500))
     }
     SwSettingsCard(
       t("Lock date"),
@@ -671,6 +681,43 @@ private struct SwAccountingFields: View {
     SwBooksDashboardCard(draft: $draft)
     SwLevyRatesCard(settings: settings) { setSettings($0) }
     SwVatSettingsCard(draft: draft, settings: settings) { setSettings($0) }
+    chartCard
+  }
+
+  /// The chart the company started from, and the account each automatic
+  /// posting uses, with the way to the chart of accounts.
+  private var chartCard: some View {
+    let template = settings["template"]?.string ?? "generic"
+    let postings = AccountingSettings.postingAccounts(model.one.records(.accounts))
+    return SwSettingsCard(
+      t("Chart of accounts"),
+      description: t(
+        "Started from the {chart} chart. Rename accounts or add new ones in the chart of accounts.",
+        ["chart": t(SuSettings.chartName(template))])
+    ) {
+      SuLink(t("Open chart of accounts")) { router.push(.accounts) }
+      VStack(spacing: 0) {
+        ForEach(Array(postings.enumerated()), id: \.offset) { index, posting in
+          HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(t(posting.label))
+              .font(.web(14))
+              .foregroundStyle(palette.slate(600))
+            Spacer(minLength: 8)
+            if let account = posting.account {
+              (Text(account.str("code")).foregroundStyle(palette.slate(500)).font(.web(14, tabular: true))
+                + Text(" ") + Text(localName(account)).foregroundStyle(palette.slate(900)).font(.web(14, .medium)))
+                .multilineTextAlignment(.trailing)
+            } else {
+              Text("—").font(.web(14)).foregroundStyle(palette.slate(500))
+            }
+          }
+          .padding(.vertical, 8)
+          .overlay(alignment: .top) {
+            if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          }
+        }
+      }
+    }
   }
 
   private func monthName(_ month: Int) -> String {

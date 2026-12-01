@@ -55,7 +55,8 @@ enum PDFItemImages {
       // still coming carry on and are kept for the next PDF.
       let start = ContinuousClock.now
       while found.left > 0, ContinuousClock.now - start < wait {
-        try? await Task.sleep(for: .milliseconds(100))
+        // The PDF is no longer wanted (another document, the page closed).
+        do { try await Task.sleep(for: .milliseconds(100)) } catch { break }
       }
     }
     var images: [String: String] = [:]

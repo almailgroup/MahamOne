@@ -61,6 +61,9 @@ struct CtChequesPage: View {
     }
     .onChange(of: filter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
+    // `?tab=issued&filter=week` (search's shortcuts, the dashboards' links).
+    .onAppear { takeQuery() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .modifier(PmSecurityDialogs(state: securityActions))
   }
 
@@ -211,6 +214,23 @@ struct CtChequesPage: View {
 
   private func waitingOption(_ tab: String) -> [SegmentOption<String>] {
     showsWaiting(tab) ? [SegmentOption("pending", t("Waiting for confirmation"), count: waiting(tab).count)] : []
+  }
+
+  /// The tab and filter the address asked for, once.
+  private func takeQuery() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
+    if let tab = asked["tab"], ["received", "issued", "security"].contains(tab) { self.tab = tab }
+    if let filter = asked["filter"] {
+      if filter == "pending" {
+        pending = true
+      } else if filters(outgoing: tab == "issued").contains(where: { $0.value == filter }) {
+        pending = false
+        self.filter = filter
+      }
+    }
+    // A security cheque no longer held is found under All.
+    if asked["all"] == "1" { heldOnly = "all" }
+    if let words = asked["q"] { query = words }
   }
 
   /// The filter, with "Waiting for confirmation" as one of its choices.

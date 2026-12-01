@@ -19,9 +19,8 @@ items' pictures on PDFs whose design prints them (fetched for up to 4 seconds, t
 as the website leaves out one it doesn't have yet), and the log line of cheque leaves a
 change from another device took away (a printed leaf to destroy).
 
-Still reduced:
-
-- A few lines of Accounting settings are shown but not changed in the app.
+Since 1 December 2026 Accounting settings also show the current financial year and the account
+each automatic posting uses, as the website's. Nothing known missing.
 
 ## Inventory
 
@@ -51,15 +50,15 @@ A third audit on 30 November 2026 closed: the printed wording of documents, the 
 with the account, the company profile's Kuwait rules, the companies list, approvals of cheques
 and team changes, signing up, Settings > Cloud and sync (refused changes, kept copies, failed
 file removals), signing out with changes not yet sent (they stay for the account and are sent
-at its next sign-in), and search across every kind of record, as the website's.
+at its next sign-in), and search across every kind of record, as the website's, with its
+shortcuts opening the list already filtered (cheques due this week, low stock, an expense or a
+security cheque found by its number).
 
 Still not in the app:
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a
   template change on the server) and a code screen here, or the app to own mahamone.com links.
-- Search's shortcuts that filter a list (the website's "in:" words) and opening an item's line
-  inside a document from a result.
 
 ## Maham Tasks
 
