@@ -81,6 +81,21 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             > build.log 2>&1
           status=$?
+          # The simulator still booting can hide it from xcodebuild: the
+          # build needs no device, so it is made for any simulator instead.
+          if [ $status -ne 0 ] && grep -q "Unable to find a device matching" build.log; then
+            echo "The simulator wasn't ready; building for any iOS simulator."
+            xcodebuild build \
+              -IDEBuildingContinueBuildingAfterErrors=YES \
+              -project MahamOne.xcodeproj \
+              -scheme MahamOne \
+              -configuration Debug \
+              -destination "generic/platform=iOS Simulator" \
+              -derivedDataPath DerivedData \
+              CODE_SIGNING_ALLOWED=NO \
+              > build.log 2>&1
+            status=$?
+          fi
           echo "::group::Errors"
           grep -E ": error: " build.log | sed -E 's|^.*/ios/||' | sort -u | head -200
           echo "::endgroup::"
