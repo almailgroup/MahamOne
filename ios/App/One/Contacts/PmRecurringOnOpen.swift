@@ -157,6 +157,8 @@ struct PmRecurringOnOpen: ViewModifier {
     let engine = one.engineStatus
     content
       .onChange(of: one.companyId, initial: true) { _, _ in PmDueRecurring.opened(one) }
+      // After each sync that went through: decisions sent late are tidied.
+      .task(id: one.link?.lastSyncAt) { await SuDecide.settleWaiting(model) }
       .task(
         id: Moment(
           companyId: one.companyId, ready: one.phase == .ready, syncing: one.syncing, engine: engine?.phase,
