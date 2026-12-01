@@ -248,8 +248,13 @@ public actor SyncEngine {
       try retryRefusedFiles()
       try await processFileQueue()
       try stillOpen()
-      let queued = Set(mirror.fileQueue.map(\.path))
+      var queued = Set(mirror.fileQueue.map(\.path))
       try await pushAll(&result)
+      // The files of attachments whose deletion the cloud just accepted go
+      // now, as the website removes them after each batch it sends, under
+      // the same membership and role, not at a next sync that may never
+      // come (a kept copy's single sync, a company left meanwhile).
+      try await removeAcceptedFiles(after: &queued)
       try stillOpen()
       try await pullAll(&result)
       try stillOpen()
@@ -257,15 +262,7 @@ public actor SyncEngine {
       try stillOpen()
       logLostChequeLeaves()
       try await pushAll(&result)
-      // The files of attachments whose deletion the cloud just accepted go
-      // now, as the website removes them, under the same membership and
-      // role, not at a next sync that may never come (a kept copy's single
-      // sync, a company left meanwhile).
-      let accepted = Set(mirror.fileQueue.map(\.path)).subtracting(queued)
-      if !accepted.isEmpty {
-        try stillOpen()
-        try await processFileQueue(only: accepted)
-      }
+      try await removeAcceptedFiles(after: &queued)
       await refreshFeatures()
       await refreshPermissions(now: result.parked > 0)
       try stillOpen()
@@ -329,6 +326,17 @@ public actor SyncEngine {
 
   /// Throws once the engine is shut down (or its sync cut off): the sync
   /// under way stops before its next request.
+  /// Removes the files queued since `queued` was noted (deletions the cloud
+  /// just accepted), and notes the queue as it is now.
+  func removeAcceptedFiles(after queued: inout Set<String>) async throws {
+    let accepted = Set(mirror.fileQueue.map(\.path)).subtracting(queued)
+    if !accepted.isEmpty {
+      try stillOpen()
+      try await processFileQueue(only: accepted)
+    }
+    queued = Set(mirror.fileQueue.map(\.path))
+  }
+
   func stillOpen() throws {
     if closed || Task.isCancelled { throw CloudError(.server, "The sync was stopped.") }
   }
@@ -639,12 +647,19 @@ public actor SyncEngine {
     } catch {
       throw CloudError.from(error)
     }
+    var lost: [(payment: JSONValue, numbers: [String])] = []
     try mirror.write { tx in
+      lost = []
       let pending = Set(tx.outbox.map(\.key))
       for name in SyncTables.all where name != "companies" {
         for id in tx.records(name).keys {
           let key = RecordKey(tbl: name, id: id)
           guard !ids.contains(key), !pending.contains(key) else { continue }
+          // `noteRemoved`: a printed cheque gone with it leaves its leaves on record.
+          if name == "payments", let before = tx.record(name, id) {
+            let numbers = PmChequeRules.lostChequeLeaves(before, nil)
+            if !numbers.isEmpty { lost.append((before, numbers)) }
+          }
           tx.delete(name, id)
           tx.deleteRev(name, id)
         }
@@ -653,6 +668,7 @@ public actor SyncEngine {
       tx.state.cursor = 0
       tx.state.tables = SyncTables.all
     }
+    lostLeaves += lost
   }
 
   /// Finishes a pull from the start that pull_records refuses part way.
@@ -707,7 +723,9 @@ public actor SyncEngine {
     } catch {
       throw CloudError.from(error)
     }
+    var lost: [(payment: JSONValue, numbers: [String])] = []
     try mirror.write { tx in
+      lost = []
       // Brought in from the start meanwhile (a role that sees more): that pull has it.
       guard tx.state.cursor > 0 else { return }
       let pending = Set(tx.outbox.map(\.key))
@@ -715,12 +733,18 @@ public actor SyncEngine {
         for id in tx.records(name).keys {
           let key = RecordKey(tbl: name, id: id)
           guard !ids.contains(key), !pending.contains(key) else { continue }
+          // `noteRemoved`: a printed cheque gone with it leaves its leaves on record.
+          if name == "payments", let before = tx.record(name, id) {
+            let numbers = PmChequeRules.lostChequeLeaves(before, nil)
+            if !numbers.isEmpty { lost.append((before, numbers)) }
+          }
           tx.delete(name, id)
           tx.deleteRev(name, id)
         }
       }
       tx.state.cursor = max(tx.state.cursor, info.purgedUntilRev)
     }
+    lostLeaves += lost
   }
 
   // MARK: Tables added later

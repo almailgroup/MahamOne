@@ -128,7 +128,10 @@ enum SuDecide {
   /// that carries nothing out (`settleDecisions`): a new cheque turned down
   /// or taken back leaves its scans when the cloud has no payment for it.
   static func settle(_ model: AppModel, _ id: String) async {
+    let companyId = model.one.companyId
     let sent = try? await send(model, id)
+    // Another company opened meanwhile: what was said was about its copy.
+    guard model.one.companyId == companyId else { return }
     if sent == .waiting {
       // Not sent yet (offline): tidied after the sync that sends it (`settleWaiting`),
       // as the web notes every decision this device sends.
@@ -143,6 +146,9 @@ enum SuDecide {
   /// were made, tidied once a sync has sent them (`settleDecisions`). Run
   /// after every sync of the company open.
   static func settleWaiting(_ model: AppModel) async {
+    // Only once the company's copy is open: before that every decision
+    // would read as sent.
+    guard model.one.link != nil else { return }
     for id in Waiting.ids(model) where !model.one.decisionUnsent(id).unsent {
       Waiting.remove(model, id)
       await tidy(model, id)
