@@ -16,6 +16,12 @@ final class BusinessStore {
   private(set) var updates: [ChangeEvent] = []
   private(set) var isLoading = false
   private(set) var loadedOnce = false
+  /// `companies` is the signed-in account's list as the cloud just gave it
+  /// (not the copy kept from an earlier run): false again once signed out.
+  private(set) var listed = false
+  /// Moves when the account's data is let go of (`reset`, signing out): an
+  /// answer asked for before that is dropped, never shown to the next person.
+  @ObservationIgnored private var generation = 0
 
   var onError: (@MainActor (Error) -> Void)?
 
@@ -93,8 +99,13 @@ final class BusinessStore {
 
   func refresh() async {
     guard let one = services?.one else { return }
+    let asked = generation
     do {
-      companies = try await one.companies()
+      let list = try await one.companies()
+      // Signed out meanwhile: this answer is the last account's.
+      guard asked == generation else { return }
+      companies = list
+      listed = true
       services?.cache.save(companies, as: "companies")
       if companies.isEmpty {
         clearCompany()
@@ -130,10 +141,11 @@ final class BusinessStore {
 
   func refreshCompany() async {
     guard let one = services?.one, let id = company?.id else { return }
+    let asked = generation
     isLoading = true
     defer {
       isLoading = false
-      loadedOnce = true
+      if asked == generation { loadedOnce = true }
     }
     do {
       async let profile = one.profile(company: id)
@@ -142,8 +154,10 @@ final class BusinessStore {
       async let employees = one.employees(company: id)
       async let documents = one.complianceDocuments(company: id)
       async let updates = one.updates(company: id)
-      (self.profile, self.invoices, self.clients, self.employees, self.documents, self.updates) =
-        try await (profile, invoices, clients, employees, documents, updates)
+      let loaded = try await (profile, invoices, clients, employees, documents, updates)
+      // Signed out meanwhile: this answer is the last account's.
+      guard asked == generation else { return }
+      (self.profile, self.invoices, self.clients, self.employees, self.documents, self.updates) = loaded
       saveCache()
       SystemSync.businessChanged(clients: self.clients, invoices: self.invoices, expiries: expiries)
     } catch MahamError.offline {
@@ -153,7 +167,9 @@ final class BusinessStore {
   }
 
   func reset() {
+    generation &+= 1
     companies = []
+    listed = false
     clearCompany()
     loadedOnce = false
   }

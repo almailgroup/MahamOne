@@ -92,20 +92,20 @@ struct TasksProfilePage: View {
     return VStack(alignment: .leading, spacing: 6) {
       FlowLayout(spacing: 8, lineSpacing: 8) {
         PhotosPicker(selection: $picture, matching: .images) {
-          HStack(spacing: 6) {
-            if pictureBusy {
-              ProgressView().controlSize(.small)
-            } else {
-              IconView(.camera, size: 14)
+          GlassLabel {
+            HStack(spacing: 6) {
+              if pictureBusy {
+                ProgressView().controlSize(.small)
+              } else {
+                IconView(.camera, size: 14)
+              }
+              Text(has ? tt("avatar.change") : tt("avatar.upload"))
             }
-            Text(has ? tt("avatar.change") : tt("avatar.upload"))
+            .font(.web(14, .medium))
+            .foregroundStyle(palette.slate(700))
+            .padding(.horizontal, 12)
+            .frame(height: 36)
           }
-          .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(700))
-          .padding(.horizontal, 12)
-          .frame(height: 36)
-          .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(300)))
           .frame(minHeight: 44)
           .contentShape(Rectangle())
         }

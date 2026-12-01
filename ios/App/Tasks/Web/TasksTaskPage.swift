@@ -356,8 +356,7 @@ struct TasksTaskPage: View {
           .foregroundStyle(palette.slate(700))
           .padding(.horizontal, 10)
           .frame(height: 30)
-          .background(palette.surface, in: Capsule())
-          .overlay(Capsule().strokeBorder(palette.slate(200)))
+          .glassButtonLabel(.capsule)
           .frame(minHeight: 44)
           .contentShape(Rectangle())
         }
@@ -757,8 +756,7 @@ struct TasksTaskPage: View {
             .foregroundStyle(item.mine ? palette.primary(700) : palette.slate(700))
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(item.mine ? palette.primary(50) : palette.slate(100), in: Capsule())
-            .overlay(Capsule().strokeBorder(item.mine ? palette.primary(200) : Color.clear))
+            .background(item.mine ? palette.primary(100) : palette.slate(100), in: Capsule())
             .frame(minHeight: 36)
             .contentShape(Rectangle())
         }
@@ -864,8 +862,7 @@ struct TasksTaskPage: View {
       .foregroundStyle(active ? palette.primary(700) : palette.slate(700))
       .padding(.horizontal, 10)
       .frame(height: 30)
-      .background(active ? palette.primary(50) : palette.surface, in: Capsule())
-      .overlay(Capsule().strokeBorder(active ? palette.primary(200) : palette.slate(200)))
+      .glassButtonLabel(.capsule, tint: active ? palette.primary(50) : nil)
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }

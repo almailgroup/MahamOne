@@ -441,12 +441,53 @@ struct PeContactLink: View {
 /// pay, IBAN or Civil ID shows.
 struct PeAllCompaniesPage: View {
   var body: some View {
-    PeGate { PeAllCompaniesView() }
+    // Employees of several companies: each company's own role decides, not the open one's.
+    PeAnyCompanyGate { PeAllCompaniesView() }
+  }
+}
+
+/// `AnyCompanyPeopleGate`: the page is for anyone who sees employees in a
+/// company on this iPhone. With the open company's People, as every People
+/// page (`PeGate`); without, when their role in another company sees them
+/// (that company's limits are read from the cloud as the page loads, and the
+/// open company's employees are left out). While the open company's People
+/// is shut only until the owner's limits on the person are known, the
+/// spinner, not a lock card on a guess.
+struct PeAnyCompanyGate<Content: View>: View {
+  @Environment(SuiteState.self) private var suite
+  @Environment(AppModel.self) private var model
+  private let content: () -> Content
+
+  init(@ViewBuilder content: @escaping () -> Content) {
+    self.content = content
+  }
+
+  var body: some View {
+    if !suite.roleKnown {
+      PeLoadingPage()
+    } else if suite.access(.people).canOpen {
+      PeGate(content: content)
+    } else if PeAnyCompany.seesPeopleElsewhere(model) {
+      content()
+    } else if Roles.canSeePeople(suite.role), !suite.limitsKnown() {
+      PeLoadingPage()
+    } else {
+      PeLockedPage(role: suite.role)
+    }
+  }
+}
+
+@MainActor
+enum PeAnyCompany {
+  /// A company other than the open one where the person's role sees employees.
+  static func seesPeopleElsewhere(_ model: AppModel) -> Bool {
+    model.business.companies.contains { $0.id != model.one.companyId && $0.role.seesPeople }
   }
 }
 
 private struct PeAllCompaniesView: View {
   @Environment(AppModel.self) private var model
+  @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var view = "current"
@@ -456,13 +497,18 @@ private struct PeAllCompaniesView: View {
   @State private var shownCount = 50
   /// The other companies where the person sees employees, as the cloud has them.
   @State private var others: [PeGroupCompany] = []
+  /// The other companies the cloud couldn't be asked about the last time (offline, a timeout).
+  @State private var failed: [String] = []
   @State private var loading = true
-  @State private var switching = false
 
-  /// The open company, and the others switched on for the search (`included`).
+  /// The person sees the open company's employees (`seesPeopleIn`).
+  private var seesHere: Bool { PeGroupSearch.seesPeopleHere(model, suite: suite) }
+
+  /// The open company (when its employees are the person's to see), and the
+  /// others switched on for the search (`included`).
   private var included: [PeGroupCompany] {
     var list: [PeGroupCompany] = []
-    if let company = model.one.company, model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true {
+    if let company = model.one.company, seesHere, PeGroupSearch.onHere(model) {
       list.append(PeGroupCompany(id: company.rid, record: company, on: true, employees: model.one.peEmployees))
     }
     return list + others.filter(\.on)
@@ -476,9 +522,7 @@ private struct PeAllCompaniesView: View {
       $0.localizedCompare($1) == .orderedAscending
     }
     let shown = filtered(employees)
-    WebPage(refresh: { [model] in
-      await model.one.sync()
-    }) {
+    WebPage(refresh: { await refresh() }) {
       PageHeader(
         t("All companies"),
         description: companies.isEmpty
@@ -493,6 +537,18 @@ private struct PeAllCompaniesView: View {
       }
       if loading {
         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+      } else if !failed.isEmpty && employees.isEmpty {
+        // A company couldn't be read: not taken for one the person doesn't see
+        // or one without employees.
+        readFailed
+      } else if !seesHere && others.isEmpty {
+        // No company on this iPhone where the person sees employees after all.
+        Card {
+          WebEmptyState(
+            icon: .lock, title: t("Payroll and people are private"),
+            description: t(
+              "Your role doesn’t show employees in any company on this device. Ask the owner if you need them."))
+        }
       } else if companies.isEmpty {
         Card {
           WebEmptyState(
@@ -500,6 +556,8 @@ private struct PeAllCompaniesView: View {
             description: t("Switch on below the companies whose employees you want to find from one place."))
         }
       } else {
+        // The employees of the companies read, under what couldn't be.
+        if !failed.isEmpty { readFailed }
         ListCard {
           Segmented(
             selection: $view,
@@ -541,7 +599,9 @@ private struct PeAllCompaniesView: View {
           }
         }
       }
-      switches
+      if seesHere || !others.isEmpty {
+        switches
+      }
     }
     .task { await load() }
     .onChange(of: query) { _, _ in shownCount = 50 }
@@ -557,73 +617,45 @@ private struct PeAllCompaniesView: View {
           "For everyone in each company who sees employees: switch on the companies whose employees can be found here and in search."
         ))
       CardBody {
-        if let company = model.one.company {
-          Switch(
-            localName(company),
-            isOn: Binding(
-              get: { model.one.pePeopleSettings.raw?["groupSearch"]?.bool == true },
-              set: { on in
-                switching = true
-                Task {
-                  await SwSave.run(model, done: t("Settings saved")) { ctx in PwSettings.setGroupSearch(ctx, on) }
-                  switching = false
-                }
-              })
-          )
-          .disabled(switching || !PwKinds.can(PwKinds.peopleSettings))
-        }
-        ForEach(others) { group in
-          Switch(
-            localName(group.record),
-            isOn: Binding(get: { group.on }, set: { on in Task { await switchOther(group, on) } })
-          )
-          .disabled(switching)
-        }
+        // The open company's switch only where the person sees its employees.
+        PeGroupSearchSwitches(here: seesHere, others: others) { await load() }
       }
     }
   }
 
-  /// `setGroupSearch(companyId, on)` for a company not open here: saved in the
-  /// cloud for it, then the list read again.
-  private func switchOther(_ group: PeGroupCompany, _ on: Bool) async {
-    guard let api = model.one.teamAPI,
-      let listed = model.business.companies.first(where: { $0.id == group.id })
-    else { return }
-    switching = true
-    defer { switching = false }
-    do {
-      try await PwGroupSearch.set(
-        api, company: group.id, userId: model.one.userId, userName: model.one.userName, role: listed.role, on: on)
-      model.confirm(t("Settings saved"))
-      await load()
-    } catch {
-      model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
+  /// Some other company couldn't be read from the cloud (offline, a timeout):
+  /// said so, with Try again, and nothing of it shown.
+  private var readFailed: some View {
+    Card {
+      WebEmptyState(
+        icon: .cloudOff, title: t("Some companies could not be read"),
+        description: t("Their employees aren’t shown until the cloud can be reached. Try again in a moment.")
+      ) {
+        WebButton(t("Try again"), icon: .rotateCcw, variant: .outline) {
+          loading = true
+          Task { await load() }
+        }
+      }
     }
+    .padding(.bottom, 16)
+  }
+
+  /// Pulled down: the open company synced, and the others read again (they
+  /// come from the cloud, not from the sync).
+  private func refresh() async {
+    await model.one.sync()
+    await load()
   }
 
   /// The other companies where the person sees employees: their record, their
-  /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is shown).
+  /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is
+  /// shown), and those that couldn't be read.
   private func load() async {
     defer { loading = false }
-    guard let api = model.one.teamAPI else { return }
-    var found: [PeGroupCompany] = []
-    for company in model.business.companies where company.id != model.one.companyId && company.role.seesPeople {
-      // `seesPeopleIn`: not where the owner turned People off for them (the server
-      // lets their role read the records, so this is the only lock).
-      guard let limits = try? await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
-        continue
-      }
-      guard let settings = try? await api.records(company: company.id, table: "peopleSettings") else { continue }
-      let on = settings.contains { $0["groupSearch"]?.bool == true }
-      let record = (try? await api.records(company: company.id, table: "companies"))?.first
-        ?? .object(["id": .string(company.id), "name": .string(company.name)])
-      var employees: [PeEmployee] = []
-      if on, let rows = try? await api.records(company: company.id, table: "employees") {
-        employees = rows.map(PeEmployee.init)
-      }
-      found.append(PeGroupCompany(id: company.id, record: record, on: on, employees: employees))
-    }
-    others = found
+    guard model.one.teamAPI != nil else { return }
+    let read = await PeGroupSearch.read(model, employees: true)
+    others = read.companies
+    failed = read.failed
   }
 
   /// Opens the employee in their company (`openInCompany`).
@@ -700,4 +732,11 @@ struct PeGroupCompany: Identifiable {
   let record: JSONValue
   let on: Bool
   let employees: [PeEmployee]
+}
+
+/// The other companies of the search across companies as they were read
+/// (`PeGroupSearch.read`), and the ids of those that couldn't be read now.
+struct PeGroupRead {
+  var companies: [PeGroupCompany] = []
+  var failed: [String] = []
 }

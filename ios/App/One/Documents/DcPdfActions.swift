@@ -16,9 +16,15 @@ enum DcPdf {
     if issued, doc.str("status") == "draft", let status = DcRules.issuedStatus(type.rawValue) {
       printed.set("status", .string(status))
     }
+    // The page's preview already made it, as it is now (DcPdfPreview.swift).
+    if printed == doc, let kept = DcPdfPreviews.made(model, doc: doc) {
+      return try AppFiles.write(kept.pdf.data, name: kept.pdf.name, type: "application/pdf", key: "pdf-\(doc.rid)")
+    }
     let company = model.one.company ?? .null
     let client = doc.text("clientId").flatMap { model.one.record(.clients, $0) }
-    let made = try await PDFRenderer.shared.document(printed, company: company, client: client, type: type)
+    let pictures = await PDFItemImages.of(model, doc: printed, company: company)
+    let made = try await PDFRenderer.shared.document(
+      printed, company: company, client: client, type: type, itemImages: pictures)
     return try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "pdf-\(doc.rid)")
   }
 

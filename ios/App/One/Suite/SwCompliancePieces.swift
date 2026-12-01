@@ -25,7 +25,7 @@ struct SwCalendarAction: View {
   }
 
   private var shown: Bool {
-    guard SwAccess(model).edits else { return false }
+    guard SwAccess(model, app: .compliance).edits else { return false }
     if let entry = item.entry { return SwComplianceGate.renews(entry) }
     return SwComplianceGate.marks
   }
@@ -68,7 +68,7 @@ struct SwRenewAction: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    if SwAccess(model).edits && SwComplianceGate.renews(entry) {
+    if SwAccess(model, app: .compliance).edits && SwComplianceGate.renews(entry) {
       HStack {
         WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .sm) { onRenew() }
           .accessibilityLabel(Text(t("Renew {document}", ["document": title])))
@@ -91,7 +91,7 @@ struct SwVehicleActions: View {
 
   /// View only, or a cloud without the records of version 16, changes no vehicle (`canChange`).
   static func editable(_ model: AppModel) -> Bool {
-    SwAccess(model).edits && SwComplianceGate.vehicles && (model.one.cloud?.has("tables_v16") ?? true)
+    SwAccess(model, app: .compliance).edits && SwComplianceGate.vehicles && (model.one.cloud?.has("tables_v16") ?? true)
   }
 
   var body: some View {

@@ -325,6 +325,17 @@ public enum PmRecurring {
     ctx.all("recurring") { $0["companyId"] == .string(companyId) }
   }
 
+  /// `generateDueInvoices`'s check of one profile as it is stored now: its
+  /// next invoice is due on `asOf` (nothing when the profile or its company
+  /// is gone). For a device that saves each invoice in a write of its own,
+  /// as the web's `issueNow` saves it in a transaction of its own.
+  public static func isDue(_ ctx: WriteContext, profileId: String, asOf: String) -> Bool {
+    guard let profile = ctx.get("recurring", profileId),
+      let company = ctx.get("companies", profile.dcText("companyId"))
+    else { return false }
+    return isDue(profile, company, asOf: asOf, today: ctx.today)
+  }
+
   /// `generateDueInvoices(companyId, asOf)`: every invoice that is due,
   /// catching up missed periods, each saved on its own as on the web: one
   /// that fails leaves nothing of itself and doesn't stop the others.
@@ -415,5 +426,115 @@ public enum PmWrite {
     } catch {
       return nil
     }
+  }
+}
+
+/// When the app makes the due recurring invoices by itself, as the web's
+/// layout does when it opens a company (`useRecurringGeneration`,
+/// src/app/layout.tsx): once per company per visit (`recurringChecked`, empty
+/// again at every page load), and only once the company's copy has caught up
+/// with the team since the visit began (`link.status === 'ready' &&
+/// runtime.syncedOnce`, which every page load starts again), so two devices
+/// don't both create the same invoice.
+///
+/// An app isn't loaded again each time it is opened: it stays in memory for
+/// days, and it is put away and brought back in between. So a visit here
+/// begins when the company's copy is opened and each time the app comes back
+/// into view (`begin`). The invoices are then made right after a sync that
+/// began and ended in that visit, as the web makes them the moment its sync
+/// ends; never from a copy whose last sync failed; and again on a new day.
+public struct PmRecurringVisits: Sendable {
+  /// The company's copy on this device, as the app knows it when the check is considered.
+  public struct Copy: Sendable, Equatable {
+    public var companyId: String
+    /// Its records are all here (`link.status === 'ready'`).
+    public var ready: Bool
+    /// A sync is under way.
+    public var syncing: Bool
+    /// The sync engine of this opening of the copy has caught up with the cloud (`runtime.syncedOnce`).
+    public var syncedOnce: Bool
+    /// The engine's last sync failed (offline, an error): the copy may be behind the team.
+    public var failed: Bool
+    /// When the copy last caught up with the cloud.
+    public var lastSyncAt: Date?
+
+    public init(companyId: String, ready: Bool, syncing: Bool, syncedOnce: Bool, failed: Bool, lastSyncAt: Date?) {
+      self.companyId = companyId
+      self.ready = ready
+      self.syncing = syncing
+      self.syncedOnce = syncedOnce
+      self.failed = failed
+      self.lastSyncAt = lastSyncAt
+    }
+  }
+
+  /// What to do about the company's due invoices now.
+  public enum Answer: Sendable, Equatable {
+    /// Nothing: they were checked in this visit, or the copy isn't whole, is
+    /// syncing, or couldn't sync (the engine tries again by itself).
+    case wait
+    /// The copy syncs, but not yet in this visit, or not a moment ago (the
+    /// check was held back): sync now, and ask again when that has ended.
+    case sync
+    /// Make them: a sync of this visit ended a moment ago.
+    case make
+  }
+
+  /// How long after a sync the invoices are still made from what it brought,
+  /// in seconds. The web makes them the moment its sync ends.
+  public static let rightAfter: TimeInterval = 10
+  /// A sync is asked for at most this often, in seconds (the engine's own
+  /// minute): whatever happens to the copy or the clock, never in a loop.
+  public static let askEvery: TimeInterval = 60
+
+  /// When each company's visit began: a sync that ended after it counts.
+  private var began: [String: Date] = [:]
+  /// The companies whose visit began with a sync under way: that sync
+  /// started before the visit, so what it brought may be older than it.
+  private var straddling: Set<String> = []
+  /// `recurringChecked`: the companies checked in their visit, and on which day.
+  private var checked: [String: String] = [:]
+  /// When a sync was last asked for, for each company (`asked`).
+  private var askedAt: [String: Date] = [:]
+
+  public init() {}
+
+  /// A visit of the company begins: its copy was opened, or the app came
+  /// back into view. What is due is checked again, after a sync that began
+  /// after `now`. `syncing`: a sync was already under way (the app was put
+  /// away in the middle of it); it doesn't count.
+  public mutating func begin(_ companyId: String, at now: Date, syncing: Bool = false) {
+    checked[companyId] = nil
+    askedAt[companyId] = nil
+    began[companyId] = now
+    if syncing { straddling.insert(companyId) } else { straddling.remove(companyId) }
+  }
+
+  /// What to do about the company's due invoices now, from its copy as it is.
+  public mutating func due(_ copy: Copy, now: Date, today: String) -> Answer {
+    let id = copy.companyId
+    if straddling.contains(id), !copy.syncing {
+      // The sync that was under way when the visit began has ended: only one begun after it counts.
+      straddling.remove(id)
+      began[id] = now
+    }
+    guard checked[id] != today, !straddling.contains(id), let began = began[id], copy.ready, !copy.syncing,
+      copy.syncedOnce, !copy.failed
+    else { return .wait }
+    guard let synced = copy.lastSyncAt, synced > began, now.timeIntervalSince(synced) <= Self.rightAfter else {
+      if let last = askedAt[id], abs(now.timeIntervalSince(last)) < Self.askEvery { return .wait }
+      return .sync
+    }
+    return .make
+  }
+
+  /// The sync `due` called for was asked for.
+  public mutating func asked(_ companyId: String, at now: Date) {
+    askedAt[companyId] = now
+  }
+
+  /// `recurringChecked.add(company.id)`: checked in this visit, today.
+  public mutating func check(_ companyId: String, today: String) {
+    checked[companyId] = today
   }
 }

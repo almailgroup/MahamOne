@@ -36,21 +36,18 @@ struct SuRole {
   let userId: String
   /// The owner allowed this member to approve.
   let allowed: Bool
-  /// The owner's limit on People for this member ("none", "view"…), if any.
-  let peopleLimit: String?
+  /// Maham People opens for this member (`OwnerLimits.opensPeople`).
+  let opensPeople: Bool
 
   init(_ model: AppModel) {
     role = model.business.company?.role
     userId = model.session?.user.id ?? ""
     allowed = model.one.writeLink?.approver == true
-    peopleLimit = model.one.myLimits["people"]
+    opensPeople = OwnerLimits.opensPeople(model)
   }
 
   /// Sees payroll, employees and confidential papers.
   var seesPeople: Bool { Roles.canSeePeople(role) }
-  /// Opens Maham People (`access.people !== 'none'`): the role sees people,
-  /// and the owner didn't turn People off for them.
-  var opensPeople: Bool { seesPeople && peopleLimit != "none" }
   /// A viewer changes nothing.
   var readOnly: Bool { role == .viewer }
   /// Decides approval requests (`approverOf(link)`): the owner, and the

@@ -24,10 +24,16 @@ final class OneData {
   }
 
   private(set) var phase: Phase = .idle
-  /// Moves each time the mirror changes, so pages read it again.
+  /// Moves each time the mirror's records change, so pages read it again.
   private(set) var revision = 0
+  /// Moves each time anything of the mirror changes, its bookkeeping too
+  /// (what waits to be sent, what was refused, the last sync): the sync
+  /// status and Settings → Cloud and sync read it.
+  private(set) var syncRevision = 0
   /// The engine is talking to the cloud.
   private(set) var syncing = false
+  /// What the engine is doing, as it last said (nil until a company is open).
+  private(set) var engineStatus: SyncStatus?
   private(set) var companyId: String?
   /// The role the company's copy on this iPhone was last given: the sync
   /// engine's check with the cloud changes it, every 5 minutes.
@@ -40,12 +46,62 @@ final class OneData {
   private var engine: SyncEngine?
   private var watchers: [Task<Void, Never>] = []
   private var opening: Task<Void, Never>?
+  /// The company asked for and the account that asked (`open`): an opening
+  /// that failed is tried again with them (`retry`).
+  @ObservationIgnored private var asked: (company: Company, userId: String)?
+  /// Moves each time a company is opened or let go of: work begun for an
+  /// earlier one (a download, an engine's news) sees that it is no longer
+  /// wanted and changes nothing here.
+  @ObservationIgnored private var generation = 0
+  /// An opening is under way (`start`).
+  @ObservationIgnored private var starting = false
+  /// The engines let go of, until each has stopped for good, and the
+  /// opening that was under way with them: no copy is opened, moved or
+  /// removed before that (a copy is never open twice).
+  @ObservationIgnored private var stopping: Task<Void, Never>?
+  /// The same, company by company: opening a company waits only for its
+  /// own engine and opening let go of, not for another company's.
+  @ObservationIgnored private var stoppingFor: [String: Task<Void, Never>] = [:]
+  /// The copy of the company asked for couldn't be read (damaged and not
+  /// put aside, or not readable at all): the only failure where putting it
+  /// aside and downloading again is offered (`stuckCopy`).
+  @ObservationIgnored private var unopenable = false
+  /// Signing out (or the app's data shutting down) has begun: nothing is
+  /// handed to the background any more (`sendLeft`).
+  @ObservationIgnored private var stopped = false
+  /// Sending what the account's other kept copies still owe (`sendKept`).
+  @ObservationIgnored private var keptPass: Task<Void, Never>?
+  /// The company whose kept copy is being sent now, and its engine.
+  @ObservationIgnored private var keptCompany: String?
+  @ObservationIgnored private var keptEngine: SyncEngine?
+  /// The sending of that one copy: stopped alone when its company is
+  /// opened or left, while the pass goes on with the others.
+  @ObservationIgnored private var keptWork: Task<Void, Never>?
+  /// Counts the passes, so one that ends doesn't clear a newer one.
+  @ObservationIgnored private var keptRun = 0
+  /// A kept copy wasn't sent in the last pass (offline, the cloud didn't
+  /// answer): the next refresh starts another (`AppModel.sendKept`).
+  private(set) var keptUnsent = false
+  /// Moves when the copies kept on this iPhone may have changed (one put
+  /// aside, removed or sent): Settings → Cloud and sync lists them again.
+  private(set) var keptRevision = 0
+  /// Told when the copy of the company being opened couldn't be used and
+  /// was put aside for a fresh download: the person hears of it, and finds
+  /// the copy in Settings → Cloud and sync.
+  @ObservationIgnored var onPutAside: (@MainActor () -> Void)?
   /// What pages read, per table, until the mirror changes.
   @ObservationIgnored private var cache: [String: [JSONValue]] = [:]
   @ObservationIgnored private var byId: [String: [String: JSONValue]] = [:]
+  @ObservationIgnored private var problemsCache: (revision: Int, value: OneSyncProblems)?
 
   init(services: AppServices?) {
     self.services = services
+    #if DEBUG
+      // The made-up records never touch the real copies.
+      if PreviewMode.isOn { return }
+    #endif
+    // At launch, before any copy is open.
+    if services != nil { Self.prepareStorage() }
   }
 
   // MARK: Reading
@@ -92,63 +148,168 @@ final class OneData {
   // MARK: Opening a company
 
   /// Opens the company's copy on this iPhone, or downloads it, and keeps it
-  /// in step with the cloud. Opening the one already open just syncs it.
+  /// in step with the cloud. Opening the one already open for this same
+  /// account just syncs it (or tries again, when it failed to open); for
+  /// anyone else it is closed first and theirs is opened.
   func open(_ company: Company, userId: String, authorName: String = "") {
     author = (userId, authorName)
-    if companyId == company.id {
-      Task { await sync() }
+    if companyId == company.id, asked?.userId == userId {
+      asked = (company, userId)
+      if engine != nil { Task { await sync() } } else { retry() }
       return
     }
-    close()
+    close(handOff: true)
+    stopped = false
     companyId = company.id
-    opening = Task { await start(company, userId: userId) }
+    asked = (company, userId)
+    begin()
   }
 
-  private func start(_ company: Company, userId: String) async {
+  /// Starts opening the company asked for, once what was let go of has stopped.
+  private func begin() {
+    guard let asked else { return }
+    let token = generation
+    let before = stoppingFor[asked.company.id]
+    starting = true
+    unopenable = false
+    opening = Task { await start(asked.company, userId: asked.userId, token: token, after: before) }
+  }
+
+  /// A company that failed to open is tried again (Try again, Sync now,
+  /// pull to refresh, coming back to the app). Nothing while it is open or
+  /// still opening.
+  func retry() {
+    guard asked != nil, companyId != nil, engine == nil, !starting else { return }
+    if case .failed = phase { phase = .idle }
+    begin()
+  }
+
+  private func start(_ company: Company, userId: String, token: Int, after before: Task<Void, Never>?) async {
+    defer { if token == generation { starting = false } }
     guard let services else { return }
+    // The engines let go of have stopped first (the earlier company's, or
+    // this one's, closed a moment ago): its copy is never open twice.
+    await before?.value
+    guard token == generation else { return }
+    if keptCompany == company.id {
+      // Its kept copy is being sent in the background: that ends first
+      // (the pass goes on with the others; this one now sends its own).
+      await stopKeptCopy()
+      guard token == generation else { return }
+    }
     let directory = Self.directory(userId: userId, companyId: company.id)
-    let api = SupabaseCloudAPI(db: services.db)
+    // Every request of this copy's engine is this account's own, or isn't
+    // made (`SupabaseCloudAPI.init(db:timeout:account:)`).
+    let api = SupabaseCloudAPI(db: services.db, account: userId)
     let cloud = CloudCompany(id: company.id, name: company.name, role: company.role, members: company.members)
-    let opened: Mirror
+    // The copy kept here, if any. One that can't be read now is never
+    // replaced by a download: changes not sent yet may be in it.
+    var existing: Mirror?
     do {
-      if let existing = try? Mirror.open(directory: directory), existing.state.status != .removed,
-        existing.state.userId == userId
-      {
+      existing = try Mirror.open(directory: directory)
+    } catch MirrorError.missing {
+      existing = nil
+    } catch MirrorError.corrupt(_) {
+      // Damaged files: put aside whole (never deleted, and listed in Settings →
+      // Cloud and sync), and the company comes again from the cloud.
+      guard MirrorFolders.setAside(directory) != nil else {
+        unopenable = true
+        phase = .failed(t("Something went wrong. Try again in a moment."))
+        return
+      }
+      existing = nil
+      keptRevision &+= 1
+      onPutAside?()
+    } catch {
+      // Not readable now (the disk, the iPhone locked): tried again (`retry`).
+      unopenable = true
+      phase = .failed(Self.describe(error))
+      return
+    }
+    let opened: Mirror
+    var marked = false
+    do {
+      if let existing, existing.state.userId == userId, existing.state.status != .removed {
         opened = existing
+      } else if let existing, existing.state.userId == userId,
+        !existing.outbox.isEmpty || existing.fileQueue.contains(where: { !$0.failed })
+      {
+        // Marked as removed, and it still holds changes that were never
+        // sent: it is kept as it is, and carries on from where it stopped
+        // only once the cloud itself says the account is in the company
+        // again (below), as a device that was away meanwhile would.
+        opened = existing
+        marked = true
       } else {
+        // A copy kept for someone else (never, in this account's own folder)
+        // keeps what it was still waiting to send, aside.
+        if let existing, !existing.outbox.isEmpty {
+          guard MirrorFolders.setAside(directory) != nil else {
+            unopenable = true
+            phase = .failed(t("Something went wrong. Try again in a moment."))
+            return
+          }
+          keptRevision &+= 1
+          onPutAside?()
+        }
         phase = .downloading(done: 0, total: 0)
         opened = try await SyncEngine.startDownload(cloud, userId: userId, api: api, directory: directory)
       }
     } catch {
-      guard companyId == company.id else { return }
+      guard token == generation else { return }
       phase = .failed(Self.describe(error))
       return
     }
-    guard companyId == company.id else { return }
+    guard token == generation else { return }
     var configuration = SyncConfiguration()
     // Only the kinds whose saving rules are ported and tested against the web's.
     configuration.writableKinds = OneWritable.kinds
+    // What the engine logs by itself is the signed-in person's.
+    configuration.authorName = author?.id == userId ? author?.name : nil
     // Attachment content goes to Storage before its record (`uploadContent`).
-    configuration.uploader = StorageFiles(db: services.db)
+    configuration.uploader = StorageFiles(db: services.db, account: userId)
+    // The files of deleted attachments leave Storage (`processFileQueue`), and Clean up files.
+    configuration.files = StorageFiles(db: services.db, account: userId)
     configuration.onProgress = { [weak self] progress in
       Task { @MainActor in
-        guard let self, self.companyId == company.id, progress.kind == .download else { return }
+        guard let self, self.generation == token, progress.kind == .download else { return }
         self.phase = .downloading(done: progress.done, total: progress.total)
       }
     }
     let engine = SyncEngine(mirror: opened, api: api, userId: userId, configuration: configuration)
+    if marked {
+      // Only on the cloud's word, asked now as this account
+      // (`SyncEngine.rejoinIfMember`): the companies list this opening was
+      // asked with may be the one kept on this iPhone from the last run, or
+      // older than the removal. Until the cloud answers that the account is
+      // in the company the copy stays untouched (marked, not put aside, its
+      // changes waiting) and nothing of it is shown; it is asked again with
+      // every `retry`.
+      let outcome = await engine.rejoinIfMember()
+      guard token == generation else { return }
+      switch outcome {
+      case .rejoined:
+        break
+      case .notMember:
+        phase = .failed(t("You are no longer a member of this company."))
+        return
+      case .unknown(let code):
+        phase = .failed(Self.describe(code))
+        return
+      }
+    }
     // A copy kept from when the person saw more than the companies list now
     // says: what the narrower role may not see leaves it before any of it shows.
     if Self.narrows(company.role, opened.state.role) {
       try? await engine.applyRole(company.role)
-      guard companyId == company.id else { return }
+      guard token == generation else { return }
     }
     copyRole = opened.state.role
     mirror = opened
     self.engine = engine
     invalidate()
     phase = opened.state.status == .downloading ? .downloading(done: 0, total: opened.state.total ?? 0) : .ready
-    watch(opened, engine: engine, companyId: company.id)
+    watch(opened, engine: engine, token: token)
     await engine.start()
   }
 
@@ -168,15 +329,17 @@ final class OneData {
   }
 
   /// Redraws on every change of the mirror, and follows the engine's status.
-  private func watch(_ mirror: Mirror, engine: SyncEngine, companyId: String) {
+  private func watch(_ mirror: Mirror, engine: SyncEngine, token: Int) {
     let changes = mirror.changes()
     watchers.append(
       Task { [weak self] in
         for await change in changes {
-          guard let self, self.companyId == companyId else { return }
+          guard let self, self.generation == token else { return }
           // A demotion may remove no record: the role is read on every change.
           let role = mirror.state.role
           if role != self.copyRole { self.copyRole = role }
+          // The status and the problems follow what waits, what was refused, the last sync.
+          self.syncRevision &+= 1
           // The sync's own bookkeeping (cursor, last sync) changes no record.
           if change.tables.isEmpty { continue }
           self.invalidate()
@@ -186,8 +349,9 @@ final class OneData {
       Task { [weak self] in
         let updates = await engine.statusUpdates()
         for await status in updates {
-          guard let self, self.companyId == companyId else { return }
+          guard let self, self.generation == token else { return }
           self.syncing = status.phase == .syncing
+          if status != self.engineStatus { self.engineStatus = status }
           if status.syncedOnce, mirror.state.status == .ready {
             self.phase = .ready
           } else if status.phase == .error, case .downloading = self.phase, mirror.state.status == .downloading {
@@ -201,6 +365,7 @@ final class OneData {
     cache = [:]
     byId = [:]
     revision &+= 1
+    syncRevision &+= 1
   }
 
   // MARK: Saving
@@ -238,7 +403,8 @@ final class OneData {
     guard let services else { throw SyncWriteError.refused("Something went wrong. Try again in a moment.") }
     let id = MahamKit.newId()
     let name = SwText.trim(setup["name"]?.string)
-    let api = SupabaseCloudAPI(db: services.db)
+    // Made as this account, or not at all.
+    let api = SupabaseCloudAPI(db: services.db, account: userId)
     try await api.createCompany(id: id, name: name)
     // The company isn't in the cloud's list of this person's companies yet:
     // its first log line names nobody, as on the web.
@@ -257,7 +423,7 @@ final class OneData {
     do {
       _ = try await engine.perform(group: changes)
     } catch {
-      try? FileManager.default.removeItem(at: directory)
+      MirrorFolders.remove(directory)
       throw error
     }
     return Company(id: id, name: name, role: .owner, members: 1)
@@ -330,6 +496,8 @@ final class OneData {
 
   /// Changes made here that the cloud hasn't confirmed yet (`unsentChanges(companyId)`).
   var unsentCount: Int { mirror?.outbox.count ?? 0 }
+  /// Changes waiting to be sent that the cloud hasn't refused.
+  var sendable: Bool { mirror?.outbox.contains { !$0.parked } == true }
 
   /// The cloud's functions for Settings → Team, as the signed-in person.
   var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
@@ -352,8 +520,15 @@ final class OneData {
   /// The Supabase client, for the Edge Functions (Settings → Email alerts).
   var database: DatabaseClient? { services?.db }
 
-  /// The owner's limits on the signed-in person, app by app ("books": "none").
-  var myLimits: [String: String] { mirror?.state.permissions ?? [:] }
+  /// The owner's limits on the signed-in person, app by app ("books":
+  /// "none"), as the gates hold them: until the copy has been told them,
+  /// Maham People shut for everyone but the owner (`Roles.heldLimits`).
+  var myLimits: [String: String] {
+    guard let state = link else { return [:] }
+    var limits = state.permissions ?? [:]
+    if !Roles.limitsKnown(state.role, copy: state) { limits["people"] = "none" }
+    return limits
+  }
 
   /// The company's files in the cloud (deleting the company removes them first).
   var storageFiles: StorageFiles? { services.map { StorageFiles(db: $0.db) } }
@@ -364,11 +539,97 @@ final class OneData {
     _ = try? await engine.sync()
   }
 
+  // MARK: Cloud and sync
+
+  /// The company's link as the engine keeps it now, its bookkeeping too
+  /// (the last sync, documents that share a number).
+  var link: SyncState? {
+    _ = syncRevision
+    return mirror?.state
+  }
+
+  /// `useCloudStatus(companyId)` for the company open here; `signedIn` is
+  /// the account signed in on this iPhone.
+  func cloudStatus(signedIn: String?) -> CloudStatusView {
+    let found = problems
+    return CloudStatusView.of(
+      state: link, signedIn: signedIn, runtime: engineStatus, pending: found.pending, refused: found.refusedCount,
+      duplicates: found.numbers.count, unremoved: found.files.count, skus: found.skus.count)
+  }
+
+  /// What Settings → Cloud and sync lists for the open company, worked out
+  /// again when anything of its copy changes.
+  var problems: OneSyncProblems {
+    _ = syncRevision
+    if let problemsCache, problemsCache.revision == syncRevision { return problemsCache.value }
+    guard let mirror, let companyId else { return OneSyncProblems() }
+    let outbox = mirror.outbox
+    let parked = outbox.filter(\.parked)
+    let company = mirror.record("companies", companyId)
+    let rules = Roles.approvalRulesOf(company)
+    let duplicates = mirror.state.duplicates
+    let found = OneSyncProblems(
+      refused: SyncProblems.shownOnce(parked, rules: rules), refusedCount: parked.count,
+      pending: outbox.count - parked.count,
+      numbers: duplicates.isEmpty
+        ? [] : SyncProblems.numberProblems(
+          companyId: companyId, duplicates: duplicates, documents: mirror.recordsById("documents")),
+      skus: SyncProblems.skuProblems(companyId: companyId, company: company, products: mirror.recordsById("products")),
+      files: SyncProblems.failedFileRemovals(mirror.fileQueue), rules: rules)
+    problemsCache = (syncRevision, found)
+    return found
+  }
+
+  /// "Try again" (`retryParked`): the refused changes go again, now.
+  func retryParked() async {
+    guard let engine else { return }
+    try? await engine.retryParked()
+    await syncNow()
+  }
+
+  /// "Undo my change" (`discardParked`): the record as the cloud has it,
+  /// and what was changed with it. A record the cloud never had leaves this
+  /// iPhone only with `deleteNew` (the person agreed).
+  func undoParked(_ entry: OutboxEntry, deleteNew: Bool = false) async throws -> SyncEngine.DiscardOutcome {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    return try await engine.discardParked(table: entry.table, id: entry.id, deleteNew: deleteNew)
+  }
+
+  /// "Send for approval instead" (`sendParkedForApproval`).
+  func sendParkedForApproval(_ entry: OutboxEntry, reason: String) async throws {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    try await engine.sendParkedForApproval(table: entry.table, id: entry.id, reason: reason, byName: author?.name)
+  }
+
+  /// "Send for confirmation instead" (`sendParkedForConfirmation`).
+  func sendParkedForConfirmation(_ entry: OutboxEntry, reason: String) async throws {
+    guard let engine else { throw WriteFailure("Something went wrong.") }
+    try await engine.sendParkedForConfirmation(
+      table: entry.table, id: entry.id, reason: reason, byName: author?.name, tr: Localization.translator)
+  }
+
+  /// The failed file removals are tried again (`retryFileRemovals`), now.
+  func retryFileRemovals() async {
+    guard let engine else { return }
+    try? await engine.retryFileRemovals()
+    await syncNow()
+  }
+
+  /// "Clean up files" (`cleanupFiles`, owners): how many unused files were removed.
+  func cleanupFiles() async throws -> Int {
+    guard let engine else { throw CloudError(.server) }
+    return try await engine.cleanupFiles()
+  }
+
   // MARK: Syncing
 
-  /// Brings in what changed now (pull to refresh, Sync now).
+  /// Brings in what changed now (pull to refresh, Sync now). A company that
+  /// failed to open is opened again instead.
   func sync() async {
-    guard let engine else { return }
+    guard let engine else {
+      retry()
+      return
+    }
     syncing = true
     defer { syncing = false }
     _ = try? await engine.sync()
@@ -377,45 +638,432 @@ final class OneData {
 
   /// The app came back into view.
   func appBecameActive() async {
-    await engine?.appBecameActive()
+    guard let engine else {
+      retry()
+      return
+    }
+    await engine.appBecameActive()
   }
 
-  /// Stops syncing and lets go of the company (another one opens, or signing out).
-  func close() {
-    opening?.cancel()
+  /// Lets go of the company (another one opens, or signing out). Its engine
+  /// is shut down for good and the opening under way ended, in the
+  /// background: whatever opens, moves or removes a copy next waits for
+  /// that first (`begin`, `settled`).
+  func close(handOff: Bool = false) {
+    let left = asked
+    let wasOpening = opening
+    wasOpening?.cancel()
     opening = nil
     watchers.forEach { $0.cancel() }
     watchers = []
-    if let engine { Task { await engine.stop() } }
-    engine = nil
+    let engine = self.engine
+    if engine != nil || wasOpening != nil {
+      let earlier = companyId.flatMap { stoppingFor[$0] }
+      let stop = Task {
+        await earlier?.value
+        // It may be making a copy: it ends first.
+        await wasOpening?.value
+        await engine?.shutDown()
+      }
+      if let companyId { stoppingFor[companyId] = stop }
+      let before = stopping
+      stopping = Task {
+        await before?.value
+        await stop.value
+      }
+      // Another company was opened: what the sync under way didn't get to
+      // send (it is cut off after a moment) goes in the background, once
+      // this engine has stopped, as a kept copy's does.
+      if handOff, let left {
+        Task { [weak self] in
+          await stop.value
+          self?.sendLeft(left.company, userId: left.userId)
+        }
+      }
+    }
+    self.engine = nil
     mirror = nil
     companyId = nil
+    asked = nil
+    generation &+= 1
+    starting = false
     copyRole = nil
     phase = .idle
     syncing = false
+    engineStatus = nil
+    problemsCache = nil
     invalidate()
   }
 
-  /// Signing out: the copies of this account's companies leave the iPhone.
-  func removeAll(userId: String) {
+  /// Waits until every engine let go of has stopped for good (`close`).
+  private func settled() async {
+    while let pending = stopping {
+      await pending.value
+      if stopping == pending {
+        stopping = nil
+        stoppingFor = [:]
+      }
+    }
+  }
+
+  /// Lets go of the company and stops everything that works on a copy, and
+  /// waits for it: the engine of the company on screen, an opening under
+  /// way, and the sending of kept copies. Once this returns nothing here
+  /// asks the cloud anything or touches a copy.
+  func shutDown() async {
+    stopped = true
     close()
-    try? FileManager.default.removeItem(at: Self.root.appendingPathComponent(userId, isDirectory: true))
+    let pass = keptPass
+    pass?.cancel()
+    keptPass = nil
+    keptUnsent = false
+    let work = keptWork
+    work?.cancel()
+    await keptEngine?.shutDown()
+    await work?.value
+    await pass?.value
+    await settled()
+  }
+
+  /// A company let go of for another one sends what it still owes, in the
+  /// background (`sendKept`); with a pass already under way, the next
+  /// refresh starts another (`keptUnsent`). Not once signing out has begun,
+  /// not for a role that changes nothing, and never a copy marked as
+  /// removed (that one waits for the cloud's word, `rejoinIfMember`).
+  private func sendLeft(_ company: Company, userId: String) {
+    guard !stopped, Roles.canEdit(company.role) else { return }
+    let directory = Self.directory(userId: userId, companyId: company.id)
+    Task { [weak self] in
+      let owes = await Task.detached(priority: .utility) { () -> Bool in
+        guard let seen = try? Mirror.peek(directory: directory), seen.state.userId == userId,
+          seen.state.status != .removed
+        else { return false }
+        return MirrorFolders.owed(by: directory)?.isEmpty == false
+      }.value
+      guard let self, owes, !self.stopped, self.companyId != company.id else { return }
+      if self.keptPass == nil {
+        self.sendKept(userId: userId, companies: [company])
+      } else {
+        self.keptUnsent = true
+      }
+    }
+  }
+
+  /// Stops the sending of the kept copy under way, and only that one.
+  private func stopKeptCopy() async {
+    let work = keptWork
+    work?.cancel()
+    await keptEngine?.shutDown()
+    await work?.value
+  }
+
+  // MARK: Kept copies
+
+  /// The account's other companies kept on this iPhone send what they
+  /// still owe the cloud: changes made here that were never sent (kept at
+  /// sign-out, or left when another company was opened) and files still to
+  /// remove from Storage. As the website syncs every company of the account
+  /// at sign-in (`SyncManager.syncAll`), here one copy at a time, each
+  /// synced once, in the background. Only this account's own copies (its
+  /// folder, its id in the copy, its session for every request), only of
+  /// `companies` (those it is in now, as the cloud lists them) and only
+  /// with a role that may change anything. The company on screen sends its
+  /// own. Asked once per sign-in or launch.
+  func sendKept(userId: String, companies: [Company]) {
+    guard let services, keptPass == nil else { return }
+    let wanted = companies.filter { Roles.canEdit($0.role) }
+    guard !wanted.isEmpty else { return }
+    keptUnsent = false
+    keptRun &+= 1
+    let run = keptRun
+    keptPass = Task { [weak self] in
+      for company in wanted {
+        guard let self, !Task.isCancelled else { return }
+        // Each copy on its own: opening or leaving its company stops it
+        // alone (`stopKeptCopy`), and the pass goes on with the next.
+        let work = Task { await self.sendKeptCopy(of: company, userId: userId, services: services) }
+        self.keptWork = work
+        await work.value
+        if self.keptWork == work { self.keptWork = nil }
+      }
+      // Done: a copy that couldn't be sent is tried by the next pass.
+      if let self, self.keptRun == run { self.keptPass = nil }
+    }
+  }
+
+  private func sendKeptCopy(of company: Company, userId: String, services: AppServices) async {
+    // The company on screen (or opening) sends its own; `start` waits for
+    // this one to end before it opens the same copy (`keptCompany`).
+    guard companyId != company.id else { return }
+    keptCompany = company.id
+    defer {
+      keptCompany = nil
+      keptEngine = nil
+    }
+    // Its own engine, let go of a moment ago when it was the company on
+    // screen, has stopped first: a copy is never open twice.
+    await stoppingFor[company.id]?.value
+    guard !Task.isCancelled, companyId != company.id else { return }
+    let directory = Self.directory(userId: userId, companyId: company.id)
+    // Looked at off the main thread; only a copy that owes something is opened.
+    let copy = await Task.detached(priority: .utility) { () -> Mirror? in
+      guard MirrorFolders.owed(by: directory)?.isEmpty == false else { return nil }
+      return try? Mirror.open(directory: directory)
+    }.value
+    guard let copy, !Task.isCancelled, copy.state.userId == userId else { return }
+    var configuration = SyncConfiguration()
+    configuration.writableKinds = OneWritable.kinds
+    configuration.uploader = StorageFiles(db: services.db, account: userId)
+    configuration.files = StorageFiles(db: services.db, account: userId)
+    configuration.authorName = author?.id == userId ? author?.name : nil
+    // Never started: no timers. One sync, then it is shut down.
+    let engine = SyncEngine(
+      mirror: copy, api: SupabaseCloudAPI(db: services.db, account: userId), userId: userId,
+      configuration: configuration)
+    keptEngine = engine
+    // Marked as removed while the account is in the company again, as the
+    // cloud just listed it (`companies` is never the list kept from an
+    // earlier run: `AppModel.sendKept`): it carries on. Nothing of it shows.
+    if copy.state.status == .removed { try? await engine.rejoin() }
+    // The role and name as the cloud lists them now: a narrower role drops
+    // what it may not hold before anything is sent or brought in.
+    await engine.apply(
+      membership: [CloudCompany(id: company.id, name: company.name, role: company.role, members: company.members)])
+    if !Task.isCancelled {
+      do {
+        _ = try await engine.sync()
+      } catch {
+        // Not when it was stopped on purpose (its company opened or left).
+        // It was opened because it owes something.
+        if !Task.isCancelled { keptUnsent = true }
+      }
+    }
+    await engine.shutDown(grace: 0)
+    keptRevision &+= 1
+  }
+
+  /// The copies kept on this iPhone for `userId` that are not sent by
+  /// themselves and wait for the person to decide: those put aside (damaged
+  /// ones, and one left in the earlier place next to a newer copy), and
+  /// those of companies the account is no longer in. `members`: the
+  /// account's companies as the cloud lists them; nil while that isn't
+  /// known, and then only the ones put aside are listed.
+  func keptToDecide(userId: String, members: Set<String>?) async -> [MirrorFolders.Kept] {
+    let roots = Self.roots
+    let open = mirror?.directory.standardizedFileURL.path
+    return await Task.detached(priority: .utility) {
+      MirrorFolders.kept(userId: userId, roots: roots).filter { copy in
+        if copy.folder.standardizedFileURL.path == open { return false }
+        if copy.asideAt != nil { return true }
+        guard let members else { return false }
+        return !members.contains(copy.companyId)
+      }
+    }.value
+  }
+
+  /// The account's other companies kept on this iPhone with changes the
+  /// cloud refused (sent in the background, `sendKept`): they wait there
+  /// until the person opens that company, where Settings → Cloud and sync
+  /// offers what to do. Only companies the account is in, as the cloud
+  /// lists them (`members`), never the one open, never a copy put aside.
+  func keptRefused(userId: String, members: Set<String>?) async -> [MirrorFolders.Kept] {
+    guard let members else { return [] }
+    let roots = Self.roots
+    let open = mirror?.directory.standardizedFileURL.path
+    return await Task.detached(priority: .utility) {
+      MirrorFolders.kept(userId: userId, roots: roots).filter { copy in
+        copy.folder.standardizedFileURL.path != open && copy.asideAt == nil && members.contains(copy.companyId)
+          && (copy.refused ?? 0) > 0
+      }
+    }.value
+  }
+
+  /// "Delete from this device": a kept copy the person gives up, with the
+  /// changes it held. Only ever one of this account's own, never the copy
+  /// that is open.
+  /// False when it is in use right now (the copy being sent in the
+  /// background) or couldn't be removed.
+  @discardableResult
+  func discardKept(_ copy: MirrorFolders.Kept, userId: String) async -> Bool {
+    let roots = Self.roots
+    let path = copy.folder.standardizedFileURL.path
+    // The folder being sent in the background, not every copy of its company
+    // (one put aside is another folder, which nothing has open).
+    let sending = keptCompany.map { Self.directory(userId: userId, companyId: $0).standardizedFileURL.path }
+    guard mirror?.directory.standardizedFileURL.path != path, sending != path else { return false }
+    let removed = await Task.detached(priority: .userInitiated) { () -> Bool in
+      let mine = MirrorFolders.copies(userId: userId, roots: roots)
+      guard let folder = mine.first(where: { $0.standardizedFileURL.path == path }) else { return false }
+      MirrorFolders.remove(folder)
+      return !FileManager.default.fileExists(atPath: folder.path)
+    }.value
+    keptRevision &+= 1
+    return removed
+  }
+
+  /// What is known of the copy that failed to open; nil while the company
+  /// is open or opening, or when there is no copy of it here (a first
+  /// download that failed).
+  func stuckCopy() async -> OneStuckCopy? {
+    // Only a copy that couldn't be read: never one that waits for the
+    // cloud's word, or a company the cloud couldn't be reached for (put
+    // aside, its changes would never be sent).
+    guard unopenable, engine == nil, !starting, case .failed = phase, let asked else { return nil }
+    let directory = Self.directory(userId: asked.userId, companyId: asked.company.id)
+    return await Task.detached(priority: .utility) { () -> OneStuckCopy? in
+      guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
+      return OneStuckCopy(changes: MirrorFolders.waiting(in: directory))
+    }.value
+  }
+
+  /// "Put this copy aside and download again" (Settings → Cloud and sync,
+  /// for a copy that can't be opened): the copy is kept whole under another
+  /// name, with whatever it still holds, and the company comes again from
+  /// the cloud. False when it couldn't be moved.
+  func setAsideAndDownload() async -> Bool {
+    guard unopenable, engine == nil, !starting, let asked else { return false }
+    let token = generation
+    // Nothing has it open.
+    await settled()
+    guard token == generation, engine == nil, !starting else { return false }
+    let directory = Self.directory(userId: asked.userId, companyId: asked.company.id)
+    let moved = await Task.detached(priority: .userInitiated) { MirrorFolders.setAside(directory) != nil }.value
+    keptRevision &+= 1
+    guard moved, token == generation else { return moved }
+    retry()
+    return true
+  }
+
+  /// A company left or deleted on purpose (`deleteCompany(id, { force: true })`):
+  /// every copy of it kept for the account leaves this iPhone (the one in
+  /// use, one still in the earlier place, those put aside), once nothing
+  /// has it open.
+  func forget(companyId id: String, userId: String) async {
+    if companyId == id { close() }
+    if keptCompany == id { await stopKeptCopy() }
+    await settled()
+    let roots = Self.roots
+    await Task.detached(priority: .userInitiated) {
+      MirrorFolders.forget(userId: userId, companyId: id, roots: roots)
+    }.value
+    keptRevision &+= 1
+  }
+
+  // MARK: Signing out
+
+  /// Changes made on this iPhone that the cloud hasn't confirmed yet, in
+  /// every company kept here for `userId`, refused ones included (the
+  /// sign-out dialog's count, `db.outbox` of the account's companies).
+  /// Only what will be sent at the next sign-in is counted: not a copy put
+  /// aside, and not one of a company the account is no longer in
+  /// (`members`: its companies as the cloud lists them, nil while not
+  /// known); those are listed in Settings → Cloud and sync.
+  func unsentEverywhere(userId: String, members: Set<String>? = nil) async -> Int {
+    let open = mirror.map { (path: $0.directory.standardizedFileURL.path, count: $0.outbox.count) }
+    let roots = Self.roots
+    return await Task.detached(priority: .userInitiated) {
+      var total = open?.count ?? 0
+      for folder in MirrorFolders.copies(userId: userId, roots: roots)
+      where folder.standardizedFileURL.path != open?.path && !MirrorFolders.isSetAside(folder) {
+        if let members, !members.contains(MirrorFolders.companyId(of: folder)) { continue }
+        total += MirrorFolders.waiting(in: folder) ?? 0
+      }
+      return total
+    }.value
+  }
+
+  /// Signing out (`signOutCloud`, keeping what isn't sent). First every
+  /// engine stops and is waited for, while the session is still this
+  /// account's; only then is it decided what stays: the copies of this
+  /// account's companies leave the iPhone, except those that still owe the
+  /// cloud something (changes it hasn't confirmed, files still to remove).
+  /// Those stay in this account's own folder (`<root>/<userId>`), are
+  /// opened again only when this same account signs in here, and send
+  /// their changes then (`sendKept`). Another person signing in here gets
+  /// their own folder and never reads them. The caller clears the session
+  /// after this returns.
+  func signOut(userId: String) async {
+    await shutDown()
+    let root = Self.root
+    let legacy = Self.legacyRoot
+    let roots = Self.roots
+    _ = await Task.detached(priority: .userInitiated) { () -> [URL] in
+      // A copy an earlier launch couldn't move out of the caches is tried
+      // again, now that none is open.
+      if let legacy { MirrorFolders.move(from: legacy, to: root) }
+      return MirrorFolders.removeSent(userId: userId, roots: roots)
+    }.value
+    keptRevision &+= 1
   }
 
   // MARK: Where the copies live
 
-  private static var root: URL {
+  /// Application Support/Maham/mirrors: kept until the app removes them
+  /// (Caches, where they were, is emptied by iOS when storage runs low, and
+  /// changes not sent yet would go with it), out of iCloud backups (the
+  /// company is in the cloud), and readable once the iPhone has been
+  /// unlocked after it started, as before (the app's default protection).
+  private static let storeRoot: URL = {
+    guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+      return cachesRoot
+    }
+    return support.appendingPathComponent("Maham/mirrors", isDirectory: true)
+  }()
+
+  /// Where earlier versions kept the copies: those still there move at launch.
+  private static let cachesRoot: URL = {
     let caches =
       FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
       ?? FileManager.default.temporaryDirectory
-    #if DEBUG
-      if PreviewMode.isOn { return caches.appendingPathComponent("MahamPreview/mirrors", isDirectory: true) }
-    #endif
     return caches.appendingPathComponent("Maham/mirrors", isDirectory: true)
+  }()
+
+  private static var root: URL {
+    #if DEBUG
+      if PreviewMode.isOn {
+        return cachesRoot.deletingLastPathComponent().deletingLastPathComponent()
+          .appendingPathComponent("MahamPreview/mirrors", isDirectory: true)
+      }
+    #endif
+    return storeRoot
   }
 
+  /// The earlier place, while copies may still be there (one whose move failed is used from it).
+  private static var legacyRoot: URL? {
+    #if DEBUG
+      if PreviewMode.isOn { return nil }
+    #endif
+    return cachesRoot == storeRoot ? nil : cachesRoot
+  }
+
+  /// Every place a copy may be.
+  private static var roots: [URL] { [root] + (legacyRoot.map { [$0] } ?? []) }
+
+  /// The folder of a company's copy for an account: where it is, or where a new one goes.
   static func directory(userId: String, companyId: String) -> URL {
-    root.appendingPathComponent(userId, isDirectory: true).appendingPathComponent(companyId, isDirectory: true)
+    MirrorFolders.folder(root: root, legacy: legacyRoot, userId: userId, companyId: companyId)
+  }
+
+  /// Once per launch, before any copy opens: the folder is made, kept out
+  /// of backups and protected as the copies were, and the copies kept in
+  /// Caches by earlier versions move into it, each with one rename (a copy
+  /// that can't move stays whole where it was and is used from there).
+  private static let prepared: Void = {
+    let manager = FileManager.default
+    let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+    try? manager.createDirectory(at: storeRoot, withIntermediateDirectories: true, attributes: protection)
+    try? manager.setAttributes(protection, ofItemAtPath: storeRoot.path)
+    var folder = storeRoot
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? folder.setResourceValues(values)
+    // What a removal stopped part way left behind goes for good.
+    MirrorFolders.sweep(roots: [storeRoot] + (legacyRoot.map { [$0] } ?? []))
+    if let legacy = legacyRoot { MirrorFolders.move(from: legacy, to: storeRoot) }
+  }()
+
+  private static func prepareStorage() {
+    _ = prepared
   }
 
   private static func describe(_ error: Error) -> String {
@@ -454,4 +1102,30 @@ final class OneData {
       invalidate()
     }
   #endif
+}
+
+/// The copy of the company on screen that couldn't be opened, with the
+/// changes it still holds when that can be read (`OneData.stuckCopy`).
+struct OneStuckCopy: Equatable, Sendable {
+  var changes: Int?
+}
+
+/// What Settings → Cloud and sync lists for the company open here
+/// (`Problems`, `NumberProblems`, `SkuProblems`, `FileProblems` of the web's
+/// cloud settings), and the counts its status is worked out from.
+struct OneSyncProblems {
+  /// Changes the cloud refused, once per record and once per go (`shownOnce`).
+  var refused: [SyncProblems.Shown] = []
+  /// Refused changes, each counted.
+  var refusedCount = 0
+  /// Changes waiting to be sent.
+  var pending = 0
+  /// Documents that share a number, by number.
+  var numbers: [[JSONValue]] = []
+  /// Items that share an SKU, by SKU.
+  var skus: [[JSONValue]] = []
+  /// Files whose removal from the cloud kept failing.
+  var files: [FileTask] = []
+  /// The company's approval rules: what a refused change may be sent for approval as.
+  var rules: JSONValue?
 }

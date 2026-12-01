@@ -361,10 +361,37 @@ struct CtPaymentBody: View {
         title: t("This payment is void: {reason}", ["reason": payment.text("voidReason") ?? t("Voided")]),
         lines: voidLines)
     }
+    CtPaymentChequeApprovals(paymentId: payment.rid)
     CtInfoCard(t("Details"), rows: detailRows(copy: copy, format: format))
-    if payment.obj("cheque") != nil {
-      CtInfoCard(t("Cheque"), rows: chequeRows(format: format)) {
-        if let status { Badge(status: status) }
+    if let cheque = payment.obj("cheque") {
+      let rows = chequeRows(format: format)
+      Card {
+        CardHeader(t("Cheque")) {
+          if let status { Badge(status: status) }
+        }
+        VStack(spacing: 0) {
+          CtDetailRows(rows: rows.printed, inset: 20)
+          // `printedLeafChanged`: an issued cheque changed on another device after its leaf was printed.
+          if direction == .made && cheque.str("status") == "held" && PmChequePrint.printedLeafChanged(payment) {
+            CtNote(
+              .warning,
+              lines: [
+                t(
+                  "The cheque was changed on another device after leaf {number} was printed: the leaf no longer matches it. Mark the leaf spoiled on Print cheque before the cheque is handed over.",
+                  ["number": PmChequeRules.printedLeafNumber(cheque)])
+              ]
+            )
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
+            .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          }
+          let rest = rows.after.filter { !$0.value.isEmpty }
+          if !rest.isEmpty {
+            CtDetailRows(rows: rest, inset: 20)
+              .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          }
+        }
+        .padding(.vertical, 4)
       }
     }
     CtRowsCard(t("Applied to")) {
@@ -444,8 +471,10 @@ struct CtPaymentBody: View {
     return rows
   }
 
-  private func chequeRows(format: CompanyFormat) -> [CtRow] {
-    guard let cheque = payment.obj("cheque") else { return [] }
+  /// The cheque's lines up to when it was printed, and those after (the
+  /// warning about a changed leaf goes between, as on the web).
+  private func chequeRows(format: CompanyFormat) -> (printed: [CtRow], after: [CtRow]) {
+    guard let cheque = payment.obj("cheque") else { return ([], []) }
     let one = model.one
     var rows: [CtRow] = []
     rows.append(CtRow(t("Cheque number"), cheque.str("number")))
@@ -457,6 +486,8 @@ struct CtPaymentBody: View {
       let crossed = cheque.flag("crossed") ? " · \(t("A/C payee only"))" : ""
       rows.append(CtRow(t("Printed on"), format.dateTime(printed) + crossed))
     }
+    let printedRows = rows
+    rows = []
     let spoiled = cheque.list("spoiledLeaves").map { $0.str("number") }.filter { !$0.isEmpty }
     rows.append(CtRow(t("Spoiled leaves"), spoiled.joined(separator: ", ")))
     rows.append(CtRow(t("Deposited on"), format.date(cheque.text("depositedOn"))))
@@ -472,7 +503,7 @@ struct CtPaymentBody: View {
     }
     if let other = linked(cheque.text("replacesId")) { rows.append(linkRow(t("Replaces"), other)) }
     if let other = linked(cheque.text("replacedById")) { rows.append(linkRow(t("Replaced by"), other)) }
-    return rows
+    return (printedRows, rows)
   }
 
   private func linked(_ id: String?) -> JSONValue? {
@@ -499,6 +530,53 @@ struct CtPaymentBody: View {
   private func opening(_ route: Route?) -> (() -> Void)? {
     guard let route else { return nil }
     return { router.push(route) }
+  }
+}
+
+/// `PaymentChequeApprovals` (src/features/approvals/cheque-approvals.tsx): on
+/// a payment's page, the cheque request waiting on it (a change or its
+/// deletion), or the last one that was turned down or confirmed but not
+/// recorded, so whoever asked sees why. It is the request as Approvals and
+/// the cheque register show it: approvers confirm or reject it here, whoever
+/// asked takes it back.
+struct CtPaymentChequeApprovals: View {
+  let paymentId: String
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    if let request = latest, ["pending", "rejected", "approved"].contains(request.str("status")) {
+      let pending = request.str("status") == "pending"
+      Card {
+        HStack(spacing: 8) {
+          IconView(.clipboardCheck, size: 16)
+            .foregroundStyle(palette[.amber(600)])
+            .accessibilityHidden(true)
+          Text(pending ? t("Waiting for confirmation") : t("Cheque confirmation")).webText(.cardTitle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        CardBody {
+          SuRequestCard(request: request)
+        }
+      }
+      .overlay {
+        if pending {
+          RoundedRectangle(cornerRadius: WebRadius.xl).stroke(palette[.amber(500)].opacity(0.4), lineWidth: 1)
+        }
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(Text(t("Cheque confirmation")))
+    }
+  }
+
+  /// The payment's latest cheque request (`requestedAt`, newest first).
+  private var latest: JSONValue? {
+    model.one.records(.approvals)
+      .filter { $0.str("subjectId") == paymentId && PmConfirm.isChequeRequest($0) }
+      .max { $0.str("requestedAt") < $1.str("requestedAt") }
   }
 }
 

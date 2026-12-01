@@ -76,6 +76,57 @@ enum SuApprovals {
   static func newest(_ a: JSONValue, _ b: JSONValue) -> Bool {
     (a.text("decidedAt") ?? a.str("requestedAt")) > (b.text("decidedAt") ?? b.str("requestedAt"))
   }
+
+  /// `expirePending(company.id)`, as the web's Approvals runs it when an
+  /// approver opens it (inbox.tsx): requests that waited longer than the
+  /// rules allow are cancelled and marked expired, on this approver's
+  /// iPhone, of those the person is shown. Only once this iPhone has caught
+  /// up with the cloud (`useCaughtUp`): one still waiting here may have been
+  /// decided on another device meanwhile. Saved like every decision (the
+  /// parity-tested port in MahamKit); a new cheque's request that expires
+  /// leaves its scans once the cloud has it, as the web's sync tidies up
+  /// (`settleDecisions`).
+  /// The companies whose overdue requests are being ended now.
+  @MainActor private static var expiring: Set<String> = []
+
+  @MainActor
+  static func expirePending(_ model: AppModel) async {
+    let one = model.one
+    guard let link = one.writeLink, DcApprovals.approverOf(link), let companyId = one.companyId else { return }
+    // One run a company at a time (Home and Approvals both ask): a second
+    // one would read the same requests as still waiting and end them twice.
+    guard !expiring.contains(companyId) else { return }
+    expiring.insert(companyId)
+    defer { expiring.remove(companyId) }
+    // `requestShownTo(request, link)`: a pay run's or a letter's is left to
+    // approvers the owner didn't close Maham People to, and to the next
+    // look while the owner's limits on this one aren't known yet.
+    func peopleClosed(_ link: DcLink) -> Bool { !Roles.opensPeople(link.role, copy: one.link) }
+    // Nothing waited too long: nothing to catch up for.
+    let due =
+      one.peek { ctx in
+        PmApprovals.expirePending(ctx, companyId: companyId, link: link, peopleClosed: peopleClosed(link))
+      } ?? 0
+    guard due > 0 else { return }
+    let asked = Date()
+    await one.syncNow()
+    guard one.companyId == companyId, let state = one.syncState, state.status == .ready,
+      let synced = state.lastSyncAt, synced >= asked, let fresh = one.writeLink, DcApprovals.approverOf(fresh)
+    else { return }
+    let newCheques = one.records(.approvals).filter {
+      $0.str("status") == "pending" && $0.str("kind") == "cheque_create" && $0.str("subjectTbl") == "payments"
+    }.map(\.rid)
+    let closed = peopleClosed(fresh)
+    guard
+      let expired = try? await one.write({ ctx in
+        PmApprovals.expirePending(ctx, companyId: companyId, link: fresh, peopleClosed: closed)
+      }), expired > 0
+    else { return }
+    let ended = newCheques.filter { one.record(.approvals, $0)?.flag("expired") == true }
+    if !ended.isEmpty {
+      Task { for id in ended { await SuDecide.settle(model, id) } }
+    }
+  }
 }
 
 /// A field a request changes: what it says now and what is asked for.
@@ -94,9 +145,14 @@ struct SuApprovalsPage: View {
 
   var body: some View {
     let role = SuRole(model)
-    // Requests about People data stay out of sight of those who don't see People.
+    // Requests about People data (a pay run's, a letter's) stay out of sight
+    // of those who don't see People, or whom the owner gave no access to it
+    // (`requestShownTo`), and of everyone but the owner until the company's
+    // copy has been told the owner's limits (`OwnerLimits.opensPeople`): the
+    // cloud sends them to admins and accountants whatever their limits.
+    let people = OwnerLimits.opensPeople(model)
     let all = model.one.records(.approvals).filter {
-      role.seesPeople || !Privacy.isPrivateRecord("approvals", $0)
+      people || !Privacy.isPrivateRecord("approvals", $0)
     }
     let shown = SuApprovals.shown(all, tab: tab, userId: role.userId)
     let waiting = all.filter { $0.str("status") == "pending" }.count
@@ -134,21 +190,41 @@ struct SuApprovalsPage: View {
         }
       }
     }
+    // Opened by an approver (again, once the person becomes one, and once a
+    // sync goes through after one failed).
+    .task(id: expiryKey) { await SuApprovals.expirePending(model) }
+  }
+
+  /// The company, whether the person approves in it, and whether the last
+  /// sync went through: what the expiry runs again for. Syncs that keep
+  /// failing (offline) leave it as it is, so nothing runs again until one
+  /// goes through.
+  private var expiryKey: String {
+    let one = model.one
+    let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
+    return "\(one.companyId ?? "")|\(approver)|\(one.engineStatus?.error == nil)"
   }
 }
 
 /// One request: what is asked and about what, its state, who asked and
-/// when, why, the fields it changes, and the decision.
+/// when, why, the fields it changes, and the decision. A cheque's
+/// (`ChequeRequestCard`) also says the cheque it would record or is about,
+/// and shows the scans attached to a new one.
 struct SuRequestCard: View {
   let request: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// The team's names by account (`useMemberNames`), once the cloud has answered.
+  @State private var names: [String: String] = [:]
 
   var body: some View {
-    let meta = SuApprovals.status(request.str("status"))
+    let cheque = PmConfirm.isChequeRequest(request)
+    let summary = PmChequeChanges.summary(request)
+    let meta = cheque ? SuApprovals.chequeStatus(request.str("status")) : SuApprovals.status(request.str("status"))
     let format = model.one.format
-    let changes = SuApprovals.changes(request)
+    let changes = cheque ? SuApprovals.chequeChanges(request) : SuApprovals.changes(request)
+    let scans = self.scans
     VStack(alignment: .leading, spacing: 12) {
       FlowLayout(spacing: 8, lineSpacing: 6) {
         Text(t(SuApprovals.kindLabel(request.str("kind"))))
@@ -157,6 +233,9 @@ struct SuRequestCard: View {
         subject
         Badge(status: meta)
         if request.flag("expired") { Badge(t("Expired"), tone: .gray) }
+      }
+      if let summary {
+        SuChequeDetails(summary: summary)
       }
       Text(t("Asked by {name} · {date}", ["name": askedBy, "date": format.dateTime(request.text("requestedAt"))]))
         .font(.web(12))
@@ -171,7 +250,24 @@ struct SuRequestCard: View {
           .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
       }
       if !changes.isEmpty {
-        SuChangesTable(changes: changes)
+        SuChangesTable(changes: changes, chequeCurrency: cheque ? (summary?.currency ?? "") : nil)
+      }
+      if request.str("kind") == "cheque_delete" {
+        Text(t("Asks to delete this cheque."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(600))
+      }
+      if let cashing = changedCashing {
+        Text(
+          t(
+            "Security cheque {number} has changed since cashing it was asked for. Reject this request, and ask again if it is still needed.",
+            ["number": cashing.str("number")])
+        )
+        .font(.web(14))
+        .foregroundStyle(palette[.amber(700)])
+      }
+      if !scans.isEmpty {
+        SuChequeScans(files: scans)
       }
       // A pay run's: its totals by department and position, and each employee's pay on this iPhone.
       if request.str("kind") == "payroll" {
@@ -206,9 +302,13 @@ struct SuRequestCard: View {
         && !model.one.decisionUnsent(request.rid).unsent
       {
         Text(
-          t(
-            "Approved, but not carried out yet on this device. Carry it out again, or reject it if it can’t be carried out."
-          )
+          cheque
+            ? t(
+              "Confirmed, but not recorded yet on this device. Carry it out again, or reject it if it can’t be recorded."
+            )
+            : t(
+              "Approved, but not carried out yet on this device. Carry it out again, or reject it if it can’t be carried out."
+            )
         )
         .font(.web(12))
         .foregroundStyle(palette[.amber(700)])
@@ -217,14 +317,61 @@ struct SuRequestCard: View {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.vertical, 4)
+    .task(id: model.one.companyId) { names = await SuMemberNames.names(model) }
   }
 
   private var pending: Bool { request.str("status") == "pending" }
+
+  /// The scans attached to a new cheque, for the approver to see.
+  private var scans: [JSONValue] {
+    guard request.str("kind") == "cheque_create", request.str("subjectTbl") == "payments" else { return [] }
+    let owner = request.str("subjectId")
+    return model.one.records(.attachments).filter { $0.str("ownerId") == owner }
+  }
+
+  /// The security cheque to cash as it is now, when it changed since cashing
+  /// it was asked for: it can't be confirmed (the approver would confirm what isn't asked).
+  private var changedCashing: JSONValue? {
+    let status = request.str("status")
+    guard request.str("kind") == "security_cheque_cash", status == "pending" || status == "approved",
+      let cheque = model.one.record(.securityCheques, request.str("subjectId")),
+      PmChequeApprovals.cashedChequeChanged(request, cheque)
+    else { return nil }
+    return cheque
+  }
+
+  /// Where the cheque is: the payment recorded (or the one a change is
+  /// about), or the security cheques; nil while it is only asked for.
+  private var chequeRoute: Route? {
+    let one = model.one
+    let id = request.str("subjectId")
+    if request.str("subjectTbl") == "securityCheques" {
+      return one.record(.securityCheques, id) != nil ? .cheques : nil
+    }
+    var ids = [id]
+    if request.str("status") == "applied", let result = request.text("resultId") { ids.insert(result, at: 0) }
+    for target in ids {
+      if let payment = one.record(.payments, target) {
+        return .payment(payment.str("direction") == "out" ? .made : .received, id: target)
+      }
+    }
+    return nil
+  }
 
   /// The document it is about, when it is on this iPhone.
   private var doc: JSONValue? {
     guard request.str("subjectTbl") == "documents" else { return nil }
     return model.one.record(.documents, request.str("subjectId"))
+  }
+
+  /// The card is on its subject's own page (a document's `DocumentApprovals`,
+  /// a payment's `ChequeApprovals`, which the web shows without
+  /// `showSubject`): a link there would open the page it is on again.
+  private func onItsPage(_ route: Route) -> Bool {
+    let shown = router.current
+    // A payment's page, whichever list it was opened from.
+    if case .payment(_, let id) = route, case .payment(_, let open) = shown { return id == open }
+    return shown == route
   }
 
   /// "Invoice INV-0042", opening the document when it is here.
@@ -234,17 +381,23 @@ struct SuRequestCard: View {
     let id = request.str("subjectId")
     let one = model.one
     if let doc, let type = DocType(rawValue: doc.str("type")) {
-      SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+      // Not named again on the document's own page.
+      if !onItsPage(type.route(doc.rid)) {
+        SuLink("\(t(type.singular)) \(number)") { router.push(type.route(doc.rid)) }
+      }
+    } else if PmConfirm.isChequeRequest(request) {
+      // "Cheque received 000123", "Security cheque given S-55"…
+      let title = "\(t(SuApprovals.chequeWhat(PmChequeChanges.summary(request)))) \(number)"
+      // Plain words on the payment's own page, as while the cheque is only asked for.
+      if let route = chequeRoute, !onItsPage(route) {
+        SuLink(title) { router.push(route) }
+      } else {
+        Text(verbatim: title).font(.web(14)).foregroundStyle(palette.slate(600))
+      }
     } else if request.str("subjectTbl") == "payRuns", one.record(.payRuns, id) != nil {
       SuLink("\(subjectLabel) \(number)") { router.push(.payRun(id: id)) }
     } else if request.str("subjectTbl") == "stockIssues", one.record(.stockIssues, id) != nil {
       SuLink("\(t("Items issued")) \(number)") { router.push(.stockIssue(id: id)) }
-    } else if request.str("subjectTbl") == "payments", let payment = one.record(.payments, id) {
-      SuLink("\(subjectLabel) \(number)") {
-        router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: id))
-      }
-    } else if request.str("subjectTbl") == "securityCheques", one.record(.securityCheques, id) != nil {
-      SuLink("\(subjectLabel) \(number)") { router.push(.cheques) }
     } else if !number.isEmpty {
       Text(verbatim: "\(subjectLabel) \(number)").font(.web(14)).foregroundStyle(palette.slate(600))
     }
@@ -254,23 +407,22 @@ struct SuRequestCard: View {
     let type = request["after"]?["type"]?.string ?? ""
     switch request.str("subjectTbl") {
     case "documents": return DocType(rawValue: type).map { t($0.singular) } ?? t("Document")
-    case "payments", "securityCheques": return t("Cheque")
     case "payRuns": return t("Pay run")
     case "employeeLetters": return t("Letter")
     default: return ""
     }
   }
 
-  /// The team's names aren't on this iPhone: the name kept with the request, or "A team member".
+  /// `nameOf(requestedBy, names, requestedByName)`: by the team's names, or the name kept with the request.
   private var askedBy: String {
-    if request.str("requestedBy") == SuRole(model).userId, let email = model.session?.user.email { return email }
-    return request.text("requestedByName") ?? t("A team member")
+    SuMemberNames.nameOf(request.text("requestedBy"), names, kept: request.text("requestedByName"), model: model)
   }
 
   private func decision(_ meta: StatusMeta, decided: String, format: CompanyFormat) -> String {
+    let name = SuMemberNames.nameOf(request.text("decidedBy"), names, model: model)
     let line = t(
       "{status} by {name} · {date}",
-      ["status": t(meta.label), "name": t("A team member"), "date": format.dateTime(decided)])
+      ["status": t(meta.label), "name": name, "date": format.dateTime(decided)])
     return suJoin([line, request.text("decisionNote")])
   }
 
@@ -286,6 +438,8 @@ struct SuRequestCard: View {
 /// "Field / Now / Asked for".
 private struct SuChangesTable: View {
   let changes: [SuFieldChange]
+  /// A cheque's changes, written in its currency (the cheque card's `Value`); nil: a document's.
+  var chequeCurrency: String?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -314,6 +468,7 @@ private struct SuChangesTable: View {
   /// A value as the request card writes it.
   private func written(_ raw: JSONValue?, field: String) -> String {
     guard let raw, !raw.isNull, raw.string != "" else { return "—" }
+    if let chequeCurrency { return chequeWritten(raw, field: field, currency: chequeCurrency) }
     let format = model.one.format
     if field == "clientId", let id = raw.string {
       let name = model.one.contactName(id)
@@ -321,6 +476,23 @@ private struct SuChangesTable: View {
     }
     if field == "items", let lines = raw.array { return tp(lines.count, "{count} line", "{count} lines") }
     if let flag = raw.bool { return flag ? t("Yes") : t("No") }
+    if let text = raw.string { return ISODates.isISODate(text) ? format.date(text) : text }
+    if let number = raw.double { return Money.jsString(number) }
+    return t("Changed")
+  }
+
+  /// A cheque's value, as the cheque card writes it.
+  private func chequeWritten(_ raw: JSONValue, field: String, currency: String) -> String {
+    let format = model.one.format
+    if field == "clientId", let id = raw.string {
+      let name = model.one.contactName(id)
+      return name.isEmpty ? t("Another contact") : name
+    }
+    // A Civil ID stays on the cheque: the request only says it changed.
+    if field.hasSuffix("drawerCivilId") { return t("Changed") }
+    if field == "allocations", let list = raw.array { return tp(list.count, "{count} document", "{count} documents") }
+    if field == "amount" || field == "fee", let amount = raw.double { return format.money(amount, currency) }
+    if field.hasSuffix("bank"), let bank = raw.string { return CtCheques.bankName(bank) }
     if let text = raw.string { return ISODates.isISODate(text) ? format.date(text) : text }
     if let number = raw.double { return Money.jsString(number) }
     return t("Changed")

@@ -152,7 +152,8 @@ public struct AIError: Error, Sendable, Equatable {
 
   /// The English key `aiErrorMessage(error)` passes to `t(...)`, and its
   /// variables (only `seconds`, for rate_limited). The app translates the key
-  /// and fills the variables (`I18n.interpolate`).
+  /// and fills the variables (`I18n.interpolate`). Two are the iPhone app's
+  /// own (`iPhoneWords`), where the website's speak of the website.
   public var messageKey: (key: String, vars: [String: String]) {
     switch code {
     case .signedOut:
@@ -164,13 +165,13 @@ public struct AIError: Error, Sendable, Equatable {
     case .notAvailable:
       return ("The AI assistant is not available for this account.", [:])
     case .forbiddenOrigin:
-      return ("The AI assistant works only in the app at mahamone.com.", [:])
+      return (Self.notInThisApp, [:])
     case .notEnabled:
       return ("The AI assistant is not switched on for this company. Ask the owner.", [:])
     case .budgetExceeded:
       return ("The AI assistant has reached today\u{2019}s limit for this company. Try again tomorrow.", [:])
     case .updateRequired:
-      return ("The AI assistant needs the latest version of the app. Reload the page and try again.", [:])
+      return (Self.updateTheApp, [:])
     case .keptPrivate:
       return (
         "This was not sent: it still holds an ID number, an IBAN or another private detail. Start a new chat and ask without it.",
@@ -208,6 +209,13 @@ public struct AIError: Error, Sendable, Equatable {
       return ("Something went wrong with the AI assistant. Try again.", [:])
     }
   }
+
+  /// The messages the iPhone app words for itself: the website's send the
+  /// person to the app at mahamone.com, and to reload the page.
+  public static let iPhoneWords: [Code: String] = [.forbiddenOrigin: notInThisApp, .updateRequired: updateTheApp]
+  static let notInThisApp = "The AI assistant isn\u{2019}t available in this app right now. Try again later."
+  static let updateTheApp =
+    "The AI assistant needs the latest version of the app. Update the app from the App Store and try again."
 
   /// `aiErrorMessage(error)` for any error: one that isn't an AIError is internal.
   public static func messageKey(for error: any Error) -> (key: String, vars: [String: String]) {

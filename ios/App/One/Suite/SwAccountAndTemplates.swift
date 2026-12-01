@@ -130,7 +130,13 @@ struct SwFullNameCard: View {
     }
   }
 
-  /// `saveProfile(user.id, { fullName })`.
+  /// `saveProfile(user.id, { fullName, language })` for the name alone. The
+  /// web's form sends the language chosen in the form, which is the
+  /// account's own unless the person changes it there; this card has no
+  /// language choice, so the account's language is left as it is (the
+  /// iPhone's language of the moment may differ: the top bar's switch
+  /// changes it here only). The language is saved where it is chosen
+  /// (Settings → Language, `LanguageStore.saveToAccount`).
   private func save() {
     let chosen = name.trimmingCharacters(in: .whitespaces)
     guard !busy else { return }

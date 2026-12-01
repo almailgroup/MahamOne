@@ -65,7 +65,7 @@ enum HomeAlerts {
     if compliance {
       let register = SuRegister(one, today: today)
       alerts += documents(register, format: format, today: today, people: people)
-      alerts += deadlines(register, one: one, format: format, today: today)
+      alerts += deadlines(register, one: one, format: format, today: today, people: people)
     }
     if books {
       alerts += cheques(one, format: format, today: today)
@@ -101,13 +101,20 @@ enum HomeAlerts {
     -> [HomeAlert]
   {
     var alerts: [HomeAlert] = []
+    // `loadHomeAlertData`: without People, no employee's papers and no stored
+    // paper of an employee or kept confidential (`!d.employeeId && d.confidential !== true`).
+    let hidden: Set<String> =
+      people
+      ? []
+      : Set(
+        register.documents
+          .filter { !($0["employeeId"]?.string ?? "").isEmpty || $0["confidential"]?.bool == true }
+          .map(\.rid))
     for entry in register.entries {
       guard let expiry = entry.expiryDate, !expiry.isEmpty else { continue }
       if !people {
         if entry.employeeId != nil { continue }
-        if let id = entry.recordId, register.documents.first(where: { $0.rid == id })?["confidential"]?.bool == true {
-          continue
-        }
+        if let id = entry.recordId, hidden.contains(id) { continue }
       }
       let info = SuCompliance.expiry(expiry, entry.reminderDays, on: today)
       guard let daysLeft = info.daysLeft else { continue }
@@ -140,13 +147,20 @@ enum HomeAlerts {
   }
 
   /// `deadlineAlerts`: statutory deadlines overdue or due within two weeks.
-  private static func deadlines(_ register: SuRegister, one: OneData, format: CompanyFormat, today: String)
-    -> [HomeAlert]
-  {
+  private static func deadlines(
+    _ register: SuRegister, one: OneData, format: CompanyFormat, today: String, people: Bool
+  ) -> [HomeAlert] {
     let marks = Set(one.records(.complianceMarks).map { $0.str("key") })
     let since = SuDeadlines.overdueSince(register.company?.str("createdAt") ?? "", from: today)
+    var context = SuDeadlines.context(register)
+    if !people {
+      // `loadHomeAlertData` reads no employee without People: PIFSS is due
+      // only for a registered employer, never for the insured staff it can't see.
+      let employer = KuwaitRules.kuwaitProfile(register.company).str("pifssEmployerNumber")
+      context.pifss = !employer.trimmingCharacters(in: .whitespaces).isEmpty
+    }
     let items = SuDeadlines.calendar(
-      SuDeadlines.context(register), entries: [], marks: marks, from: today, days: 14, overdueSince: since)
+      context, entries: [], marks: marks, from: today, days: 14, overdueSince: since)
     return items.compactMap { item -> HomeAlert? in
       guard let deadline = item.deadline, item.status == .overdue || item.status == .dueSoon else { return nil }
       let overdue = item.status == .overdue
@@ -453,7 +467,8 @@ struct AtAGlanceCard: View {
   }
 }
 
-/// Each app's line in the launcher ("3 overdue invoices", "12 employees").
+/// Each app's line in the launcher ("3 overdue invoices", "12 employees",
+/// "2 need attention", "1 quote to follow up").
 @MainActor
 enum HomeStats {
   static func lines(_ one: OneData, suite: SuiteState, today: String = ISODates.today()) -> [SuiteAppID: String] {
@@ -469,10 +484,42 @@ enum HomeStats {
       let staff = one.records(.employees).filter { $0.str("status") != "left" }.count
       result[.people] = tp(staff, "{count} employee", "{count} employees")
     }
+    attention(one, suite: suite, split: split, today: today, into: &result)
     if split {
       let items = one.records(.products).filter { !$0.flag("archived") }.count
       result[.inventory] = tp(items, "{count} item", "{count} items")
     }
+    if suite.access(.crm).canOpen {
+      // `followUps(pipelineQuotes(quotes), today)`: Maham CRM's quotes to follow up.
+      let waiting = SuPipeline.followUps(SuPipeline.quotes(one.records(.documents)), today: today).count
+      result[.crm] =
+        waiting > 0
+        ? tp(waiting, "{count} quote to follow up", "{count} quotes to follow up") : t("No follow-ups due")
+    }
     return result
+  }
+
+  /// The lines from Needs attention (`alerts`): Maham Compliance's papers
+  /// and deadlines and, when Books is split in three, Maham Books' bills
+  /// and cheques. Nothing before the role is known, and an employee's papers
+  /// (or confidential ones) only for those who open People, as on the card.
+  private static func attention(
+    _ one: OneData, suite: SuiteState, split: Bool, today: String, into result: inout [SuiteAppID: String]
+  ) {
+    guard suite.roleKnown else { return }
+    let compliance = suite.access(.compliance).canOpen
+    let finance = split && suite.access(.books).canOpen
+    guard compliance || finance else { return }
+    // `access.people !== 'none'`: the role sees People, the owner's limits
+    // on the person are known and People isn't turned off for them.
+    let people = suite.opensPeople
+    let alerts = HomeAlerts.collect(one, today: today, books: finance, compliance: compliance, people: people)
+    func line(_ topics: Set<HomeAlert.Topic>) -> String {
+      let due = alerts.filter { topics.contains($0.topic) }.count
+      return due > 0 ? tp(due, "{count} needs attention", "{count} need attention") : t("All up to date")
+    }
+    if compliance { result[.compliance] = line([.documents, .deadlines]) }
+    // Overdue invoices are Maham Sales' in the split layout.
+    if finance { result[.books] = line([.cheques, .bills]) }
   }
 }

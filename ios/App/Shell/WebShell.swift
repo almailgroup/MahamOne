@@ -81,6 +81,8 @@ struct WebShell: View {
       suite.rememberApp(forPath: path)
     }
     .onChange(of: model.pendingLink, initial: true) { _, link in follow(link) }
+    // Recurring invoices (Books) are made as Maham One opens, once synced.
+    .modifier(PmRecurringOnOpen(router: router, suite: suite))
   }
 
   private func measure(_ proxy: GeometryProxy) {

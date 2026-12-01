@@ -559,3 +559,103 @@ enum PwLeave {
     }
   }
 }
+
+// MARK: - Checks before recording leave
+
+extension PwLeave {
+  /// `leaveDaysInYear(record, year, counting)`: all its days when it is within
+  /// the year; one crossing 31 December split by its counted dates when the
+  /// company's days off are given, otherwise counted in the year it starts.
+  static func daysInYear(_ record: JSONValue, _ year: Int, _ isDayOff: PwDayOff? = nil, _ policy: JSONValue? = nil)
+    -> Double
+  {
+    let prefix = String(year) + "-"
+    let start = record.pwStr("start")
+    let startsIn = start.hasPrefix(prefix)
+    let end = record.pwStr("end").isEmpty ? start : record.pwStr("end")
+    if startsIn && end.hasPrefix(prefix) { return record.pwNum("days") }
+    guard let isDayOff else { return startsIn ? record.pwNum("days") : 0 }
+    return Double(countedDates(record.pwStr("type"), start, end, isDayOff, policy).filter { $0.hasPrefix(prefix) }.count)
+  }
+
+  /// `reasonDaysInYear(records, reasonId, year, exceptId, counting)`.
+  static func reasonDaysInYear(
+    _ records: [JSONValue], _ reasonId: String, _ year: Int, except: String? = nil, _ isDayOff: PwDayOff? = nil,
+    _ policy: JSONValue? = nil
+  ) -> Double {
+    var total = 0.0
+    for r in records where r.pwText("reasonId") == reasonId && r.pwId != except && isTaken(r) {
+      total += daysInYear(r, year, isDayOff, policy)
+    }
+    return PwM.two(total)
+  }
+
+  /// `reasonBalance(records, reasonId, on, exceptId)`: the days added by hand less the leave taken with them.
+  static func reasonBalance(_ records: [JSONValue], _ reasonId: String, on: String, except: String? = nil) -> (
+    added: Double, taken: Double, balance: Double
+  ) {
+    let own = records.filter {
+      $0.pwText("reasonId") == reasonId && $0.pwId != except && $0.pwStr("status") == "approved"
+        && !WebJS.less(on, $0.pwStr("start"))
+    }
+    func sum(_ kind: String) -> Double {
+      PwM.two(own.filter { $0.pwStr("kind") == kind }.reduce(0.0) { $0 + $1.pwNum("days") })
+    }
+    let added = sum("adjustment")
+    let taken = sum("leave")
+    return (added, taken, PwM.two(added - taken))
+  }
+
+  /// `leaveWarnings(record, others, balance, reason, counting)`: leave about to
+  /// be recorded checked against the balance, the limits and other leave.
+  static func warnings(
+    _ record: JSONValue, others: [JSONValue], balance: Balance?, reason: JSONValue?, _ isDayOff: PwDayOff?,
+    _ policy: JSONValue?
+  ) -> [PwLeaveCheck.Warning] {
+    if record.pwStr("kind") != "leave" { return [] }
+    var out: [PwLeaveCheck.Warning] = []
+    let id = record.pwId
+    let type = record.pwStr("type")
+    let start = record.pwStr("start")
+    let end = record.pwStr("end")
+    let days = record.pwNum("days")
+    let taken = others.filter { $0.pwId != id && isTaken($0) }
+    if type == "annual", let balance {
+      if days > balance.balance { out.append(.overBalance(balance: balance.balance)) }
+      if let eligible = balance.eligibleFrom, !eligible.isEmpty, WebJS.less(start, eligible) {
+        out.append(.notEligible(date: eligible))
+      }
+    }
+    let limit = reason == nil ? typeInfo(type).days : nil
+    if let limit, type != "annual", type != "sick", days > limit { out.append(.overLimit(limit: limit)) }
+    if let reason, let max = reason.pwNumber("maxDaysPerYear"), max > 0 {
+      // Each calendar year the leave falls in (one crossing 31 December, split).
+      let first = Int(WebJS.prefix(start, 4)) ?? 0
+      let last = Swift.max(first, Int(WebJS.prefix(end.isEmpty ? start : end, 4)) ?? 0)
+      var year = first
+      while year <= last {
+        let mine = daysInYear(record, year, isDayOff, policy)
+        if mine <= 0 && year != first {
+          year += 1
+          continue
+        }
+        let before = reasonDaysInYear(others, reason.pwId, year, except: id, isDayOff, policy)
+        if before + mine > max {
+          out.append(.overYearMax(limit: max, taken: before))
+          break
+        }
+        year += 1
+      }
+    }
+    if let reason, reason.pwStr("pay") == "balance" {
+      // Every day added and taken, whatever its date.
+      let own = reasonBalance(others, reason.pwId, on: "9999-12-31", except: id).balance
+      if days > own { out.append(.overReasonBalance(balance: own)) }
+    }
+    if type == "hajj" && taken.contains(where: { $0.pwStr("type") == "hajj" }) { out.append(.hajjTaken) }
+    if taken.contains(where: { !WebJS.less(end, $0.pwStr("start")) && !WebJS.less($0.pwStr("end"), start) }) {
+      out.append(.overlap)
+    }
+    return out
+  }
+}

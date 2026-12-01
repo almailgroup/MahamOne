@@ -1,12 +1,18 @@
+import MahamKit
 import SwiftUI
 
 /// Search on a phone (`src/features/search/command-palette.tsx`), full
 /// screen: a 56pt input row with a slate-200 line below, the `Search` icon,
 /// "Cancel" in primary-700; sections with 12pt slate-500 labels; rows at
-/// least 44pt, the icon in a 32pt slate-100 tile, the first result on
-/// primary-50. Records come with the sync engine; until then it finds the
-/// apps, the pages of the navigation and what can be created. "Cancel" is
-/// a Liquid Glass button.
+/// least 44pt, the icon in a 32pt slate-100 tile, an amount at the end, the
+/// first result on primary-50. It finds the apps, pages, reports, settings
+/// and shortcuts, what can be created, the company's records on this iPhone
+/// (clients, vendors, items, employees, documents, payments, papers,
+/// expenses, fixed assets, security cheques and files) and the employees of
+/// the other companies switched on for the search across companies; never
+/// payroll or people data for those who don't see People. What is typed is
+/// matched off the main thread once typing pauses (`SearchSources.swift`).
+/// "Cancel" is a Liquid Glass button.
 struct SearchScreen: View {
   let onClose: () -> Void
   @Environment(SuiteState.self) private var suite
@@ -14,10 +20,21 @@ struct SearchScreen: View {
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var query = ""
+  /// The pages and actions, and what they were made for.
+  @State private var catalog = SearchCatalog()
+  @State private var catalogFor = ""
+  /// What was found, and the query it was found for (shown until the next search is done).
+  @State private var found: [SearchSection] = []
+  @State private var foundFor = ""
   @FocusState private var focused: Bool
   @AppStorage("maham.search.recent") private var savedRecent = ""
 
+  private var index: SearchRecordIndex { SearchRecordIndex.shared }
+  private var elsewhere: SearchElsewhere { SearchElsewhere.shared }
+
   var body: some View {
+    let sections = shownSections
+    let format = model.one.format
     VStack(spacing: 0) {
       HStack(spacing: 12) {
         IconView(.search, size: 20).foregroundStyle(palette.slate(400))
@@ -35,7 +52,7 @@ struct SearchScreen: View {
             .textInputAutocapitalization(.never)
             .submitLabel(.go)
             .onSubmit {
-              if let first = sections.first?.entries.first {
+              if let first = shownSections.first?.entries.first {
                 Haptics.play(.selection)
                 choose(first)
               }
@@ -76,7 +93,7 @@ struct SearchScreen: View {
               .padding(.bottom, 6)
               .accessibilityAddTraits(.isHeader)
             ForEach(section.entries) { entry in
-              row(entry, highlighted: entry.id == sections.first?.entries.first?.id)
+              row(entry, highlighted: entry.id == sections.first?.entries.first?.id, format: format)
             }
           }
           // Last, whatever was found: Ask AI with what was typed (never the first result).
@@ -91,9 +108,8 @@ struct SearchScreen: View {
             let asked = query.trimmingCharacters(in: .whitespacesAndNewlines)
             row(
               SearchEntry(
-                id: "ai:ask", kind: .action, title: t("Ask AI…"), subtitle: asked.isEmpty ? nil : asked, to: "",
-                icon: .sparkles, terms: "", boost: 0),
-              highlighted: false
+                key: Self.askKey, kind: .action, title: t("Ask AI…"), subtitle: asked.isEmpty ? nil : asked, to: ""),
+              highlighted: false, format: format
             )
           }
         }
@@ -103,18 +119,26 @@ struct SearchScreen: View {
     }
     .background(palette.surface.ignoresSafeArea())
     .task { focused = true }
+    // What search knows is made again when the records, the role or the language change.
+    .onChange(of: refreshKey, initial: true) { _, _ in refresh() }
+    // A pause in the typing, or a new index: search again, off the main thread.
+    .task(id: SearchRun(query: query, catalog: catalogFor, records: index.version, elsewhere: elsewhere.version)) {
+      await search()
+    }
   }
 
   // MARK: Rows
 
-  private func row(_ entry: SearchEntry, highlighted: Bool) -> some View {
+  private static let askKey = "ai:ask"
+
+  private func row(_ entry: SearchEntry, highlighted: Bool, format: CompanyFormat) -> some View {
     let tile = RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous)
     return Button {
       Haptics.play(.selection)
       choose(entry)
     } label: {
       HStack(spacing: 12) {
-        IconView(entry.icon, size: 16)
+        IconView(icon(entry), size: 16)
           .foregroundStyle(highlighted ? palette.primary(700) : palette.slate(500))
           .frame(width: 32, height: 32)
           .background(highlighted ? palette.surface : palette.slate(100), in: tile)
@@ -122,11 +146,19 @@ struct SearchScreen: View {
           .boxShadow(highlighted ? WebShadow.xs : [], in: tile)
         VStack(alignment: .leading, spacing: 0) {
           Text(entry.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
-          if let subtitle = entry.subtitle {
+          if let subtitle = entry.subtitle, !subtitle.isEmpty {
             Text(subtitle).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The amount, in the company's way (only the rows shown are written).
+        if let amount = entry.amount {
+          Text(format.money(amount.value, amount.currency))
+            .font(.web(14, tabular: true))
+            .foregroundStyle(palette.slate(600))
+            .lineLimit(1)
+            .fixedSize()
+        }
       }
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
@@ -140,18 +172,32 @@ struct SearchScreen: View {
     .buttonStyle(PressedFill(radius: WebRadius.md, color: .slate(50)))
   }
 
+  /// The page's or action's own icon, else its kind's (`KIND_ICONS`).
+  private func icon(_ entry: SearchEntry) -> Icon {
+    if entry.key == Self.askKey { return .sparkles }
+    return catalog.icons[entry.key] ?? SearchLook.icon(entry.kind)
+  }
+
   private var empty: some View {
-    VStack(spacing: 4) {
-      Text(
-        query.trimmingCharacters(in: .whitespaces).isEmpty
-          ? t("Start typing")
-          : t("Nothing found for “{query}”", ["query": query.trimmingCharacters(in: .whitespaces)])
-      )
-      .font(.web(14, .medium))
-      .foregroundStyle(palette.slate(800))
-      Text(t("Try a client name, a document number such as INV-0001, or an amount."))
-        .font(.web(14))
-        .foregroundStyle(palette.slate(500))
+    let searching = !trimmed.isEmpty
+    return VStack(spacing: 4) {
+      if searching && index.entries == nil && model.one.hasData {
+        // The company's records are being read for search.
+        Text(t("Loading…"))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      } else {
+        Text(
+          searching
+            ? t("Nothing found for “{query}”", ["query": foundFor.isEmpty ? trimmed : foundFor])
+            : t("Start typing")
+        )
+        .font(.web(14, .medium))
+        .foregroundStyle(palette.slate(800))
+        Text(t("Try a client name, a document number such as INV-0001, or an amount."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      }
     }
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
@@ -161,192 +207,143 @@ struct SearchScreen: View {
 
   // MARK: What is found
 
-  private var sections: [SearchSection] {
-    let all = SearchIndex.entries(suite: suite, current: suite.currentApp(path: router.currentPath).id)
-    let words = SearchText.normalize(query).split(separator: " ").map(String.init)
-    if words.isEmpty {
-      let recentKeys = savedRecent.split(separator: "\n").map(String.init)
-      let byKey = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-      let recent = recentKeys.compactMap { byKey[$0] }
-      let quick = ["action:invoice", "action:payment_in", "action:expense", "action:bill"]
-        .compactMap { byKey[$0] }
-        .filter { entry in !recent.contains { $0.id == entry.id } }
-      return [
-        SearchSection(id: "recent", label: t("Recent"), entries: recent),
-        SearchSection(id: "quick", label: t("Quick actions"), entries: quick),
-      ].filter { !$0.entries.isEmpty }
+  private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  /// What was found for the query (until the next search is done); before
+  /// anything is typed, the items opened last and the quick actions.
+  private var shownSections: [SearchSection] {
+    trimmed.isEmpty ? idleSections : found
+  }
+
+  /// The items opened last that this person still finds, and the quick actions.
+  private var idleSections: [SearchSection] {
+    _ = index.version
+    let people = SearchAccess(suite: suite, model: model).people
+    var recent: [SearchEntry] = []
+    for key in savedRecent.split(separator: "\n").map(String.init) where recent.count < Self.recentShown {
+      guard let entry = catalog.byKey[key] ?? index.byKey[key] else { continue }
+      // Items opened before a role change (or by someone else here) stay out too.
+      if !people && SearchSources.isPeopleItem(entry) { continue }
+      recent.append(entry)
     }
-    let found = all.filter { entry in words.allSatisfy { entry.terms.contains($0) } }
-      .sorted { $0.boost > $1.boost }
-      .prefix(50)
-    var sections: [SearchSection] = []
-    for entry in found {
-      let id = entry.kind == .page ? "page" : "action"
-      if let index = sections.firstIndex(where: { $0.id == id }) {
-        sections[index].entries.append(entry)
-      } else {
-        sections.append(SearchSection(id: id, label: entry.kind == .page ? t("Pages") : t("Actions"), entries: [entry]))
+    let quick = SearchCatalog.quickActions.compactMap { catalog.byKey[$0] }
+      .filter { entry in !recent.contains { $0.key == entry.key } }
+    return [
+      SearchSection(id: "recent", label: SearchLook.label(.recent), entries: recent),
+      SearchSection(id: "quick", label: t("Quick actions"), entries: quick),
+    ].filter { !$0.entries.isEmpty }
+  }
+
+  /// `MAX_RECENT`.
+  private static let recentShown = 6
+
+  /// Changes whenever what search knows has to be made again.
+  private var refreshKey: String {
+    let company = model.one.company
+    return [
+      model.one.companyId ?? "", "\(model.one.revision)", "\(LanguageStore.shared.isArabic)",
+      suite.role?.rawValue ?? "", "\(suite.roleKnown)", model.one.copyRole?.rawValue ?? "",
+      suite.currentApp(path: router.currentPath).id.rawValue,
+      suite.apps.map { "\($0.id.rawValue):\(suite.access($0.id).rawValue)" }.joined(separator: ","),
+      "\(company?["registerExtras"]?.bool == true)", "\(company?["fileFinder"]?.bool == true)",
+      "\(company?["chequePrinting"]?.bool == true)",
+    ].joined(separator: "|")
+  }
+
+  /// Makes the pages and actions for the person, and asks for the records'
+  /// index and the other companies' employees.
+  private func refresh() {
+    let access = SearchAccess(suite: suite, model: model)
+    let key = refreshKey
+    if key != catalogFor {
+      let company = model.one.company
+      var flags = suite.flags
+      // The company's own switches, as the web reads them (`registerExtrasOn`, `fileFinderOn`).
+      if company?["registerExtras"]?.bool == true { flags.registerExtras = true }
+      if company?["fileFinder"]?.bool == true { flags.fileFinder = true }
+      catalog = SearchCatalog.make(
+        access, current: suite.currentApp(path: router.currentPath).id, flags: flags,
+        chequePrinting: company?["chequePrinting"]?.bool == true)
+      catalogFor = key
+    }
+    index.refresh(model, people: access.people)
+    elsewhere.refresh(model)
+  }
+
+  /// The best 50 matches of everything search knows (`searchEntries`), by kind.
+  private func search() async {
+    let text = trimmed
+    guard !text.isEmpty else {
+      found = []
+      foundFor = ""
+      return
+    }
+    // Typing goes on: wait for a pause before looking (a new letter cancels this).
+    try? await Task.sleep(for: .milliseconds(120))
+    guard !Task.isCancelled else { return }
+    let people = SearchAccess(suite: suite, model: model).people
+    let lists = [catalog.entries, index.entries ?? [], elsewhere.entries]
+    let hits = await Task.detached(priority: .userInitiated) {
+      SearchRank.search(lists, text).filter { entry in
+        // Never payroll or people data of this company for those who don't see
+        // People (other companies' employees are judged by the role there).
+        entry.kind == .elsewhere || people || !SearchSources.isPeopleItem(entry)
       }
-    }
-    return sections
+    }.value
+    guard !Task.isCancelled else { return }
+    found = SearchLook.sections(hits)
+    foundFor = text
   }
 
   private func choose(_ entry: SearchEntry) {
-    if entry.id == "ai:ask" {
+    if entry.key == Self.askKey {
       let asked = query
       onClose()
       model.ai.open(question: asked)
       return
     }
-    var recent = savedRecent.split(separator: "\n").map(String.init).filter { $0 != entry.id }
-    recent.insert(entry.id, at: 0)
-    savedRecent = recent.prefix(8).joined(separator: "\n")
-    if let app = entry.app { suite.rememberApp(app) }
+    if let companyId = entry.companyId, companyId != model.one.companyId {
+      // An employee of another company: opened in it, and remembered there as one of its employees.
+      remember("employee:\(entry.key.dropFirst("elsewhere:".count))")
+      onClose()
+      if let company = model.business.companies.first(where: { $0.id == companyId }) {
+        model.business.select(company)
+      }
+      router.go(path: entry.to)
+      return
+    }
+    remember(entry.key)
     onClose()
+    if entry.kind == .file {
+      // A file opens in the iPhone's viewer (`openStoredAttachment`).
+      if let file = model.one.record(.attachments, String(entry.key.dropFirst("file:".count))) {
+        model.openFile(file)
+      }
+      return
+    }
+    // An app opens with its own menu, even on a page the last app shares.
+    if let app = catalog.apps[entry.key] { suite.rememberApp(app) }
     router.go(path: entry.to)
   }
+
+  /// Puts an item at the top of the items opened last (once).
+  private func remember(_ key: String) {
+    var recent = savedRecent.split(separator: "\n").map(String.init).filter { $0 != key }
+    recent.insert(key, at: 0)
+    savedRecent = recent.prefix(8).joined(separator: "\n")
+  }
+}
+
+/// What a search runs for: the query, and the versions of the lists it looks in.
+private struct SearchRun: Equatable {
+  let query: String
+  let catalog: String
+  let records: Int
+  let elsewhere: Int
 }
 
 struct SearchSection: Identifiable {
   let id: String
   let label: String
   var entries: [SearchEntry]
-}
-
-/// Something search finds: an app, a page, or something to create.
-struct SearchEntry: Identifiable, Sendable {
-  enum Kind: Sendable { case page, action }
-
-  /// "page:/invoices", "app:books", "action:invoice", as the web keys them.
-  let id: String
-  let kind: Kind
-  let title: String
-  let subtitle: String?
-  let to: String
-  let icon: Icon
-  /// The app an app entry opens.
-  var app: SuiteAppID?
-  /// What a search matches, normalised.
-  let terms: String
-  let boost: Int
-}
-
-/// The web's static entries (`staticEntries` in `src/features/search/sources.ts`):
-/// each app the person may open, its pages (under the app that owns them)
-/// and footer links, and what they may create.
-enum SearchIndex {
-  @MainActor
-  static func entries(suite: SuiteState, current: SuiteAppID) -> [SearchEntry] {
-    let arabic = LanguageStore.shared.isArabic
-    var entries: [SearchEntry] = []
-    var seen = Set<String>()
-    let apps = suite.visibleApps.sorted { ($0.id == current ? 0 : 1) < ($1.id == current ? 0 : 1) }
-
-    func page(_ to: String, _ label: String, icon: Icon, boost: Int, keywords: String?, group: String?) {
-      let key = "page:\(to)"
-      guard !seen.contains(key) else { return }
-      seen.insert(key)
-      entries.append(
-        SearchEntry(
-          id: key, kind: .page, title: t(label), subtitle: group, to: to, icon: icon,
-          terms: SearchText.normalize([t(label), label, keywords ?? "", group ?? ""].joined(separator: " ")),
-          boost: boost))
-    }
-
-    for app in apps {
-      let name = app.title(arabic: arabic)
-      entries.append(
-        SearchEntry(
-          id: "app:\(app.id.rawValue)", kind: .page, title: name, subtitle: t(app.description), to: app.home,
-          icon: app.icon, app: app.id,
-          terms: SearchText.normalize([name, app.name, app.nameAr, t(app.description)].joined(separator: " ")),
-          boost: 35))
-      for entry in app.visibleNav(suite.flags) {
-        switch entry {
-        case .link(let link):
-          page(
-            link.to, link.label, icon: link.icon, boost: 30, keywords: link.keywords,
-            group: app.id == .books ? nil : name)
-        case .group(let group):
-          for child in group.children {
-            let place = app.id == .books ? t(group.label) : "\(name) · \(t(group.label))"
-            page(child.to, child.label, icon: group.icon, boost: 30, keywords: child.keywords, group: place)
-          }
-        }
-      }
-      for link in app.footer {
-        page(link.to, link.label, icon: link.icon, boost: 20, keywords: nil, group: nil)
-      }
-    }
-
-    for group in suite.createGroups(current: current) {
-      for action in group.actions {
-        entries.append(
-          SearchEntry(
-            id: "action:\(action.id)", kind: .action, title: t(action.command), subtitle: nil, to: action.to,
-            icon: action.icon,
-            terms: SearchText.normalize(
-              [t(action.command), action.command, t(action.label), action.label, action.keywords ?? "", "new create add"]
-                .joined(separator: " ")),
-            boost: 25))
-      }
-    }
-    return entries
-  }
-}
-
-/// The web's search normalisation (`src/features/search/normalize.ts`), so
-/// "أحمد", "احمد" and the name with vowel marks find the same thing, and
-/// "Café" matches "cafe": lower case, no marks, one form of each Arabic
-/// letter, Western digits, single spaces.
-enum SearchText {
-  static func normalize(_ text: String) -> String {
-    var out = String.UnicodeScalarView()
-    var space = false
-    for scalar in text.decomposedStringWithCompatibilityMapping.unicodeScalars {
-      let v = scalar.value
-      // Latin and Arabic marks, tatweel; bidi and joiner controls.
-      if (0x0300...0x036F).contains(v) || (0x0610...0x061A).contains(v) || (0x064B...0x065F).contains(v)
-        || v == 0x0670 || (0x06D6...0x06ED).contains(v) || v == 0x0640 || (0x200C...0x200F).contains(v)
-        || (0x202A...0x202E).contains(v) || (0x2066...0x2069).contains(v)
-      {
-        continue
-      }
-      let mapped = map(scalar)
-      for lower in String(mapped).lowercased().unicodeScalars {
-        if isKept(lower) {
-          if space, !out.isEmpty { out.append(" ") }
-          space = false
-          out.append(lower)
-        } else {
-          space = true
-        }
-      }
-    }
-    return String(out)
-  }
-
-  private static func map(_ scalar: Unicode.Scalar) -> Unicode.Scalar {
-    switch scalar.value {
-    case 0x0623, 0x0625, 0x0622, 0x0671: return "\u{0627}"  // أ إ آ ٱ → ا
-    case 0x0649, 0x0626, 0x06CC: return "\u{064A}"  // ى ئ ی → ي
-    case 0x0629: return "\u{0647}"  // ة → ه
-    case 0x0624: return "\u{0648}"  // ؤ → و
-    case 0x06A9: return "\u{0643}"  // ک → ك
-    case 0x0660...0x0669: return Unicode.Scalar(scalar.value - 0x0660 + 0x30) ?? scalar
-    case 0x06F0...0x06F9: return Unicode.Scalar(scalar.value - 0x06F0 + 0x30) ?? scalar
-    default: return scalar
-    }
-  }
-
-  /// Letters, numbers, and `.@+-`.
-  private static func isKept(_ scalar: Unicode.Scalar) -> Bool {
-    switch scalar.properties.generalCategory {
-    case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
-      .decimalNumber, .letterNumber, .otherNumber:
-      return true
-    default:
-      return ".@+-".unicodeScalars.contains(scalar)
-    }
-  }
 }

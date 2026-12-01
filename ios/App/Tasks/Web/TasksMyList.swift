@@ -254,8 +254,7 @@ struct TasksNotePage: View {
         IconView(.moreHorizontal, size: 16)
           .foregroundStyle(palette.slate(600))
           .frame(width: 36, height: 32)
-          .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous).strokeBorder(palette.slate(200)))
+          .glassButtonLabel()
           .frame(minWidth: 44, minHeight: 44)
           .contentShape(Rectangle())
       }

@@ -229,7 +229,7 @@ struct AIClientTests {
     }
     let notMember = "Your account is not a member of the company the AI assistant is set up for. Ask the owner."
     let notAvailable = "The AI assistant is not available for this account."
-    let origin = "The AI assistant works only in the app at mahamone.com."
+    let origin = "The AI assistant isn’t available in this app right now. Try again later."
     #expect(await said(AIFake.workerError("forbidden", 403)) == notMember)
     #expect(await said(AIFake.workerError("forbidden_origin", 403)) == origin)
     // Any other 403: in general words, never the web address's.
@@ -252,7 +252,7 @@ struct AIClientTests {
         == "The AI assistant has reached today’s limit for this company. Try again tomorrow.")
     #expect(
       await said(AIFake.workerError("update_required", 426))
-        == "The AI assistant needs the latest version of the app. Reload the page and try again.")
+        == "The AI assistant needs the latest version of the app. Update the app from the App Store and try again.")
   }
 
   @Test("a limit, with the wait in seconds from Retry-After, translated by the app")

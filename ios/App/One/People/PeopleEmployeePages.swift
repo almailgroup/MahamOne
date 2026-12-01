@@ -19,8 +19,11 @@ struct PeEmployeesPage: View {
 
 private struct PeEmployeesView: View {
   @Environment(AppModel.self) private var model
+  @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  /// Other companies switched on for the search where the person sees employees.
+  @State private var othersSearched = 0
   @State private var view = "current"
   @State private var category = ""
   @State private var department = ""
@@ -56,6 +59,10 @@ private struct PeEmployeesView: View {
     let departmentChoices = departmentOptions(employees, people.departments)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Employees"), description: t("Your staff, their papers and end-of-service estimates.")) {
+        // `everywhere`: more than one company is searched (`usePeopleCompanies().included`).
+        if searchedCompanies > 1 {
+          WebButton(t("Search all companies"), icon: .building2, variant: .outline) { router.push(.allCompanies) }
+        }
         PwDepartmentsButton()
         if !shown.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
@@ -75,6 +82,7 @@ private struct PeEmployeesView: View {
         }
       }
       .sheet(item: $bulk) { kind in PwBulkFilesSheet(kind: kind) }
+      .task { await loadSearched() }
       if employees.isEmpty {
         Card {
           WebEmptyState(
@@ -233,6 +241,18 @@ private struct PeEmployeesView: View {
       ]
     }
     return CsvExport(name: "employees-\(today)", headers: headers, rows: rows)
+  }
+
+  /// The companies searched across (`included`): the open one when it is
+  /// switched on, and the others switched on where the person sees employees.
+  private var searchedCompanies: Int {
+    (PeGroupSearch.seesPeopleHere(model, suite: suite) && PeGroupSearch.onHere(model) ? 1 : 0) + othersSearched
+  }
+
+  /// The other companies' switches, as the cloud has them.
+  private func loadSearched() async {
+    guard model.one.teamAPI != nil, PeAnyCompany.seesPeopleElsewhere(model) else { return }
+    othersSearched = await PeGroupSearch.others(model, employees: false).filter(\.on).count
   }
 
   private func filtered(
@@ -534,8 +554,8 @@ private struct PeDocumentsCard: View {
   @State private var renewing: SwRenewing?
   @State private var editing: SwDocDraft?
 
-  /// Who changes papers here: as the register lets them.
-  private var canEdit: Bool { SwAccess(model).edits && SwComplianceGate.documents }
+  /// Who changes papers here: as the register lets them, in Maham People (`OwnerLimits`).
+  private var canEdit: Bool { SwAccess(model, app: .people).edits && SwComplianceGate.documents }
 
   var body: some View {
     let one = model.one
@@ -659,6 +679,8 @@ struct PeEosiCard: View {
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var open = false
+  /// "Covered by PIFSS contributions": a what-if, never saved.
+  @State private var offset = 0.0
 
   var body: some View {
     let left = employee.status == "left"
@@ -730,6 +752,16 @@ struct PeEosiCard: View {
         Text(explanation)
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
+        if ["kuwaiti", "gcc"].contains(employee.category) {
+          Field(
+            t("Covered by PIFSS contributions"),
+            hint: t(
+              "For staff insured with PIFSS, the employer pays only the difference over what its contributions already cover. Enter that amount to deduct it."
+            )
+          ) {
+            PwNumberField(value: $offset)
+          }
+        }
       }
     }
   }
@@ -738,7 +770,8 @@ struct PeEosiCard: View {
   private func outcomes(years: Double, wage: Double, left: Bool, p: Int) -> [(String?, PeEosi.Result)] {
     func result(_ reason: PeEosi.Reason) -> PeEosi.Result {
       PeEosi.calculate(
-        payBasis: employee.payBasis, monthlyWage: wage, years: years, reason: reason, dailyDivisor: divisor, precision: p)
+        payBasis: employee.payBasis, monthlyWage: wage, years: years, reason: reason, dailyDivisor: divisor,
+        pifssOffset: offset, precision: p)
     }
     if left, let reason = employee.leavingReason, reason != "other" {
       return [(nil, result(PePeople.eosiReason(reason)))]
@@ -767,6 +800,7 @@ struct PeEosiCard: View {
     if !result.fullShare {
       rows.add(t("Share on resignation: {share}", ["share": result.shareText]), format.money(result.afterShare))
     }
+    if result.pifssOffset > 0 { rows.add(t("Less PIFSS contributions"), "−" + format.money(result.pifssOffset)) }
     return rows.rows
   }
 
@@ -1098,11 +1132,12 @@ private struct PeLeaveTab: View {
     let sick = PeLeave.sickDaysByTier(records, year: year, dayOff: dayOff)
     let reasons = reasonRows(settings, records: records)
     VStack(alignment: .leading, spacing: 24) {
-      if employee.isCurrent {
-        FlowLayout(spacing: 8) {
+      FlowLayout(spacing: 8) {
+        // Leave is recorded for current staff; a balance is set for anyone, also after they left.
+        if employee.isCurrent {
           PwRecordLeaveButton(employeeId: employee.id)
-          PwRecordLeaveButton(employeeId: employee.id, balance: true)
         }
+        PwRecordLeaveButton(employeeId: employee.id, balance: true)
       }
       PeCard(
         t("Annual leave"),

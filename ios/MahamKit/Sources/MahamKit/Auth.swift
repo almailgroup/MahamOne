@@ -142,6 +142,73 @@ public enum SignInResult: Equatable, Sendable {
   case needsSecondStep(AuthSession)
 }
 
+/// What creating an account led to (the website's `signUp(...).confirm`).
+public enum SignUpResult: Equatable, Sendable {
+  /// The address is confirmed first, from the link in the email.
+  case confirmEmail
+  /// The account is ready: signing in with it works now.
+  case ready
+}
+
+/// The website's words for what went wrong with an account
+/// (`problem(error)` of src/cloud/auth.ts): English keys the app translates.
+public enum AuthWords {
+  /// `MIN_PASSWORD`: the shortest password the app asks for.
+  public static let minPassword = 8
+
+  /// `AUTH_MESSAGES`, by Supabase Auth's error code.
+  public static let byCode: [String: String] = [
+    "invalid_credentials": "Wrong email or password.",
+    "email_not_confirmed": "Confirm your email address first: open the link we sent you.",
+    "user_already_exists": "There is already an account with this email. Sign in instead.",
+    "email_exists": "There is already an account with this email. Sign in instead.",
+    "weak_password": "Choose a stronger password: at least 8 characters.",
+    "same_password": "Choose a password you have not used here before.",
+    "over_email_send_rate_limit": "Too many emails were sent. Wait a few minutes and try again.",
+    "over_request_rate_limit": "Too many attempts. Wait a few minutes and try again.",
+    "signup_disabled": "New accounts are not open right now.",
+    "email_address_invalid": "Check the email address.",
+    "validation_failed": "Check the email address and password.",
+    "session_not_found": "Your session has ended. Sign in again.",
+    "otp_expired": "This link has expired. Ask for a new one.",
+    "flow_state_expired": "This link has expired. Ask for a new one.",
+    "bad_code_verifier": "Open the link on the device where you asked for it, or sign in here.",
+  ]
+
+  public static let offline = "No connection. Check your internet and try again."
+  public static let general = "Something went wrong. Try again in a moment."
+
+  /// The message for an error of signing up, resending the link or signing in.
+  public static func message(_ error: any Error) -> String {
+    guard let error = error as? MahamError else { return general }
+    let code: String
+    let text: String
+    switch error {
+    case .server(_, let given, let message):
+      code = given ?? ""
+      text = message
+    case .invalidCredentials:
+      code = "invalid_credentials"
+      text = ""
+    case .emailNotConfirmed:
+      code = "email_not_confirmed"
+      text = ""
+    case .offline:
+      return offline
+    default:
+      return general
+    }
+    if let known = byCode[code] { return known }
+    if contains(text, "fetch") || contains(text, "network") { return offline }
+    if contains(text, "code verifier") { return byCode["bad_code_verifier"] ?? general }
+    return general
+  }
+
+  private static func contains(_ text: String, _ word: String) -> Bool {
+    text.range(of: word, options: .caseInsensitive) != nil
+  }
+}
+
 /// Signing in, keeping the session fresh, and signing out, against Supabase
 /// Auth (GoTrue). One instance per app; an actor, so two refreshes never
 /// race each other with the same refresh token (which Supabase would treat as
@@ -213,7 +280,12 @@ public actor AuthService {
   }
 
   private func refresh(_ session: AuthSession) async throws -> AuthSession {
-    if let refreshing { return try await refreshing.value }
+    if let refreshing {
+      // The refresh under way may be for whoever was signed in before.
+      let fresh = try await refreshing.value
+      guard fresh.user.id == session.user.id else { throw MahamError.notSignedIn }
+      return fresh
+    }
     let task = Task { () throws -> AuthSession in
       do {
         let fresh = try await tokenRequest(
@@ -227,12 +299,23 @@ public actor AuthService {
     defer { refreshing = nil }
     do {
       let fresh = try await task.value
+      // Signed out (or someone else signed in) while the request was on its
+      // way: the answer is for a session this iPhone no longer holds, and
+      // keeping it would sign the previous account back in.
+      guard stillHolds(session) else { throw MahamError.notSignedIn }
       store.save(fresh)
       return fresh
     } catch MahamError.sessionExpired {
-      store.clear()
+      // Only the session that expired is cleared, never the next person's.
+      if stillHolds(session) { store.clear() }
       throw MahamError.sessionExpired
     }
+  }
+
+  /// Whether the stored session is still the one a refresh was started for.
+  private func stillHolds(_ session: AuthSession) -> Bool {
+    guard let stored = store.load() else { return false }
+    return stored.user.id == session.user.id && stored.refreshToken == session.refreshToken
   }
 
   // MARK: Signing out and passwords
@@ -246,6 +329,59 @@ public actor AuthService {
         token: session.accessToken) as [String: AnyCodable]
     }
     store.clear()
+  }
+
+  // MARK: Creating an account
+
+  /// Where the link in a confirmation email opens: the website's
+  /// `#/auth/callback` (the app can't take the link back). It confirms the
+  /// address there; the person then signs in here.
+  public nonisolated var confirmationRedirect: String {
+    var site = config.webURL.absoluteString
+    if !site.hasSuffix("/") { site += "/" }
+    return site + "#/auth/callback"
+  }
+
+  /// Creates an account, as the website's sign-up does
+  /// (`supabase.auth.signUp`: `POST /auth/v1/signup`): the address trimmed,
+  /// the name (trimmed) and the interface language kept with the account
+  /// (`user_metadata.full_name`, `.language`). Nothing is kept on this
+  /// iPhone: once the address is confirmed (or straight away, when Supabase
+  /// asks for no confirmation), the person signs in. Supabase's refusals come
+  /// back as `MahamError.server` with their code (`user_already_exists`, …).
+  public func signUp(email: String, password: String, fullName: String, language: String) async throws
+    -> SignUpResult
+  {
+    struct Body: Encodable {
+      let email: String
+      let password: String
+      let data: [String: String]
+    }
+    let body = Body(
+      email: Self.trim(email), password: password,
+      data: ["full_name": Self.trim(fullName), "language": language])
+    let reply: [String: AnyCodable] = try await authJSON(
+      path: "signup?redirect_to=\(Self.queryValue(confirmationRedirect))", method: "POST", body: body, token: nil)
+    // A session only when Supabase asks for no confirmation (`confirm: !data.session`).
+    return reply["access_token"]?.value is String ? .ready : .confirmEmail
+  }
+
+  /// Sends the confirmation link again (`supabase.auth.resend({ type: 'signup' })`:
+  /// `POST /auth/v1/resend`).
+  public func resendConfirmation(email: String) async throws {
+    let _: [String: AnyCodable] = try await authJSON(
+      path: "resend?redirect_to=\(Self.queryValue(confirmationRedirect))", method: "POST",
+      body: ["type": "signup", "email": Self.trim(email)], token: nil)
+  }
+
+  /// JavaScript's `trim()`.
+  static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+  /// A value for a query string: everything but letters, digits and `-._~` escaped.
+  static func queryValue(_ text: String) -> String {
+    var allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+    allowed.insert(charactersIn: "-._~")
+    return text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
   }
 
   /// Emails a link to choose a new password; it opens Maham One's website.

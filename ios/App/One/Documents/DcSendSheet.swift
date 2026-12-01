@@ -286,8 +286,25 @@ struct DcSendSheets: ViewModifier {
           SegmentOption("both", t("Both")), SegmentOption("en", t("English")), SegmentOption("ar", t("Arabic")),
         ])
     }
+    if let expired = expiredLinkText {
+      CtNote(.warning, lines: [expired])
+    }
     Field(t("Message")) { DcTextArea(text: $state.text, lines: 8) }
     markSentSwitch
+  }
+
+  /// `isLinkExpired(doc.paymentLink, today())`: the invoice's own payment
+  /// link is past its day, so the message carries the company's link
+  /// instead (`documentPaymentLink`), or none.
+  private var expiredLinkText: String? {
+    guard let doc else { return nil }
+    let today = ISODates.today()
+    let link = doc["paymentLink"]
+    guard DcPaymentLinks.isExpired(link, today: today) else { return nil }
+    let date = model.one.format.date(link?["expiresAt"]?.string)
+    return DcPaymentLinks.documentLink(doc, company: model.one.company, today: today).isEmpty
+      ? t("The payment link expired on {date}, so it is left out.", ["date": date])
+      : t("The payment link expired on {date}; the company link is sent instead.", ["date": date])
   }
 
   private var languageBinding: Binding<String> {

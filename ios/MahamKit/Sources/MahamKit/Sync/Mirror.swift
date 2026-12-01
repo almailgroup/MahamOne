@@ -14,6 +14,15 @@ public struct MirrorChange: Sendable, Equatable {
   }
 }
 
+/// A copy's bookkeeping, read without opening it (`Mirror.peek`).
+public struct MirrorPeek: Sendable, Equatable {
+  public var state: SyncState
+  /// Every change waiting for the cloud, oldest first, parked ones included.
+  public var outbox: [OutboxEntry]
+  /// The files of deleted attachments still to leave Storage, oldest first.
+  public var fileQueue: [FileTask] = []
+}
+
 /// The local copy of one company kept in the cloud: its records as the web
 /// wrote them (`JSONValue`, keyed by table and id), the server version of
 /// each, the sync state, the outbox and the file queue, in an app-supplied
@@ -36,6 +45,9 @@ public final class Mirror: Sendable {
     var shadowBytes = 0
     var journalBytes: Int
     var snapshotBytes: Int
+    /// A save failed part way and its bytes couldn't be cut off the journal:
+    /// nothing is appended after them until they are (see `write`).
+    var torn = false
     var compacting = false
     var observers: [Int: AsyncStream<MirrorChange>.Continuation] = [:]
     var nextObserver = 0
@@ -57,7 +69,7 @@ public final class Mirror: Sendable {
   /// Starts an empty mirror in `directory`, replacing whatever was there
   /// (an earlier copy is dropped without telling the cloud).
   public static func create(directory: URL, state: SyncState) throws -> Mirror {
-    FileIO.remove(directory)
+    MirrorFolders.remove(directory)
     try FileIO.makeDirectory(directory)
     let data = MirrorData(state: state)
     let folder = MirrorFiles.generationURL(directory, 1)
@@ -108,6 +120,23 @@ public final class Mirror: Sendable {
         snapshotBytes: snapshotBytes))
   }
 
+  /// What the copy kept in `directory` is waiting to send, read without
+  /// opening it and without changing anything on disk: who it is kept for
+  /// (its sync state) and its outbox, parked changes included. Throws
+  /// `MirrorError.missing` when there is no copy there.
+  public static func peek(directory: URL) throws -> MirrorPeek {
+    let pointer = directory.appendingPathComponent(MirrorFiles.current)
+    guard FileManager.default.fileExists(atPath: pointer.path) else { throw MirrorError.missing }
+    let text = String(decoding: try FileIO.read(pointer), as: UTF8.self)
+    guard let generation = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+      throw MirrorError.corrupt("The mirror's CURRENT file is unreadable.")
+    }
+    let data = try MirrorFiles.readBookkeeping(MirrorFiles.generationURL(directory, generation))
+    return MirrorPeek(
+      state: data.state, outbox: data.outbox.keys.sorted().compactMap { data.outbox[$0] },
+      fileQueue: data.fileQueue.keys.sorted().compactMap { data.fileQueue[$0] })
+  }
+
   /// Removes the mirror's files (the company leaves this device). The
   /// mirror must not be used afterwards.
   public func destroy() {
@@ -117,7 +146,7 @@ public final class Mirror: Sendable {
     }
     // Outside the lock: finishing a stream runs its clean-up, which takes the lock.
     for continuation in observers { continuation.finish() }
-    FileIO.remove(directory)
+    MirrorFolders.remove(directory)
   }
 
   // MARK: Reading
@@ -196,7 +225,26 @@ public final class Mirror: Sendable {
       let ops = tx.finish(from: inner.data)
       guard !ops.isEmpty else { return (result, nil) }
       let line = Journal.line(ops)
-      try inner.journal.append(line)
+      // What a failed save left at the journal's end goes first: an entry
+      // written after it would be one unreadable line with it, and the next
+      // start would drop that entry and every one after it.
+      if inner.torn {
+        try inner.journal.cut(to: inner.journalBytes)
+        inner.torn = false
+      }
+      do {
+        try inner.journal.append(line)
+      } catch {
+        // Part of the entry may be in the file (the disk filled mid-write),
+        // or all of it without being synced: cut back to the last entry that
+        // counts, so this save, reported as failed, isn't found at the next start.
+        do {
+          try inner.journal.cut(to: inner.journalBytes)
+        } catch {
+          inner.torn = true
+        }
+        throw error
+      }
       if let shadow = inner.shadow {
         do {
           try shadow.append(line)
@@ -215,6 +263,12 @@ public final class Mirror: Sendable {
       for observer in observers { observer.yield(change) }
     }
     return result
+  }
+
+  /// For tests: the next save writes only `bytes` of its journal entry and
+  /// fails, as a disk that fills part way does.
+  func failNextSave(afterBytes bytes: Int) {
+    inner.withLock { $0.journal.failNextAfter = bytes }
   }
 
   // MARK: Compaction
@@ -254,6 +308,7 @@ public final class Mirror: Sendable {
         let old = MirrorFiles.generationURL(directory, inner.generation)
         inner.journal = shadow
         inner.shadow = nil
+        inner.torn = false
         inner.journalBytes = inner.shadowBytes
         inner.snapshotBytes = bytes
         inner.generation = next

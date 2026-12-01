@@ -3,17 +3,23 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // Import statement (`ImportStatementDialog`,
-// src/apps/books/features/banking/import-dialog.tsx): an Excel, CSV, OFX or
-// QFX file from the bank, read by the web's own reader and parser in the
-// app's bundled renderer; the table's start and columns are chosen here as
-// on the web, the balances checked, and the lines saved by the ported
-// importStatement, with the layout remembered for the account when asked.
+// src/apps/books/features/banking/import-dialog.tsx): into the account
+// chosen in the dialog (Banking's own button starts at the first account, an
+// account's page at that account), an Excel, CSV, OFX or QFX file from the
+// bank, read by the web's own reader and parser in the app's bundled
+// renderer; the table's start and columns are chosen here as on the web, the
+// balances checked, and the lines saved by the ported importStatement, with
+// the layout remembered for the account when asked.
 
 /// What the dialog is showing.
 @MainActor
 @Observable
 final class AwStatementImportState {
+  /// The account the lines go to (`accountId`).
+  var accountId = ""
   var name = ""
+  /// The file as chosen, read again with another account's remembered layout.
+  var data: Data?
   var view: JSONValue?
   var remember = false
   var busy = false
@@ -21,22 +27,32 @@ final class AwStatementImportState {
 }
 
 extension View {
-  /// "Import statement" while `account` is set.
-  func awStatementImportDialog(_ account: Binding<JSONValue?>) -> some View {
-    modifier(AwStatementImportDialog(account: account))
+  /// "Import statement" while `account` is set: it starts at that account,
+  /// and any of `accounts` (the bank, cash and card accounts) can be chosen.
+  func awStatementImportDialog(_ account: Binding<JSONValue?>, accounts: [JSONValue] = []) -> some View {
+    modifier(AwStatementImportDialog(account: account, accounts: accounts))
   }
 }
 
 private struct AwStatementImportDialog: ViewModifier {
   @Binding var account: JSONValue?
+  let accounts: [JSONValue]
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var state = AwStatementImportState()
 
   func body(content: Content) -> some View {
     content
-      .webDialog(isPresented: shown, title: t("Import a bank statement")) {
+      .webDialog(
+        isPresented: shown, title: t("Import a bank statement"),
+        description: t("Download a statement from your online banking as Excel, CSV or OFX, then choose it here.")
+      ) {
         VStack(alignment: .leading, spacing: 16) {
+          Field(t("Account")) {
+            Select(
+              selection: Binding(get: { state.accountId }, set: { choose($0) }),
+              options: choices.map { SelectOption($0.rid, "\($0.str("code")) \(localName($0))") })
+          }
           Field(t("Statement file")) {
             HStack(spacing: 8) {
               WebButton(t("Choose file"), icon: .fileUp, variant: .outline, size: .sm, loading: state.busy) {
@@ -68,13 +84,34 @@ private struct AwStatementImportDialog: ViewModifier {
         Task { await read(url) }
       }
       .onChange(of: account?.rid, initial: true) { _, _ in
-        guard account != nil else { return }
+        guard let account else { return }
         state = AwStatementImportState()
+        state.accountId = account.rid
       }
   }
 
   private var shown: Binding<Bool> {
     Binding(get: { account != nil }, set: { if !$0 { account = nil } })
+  }
+
+  /// The accounts to choose from: those given, or the one the dialog was opened for.
+  private var choices: [JSONValue] {
+    if accounts.contains(where: { $0.rid == account?.rid }) || account == nil { return accounts }
+    return account.map { [$0] } ?? []
+  }
+
+  /// The account chosen now (`chosenAccount`).
+  private var chosen: JSONValue? {
+    choices.first { $0.rid == state.accountId } ?? account
+  }
+
+  /// Another account (`chooseAccount`): a table already read is laid out
+  /// again with that account's remembered layout, or a guess.
+  private func choose(_ id: String) {
+    guard id != state.accountId else { return }
+    state.accountId = id
+    guard let data = state.data, let view = state.view, view.str("kind") != "ofx" else { return }
+    Task { await layOut(data, name: state.name) }
   }
 
   private var preferDayFirst: Bool { !model.one.format.locale.identifier.hasSuffix("US") }
@@ -271,12 +308,18 @@ private struct AwStatementImportDialog: ViewModifier {
       model.toast = Toast(kind: .error, message: t("Choose a file smaller than 5 MB."))
       return
     }
+    await layOut(data, name: url.lastPathComponent)
+  }
+
+  /// Reads the file with the chosen account's remembered layout, or with a guess (`layOut`).
+  private func layOut(_ data: Data, name: String) async {
+    let owner = chosen
     state.busy = true
     defer { state.busy = false }
     do {
       let view = try await PDFRenderer.shared.statement([
         "op": "read", "base64": .string(data.base64EncodedString()),
-        "saved": account?["statementFormat"] ?? .null, "preferDayFirst": .bool(preferDayFirst),
+        "saved": owner?["statementFormat"] ?? .null, "preferDayFirst": .bool(preferDayFirst),
       ])
       if view.str("kind") == "ofx" && view.list("lines").isEmpty {
         model.toast = Toast(kind: .error, message: t("No transactions were found in this file."))
@@ -286,9 +329,17 @@ private struct AwStatementImportDialog: ViewModifier {
         model.toast = Toast(kind: .error, message: t("This file has no rows."))
         return
       }
-      state.name = url.lastPathComponent
+      // The account chosen now: it may have been changed while the file was
+      // read (`chosenAccount.current`). The table is then laid out with that
+      // account's remembered layout, never with the first one's.
+      if view.str("kind") != "ofx", chosen?.rid != owner?.rid {
+        await layOut(data, name: name)
+        return
+      }
+      state.name = name
+      state.data = data
       state.view = view
-      state.remember = account?["statementFormat"].map { !$0.isNull } ?? false
+      state.remember = owner?["statementFormat"].map { !$0.isNull } ?? false
     } catch {
       model.toast = Toast(kind: .error, message: DcWrite.message(error))
     }
@@ -303,7 +354,10 @@ private struct AwStatementImportDialog: ViewModifier {
         let next = try await PDFRenderer.shared.statement(input)
         guard var fields = state.view?.object, let changed = next.object else { return }
         for (key, value) in changed { fields[key] = value }
-        if input["op"]?.string == "start" { state.remember = false; fields["remembered"] = false }
+        // Another start row (`startAt`): the layout is no longer the one
+        // remembered, but whether to remember it stays as it was, so the
+        // corrected layout is kept for the account.
+        if input["op"]?.string == "start" { fields["remembered"] = false }
         state.view = .object(fields)
       } catch {
         model.toast = Toast(kind: .error, message: DcWrite.message(error))
@@ -312,7 +366,7 @@ private struct AwStatementImportDialog: ViewModifier {
   }
 
   private func save() async {
-    guard let target = account, let view = state.view, let companyId = model.one.companyId else { return }
+    guard let target = chosen, let view = state.view, let companyId = model.one.companyId else { return }
     let lines = view.list("lines").map { line in
       AwStatementLine(
         date: line.str("date"), description: line.str("description"), reference: line.str("reference"),

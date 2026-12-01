@@ -80,7 +80,13 @@ public struct SyncConfiguration: Sendable {
   /// Whether the device has a connection (reserve_number is skipped offline).
   public var isOnline: @Sendable () -> Bool = { true }
   public var uploader: (any AttachmentUploader)?
+  /// Removes the files of deleted attachments from Storage (the file
+  /// queue), and cleans up files nothing uses. Without it the queue waits.
+  public var files: (any FileRemover)?
   public var onProgress: (@Sendable (SyncProgress) -> Void)?
+  /// The signed-in person's name, for what the engine logs by itself (a
+  /// cheque's lost leaves).
+  public var authorName: String?
   /// Seconds between syncs while the app is open.
   public var interval: Double = 60
 
@@ -112,6 +118,16 @@ public actor SyncEngine {
   static let catchUpAtOnce = 8
   static let featuresRecheck: TimeInterval = 10 * 60
   static let permissionsRecheck: TimeInterval = 5 * 60
+  /// `permissionsAt` of limits that still hold but are to be asked again at
+  /// once (the role changed): known, and older than any recheck.
+  static let limitsStale = Date(timeIntervalSince1970: 0)
+
+  /// Whether a sync asks the owner's limits before anything else: never told
+  /// them, or told to ask again.
+  static func asksLimitsFirst(_ at: Date?) -> Bool {
+    guard let at else { return true }
+    return at == limitsStale
+  }
   static let membershipRecheck: Double = 5 * 60
   static let reserveTimeout: Double = 3
   /// Pauses before a refused file is sent again by itself, after each refusal.
@@ -123,6 +139,8 @@ public actor SyncEngine {
   var running: Task<Result<SyncResult, CloudError>, Never>?
   var again = false
   var started = false
+  /// Shut down for good (`shutDown`): nothing more is asked of the cloud or saved.
+  var closed = false
   var scheduledAt: Double?
   var scheduledTask: Task<Void, Never>?
   var tickTask: Task<Void, Never>?
@@ -134,6 +152,10 @@ public actor SyncEngine {
   var nextStatusObserver = 0
   /// Syncs finished (successfully or not), for tests of the timers.
   var finishedSyncs = 0
+  /// Payments whose record of cheque leaves a change from the cloud took
+  /// away, as they were here before it (`touched.lostLeaves`): logged once
+  /// the pull is done (`logLostChequeLeaves`).
+  var lostLeaves: [(payment: JSONValue, numbers: [String])] = []
 
   /// `userId`: the signed-in account. A mirror kept for another account on
   /// this device doesn't sync, and nothing is written to it.
@@ -171,6 +193,7 @@ public actor SyncEngine {
   /// (and another one follows it).
   @discardableResult
   public func sync() async throws -> SyncResult {
+    guard !closed else { return SyncResult() }
     if let running {
       again = true
       return try await running.value.get()
@@ -194,7 +217,9 @@ public actor SyncEngine {
         $0.message = e.detail
         $0.progress = nil
       }
-      if e.code == .notMember {
+      if closed {
+        // Stopped on purpose: nothing to look into or try again.
+      } else if e.code == .notMember {
         Task { await self.refreshMembership() }
       } else if e.retryable {
         failures += 1
@@ -215,13 +240,35 @@ public actor SyncEngine {
     do {
       // What the server has decides what may be sent (see heldForServer).
       if state.features == nil { await refreshFeatures() }
+      // The owner's limits before the download, not after it: Maham People
+      // stays shut until they are known (`Roles.limitsKnown`), and that wait
+      // is then one request. Asked again at once after a change of role too.
+      if Self.asksLimitsFirst(mirror.state.permissionsAt) { await refreshPermissions(now: true) }
+      try stillOpen()
       try retryRefusedFiles()
+      try await processFileQueue()
+      try stillOpen()
+      let queued = Set(mirror.fileQueue.map(\.path))
       try await pushAll(&result)
+      try stillOpen()
       try await pullAll(&result)
+      try stillOpen()
       try await catchUpTables(&result)
+      try stillOpen()
+      logLostChequeLeaves()
       try await pushAll(&result)
+      // The files of attachments whose deletion the cloud just accepted go
+      // now, as the website removes them, under the same membership and
+      // role, not at a next sync that may never come (a kept copy's single
+      // sync, a company left meanwhile).
+      let accepted = Set(mirror.fileQueue.map(\.path)).subtracting(queued)
+      if !accepted.isEmpty {
+        try stillOpen()
+        try await processFileQueue(only: accepted)
+      }
       await refreshFeatures()
       await refreshPermissions(now: result.parked > 0)
+      try stillOpen()
       let now = config.now()
       try mirror.write { tx in
         guard tx.state.status != .removed else { return }
@@ -235,6 +282,9 @@ public actor SyncEngine {
       return .success(result)
     } catch {
       let e = Self.cloudError(error)
+      // Stopped on purpose (signing out, the company closing): nothing went
+      // wrong, and what a request cut off says is not taken for the cloud's word.
+      if closed { return .failure(e) }
       let now = config.now()
       try? mirror.write { tx in
         if e.code == .notMember {
@@ -277,6 +327,94 @@ public actor SyncEngine {
     return state.status != .removed && state.userId == userId
   }
 
+  /// Throws once the engine is shut down (or its sync cut off): the sync
+  /// under way stops before its next request.
+  func stillOpen() throws {
+    if closed || Task.isCancelled { throw CloudError(.server, "The sync was stopped.") }
+  }
+
+  /// Stops for good (signing out, or the company closing): the timers stop,
+  /// nothing new is asked of the cloud or saved through this engine, and the
+  /// sync under way is waited for. The request it is in the middle of gets
+  /// `grace` seconds to be answered, and its answer is kept (a change the
+  /// cloud took is not sent again); after that it is cut off, and what it
+  /// was sending stays queued. Once this returns the engine asks nothing
+  /// more of the cloud, so its copy can be removed, moved, or opened again.
+  public func shutDown(grace: Double = 3) async {
+    stop()
+    closed = true
+    guard let running else { return }
+    let clock = config.clock
+    let cut = Task {
+      do {
+        try await clock.sleep(seconds: grace)
+      } catch {
+        return
+      }
+      running.cancel()
+    }
+    _ = await running.value
+    cut.cancel()
+  }
+
+  /// The account is in the company again (it is back in its list of
+  /// companies, as the cloud gives it now: see `rejoinIfMember`) and the
+  /// copy kept here, marked as removed, still holds changes that were never
+  /// sent: the copy carries on from where it stopped, as a device that was
+  /// away meanwhile would, and sends them. (A copy with nothing waiting is
+  /// downloaded afresh instead.)
+  public func rejoin() throws {
+    try mirror.write { tx in
+      guard tx.state.status == .removed else { return }
+      // Never synced and never pulled: it was still being uploaded.
+      tx.state.status = tx.state.lastSyncAt == nil && tx.state.cursor == 0 ? .uploading : .ready
+      tx.state.removedReason = nil
+      tx.state.lastError = nil
+      tx.state.lastErrorAt = nil
+      // The owner's limits are from the earlier membership: told again first.
+      tx.state.permissionsAt = nil
+    }
+  }
+
+  /// What asking the cloud about a copy marked as removed came to (`rejoinIfMember`).
+  public enum RejoinOutcome: Sendable, Equatable {
+    /// The cloud lists the company for this account now: the copy carries on.
+    case rejoined
+    /// The cloud doesn't list it: the copy stays marked, as it was.
+    case notMember
+    /// The cloud couldn't be asked (offline, no answer, another session):
+    /// the copy stays marked, as it was.
+    case unknown(CloudErrorCode)
+  }
+
+  /// A copy marked as removed is taken up again (`rejoin`) only on the
+  /// cloud's own word, asked now as this account (my_companies): never on a
+  /// list of the account's companies kept from earlier, which may be older
+  /// than the removal. Until the cloud says the account is in the company
+  /// the copy stays exactly as it is, marked, with the changes it holds.
+  /// When it says so, the copy first takes the role the cloud gives now (a
+  /// narrower one drops what it may not hold), then carries on. A copy that
+  /// isn't marked is left as it is, and nothing is asked.
+  public func rejoinIfMember() async -> RejoinOutcome {
+    let state = mirror.state
+    guard !closed else { return .unknown(.server) }
+    // A copy kept for another account is never this engine's to take up.
+    guard state.userId == userId else { return .unknown(.auth) }
+    guard state.status == .removed else { return .rejoined }
+    do {
+      let companies = try await api.myCompanies()
+      // Let go of while the cloud was answering (signing out, another
+      // company opening): the answer changes nothing.
+      try stillOpen()
+      guard let company = companies.first(where: { $0.id == companyId }) else { return .notMember }
+      try applyRole(company.role)
+      try rejoin()
+      return .rejoined
+    } catch {
+      return .unknown(Self.cloudError(error).code)
+    }
+  }
+
   func progress(_ kind: SyncProgress.Kind, done: Int, total: Int) {
     let progress = SyncProgress(kind: kind, done: done, total: total)
     config.onProgress?(progress)
@@ -291,6 +429,7 @@ public actor SyncEngine {
     var resynced = false
     var refetched = false
     while true {
+      try stillOpen()
       let state = mirror.state
       if state.status == .removed { return }
       let asked = (since: state.cursor, epoch: state.epoch)
@@ -336,7 +475,9 @@ public actor SyncEngine {
   /// `keepCursor` (records of a table brought in by themselves) the cursor stays.
   func applyRows(_ rows: [PulledRow], asked: (since: Int64, epoch: Int)?, keepCursor: Bool = false) throws -> Applied {
     let companyId = self.companyId
-    return try mirror.write { tx -> Applied in
+    var lost: [(payment: JSONValue, numbers: [String])] = []
+    let applied = try mirror.write { tx -> Applied in
+      lost = []
       let state = tx.state
       if state.status == .removed { return .gone }
       if let asked, state.epoch != asked.epoch || state.cursor < asked.since { return .stale }
@@ -345,6 +486,12 @@ public actor SyncEngine {
       let lookup = Privacy.ownersLookup(hidePeople ? Privacy.pageOwners(rows) : [])
       let holding = state.status == .downloading
       var duplicates = OrderedIds(state.duplicates)
+      // `noteRemoved`: cheque leaves a change from the cloud takes away.
+      func noteLost(_ before: JSONValue?, _ after: JSONValue?) {
+        guard let before else { return }
+        let numbers = PmChequeRules.lostChequeLeaves(before, after)
+        if !numbers.isEmpty { lost.append((before, numbers)) }
+      }
       var cursor = state.cursor
       for row in rows {
         if !keepCursor { cursor = max(cursor, row.rev) }
@@ -365,6 +512,7 @@ public actor SyncEngine {
         if row.deleted {
           // The company itself is only ever removed by the person, on purpose.
           if row.tbl == "companies" { continue }
+          if row.tbl == "payments" { noteLost(local, nil) }
           if local != nil { tx.delete(row.tbl, row.id) }
           tx.deleteRev(row.tbl, row.id)
           continue
@@ -375,7 +523,10 @@ public actor SyncEngine {
           tx.pendingCompanyRev = row.rev
           continue
         }
-        if !SyncJSON.sameData(local, data) { tx.put(row.tbl, row.id, data) }
+        if !SyncJSON.sameData(local, data) {
+          if row.tbl == "payments" { noteLost(local, data) }
+          tx.put(row.tbl, row.id, data)
+        }
         tx.setRev(row.tbl, row.id, SyncRev(rev: row.rev, base: row.tbl == "companies" ? data : JSONValue?.none))
         if row.tbl == "documents" { Self.noteDuplicates(tx, data, &duplicates) }
       }
@@ -383,6 +534,8 @@ public actor SyncEngine {
       tx.state.duplicates = Self.stillDuplicated(tx, duplicates)
       return .applied
     }
+    if applied == .applied { lostLeaves += lost }
+    return applied
   }
 
   /// The company record has unsent changes here and a newer copy arrived:
@@ -517,6 +670,7 @@ public actor SyncEngine {
   func catchUpByRecords(_ result: inout SyncResult) async throws {
     let page = 1000
     while true {
+      try stillOpen()
       let state = mirror.state
       if state.status == .removed { return }
       let asked = (since: state.cursor, epoch: state.epoch)
@@ -648,10 +802,10 @@ public actor SyncEngine {
   /// can't be asked, what was known stays.
   func refreshFeatures() async {
     let state = mirror.state
-    guard state.status != .removed else { return }
+    guard !closed, state.status != .removed else { return }
     let now = config.now()
     if state.features != nil, let at = state.featuresAt, now.timeIntervalSince(at) < Self.featuresRecheck { return }
-    guard let features = try? await api.serverFeatures(company: companyId) else { return }
+    guard let features = try? await api.serverFeatures(company: companyId), !closed else { return }
     try? mirror.write { tx in
       tx.state.features = features
       tx.state.featuresAt = now
@@ -663,10 +817,10 @@ public actor SyncEngine {
   /// minutes, and at once when the server just refused a change (`now`).
   func refreshPermissions(now: Bool) async {
     let state = mirror.state
-    guard state.status != .removed, state.has("super_admin") else { return }
+    guard !closed, state.status != .removed, state.has("super_admin") else { return }
     let time = config.now()
     if !now, let at = state.permissionsAt, time.timeIntervalSince(at) < Self.permissionsRecheck { return }
-    guard let mine = try? await api.myPermissions(company: companyId) else { return }
+    guard let mine = try? await api.myPermissions(company: companyId), !closed else { return }
     try? notePermissions(mine)
   }
 
@@ -692,8 +846,12 @@ public actor SyncEngine {
       guard tx.state.role != role else { return }
       let seesMore = !Roles.canSeePeople(tx.state.role) && Roles.canSeePeople(role)
       tx.state.role = role
-      // The owner's limits and approvers follow the role: asked again.
-      tx.state.permissionsAt = nil
+      // The owner's limits are theirs to set and don't follow the role, so
+      // what the copy was told still holds: it is asked again at once (the
+      // approver's part may differ) without Maham People closing under a
+      // form being filled in. A role that now sees payroll and people data
+      // waits to be told first, as a new copy does.
+      tx.state.permissionsAt = seesMore || tx.state.permissionsAt == nil ? nil : Self.limitsStale
       if seesMore {
         tx.state.cursor = 0
         tx.state.epoch += 1
@@ -731,6 +889,7 @@ public actor SyncEngine {
   /// Brings the role and name up to date and notices a company this
   /// account has left (my_companies), at most every `throttle` seconds.
   public func refreshMembership(throttle: Double = 0) async {
+    guard !closed else { return }
     let now = config.clock.now()
     if throttle > 0, let last = lastMembership, now - last < throttle { return }
     lastMembership = now
@@ -741,7 +900,8 @@ public actor SyncEngine {
   /// The account's companies as my_companies just said them (one call can serve every engine).
   public func apply(membership companies: [CloudCompany]) {
     let state = mirror.state
-    guard state.userId == userId, state.status != .removed else { return }
+    // Not once shut down: the list may be another account's by then.
+    guard !closed, state.userId == userId, state.status != .removed else { return }
     guard let company = companies.first(where: { $0.id == companyId }) else {
       // Still being created by this device's upload, or really gone.
       if state.status == .uploading && state.lastSyncAt == nil { return }
@@ -765,7 +925,7 @@ public actor SyncEngine {
   /// offline, for a viewer, when the server can't, or with no answer in 3 s:
   /// the device numbers it itself (`cloudCounterReserver`).
   public func reserveNumber(kind: String, date: String, min: Int) async -> ReservedCounter? {
-    guard config.isOnline() else { return nil }
+    guard !closed, config.isOnline() else { return nil }
     let state = mirror.state
     guard state.userId == userId, state.status == .ready, Roles.canEdit(state.role) else { return nil }
     let api = self.api

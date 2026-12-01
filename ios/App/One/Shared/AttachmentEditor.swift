@@ -145,7 +145,10 @@ struct AttachmentEditor: View {
     }
   }
 
-  private var canEdit: Bool { editable && OneData.canWrite(.attachments) && DcWrite.edits(model) }
+  /// Viewers change no files; a member the owner limited, none of an app they only look at.
+  private var canEdit: Bool {
+    editable && OneData.canWrite(.attachments) && OwnerLimits.editsFiles(model, of: ownerId)
+  }
 
   private func add(image: UIImage, name: String) async {
     busy = true

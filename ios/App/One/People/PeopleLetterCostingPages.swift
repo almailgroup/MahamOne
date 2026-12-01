@@ -276,6 +276,7 @@ private struct PeLettersView: View {
         PeLettersSwitch(on: false, canSwitch: canSwitch)
       } else {
         VStack(alignment: .leading, spacing: 24) {
+          PeLetterRequestsCard()
           ListCard {
             Segmented(
               selection: Binding(
@@ -345,6 +346,95 @@ private struct PeLettersView: View {
     let text = [letter.str("number"), employee?.name ?? "", employee?.nameAr ?? "", employee?.number ?? ""]
       .joined(separator: " ").lowercased()
     return text.contains(q)
+  }
+}
+
+/// "Waiting for approval": the requests to issue a letter still waiting, for
+/// an approver all of them, for whoever asked their own (letters/index.tsx).
+private struct PeLetterRequestsCard: View {
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let one = model.one
+    let link = one.pwLink
+    let approver = link.map { Roles.isApprover($0.role, $0.approver) } ?? false
+    let waiting = one.records(.approvals).filter { Roles.isLetterApproval($0) && $0.str("status") == "pending" }
+    let shown = waiting.filter { approver || (link != nil && $0.str("requestedBy") == link?.userId) }
+    if !shown.isEmpty {
+      Card {
+        CardHeader(
+          t("Waiting for approval"),
+          description: approver
+            ? t("Letters accountants asked to issue. Approving issues the letter on this device.")
+            : t("Letters you asked to issue, until an approver decides."))
+        VStack(alignment: .leading, spacing: 0) {
+          ForEach(Array(shown.enumerated()), id: \.element.rid) { index, request in
+            PeLetterRequestRow(request: request)
+              .padding(.horizontal, 20)
+              .padding(.vertical, 16)
+              .overlay(alignment: .top) {
+                if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// A request to issue a letter (`LetterRequestCard` with its subject): the
+/// letter and the employee, who asked and when, and what can be done with it.
+private struct PeLetterRequestRow: View {
+  let request: JSONValue
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let one = model.one
+    let letter = one.record(.employeeLetters, request.str("subjectId"))
+    let employee = letter.flatMap { one.peEmployee($0.str("employeeId")) }
+    let kind = letter?.str("kind") ?? request["after"]?["kind"]?.string ?? ""
+    VStack(alignment: .leading, spacing: 8) {
+      FlowLayout(spacing: 8, lineSpacing: 4) {
+        Text(t("Employee letter")).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
+        Text(PeLetters.kindLabel(kind)).font(.web(14)).foregroundStyle(palette.slate(600))
+        if let employee {
+          Button {
+            Haptics.play(.tap)
+            router.push(.employee(id: employee.id))
+          } label: {
+            Text(employee.displayName).font(.web(14, .medium)).foregroundStyle(palette.primary(700))
+          }
+          .buttonStyle(.plain)
+        }
+        Badge(t("Waiting for approval"), tone: .amber)
+        if request.flag("expired") { Badge(t("Expired"), tone: .gray) }
+      }
+      Text(t("Waiting for approval to issue it.")).font(.web(14)).foregroundStyle(palette.slate(700))
+      Text(t("Asked by {name} · {date}", ["name": askedBy, "date": one.format.dateTime(request.text("requestedAt"))]))
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+      if let reason = request.text("reason"), !reason.isEmpty {
+        Text(reason).font(.web(14)).foregroundStyle(palette.slate(600))
+      }
+      if letter == nil {
+        Text(t("This letter isn’t on this device yet. Let it sync, then decide."))
+          .font(.web(12))
+          .foregroundStyle(palette[.amber(700)])
+      }
+      SuRequestActions(request: request)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// Who asked: this person's own name, else the name the request keeps.
+  private var askedBy: String {
+    if request.str("requestedBy") == (model.session?.user.id ?? ""), let me = model.session?.user {
+      return me.fullName ?? me.email ?? t("A team member")
+    }
+    return request.text("requestedByName") ?? t("A team member")
   }
 }
 

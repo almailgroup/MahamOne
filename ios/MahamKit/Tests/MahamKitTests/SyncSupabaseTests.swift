@@ -60,6 +60,50 @@ struct SyncSupabaseTests {
     ])
   }
 
+  @Test("an API tied to an account asks nothing once the device's session is another account's, or gone")
+  func tiedToAccount() async throws {
+    let fake = FakeTransport { _ in .init(status: 200, body: "[]") }
+    let store = MemorySessionStore(signedInSession())
+    let db = DatabaseClient(auth: AuthService(config: testConfig, transport: fake, store: store), transport: fake)
+    // The session is this account's: requests go out.
+    let mine = SupabaseCloudAPI(db: db, account: "user-1")
+    _ = try await mine.pullRecords(company: "co-1", since: 0, limit: 10)
+    _ = try await StorageFiles(db: db, account: "user-1").removeFiles(["co-1/a1"])
+    #expect(fake.sent.count == 2)
+
+    func refused(_ work: () async throws -> Void) async -> Bool {
+      do {
+        try await work()
+        return false
+      } catch let error as CloudError {
+        return error.code == .auth
+      } catch {
+        return false
+      }
+    }
+    // Another person's sync engine, still running: nothing of it is sent with this session.
+    let theirs = SupabaseCloudAPI(db: db, account: "user-2")
+    let change = PushChange(tbl: "clients", id: "c1", data: ["id": "c1", "companyId": "co-1"], baseRev: nil)
+    #expect(await refused { _ = try await theirs.pushRecords(company: "co-1", changes: [change]) })
+    #expect(await refused { _ = try await theirs.pullRecords(company: "co-1", since: 0, limit: 10) })
+    #expect(await refused { _ = try await theirs.myCompanies() })
+    #expect(await refused { _ = try await theirs.getRecord(company: "co-1", table: "clients", id: "c1") })
+    #expect(await refused { _ = try await theirs.recordsAfter(company: "co-1", since: 0, limit: 10) })
+    #expect(await refused { _ = try await theirs.reserveNumber(company: "co-1", kind: "invoice", date: "2026-11-30", min: 1) })
+    #expect(await refused { _ = try await theirs.patchCompany(company: "co-1", ops: []) })
+    let files = StorageFiles(db: db, account: "user-2")
+    #expect(await refused { _ = try await files.removeFiles(["co-1/a1"]) })
+    #expect(await refused { _ = try await files.storedFiles(company: "co-1", paths: ["co-1/a1"]) })
+    #expect(await refused { _ = try await files.listFiles(company: "co-1") })
+    #expect(await refused { try await files.put("co-1/a1", Data("x".utf8), "text/plain") })
+    #expect(await refused { _ = try await files.download("co-1/a1") })
+    #expect(fake.sent.count == 2)
+    // Signed out: nor with no session.
+    store.clear()
+    #expect(await refused { _ = try await mine.pullRecords(company: "co-1", since: 0, limit: 10) })
+    #expect(fake.sent.count == 2)
+  }
+
   @Test("reads the database's own error codes")
   func errors() async throws {
     let replies: [(Int, String, CloudErrorCode)] = [

@@ -26,6 +26,10 @@ struct PwEmployeeFormPage: View {
   @State private var loaded = false
   @State private var missing = false
   @State private var openedAt: String?
+  /// Their own leave days as saved, when editing (`saved`): a change that reaches back is flagged.
+  @State private var saved: PwOwnDays?
+  /// The department the form opened with: one typed since is matched to the company's list on saving.
+  @State private var openedDepartment = ""
   @State private var errors: [String: String] = [:]
   @State private var saving = false
 
@@ -35,7 +39,7 @@ struct PwEmployeeFormPage: View {
         PeNotFound(message: t("This employee could not be found."), back: t("Back to employees"))
       } else if loaded {
         PageHeader(title, breadcrumb: t("Employees"), onBreadcrumb: { router.back() })
-        PwEmployeeSections(draft: $draft, errors: errors)
+        PwEmployeeSections(draft: $draft, errors: errors, saved: saved)
       } else {
         Card { DataLoadingRow() }
       }
@@ -66,9 +70,11 @@ struct PwEmployeeFormPage: View {
       }
       draft = PwDraft(record)
       openedAt = record.text("updatedAt")
+      saved = PwOwnDays(days: record.number("annualLeaveDays"), from: record.text("annualLeaveDaysFrom"))
     } else {
       draft = PwDraft(PwEmployees.create(companyId: companyId, today: ISODates.today()))
     }
+    openedDepartment = draft.text("department")
     loaded = true
   }
 
@@ -109,7 +115,22 @@ struct PwEmployeeFormPage: View {
     return found
   }
 
+  /// A department typed with "Other…" and still being typed in when Save is
+  /// tapped: on the web, clicking Save leaves the field first, which makes a
+  /// department of the company's list (typed in English or Arabic) that
+  /// department. One the form opened with is left as it is, as there.
+  private func settleDepartment() {
+    let typed = draft.text("department")
+    guard typed != openedDepartment,
+      let match = PwEmployees.listedDepartment(typed, settings: model.one.pePeopleSettings.raw), match != typed
+    else { return }
+    draft.fields["department"] = .string(match)
+  }
+
   private func save() async {
+    // A date still being typed is used first, as the web's click on Save leaves its field.
+    DateFieldTyping.use()
+    settleDepartment()
     errors = validate()
     if !errors.isEmpty {
       model.toast = Toast(kind: .error, message: t("Please fix the highlighted fields."))
@@ -133,9 +154,16 @@ struct PwEmployeeFormPage: View {
 
 // MARK: - Sections
 
+/// An employee's own days of annual leave and the date they count from, as saved.
+struct PwOwnDays: Equatable {
+  let days: Double?
+  let from: String?
+}
+
 private struct PwEmployeeSections: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
+  let saved: PwOwnDays?
 
   var body: some View {
     VStack(alignment: .leading, spacing: 24) {
@@ -146,8 +174,9 @@ private struct PwEmployeeSections: View {
       } else if draft.text("category") == "expat" || draft.text("category") == "domestic" {
         PwResidencyCard(draft: $draft)
       }
-      PwJobCard(draft: $draft, errors: errors)
+      PwJobCard(draft: $draft, errors: errors, saved: saved)
       PwPayCard(draft: $draft, errors: errors)
+      PwBankCard(draft: $draft, errors: errors)
       PwStatusCard(draft: $draft, errors: errors)
       Card {
         CardHeader(t("Notes"))
@@ -192,6 +221,15 @@ private enum PwEmployeeOptions {
     let language = Localization.language == .ar ? "ar" : "en"
     return Geo.countryOptions(locale: language).map { ComboOption(value: $0.value, label: $0.label) }
   }
+
+  /// `insuredWithPifss(category)`.
+  static func insured(_ draft: PwDraft) -> Bool { ["kuwaiti", "gcc"].contains(draft.text("category")) }
+
+  /// "Monthly pay" and "Wage for end of service", for the form as it is.
+  @MainActor
+  static func pay(_ draft: PwDraft, _ one: OneData) -> (monthly: Double, eosWage: Double) {
+    PwEmployees.payFigures(draft.json, currency: one.format.currency)
+  }
 }
 
 private struct PwPersonalCard: View {
@@ -216,26 +254,41 @@ private struct PwPersonalCard: View {
               selection: category,
               options: PwEmployeeOptions.categories.map { SelectOption($0, PePeople.categoryLabel($0)) })
           }
-          Field(t("Date of birth"), optional: true) { DateField(value: $draft.day("birthDate")) }
+          Field(t("Date of birth"), optional: true) { DateField(value: $draft.day("birthDate"), max: PeDates.today) }
           Field(t("Gender"), optional: true) {
             Select(
               selection: $draft.text("gender"),
               options: [SelectOption("", t("Not set")), SelectOption("male", t("Male")), SelectOption("female", t("Female"))])
           }
-          Field(t("Mobile"), optional: true) { TextInput(text: $draft.text("phone"), keyboard: .phonePad) }
+          PwWarnField(t("Mobile"), warning: phoneWarning, optional: true) {
+            TextInput(text: $draft.text("phone"), placeholder: "+965 5000 0000", keyboard: .phonePad)
+          }
           Field(t("Email"), optional: true) { TextInput(text: $draft.text("email"), keyboard: .emailAddress) }
         }
       }
     }
   }
 
+  /// Not a Kuwaiti number (`normalizeKuwaitPhone`): worth checking, saved as typed.
+  private var phoneWarning: String? {
+    let phone = draft.text("phone")
+    guard !phone.trimmingCharacters(in: .whitespaces).isEmpty, Kuwait.normalizeKuwaitPhone(phone) == nil else {
+      return nil
+    }
+    return t("Not a Kuwaiti number. Check it if it should be one.")
+  }
+
+  /// `setNationality`: the category goes with the country chosen (a domestic
+  /// worker stays one), and a country chosen is no longer stateless.
   private var nationality: Binding<String?> {
     Binding<String?>(
       get: { draft.text("nationality") },
       set: { picked in
-        draft.fields["nationality"] = .string(picked ?? "")
-        // A country chosen: no longer stateless.
-        if !(picked ?? "").isEmpty, draft.flag("stateless") { draft.fields["stateless"] = .bool(false) }
+        let code = picked ?? ""
+        let category = PwEmployees.category(choosing: code, current: draft.text("category"))
+        draft.fields["nationality"] = .string(code)
+        draft.fields["category"] = .string(category)
+        if !code.isEmpty, draft.flag("stateless") { draft.fields["stateless"] = .bool(false) }
       })
   }
 
@@ -264,22 +317,40 @@ private struct PwPapersCard: View {
       CardHeader(t("Civil ID and passport"), description: t("Expiry dates appear in Compliance with reminders."))
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
-          Field(t("Civil ID number"), optional: true) { TextInput(text: $draft.text("civilId"), keyboard: .numberPad) }
+          PwWarnField(t("Civil ID number"), warning: civilIdWarning, optional: true) {
+            TextInput(text: $draft.text("civilId"), keyboard: .numberPad)
+          }
           Field(t("Civil ID expiry"), optional: true) { DateField(value: $draft.day("civilIdExpiry")) }
           Field(t("Passport number"), optional: true) { TextInput(text: $draft.text("passportNumber")) }
           Field(t("Passport expiry"), optional: true) { DateField(value: $draft.day("passportExpiry")) }
+          if PwEmployeeOptions.insured(draft) {
+            Field(t("PIFSS number"), hint: t("Social security registration with PIFSS."), optional: true) {
+              TextInput(text: $draft.text("pifssNumber"))
+            }
+          }
         }
       }
     }
+  }
+
+  /// The check digit of the 12 (`isValidCivilId`): worth checking, saved as typed.
+  private var civilIdWarning: String? {
+    let civilId = draft.text("civilId")
+    guard !civilId.trimmingCharacters(in: .whitespaces).isEmpty, !Kuwait.isValidCivilId(civilId) else { return nil }
+    return t("This does not look like a valid Civil ID. Check the 12 digits.")
   }
 }
 
 private struct PwResidencyCard: View {
   @Binding var draft: PwDraft
+  @Environment(AppModel.self) private var model
+
+  /// `needsWorkPermit`: expatriates work under a PAM work permit; domestic workers hold only a residency.
+  private var permit: Bool { draft.text("category") == "expat" }
 
   var body: some View {
     Card {
-      CardHeader(t("Residency and work permit"))
+      CardHeader(permit ? t("Residency and work permit") : t("Residency"))
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
           Field(t("Residency article")) {
@@ -288,33 +359,50 @@ private struct PwResidencyCard: View {
               options: PwEmployeeOptions.articles.map { SelectOption($0, PePeople.residencyArticleLabel($0)) })
           }
           Field(t("Residency number"), optional: true) { TextInput(text: $draft.text("residencyNumber")) }
-          Field(t("Residency expiry"), optional: true) { DateField(value: $draft.day("residencyExpiry")) }
-          Field(t("Work permit number"), optional: true) { TextInput(text: $draft.text("workPermitNumber")) }
-          Field(t("Job title on the work permit"), hint: t("As registered with PAM."), optional: true) {
-            TextInput(text: $draft.text("pamJobTitle"))
+          Field(t("Residency expiry")) { DateField(value: $draft.day("residencyExpiry")) }
+          if permit {
+            Field(t("Work permit number"), optional: true) { TextInput(text: $draft.text("workPermitNumber")) }
+            Field(t("Work permit expiry"), optional: true) { DateField(value: $draft.day("workPermitExpiry")) }
+            Field(t("Job title on the work permit"), hint: t("As registered with PAM."), optional: true) {
+              TextInput(text: $draft.text("pamJobTitle"))
+            }
+            PwWarnField(t("Salary on the work permit"), warning: permitWarning, optional: true) {
+              PwNumberField(value: $draft.number("permitSalary"))
+            }
           }
-          Field(t("Salary on the work permit"), optional: true) { PwNumberField(value: $draft.number("permitSalary")) }
-          Field(t("Work permit expiry"), optional: true) { DateField(value: $draft.day("workPermitExpiry")) }
         }
       }
     }
+  }
+
+  /// The monthly pay is lower than the salary on the work permit.
+  private var permitWarning: String? {
+    let permitSalary = draft.number("permitSalary")
+    guard permitSalary > 0, PwEmployeeOptions.pay(draft, model.one).monthly < permitSalary else { return nil }
+    return t("The monthly pay is lower than the salary on the work permit.")
   }
 }
 
 private struct PwJobCard: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
+  let saved: PwOwnDays?
   @Environment(AppModel.self) private var model
 
   var body: some View {
+    let one = model.one
+    let companyDays = PeLeave.annualDaysOn(PeDates.today, policy: one.pePayrollSettings.leavePolicy)
+    let ownDays = (draft.fields["annualLeaveDays"]?.double ?? 0) > 0
     Card {
       CardHeader(t("Job and contract"))
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
           Field(t("Job title (English)"), optional: true) { TextInput(text: $draft.text("jobTitle")) }
           Field(t("Job title (Arabic)"), optional: true) { TextInput(text: $draft.text("jobTitleAr")) }
-          Field(t("Department"), optional: true) { TextInput(text: $draft.text("department")) }
-          if model.one.pePeopleSettings.drivingLicences {
+          Field(t("Department"), optional: true) {
+            PwDepartmentField(department: $draft.text("department"))
+          }
+          if one.pePeopleSettings.drivingLicences {
             Field(t("Drives for work"), hint: drivesHint) {
               Select(
                 selection: drives,
@@ -325,70 +413,282 @@ private struct PwJobCard: View {
             }
           }
           Field(t("Hire date")) { DateField(value: $draft.day("hireDate")) }
-          Field(t("Probation ends"), optional: true) { DateField(value: $draft.day("probationEnd")) }
+          PwWarnField(t("Probation ends"), hint: probationHint, warning: probationWarning, optional: true) {
+            DateField(value: $draft.day("probationEnd"), min: draft.fields["hireDate"]?.string)
+          }
           Field(t("Contract")) {
             Select(
               selection: $draft.text("contractType"),
               options: [SelectOption("unlimited", t("Unlimited")), SelectOption("fixed", t("Fixed term"))])
           }
           if draft.text("contractType") == "fixed" {
-            Field(t("Contract ends"), error: errors["contractEnd"]) { DateField(value: $draft.day("contractEnd")) }
+            PwWarnField(t("Contract ends"), warning: contractWarning, error: errors["contractEnd"]) {
+              DateField(value: $draft.day("contractEnd"))
+            }
           }
-          Field(t("Annual leave days"), hint: t("At least 30 days a year (art. 70)."), error: errors["annualLeaveDays"], optional: true) {
-            PwOptionalNumberField(value: ownDays)
+          if one.pePayrollSettings.raw?["leavePolicy"]?.object != nil || ownDays || (saved?.days ?? 0) > 0 {
+            PwWarnField(
+              t("Annual leave days"),
+              hint: t(
+                "Days a year in their contract, in place of the company’s {days}.",
+                ["days": one.format.quantity(companyDays)]),
+              warning: backdated && !ownDays ? backdatedText : nil, error: errors["annualLeaveDays"], optional: true
+            ) {
+              PwOptionalNumberField(value: ownDaysBinding, placeholder: one.format.quantity(companyDays))
+            }
           }
-          if (draft.fields["annualLeaveDays"]?.double ?? 0) > 0 {
-            Field(t("Annual leave days from"), optional: true) { DateField(value: $draft.day("annualLeaveDaysFrom")) }
+          if ownDays {
+            PwWarnField(
+              t("Annual leave days from"),
+              hint: t(
+                "Their balance is counted at these days from this date, at the company’s before it. Leave it empty to count them from the hire date or opening balance."
+              ),
+              warning: backdated ? backdatedText : nil, optional: true
+            ) {
+              DateField(value: $draft.day("annualLeaveDaysFrom"))
+            }
           }
         }
       }
     }
   }
 
-  private var ownDays: Binding<Double?> {
+  private var backdatedText: String {
+    t(
+      "This date has passed: balances from it change, and the next approved pay run’s leave provision takes in the difference."
+    )
+  }
+
+  /// `probationLimit(hireDate)`: the 100th working day.
+  private var limit: String? {
+    let hire = draft.text("hireDate")
+    return hire.isEmpty ? nil : PwEmployees.probationLimit(hire)
+  }
+
+  private var probationHint: String? {
+    guard let limit else { return nil }
+    return t("At most 100 working days: {date} at the latest.", ["date": model.one.format.date(limit)])
+  }
+
+  private var probationWarning: String? {
+    let end = draft.text("probationEnd")
+    guard let limit, !end.isEmpty, end > limit else { return nil }
+    return t(
+      "Longer than 100 working days (Labour Law art. 32). The latest is {date}.", ["date": model.one.format.date(limit)])
+  }
+
+  /// A fixed-term contract over 5 years from the hire date (art. 30).
+  private var contractWarning: String? {
+    let hire = draft.text("hireDate")
+    let end = draft.text("contractEnd")
+    guard !hire.isEmpty, !end.isEmpty, end > PeDates.addMonths(hire, 60) else { return nil }
+    return t("A fixed-term contract can run for at most 5 years (art. 30).")
+  }
+
+  /// Their own days, saved or changed, count from their date (or from the hire
+  /// date): a change from a date that has passed changes their balance from it.
+  private var backdated: Bool {
+    guard let saved else { return false }
+    let hire = draft.text("hireDate")
+    func from(_ days: Double?, _ date: String?) -> String? {
+      guard let days, days != 0 else { return nil }
+      if let date, !date.isEmpty { return date }
+      return hire
+    }
+    let days = draft.fields["annualLeaveDays"]?.double
+    let date = draft.fields["annualLeaveDaysFrom"]?.string
+    let before = from(saved.days, saved.from)
+    let now = from(days, date)
+    let changed = saved.days != days || before != now
+    let today = PeDates.today
+    return changed && [before, now].contains { $0.map { $0 <= today } ?? false }
+  }
+
+  private var ownDaysBinding: Binding<Double?> {
     Binding<Double?>(
       get: { draft.fields["annualLeaveDays"]?.double },
-      set: { draft.fields["annualLeaveDays"] = $0.map(JSONValue.number) ?? .null })
+      set: { draft.fields["annualLeaveDays"] = $0.flatMap { $0 > 0 ? JSONValue.number($0) : nil } ?? .null })
+  }
+}
+
+/// `DepartmentSelect` with the company's list of departments (its English
+/// name is kept, or a name typed with "Other…"); without a list, a name typed
+/// with the departments in use offered.
+private struct PwDepartmentField: View {
+  @Binding var department: String
+  @Environment(AppModel.self) private var model
+  /// "Other…" chosen: a name typed instead.
+  @State private var typing: Bool?
+  /// The name typed with "Other…" is being typed in.
+  @FocusState private var typingName: Bool
+
+  private static let other = "\u{0}other"
+
+  var body: some View {
+    let list = model.one.pePeopleSettings.departments
+    if !list.isEmpty {
+      listed(list)
+    } else {
+      VStack(alignment: .leading, spacing: 8) {
+        TextInput(text: $department)
+        let inUse = suggestions
+        if !inUse.isEmpty {
+          FlowLayout(spacing: 6, lineSpacing: 6) {
+            ForEach(inUse, id: \.self) { name in
+              WebButton(name, variant: .outline, size: .xs) { department = name }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private func listed(_ list: [PeDepartment]) -> some View {
+    let found = PePeople.findDepartment(list, department)
+    let current = found.flatMap { $0.name == department.trimmingCharacters(in: .whitespaces) ? $0 : nil }
+    let isTyping = typing ?? (!department.trimmingCharacters(in: .whitespaces).isEmpty && current == nil)
+    let choices = list.filter { !$0.archived }.sorted {
+      $0.displayName.localizedCompare($1.displayName) == .orderedAscending
+    }
+    var options = [SelectOption("", t("No department"))]
+    if let current, current.archived { options.append(SelectOption(current.name, current.displayName)) }
+    for choice in choices { options.append(SelectOption(choice.name, choice.displayName)) }
+    options.append(SelectOption(Self.other, t("Other…")))
+    return VStack(alignment: .leading, spacing: 8) {
+      Select(
+        selection: Binding(
+          get: { isTyping ? Self.other : (current?.name ?? "") },
+          set: { value in
+            if value == Self.other {
+              typing = true
+            } else {
+              typing = false
+              department = value
+            }
+          }),
+        options: options)
+      if isTyping {
+        TextInput(text: $department, placeholder: t("Department name"), onSubmit: { settle() })
+          .focused($typingName)
+          // Left for another field, as the web's `onBlur`.
+          .onChange(of: typingName) { _, now in
+            if !now { settle() }
+          }
+      }
+    }
+  }
+
+  /// A department of the list, typed in English or Arabic, is that department.
+  private func settle() {
+    guard let match = PwEmployees.listedDepartment(department, settings: model.one.pePeopleSettings.raw) else { return }
+    department = match
+    typing = false
+  }
+
+  /// Departments the company's employees have, suggested when there is no list.
+  private var suggestions: [String] {
+    let typed = department.trimmingCharacters(in: .whitespaces).lowercased()
+    let names = Set(model.one.peEmployees.map { $0.department.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+    return names.filter { typed.isEmpty || ($0.lowercased().hasPrefix(typed) && $0.lowercased() != typed) }
+      .sorted { $0.localizedCompare($1) == .orderedAscending }
+      .prefix(8).map { $0 }
   }
 }
 
 private struct PwPayCard: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
 
   var body: some View {
+    let one = model.one
+    let pay = PwEmployeeOptions.pay(draft, one)
+    let monthly = draft.text("payBasis") == "monthly"
     Card {
-      CardHeader(t("Pay"))
+      CardHeader(t("Pay"), description: t("Amounts per month in {currency}.", ["currency": one.format.currency]))
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
-          Field(t("Pay basis")) {
+          Field(
+            t("Pay basis"),
+            hint: monthly
+              ? t("End of service: 15 days a year for 5 years, then a month a year.")
+              : t("End of service: 10 days a year for 5 years, then 15 days a year.")
+          ) {
             Select(
               selection: $draft.text("payBasis"),
               options: PwEmployeeOptions.payBases.map { SelectOption($0, PePeople.payBasisLabel($0)) })
           }
-          Field(t("Basic salary")) { PwNumberField(value: $draft.number("basicSalary")) }
-          PwAllowancesEditor(draft: $draft)
-          Field(t("Bank"), optional: true) {
-            Select(
-              selection: $draft.text("bank"),
-              options: [SelectOption("", t("Choose a bank…"))]
-                + Kuwait.banks.map { SelectOption($0.code, Localization.language == .ar ? $0.name.ar : $0.name.en) })
+          Field(t("Basic salary"), hint: monthly ? nil : t("The average monthly wage.")) {
+            PwNumberField(value: $draft.number("basicSalary"))
           }
-          Field(t("IBAN"), hint: t("The IBAN is used for salaries while there is one."), error: errors["iban"], optional: true) {
-            TextInput(text: $draft.text("iban"))
+          PwAllowancesEditor(draft: $draft)
+          VStack(spacing: 12) {
+            PeFigureLine(label: t("Monthly pay"), value: one.format.money(pay.monthly))
+            PeFigureLine(label: t("Wage for end of service"), value: one.format.money(pay.eosWage))
+          }
+          .padding(16)
+          .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+        }
+      }
+    }
+  }
+}
+
+/// "Bank account": where the salary is paid. An IBAN typed sets the bank it is of.
+private struct PwBankCard: View {
+  @Binding var draft: PwDraft
+  let errors: [String: String]
+
+  var body: some View {
+    let bank = Kuwait.bankFromIban(draft.text("iban"))
+    let hasIban = !draft.text("iban").trimmingCharacters(in: .whitespaces).isEmpty
+    let hasAccount = !draft.text("accountNumber").trimmingCharacters(in: .whitespaces).isEmpty
+    Card {
+      CardHeader(t("Bank account"), description: t("Where the salary is paid."))
+      CardBody {
+        VStack(alignment: .leading, spacing: 16) {
+          Field(
+            t("IBAN"),
+            hint: bank.map { t("{bank} account", ["bank": Localization.language == .ar ? $0.name.ar : $0.name.en]) },
+            error: errors["iban"], optional: true
+          ) {
+            TextInput(text: iban, placeholder: "KW00 XXXX 0000 0000 0000 0000 0000 00")
+              .environment(\.layoutDirection, .leftToRight)
           }
           Field(
             t("Account or salary card number"),
-            hint: t("For salaries paid to a salary card or an account without an IBAN."), optional: true
+            hint: hasAccount && hasIban
+              ? t("The IBAN is used for salaries while there is one.")
+              : t("For salaries paid to a salary card or an account without an IBAN."), optional: true
           ) {
-            TextInput(text: $draft.text("accountNumber"))
+            TextInput(text: $draft.text("accountNumber"), keyboard: .numberPad)
           }
-          Field(t("PIFSS number"), hint: t("Social security registration with PIFSS."), optional: true) {
-            TextInput(text: $draft.text("pifssNumber"))
+          Field(t("Bank"), optional: true) {
+            Select(selection: $draft.text("bank"), options: bankOptions)
           }
         }
       }
     }
+  }
+
+  /// The IBAN in capitals; its bank chosen with it.
+  private var iban: Binding<String> {
+    Binding<String>(
+      get: { draft.text("iban") },
+      set: { typed in
+        let value = typed.uppercased()
+        draft.fields["iban"] = .string(value)
+        if let found = Kuwait.bankFromIban(value) { draft.fields["bank"] = .string(found.code) }
+      })
+  }
+
+  private var bankOptions: [SelectOption<String>] {
+    var options = [SelectOption("", t("Choose a bank…"))]
+    let bank = draft.text("bank")
+    if !bank.isEmpty && !Kuwait.banks.contains(where: { $0.code == bank }) { options.append(SelectOption(bank, bank)) }
+    for b in Kuwait.banks { options.append(SelectOption(b.code, Localization.language == .ar ? b.name.ar : b.name.en)) }
+    return options
   }
 }
 
@@ -398,8 +698,10 @@ private struct PwAllowancesEditor: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(t("Allowances")).font(.web(14, .medium))
-      ForEach(allowances.indices, id: \.self) { index in
-        PwAllowanceRow(allowance: binding(index)) { remove(index) }
+      // Each allowance known by its own id, as the web keys them (`key={a.id}`): an
+      // amount being typed stays with its allowance when another one is removed.
+      ForEach(Array(PwRows.keys(allowances).enumerated()), id: \.element) { row in
+        PwAllowanceRow(allowance: binding(row.offset)) { remove(row.offset) }
       }
       WebButton(t("Add allowance"), icon: .plus, variant: .outline, size: .sm) {
         draft.fields["allowances"] = .array(allowances + [PwEmployees.newAllowance()])
@@ -434,14 +736,44 @@ private struct PwAllowanceRow: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Field(t("Allowance (English)")) { TextInput(text: $allowance.text("name")) }
-      Field(t("Allowance (Arabic)"), optional: true) { TextInput(text: $allowance.text("nameAr")) }
+      Field(t("Allowance (English)")) { TextInput(text: english) }
+      Field(t("Allowance (Arabic)"), optional: true) {
+        TextInput(text: arabic).environment(\.layoutDirection, .rightToLeft)
+      }
+      if allowance.text("name").isEmpty && allowance.text("nameAr").isEmpty {
+        // `ALLOWANCE_SUGGESTIONS`, in the language on screen.
+        FlowLayout(spacing: 6, lineSpacing: 6) {
+          ForEach(0..<PwEmployees.allowanceSuggestions.count, id: \.self) { index in
+            let suggestion = PwEmployees.allowanceSuggestions[index]
+            WebButton(Localization.language == .ar ? suggestion.ar : t(suggestion.en), variant: .outline, size: .xs) {
+              allowance = PwDraft(
+                Localization.language == .ar
+                  ? PwEmployees.namingAllowance(allowance.json, arabic: suggestion.ar)
+                  : PwEmployees.namingAllowance(allowance.json, english: t(suggestion.en)))
+            }
+          }
+        }
+      }
       Field(t("Amount")) { PwNumberField(value: $allowance.number("amount")) }
       Switch(t("Counts toward the end-of-service wage"), isOn: $allowance.flag("countsForEos"))
       WebButton(t("Remove allowance"), icon: .trash2, variant: .ghost, size: .sm, action: onRemove)
     }
     .padding(12)
     .modifier(InputChrome(focused: false))
+  }
+
+  /// The English name; a suggestion's Arabic one filled in when none was typed.
+  private var english: Binding<String> {
+    Binding<String>(
+      get: { allowance.text("name") },
+      set: { allowance = PwDraft(PwEmployees.namingAllowance(allowance.json, english: $0)) })
+  }
+
+  /// The Arabic name; a suggestion's English one filled in when none was typed.
+  private var arabic: Binding<String> {
+    Binding<String>(
+      get: { allowance.text("nameAr") },
+      set: { allowance = PwDraft(PwEmployees.namingAllowance(allowance.json, arabic: $0)) })
   }
 }
 
@@ -502,6 +834,7 @@ extension PwJobCard {
 /// `Central Agency review card`: stateless staff hold one instead of a residency; the work permit is optional.
 private struct PwReviewCard: View {
   @Binding var draft: PwDraft
+  @Environment(AppModel.self) private var model
 
   var body: some View {
     Card {
@@ -516,8 +849,20 @@ private struct PwReviewCard: View {
           Field(t("Review card expiry"), optional: true) { DateField(value: $draft.day("centralCardExpiry")) }
           Field(t("Work permit number"), optional: true) { TextInput(text: $draft.text("workPermitNumber")) }
           Field(t("Work permit expiry"), optional: true) { DateField(value: $draft.day("workPermitExpiry")) }
+          Field(t("Job title on the work permit"), hint: t("As registered with PAM."), optional: true) {
+            TextInput(text: $draft.text("pamJobTitle"))
+          }
+          PwWarnField(t("Salary on the work permit"), warning: permitWarning, optional: true) {
+            PwNumberField(value: $draft.number("permitSalary"))
+          }
         }
       }
     }
+  }
+
+  private var permitWarning: String? {
+    let permitSalary = draft.number("permitSalary")
+    guard permitSalary > 0, PwEmployeeOptions.pay(draft, model.one).monthly < permitSalary else { return nil }
+    return t("The monthly pay is lower than the salary on the work permit.")
   }
 }

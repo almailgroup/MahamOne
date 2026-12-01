@@ -207,7 +207,7 @@ struct InvStockIssuePage: View {
             request: request, issue: issue, warehouse: InvText.name(inventory.warehouse(issue.text("warehouseId"))),
             format: format)
         } else {
-          InvIssueCard(row: row, inventory: inventory, format: format, seesPeople: Roles.canSeePeople(suite?.role))
+          InvIssueCard(row: row, inventory: inventory, format: format, seesPeople: OwnerLimits.opensPeople(model))
         }
         InvIssueLinesCard(issue: issue, format: format)
         stockLink(inventory.warehouse(issue.text("warehouseId")))

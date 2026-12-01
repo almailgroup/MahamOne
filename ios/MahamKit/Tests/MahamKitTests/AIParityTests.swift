@@ -119,13 +119,18 @@ struct AIParityTests {
     }
   }
 
-  @Test("says what the web says for each error")
+  @Test("says what the web says for each error, in the iPhone app's words where the web's speak of the website")
   func messages() {
     for row in AIWebCases["messages"].array ?? [] {
       let items = row.array ?? []
-      let error = AIError(AIError.Code(rawValue: items[0].string ?? "")!, retryAfter: items[2].int, detail: items[1].string)
+      let code = AIError.Code(rawValue: items[0].string ?? "")!
+      let error = AIError(code, retryAfter: items[2].int, detail: items[1].string)
       let (key, vars) = error.messageKey
-      #expect(I18n.interpolate(key, vars) == items[3].string, "\(row)")
+      #expect(I18n.interpolate(key, vars) == (AIError.iPhoneWords[code] ?? items[3].string), "\(row)")
+    }
+    // Neither sends the person to the website's page or app.
+    for words in AIError.iPhoneWords.values {
+      #expect(!words.contains("Reload the page") && !words.contains("the app at mahamone.com"))
     }
     for row in AIWebCases["waits"].array ?? [] {
       let items = row.array ?? []

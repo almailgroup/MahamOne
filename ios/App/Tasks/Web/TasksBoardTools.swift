@@ -107,11 +107,7 @@ struct TasksFilterBar: View {
       .foregroundStyle(active ? palette.primary(700) : palette.slate(700))
       .padding(.horizontal, 10)
       .frame(height: 32)
-      .background(active ? palette.primary(50) : palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-      .overlay(
-        RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
-          .strokeBorder(active ? palette.primary(200) : palette.slate(200))
-      )
+      .glassButtonLabel(tint: active ? palette.primary(50) : nil)
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }

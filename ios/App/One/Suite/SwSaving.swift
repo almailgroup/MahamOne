@@ -46,13 +46,25 @@ enum SwSave {
 @MainActor
 struct SwAccess {
   let role: MemberRole?
+  /// The app whose pages these are lets the person change it (`OwnerLimits`).
+  private let appEditable: Bool
 
+  /// The company's settings: the role decides.
   init(_ model: AppModel) {
     role = model.business.company?.role
+    appEditable = true
+  }
+
+  /// An app's pages (the register and vehicles are Compliance's): the role's
+  /// access there and the owner's limits on the person (staff only look at
+  /// Compliance; a member the owner made it view only for too).
+  init(_ model: AppModel, app: SuiteAppID) {
+    role = model.business.company?.role
+    appEditable = OwnerLimits.edits(model, app)
   }
 
   /// Changes the register, vehicles and the company's settings.
-  var edits: Bool { role != nil && role != .viewer }
+  var edits: Bool { role != nil && role != .viewer && appEditable }
   /// Chooses the design of documents (Templates): owners, admins and accountants.
   var designs: Bool { role == .owner || role == .admin || role == .accountant }
   /// Switches the AI assistant and the app layout: the owner and admins.

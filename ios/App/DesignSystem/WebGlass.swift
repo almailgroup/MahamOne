@@ -35,11 +35,11 @@ enum WebGlass {
   }
 
   /// How far past a button's edge its glass is drawn, to be trimmed off
-  /// again: Liquid Glass lights its own edge with a bright rim, which reads
-  /// as a border round the button, and has no switch for it. The rim falls
-  /// in the part trimmed away, so the button is glass to its edge with no
-  /// line round it.
-  static let rim: CGFloat = 2.5
+  /// again: Liquid Glass lights and bends its own edge (a bright rim, with a
+  /// fainter band inside it), which reads as a border round the button, and
+  /// has no switch for it. All of that falls in the part trimmed away, so
+  /// what shows is the glass's flat middle, with no line round it.
+  static let rim: CGFloat = 8
 }
 
 private struct ButtonOnGlassKey: EnvironmentKey {
@@ -81,11 +81,11 @@ enum GlassButtonShape: Sendable {
   }
 }
 
-/// A button's glass without a border, or nothing (for a button sitting on a
-/// glass bar). The glass is drawn a little past the button's edge and
-/// trimmed back to it, which takes off the bright rim Liquid Glass draws
-/// (`WebGlass.rim`) and, with it, the glass's own shadow: a soft one is put
-/// back underneath, so the button still stands off the page.
+/// A button's glass with no border of any kind, or nothing (for a button
+/// sitting on a glass bar). The glass is drawn well past the button's edge
+/// and trimmed back to it, which takes off the rim Liquid Glass draws
+/// (`WebGlass.rim`) and the glass's own shadow. Nothing is drawn in their
+/// place: no outline, no shadow, only the glass.
 struct ButtonGlass: ViewModifier {
   let glass: Glass?
   let shape: GlassButtonShape
@@ -95,37 +95,43 @@ struct ButtonGlass: ViewModifier {
       content
         .glassEffect(glass, in: shape.grown(by: WebGlass.rim))
         .clipShape(shape.shape)
-        .background { GlassButtonShadow(shape: shape.shape) }
     } else {
       content
     }
   }
 }
 
-/// The soft shadow round a glass button, and nothing under the glass itself
-/// (glass shows what is behind it, so the shadow's own fill is cut away).
-private struct GlassButtonShadow: View {
-  let shape: AnyShape
+/// A clear glass button's look for a label that is not a `Button` with a
+/// style (a menu's or a picker's trigger): the same borderless glass, with
+/// `tint` laid over it when the control is on (a filter in use); on a glass
+/// bar, a light fill instead.
+private struct GlassButtonLabel: ViewModifier {
+  let shape: GlassButtonShape
+  let tint: Color?
   @Environment(\.palette) private var palette
+  @Environment(\.webButtonOnGlass) private var onGlass
 
-  /// How far the shadow may reach past the button.
-  private static let reach: CGFloat = 24
-
-  var body: some View {
-    shape
-      .fill(Color.black)
-      .shadow(color: .black.opacity(palette.isDark ? 0.28 : 0.09), radius: 7, y: 3)
-      .mask {
-        ZStack {
-          Rectangle()
-          shape.padding(Self.reach).blendMode(.destinationOut)
-        }
-        .compositingGroup()
-        .padding(-Self.reach)
-      }
-      .allowsHitTesting(false)
-      .accessibilityHidden(true)
+  func body(content: Content) -> some View {
+    content
+      .background(tint ?? (onGlass ? WebGlass.onGlassFill(palette, pressed: false) : .clear), in: shape.shape)
+      .modifier(ButtonGlass(glass: onGlass ? nil : Glass.regular.interactive(), shape: shape))
   }
+}
+
+extension View {
+  /// Borderless glass in a button's shape, for a menu's or a picker's trigger.
+  func glassButtonLabel(_ shape: GlassButtonShape = .rounded(WebRadius.md), tint: Color? = nil) -> some View {
+    modifier(GlassButtonLabel(shape: shape, tint: tint))
+  }
+}
+
+/// `glassButtonLabel()` for a label SwiftUI builds off the main actor (a
+/// `PhotosPicker`'s), where the modifier can't be called: the label is
+/// drawn in this view's own body instead.
+struct GlassLabel<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View { content.glassButtonLabel() }
 }
 
 /// Liquid Glass behind a button's own label (icon buttons, a menu's

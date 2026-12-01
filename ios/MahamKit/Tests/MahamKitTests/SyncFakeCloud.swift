@@ -406,6 +406,8 @@ struct InterceptedAPI: CloudAPI {
   /// Runs after the server answered a pull, before the page reaches the engine.
   var afterPull: @Sendable (_ count: Int) async -> Void = { _ in }
   var beforePush: @Sendable ([PushChange]) async -> Void = { _ in }
+  /// Runs before a record is asked for (table, id).
+  var beforeGet: @Sendable (String, String) async -> Void = { _, _ in }
 
   func myCompanies() async throws -> [CloudCompany] { try await base.myCompanies() }
   func pushRecords(company: String, changes: [PushChange]) async throws -> [PushResult] {
@@ -422,7 +424,8 @@ struct InterceptedAPI: CloudAPI {
   }
   func syncInfo(company: String) async throws -> SyncInfo { try await base.syncInfo(company: company) }
   func getRecord(company: String, table: String, id: String) async throws -> CloudRecord? {
-    try await base.getRecord(company: company, table: table, id: id)
+    await beforeGet(table, id)
+    return try await base.getRecord(company: company, table: table, id: id)
   }
   func recordsAfter(company: String, since: Int64, limit: Int) async throws -> [PulledRow] {
     try await base.recordsAfter(company: company, since: since, limit: limit)

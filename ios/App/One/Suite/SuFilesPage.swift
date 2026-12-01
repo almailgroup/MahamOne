@@ -266,6 +266,11 @@ struct SuFilesPage: View {
 
   var body: some View {
     let role = SuRole(model)
+    // Employees' files and confidential papers only with Maham People open to
+    // the person (`OwnerLimits.opensPeople`): never for staff or viewers, nor
+    // a member the owner closed People to, nor before the owner's limits on
+    // them are known.
+    let people = OwnerLimits.opensPeople(model)
     let on = model.one.company?["fileFinder"]?.bool == true
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       if suLoading(model, empty: model.one.company == nil) {
@@ -282,11 +287,11 @@ struct SuFilesPage: View {
           )
         )
         .padding(.bottom, -24)
-        if !role.seesPeople {
+        if !people {
           SuNote(text: t("Employees’ files and confidential papers aren’t included in what you see."))
         }
         SuFileFinder(
-          files: SuFileIndex(one: model.one, people: role.seesPeople).entries, kind: $kind, query: $query,
+          files: SuFileIndex(one: model.one, people: people).entries, kind: $kind, query: $query,
           limit: $limit)
       }
     }

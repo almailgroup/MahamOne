@@ -247,6 +247,68 @@ struct SyncPullTests {
     for (table, id) in privateIds { #expect(mirror.record(table, id) != nil) }
   }
 
+  @Test("the owner's limits stay known across a change of role, and are asked again first")
+  func limitsAcrossRoles() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    cloud.set { $0.features = ["tables_v16", "super_admin"]; $0.permissions[ACCOUNTANT] = ["people": "none"] }
+    cloud.addMember(CO, ACCOUNTANT, .accountant)
+    let engine = try await downloadedEngine(cloud, user: ACCOUNTANT, role: .accountant)
+    let mirror = engine.mirror
+    // Asked before the download, so known once it is done.
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state))
+    #expect(mirror.state.permissions?["people"] == "none")
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
+    // Accountant to admin: both see People, the limits still hold (no
+    // People page closes under a form) and are asked again at once.
+    try await engine.applyRole(.admin)
+    #expect(Roles.limitsKnown(.admin, copy: mirror.state))
+    #expect(mirror.state.permissions?["people"] == "none")
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt))
+    // A role that newly sees People waits to be told, as a new copy does.
+    try await engine.applyRole(.staff)
+    try await engine.applyRole(.accountant)
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state) == false)
+    // A sync asks first and knows them again.
+    try await engine.sync()
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state))
+    #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
+  }
+
+  @Test("cheque leaves a change from another device takes away are logged once, to destroy")
+  func lostChequeLeaves() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    let cheque: JSONValue = .object([
+      "number": "000123", "printedAt": "2026-11-30T09:00:00.000Z",
+      "spoiledLeaves": .array([.object(["number": "000122"])]),
+    ])
+    cloud.seed(CO, "payments", record("p1", ["number": "PAY-0007", "method": "cheque", "cheque": cheque, "clientId": "c1"]))
+    var configuration = SyncConfiguration()
+    configuration.authorName = "Sample User"
+    configuration.writableKinds = ["activities"]
+    let engine = try await downloadedEngine(cloud, configuration: configuration)
+    let mirror = engine.mirror
+    func logged() -> [JSONValue] {
+      mirror.recordsById("activities").values.filter { $0["action"]?.string == "cheque_leaves_lost" }
+    }
+    #expect(logged().isEmpty)
+    // A device on an older version made it a transfer: both leaves are lost.
+    cloud.seed(CO, "payments", record("p1", ["number": "PAY-0007", "method": "transfer", "clientId": "c1"]))
+    try await engine.sync()
+    #expect(logged().count == 1)
+    let line = try #require(logged().first)
+    #expect(line["entityId"]?.string == "p1")
+    #expect(line["messageVars"]?["numbers"]?.string == "000123, 000122")
+    #expect(line["clientId"]?.string == "c1")
+    #expect(line["byName"]?.string == "Sample User")
+    // It went to the cloud like any change, and isn't logged twice.
+    #expect(cloud.rows(CO, "activities").contains { $0.id == line["id"]?.string })
+    cloud.remove(CO, "payments", "p1")
+    try await engine.sync()
+    #expect(logged().count == 1)
+  }
+
   @Test("a promotion brings in the people data even when a pull is under way")
   func promotionDuringPull() async throws {
     let cloud = FakeCloud()

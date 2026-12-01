@@ -2,6 +2,7 @@ import LocalAuthentication
 import MahamKit
 import Observation
 import SwiftUI
+import UIKit
 
 /// The tabs of the app. Home and Search are the app's own; Business is the
 /// Maham One department, Tasks the Maham Tasks one.
@@ -70,6 +71,11 @@ final class AppModel {
     didSet { UserDefaults.standard.set(lockEnabled, forKey: Preferences.lockKey) }
   }
   private var backgroundedAt: Date?
+  /// Signing out is under way: no company is opened (or removed) meanwhile,
+  /// whatever answer arrives late.
+  @ObservationIgnored private var signingOut = false
+  /// The account's other kept copies were asked to send what they owe, this sign-in.
+  @ObservationIgnored private var keptSent = false
 
   #if DEBUG
     /// The one model, shared by every window, the delegate and the intents.
@@ -89,6 +95,13 @@ final class AppModel {
     tasks.onError = { [weak self] in self?.show($0) }
     tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
+    one.onPutAside = { [weak self] in
+      self?.toast = Toast(
+        kind: .error,
+        message: t(
+          "A copy of this company on this device could not be opened and was put aside. See Settings → Cloud and sync."
+        ))
+    }
     Navigator.handler = { [weak self] in self?.open($0) }
     // People given a task hear of it now, as from the website, not on the
     // daily run: Maham Tasks' server sends what the assignment queued.
@@ -147,10 +160,31 @@ final class AppModel {
     async let businessLoad: Void = business.refresh()
     async let oneLoad: Void = one.sync()
     _ = await (tasksLoad, businessLoad, oneLoad)
+    sendKept()
+  }
+
+  /// Once per sign-in or launch, when the account's companies are known as
+  /// the cloud lists them now: the copies kept on this iPhone for its other
+  /// companies send the changes they still hold (the sign-out dialog's
+  /// "sent the next time you sign in here"), as the website syncs every
+  /// company of the account, not only the one on screen.
+  private func sendKept() {
+    // Again after a pass that couldn't send a copy (offline, no answer).
+    guard !keptSent || one.keptUnsent, !signingOut, phase == .ready, business.listed,
+      let userId = session?.user.id
+    else { return }
+    #if DEBUG
+      if PreviewMode.isOn { return }
+    #endif
+    keptSent = true
+    one.sendKept(userId: userId, companies: business.companies)
   }
 
   /// Opens the company on screen's records (downloading them the first time).
   func openCompanyData() {
+    // Not while signing out: a companies answer that arrives late must not
+    // open the account's copy again behind the sign-out.
+    guard !signingOut else { return }
     guard let company = business.company, let userId = session?.user.id else {
       one.close()
       return
@@ -167,10 +201,10 @@ final class AppModel {
   /// A company left or deleted (Settings → Team): its copy leaves this
   /// iPhone and the next company opens (`deleteCompany(id, { force: true })`).
   func forgetCompany(_ id: String) async {
-    if let userId = session?.user.id {
-      if one.companyId == id { one.close() }
-      try? FileManager.default.removeItem(at: OneData.directory(userId: userId, companyId: id))
-    }
+    guard !signingOut else { return }
+    // Every copy of it kept for this account: the one in use, one still in
+    // the earlier place, and those put aside.
+    if let userId = session?.user.id { await one.forget(companyId: id, userId: userId) }
     AppFiles.clear()
     await business.refresh()
     openCompanyData()
@@ -199,6 +233,10 @@ final class AppModel {
   }
 
   private func signedIn() async {
+    // "Your language follows you to every device" (the web's sign-in page).
+    if let services, let userId = session?.user.id {
+      await LanguageStore.shared.followAccount(db: services.db, userId: userId)
+    }
     await refreshAll()
     if Preferences.reminders { await Reminders.requestPermission() }
     // Due-date reminders need the permission first; schedule them now.
@@ -214,19 +252,35 @@ final class AppModel {
     try await services?.auth.sendPasswordReset(email: email)
   }
 
+  /// Signs out on this iPhone. The order matters for what the account made
+  /// here and has not sent yet, and for whoever signs in next:
+  /// 1. every sync engine stops and is waited for, while the session is
+  ///    still this account's (none of its requests can go out later, with
+  ///    the next person's session);
+  /// 2. it is decided which company copies stay (`OneData.signOut`);
+  /// 3. only then the session is cleared, and what was loaded for the
+  ///    account is dropped (answers still on their way are ignored).
   func signOut() async {
+    // Asked twice (two requests that both found the session ended): once.
+    guard !signingOut else { return }
+    signingOut = true
+    defer { signingOut = false }
     let userId = session?.user.id
     // The AI conversation, with the answer being written, goes wherever the app is.
     ai.signedOut()
+    // The company copies leave this iPhone, but for those with changes the
+    // cloud hasn't had yet: they stay for this account, to be sent when it
+    // signs in here again (never opened for anyone else).
+    if let userId { await one.signOut(userId: userId) } else { await one.shutDown() }
     await services?.auth.signOut()
     services?.cache.clear()
     // Payslips, papers and cost sheets opened here don't wait for the next person.
     AppFiles.clear()
     tasks.reset()
     business.reset()
-    if let userId { one.removeAll(userId: userId) } else { one.close() }
     SystemSync.signedOut()
     session = nil
+    keptSent = false
     selectedTab = .home
     phase = .signedOut
   }
@@ -240,10 +294,32 @@ final class AppModel {
     }
   }
 
+  /// Put away with changes not sent yet (an invoice saved a moment ago,
+  /// recurring invoices just made): iOS is asked for the time to send them
+  /// before it suspends the app, so they don't wait on the iPhone for hours
+  /// while the website, not seeing them, makes them again.
+  private func sendBeforeSuspending() {
+    guard phase == .ready, one.sendable else { return }
+    #if DEBUG
+      if PreviewMode.isOn { return }
+    #endif
+    let sending = BackgroundSend()
+    sending.task = UIApplication.shared.beginBackgroundTask(withName: "Send changes") {
+      // Out of time: told on the main thread.
+      MainActor.assumeIsolated { sending.end() }
+    }
+    guard sending.task != .invalid else { return }
+    Task {
+      await one.syncNow()
+      sending.end()
+    }
+  }
+
   func scenePhaseChanged(_ scenePhase: ScenePhase) {
     switch scenePhase {
     case .background:
       backgroundedAt = Date()
+      sendBeforeSuspending()
     case .active:
       // Locked again after five minutes away.
       if phase == .ready, lockEnabled, Biometrics.isAvailable, let away = backgroundedAt,
@@ -346,5 +422,17 @@ enum Biometrics {
     } catch {
       return false
     }
+  }
+}
+
+/// The time iOS gave to send changes once the app is put away, ended once.
+@MainActor
+private final class BackgroundSend {
+  var task = UIBackgroundTaskIdentifier.invalid
+
+  func end() {
+    guard task != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(task)
+    task = .invalid
   }
 }

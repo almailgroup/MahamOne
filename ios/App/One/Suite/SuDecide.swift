@@ -128,17 +128,79 @@ enum SuDecide {
   /// that carries nothing out (`settleDecisions`): a new cheque turned down
   /// or taken back leaves its scans when the cloud has no payment for it.
   static func settle(_ model: AppModel, _ id: String) async {
-    guard (try? await send(model, id)) == .done, let request = model.one.record(.approvals, id),
+    let sent = try? await send(model, id)
+    if sent == .waiting {
+      // Not sent yet (offline): tidied after the sync that sends it (`settleWaiting`),
+      // as the web notes every decision this device sends.
+      Waiting.add(model, id)
+      return
+    }
+    guard sent == .done else { return }
+    await tidy(model, id)
+  }
+
+  /// The decisions this iPhone made that hadn't reached the cloud when they
+  /// were made, tidied once a sync has sent them (`settleDecisions`). Run
+  /// after every sync of the company open.
+  static func settleWaiting(_ model: AppModel) async {
+    for id in Waiting.ids(model) where !model.one.decisionUnsent(id).unsent {
+      Waiting.remove(model, id)
+      await tidy(model, id)
+    }
+  }
+
+  /// A new cheque turned down or taken back leaves its scans when the cloud
+  /// has no payment for it.
+  private static func tidy(_ model: AppModel, _ id: String) async {
+    guard let request = model.one.record(.approvals, id),
       request.str("subjectTbl") == "payments", request.str("kind") == "cheque_create",
       let companyId = model.one.companyId
     else { return }
     let subject = request.str("subjectId")
-    // Can't tell: the files stay.
-    let inCloud = (try? await model.one.cloudRecord("payments", subject)).map { $0 != nil } ?? true
+    // `(await ctx.api.getRecord(companyId, tbl, id)) !== null`: whether the
+    // cloud has a payment for it, once it could be asked.
+    let inCloud: Bool
+    do {
+      let kept: JSONValue? = try await model.one.cloudRecord("payments", subject)
+      // Asked, and it has none. (Not `kept != nil`: a JSONValue can be written as nil too.)
+      if case .some = kept { inCloud = true } else { inCloud = false }
+    } catch {
+      // Can't tell: the files stay.
+      inCloud = true
+    }
     let link = model.one.writeLink
     _ = try? await model.one.write { ctx in
       PmApprovals.carryOutDecided(ctx, companyId: companyId, ids: [id], link: link, inCloud: { _ in inCloud })
     }
+  }
+}
+
+/// The decisions waiting to be tidied, by account and company, kept on this
+/// iPhone between launches (only ids, nothing of what they are about).
+@MainActor
+private enum Waiting {
+  private static func key(_ model: AppModel) -> String? {
+    guard let userId = model.one.userId, let companyId = model.one.companyId else { return nil }
+    return "maham.decisions.unsettled.\(userId).\(companyId)"
+  }
+
+  static func ids(_ model: AppModel) -> [String] {
+    guard let key = key(model) else { return [] }
+    return UserDefaults.standard.stringArray(forKey: key) ?? []
+  }
+
+  static func add(_ model: AppModel, _ id: String) {
+    guard let key = key(model) else { return }
+    var ids = UserDefaults.standard.stringArray(forKey: key) ?? []
+    guard !ids.contains(id) else { return }
+    ids.append(id)
+    UserDefaults.standard.set(ids, forKey: key)
+  }
+
+  static func remove(_ model: AppModel, _ id: String) {
+    guard let key = key(model) else { return }
+    let ids = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != id }
+    if ids.isEmpty { UserDefaults.standard.removeObject(forKey: key) } else { UserDefaults.standard.set(ids, forKey: key) }
   }
 }
 

@@ -352,6 +352,7 @@ struct DataLoadingRow: View {
           .foregroundStyle(palette.slate(500))
           .multilineTextAlignment(.center)
         WebButton(t("Try again"), variant: .outline, size: .sm) {
+          // Opens the company again when it failed to open (`OneData.retry`).
           Task { await model.one.sync() }
         }
       default:

@@ -54,4 +54,44 @@ final class LanguageStore {
     self.language = language
     Localization.use(language)
   }
+
+  // MARK: With the account
+
+  /// Keeps the interface language with the account, as the web's account
+  /// settings do (`saveProfile`): in the person's profile
+  /// (`profiles.language`), which the emails the cloud sends them follow,
+  /// and with the account itself, so a new device knows it at sign-in.
+  /// Throws when the profile can't be saved.
+  static func saveToAccount(_ language: Language, db: DatabaseClient, auth: AuthService, userId: String) async throws {
+    // One save at a time, in the order the choices were made: of two quick
+    // changes, the first can't reach the account last.
+    let earlier = saving
+    let save = Task { () throws -> Void in
+      await earlier?.value
+      let _: [JSONValue] = try await db.update(
+        "profiles", schema: .maham, ["language": language.rawValue], where: [.eq("id", userId)], returning: "id")
+      // Kept with the account too, so a new device knows the language at sign-in.
+      try? await auth.updateUserData(["language": language.rawValue])
+    }
+    saving = Task { _ = await save.result }
+    try await save.value
+  }
+
+  /// The save of the language under way, if any (`saveToAccount`).
+  private static var saving: Task<Void, Never>?
+
+  /// At sign-in, the account's language follows the person to this iPhone
+  /// (`loadProfile` on the web's sign-in page): used here when it isn't
+  /// this iPhone's already. Nothing changes when the profile can't be read.
+  func followAccount(db: DatabaseClient, userId: String) async {
+    struct Row: Decodable, Sendable { var language: String? }
+    guard
+      let rows: [Row] = try? await db.select(
+        "profiles", schema: .maham, [.select("language"), .eq("id", userId), .limit(1)]),
+      let row = rows.first
+    else { return }
+    // As the web reads it: anything but English is Arabic.
+    let chosen: Language = row.language == "en" ? .en : .ar
+    if chosen != language { language = chosen }
+  }
 }

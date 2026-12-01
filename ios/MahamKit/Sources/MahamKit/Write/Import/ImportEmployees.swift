@@ -51,10 +51,7 @@ extension ImportWrites {
 
   /// `categoryForNationality(code)` (src/lib/hr/employees.ts).
   static func categoryForNationality(_ code: String) -> String {
-    let upper = code.uppercased()
-    if upper == "KW" { return "kuwaiti" }
-    if ["SA", "AE", "BH", "QA", "OM"].contains(upper) { return "gcc" }
-    return "expat"
+    PwEmployees.categoryForNationality(code)
   }
 
   /// `needsResidency({ category, stateless })`.

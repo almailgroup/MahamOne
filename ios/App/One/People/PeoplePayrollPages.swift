@@ -219,16 +219,27 @@ private struct PePayRunView: View {
   @Environment(AppModel.self) private var model
   @State private var openLine: PePayLine?
   @State private var showingLine = false
+  /// What is entered for the line open in a draft (`PayLineDialog`), kept here:
+  /// the dialog lays its body out twice (whole, or scrolling).
+  @State private var lineValues = PwPayRunValues()
 
   var body: some View {
     let one = model.one
     let run = one.record(.payRuns, id).map { PePayRun($0) }
     let format = one.format
     let p = one.pePrecision
+    let editing = run.map { editable($0) } ?? false
     WebPage(spacing: 0, refresh: { [model] in await model.one.sync() }) {
       if let run {
         PePayRunBody(run: run) { line in
+          // A pay date still being typed is saved first, as the web's click on the row leaves its field.
+          DateFieldTyping.use()
           openLine = line
+          if editable(run) {
+            var fresh = PwPayRunValues()
+            fresh.load(line: line.id, of: run.raw)
+            lineValues = fresh
+          }
           showingLine = true
         }
       } else {
@@ -237,18 +248,34 @@ private struct PePayRunView: View {
     }
     .webDialog(isPresented: $showingLine, title: openLine?.displayName ?? "", description: lineDescription) {
       if let line = openLine, let run {
-        PePayLineDetail(line: line, rules: run.rules, format: format, precision: p)
+        if editing {
+          PwPayLineFields(run: run.raw, values: $lineValues)
+        } else {
+          PePayLineDetail(line: line, rules: run.rules, format: format, precision: p)
+        }
       }
     } footer: {
-      // A pay run past its draft prints the employee's own payslip (line-dialog.tsx).
-      if let line = openLine, let run, run.status != "draft" {
-        PrintPageButton(
-          title: t("Payslip"), size: .md, page: .payslips,
-          path: "/payroll/runs/\(run.id)/payslips?employee=\(line.employeeId)",
-          name: "Payslip \(run.period) \(line.displayName)", paperSizes: true)
+      if editing, let run {
+        WebButton(t("Cancel"), variant: .outline) { showingLine = false }
+        WebButton(t("Save"), loading: lineValues.saving) {
+          Task { if await PwPayLineSave.run(model, run: run.raw, values: $lineValues) { showingLine = false } }
+        }
+      } else {
+        // A pay run past its draft prints the employee's own payslip (line-dialog.tsx).
+        if let line = openLine, let run, run.status != "draft" {
+          PrintPageButton(
+            title: t("Payslip"), size: .md, page: .payslips,
+            path: "/payroll/runs/\(run.id)/payslips?employee=\(line.employeeId)",
+            name: "Payslip \(run.period) \(line.displayName)", paperSizes: true)
+        }
+        WebButton(t("Close"), variant: .outline) { showingLine = false }
       }
-      WebButton(t("Close"), variant: .outline) { showingLine = false }
     }
+  }
+
+  /// A draft is changed by tapping an employee's pay, where pay runs may be saved.
+  private func editable(_ run: PePayRun) -> Bool {
+    run.status == "draft" && PwKinds.can(PwKinds.payRun)
   }
 
   private var lineDescription: String? {
@@ -300,9 +327,6 @@ private struct PePayRunBody: View {
       }
       if run.status == "draft" {
         PeOpeningsCard(run: run)
-        if totals.otherDeductions > 0 {
-          PwDeductionAccountCard(run: run.raw, amount: totals.otherDeductions)
-        }
       }
       if !flagged.isEmpty {
         PeWarningsCard {
@@ -314,7 +338,10 @@ private struct PePayRunBody: View {
         }
       }
       Card {
-        CardHeader(t("Employees"))
+        CardHeader(
+          t("Employees"),
+          description: run.status == "draft"
+            ? t("Select an employee to add overtime, absence, additions or deductions.") : nil)
         PeRows {
           ForEach(lines) { line in
             PeLineRow(
@@ -339,16 +366,11 @@ private struct PePayRunBody: View {
         }
       }
       if run.status != "paid" {
-        PeCard(t("Pay date")) {
-          PeFigureLine(label: t("Pay date"), value: format.date(run.payDate))
-          PeHint(t("Wages are due within 7 days of the end of the month (art. 56)."))
-        }
+        // Changeable until the run is paid, approved or not (`updatePayRun(id, { payDate })`).
+        PwPayDateCard(run: run.raw)
       }
       if run.status == "draft" && totals.otherDeductions > 0 {
-        PeCard(t("Other deductions go to")) {
-          PeFigureLine(label: t("Other deductions go to"), value: deductionAccount)
-          PeHint(t("Fines and recoveries of {amount} this month.", ["amount": format.money(totals.otherDeductions)]))
-        }
+        PwDeductionAccountCard(run: run.raw, amount: totals.otherDeductions)
       }
       PeCard(t("PIFSS"), description: t("Pay by {date}.", ["date": format.date(pifssDue)])) {
         PeAmountList(rows: pifssRows(totals, format: format))
@@ -394,15 +416,6 @@ private struct PePayRunBody: View {
       parts.append(t("{days} of {total} days", ["days": String(line.daysWorked), "total": String(line.daysInMonth)]))
     }
     return parts.joined(separator: " · ")
-  }
-
-  private var deductionAccount: String {
-    let one = model.one
-    if let id = run.deductionAccountId, let account = one.record(.accounts, id) {
-      return PePayrollAccounts.text(account)
-    }
-    let found = PePayrollAccounts.account("otherDeductions", settings: one.pePayrollSettings, one)
-    return found.map { PePayrollAccounts.text($0) } ?? t("Default account")
   }
 
   private func pifssRows(_ totals: PeRunTotals, format: CompanyFormat) -> [PeAmount] {
@@ -523,6 +536,9 @@ private struct PeOpeningsCard: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
+        PwOpeningsButton()
+          .padding(.horizontal, 20)
+          .padding(.bottom, 12)
       }
     }
   }
@@ -577,7 +593,7 @@ private struct PePayLineDetail: View {
         PeFigureLine(label: t("Unpaid absence (days)"), value: format.quantity(line.absentDays))
       }
       ForEach(0..<line.leaveDetail.count, id: \.self) { index in
-        PeHint(leaveText(line.leaveDetail[index]))
+        PeHint(PeLeaveDetailText.text(line.leaveDetail[index], format))
       }
       PeAmountList(rows: rows)
         .padding(.horizontal, 16)
@@ -611,8 +627,12 @@ private struct PePayLineDetail: View {
     return rows.rows
   }
 
-  /// One reason's leave on the line, in a sentence (`useLeaveDetailText`).
-  private func leaveText(_ detail: PePayLineLeave) -> String {
+}
+
+/// One reason's leave on a pay line, in a sentence (`useLeaveDetailText`).
+@MainActor
+enum PeLeaveDetailText {
+  static func text(_ detail: PePayLineLeave, _ format: CompanyFormat) -> String {
     let reason = ["reason": detail.displayName]
     if detail.fromAnnual {
       return tp(

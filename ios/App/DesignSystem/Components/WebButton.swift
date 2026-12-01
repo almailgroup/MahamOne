@@ -221,6 +221,9 @@ struct WebButton: View {
   var body: some View {
     Button(role: role) {
       Haptics.play(haptic)
+      // A date still being typed is used before the action reads the form, as
+      // the web's click leaves the field first (`DateFieldTyping`, DateField.swift).
+      DateFieldTyping.use()
       action()
     } label: {
       HStack(spacing: 8) {
