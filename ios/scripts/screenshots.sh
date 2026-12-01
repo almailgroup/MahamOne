@@ -90,6 +90,7 @@ CASES=(
   "payslip-paper-light-en|Payslips~2|Payslips ask for A4 or A5 first, as the web's print page does|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
   "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
+  "settings-accounting-light-en||Settings: Accounting, the current financial year and each posting's account (scrolled)|$P -MahamRoute /settings/accounting -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "labels-light-en|~45|Item labels, laid out by the web's labels page|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
   "labels-print-light-en|40~Print~20|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
