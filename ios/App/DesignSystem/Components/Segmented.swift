@@ -67,7 +67,7 @@ struct Segmented<Value: Hashable>: View {
             .font(.web(12, tabular: true))
             // A count of two or more figures keeps them on one line.
             .lineLimit(1)
-            .layoutPriority(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .background(selected ? palette.slate(100) : palette.slate(200).opacity(0.7), in: Capsule())
             .foregroundStyle(selected ? palette.slate(700) : palette.slate(600))
