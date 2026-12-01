@@ -60,6 +60,8 @@ CASES=(
   "payments-light-en||Payments received|$P -MahamRoute /payments -MahamScheme light -MahamLanguage en"
   "cheques-light-en||Cheques|$P -MahamRoute /cheques -MahamScheme light -MahamLanguage en"
   "expenses-light-en||Expenses|$P -MahamRoute /expenses -MahamScheme light -MahamLanguage en"
+  "cheques-issued-week-light-en||Cheques: search's 'Issued cheques due this week' (tab and filter from the address)|$P -MahamRoute /cheques?tab=issued&filter=week -MahamScheme light -MahamLanguage en"
+  "products-low-light-en||Items: search's 'Low stock' (the filter from the address)|$P -MahamRoute /products?filter=low -MahamScheme light -MahamLanguage en"
   "pipeline-light-en||CRM pipeline|$P -MahamRoute /crm -MahamScheme light -MahamLanguage en"
   "compliance-light-en||Compliance documents|$P -MahamRoute /compliance/documents -MahamScheme light -MahamLanguage en"
   "updates-light-en||Updates|$P -MahamRoute /notifications -MahamScheme light -MahamLanguage en"

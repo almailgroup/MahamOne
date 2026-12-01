@@ -153,17 +153,30 @@ final class ListChipRequest {
 
   /// The list's page (its route's address, without the query) and the chip.
   private(set) var next: (page: String, chip: String)?
+  /// The whole query of the address followed (`filter`, `tab`, `q`), for
+  /// lists with filters of their own (cheques, items), taken the same way.
+  private(set) var asked: (page: String, items: [String: String])?
   /// Changes with every request, for a list already open.
   private(set) var serial = 0
 
   /// The `status` of a web address followed, if it has one; any other address forgets an earlier one.
   func ask(_ path: String) {
+    let page = Route(path: path).path
     if let chip = Route.queryList(path, "status").first {
-      next = (Route(path: path).path, chip)
-      serial += 1
+      next = (page, chip)
     } else {
       next = nil
     }
+    let items = Route.queryItems(path)
+    asked = items.isEmpty ? nil : (page, items)
+    if next != nil || asked != nil { serial += 1 }
+  }
+
+  /// The query asked for this page, once.
+  func takeQuery(page: String) -> [String: String]? {
+    guard let wanted = asked, wanted.page == page else { return nil }
+    asked = nil
+    return wanted.items
   }
 
   /// The chip asked for this page, once, when the list has it.

@@ -348,6 +348,16 @@ extension Route {
   }
 
   /// `list`, `list/new`, `list/:id`, `list/:id/edit`.
+  /// Every word of the address's query (`filter=week&tab=issued`), the first of each.
+  static func queryItems(_ raw: String) -> [String: String] {
+    guard let query = raw.split(separator: "?", maxSplits: 1).dropFirst().first else { return [:] }
+    var items: [String: String] = [:]
+    for item in URLComponents(string: "?\(query)")?.queryItems ?? [] where items[item.name] == nil {
+      if let value = item.value, !value.isEmpty { items[item.name] = value }
+    }
+    return items
+  }
+
   /// A list in the address's query (`ids=a,b`), empty when it isn't there.
   static func queryList(_ raw: String, _ name: String) -> [String] {
     guard let query = raw.split(separator: "?", maxSplits: 1).dropFirst().first else { return [] }

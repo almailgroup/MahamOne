@@ -25,6 +25,8 @@ final class ShellRouter {
       // Preview mode (App/Preview): opens on the page the launch asks for.
       if PreviewMode.isOn {
         root = Route(path: PreviewMode.options.route)
+        // A list's query too (`/cheques?filter=week`), as a link's.
+        ListChipRequest.shared.ask(PreviewMode.options.route)
       }
     }
   #endif

@@ -85,6 +85,14 @@ struct CtExpensesPage: View {
 
   init() {}
 
+  private func takeQuery() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let id = asked["open"],
+      model.one.record(.expenses, id) != nil
+    else { return }
+    openId = id
+    showing = true
+  }
+
   var body: some View {
     let one = model.one
     let format = one.format
@@ -109,6 +117,9 @@ struct CtExpensesPage: View {
     } footer: { visible in
       CtExpenseFooter(expenses: visible.map(\.raw), format: format)
     }
+    // `?open=<id>` (a search result): the expense opens on the list, once.
+    .onAppear { takeQuery() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .webDialog(
       isPresented: $showing, title: t("Expense {number}", ["number": open?.str("number") ?? ""]),
       description: t("Something paid straight away, without a bill to pay later.")

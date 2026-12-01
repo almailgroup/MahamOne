@@ -81,13 +81,22 @@ struct InvProductsPage: View {
         InvProductsRequest.query = nil
         query = asked
       }
+      takeQuery()
     }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .onChange(of: scope) { _, _ in shown = 50 }
     .onChange(of: kindFilter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
   }
 
   // MARK: Parts
+
+  /// `?filter=low` (search's "Low stock") and `?q=` on opening, once.
+  private func takeQuery() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
+    if asked["filter"] == "low" { kindFilter = "low" }
+    if let words = asked["q"] { query = words }
+  }
 
   @ViewBuilder
   private func emptyCard(_ one: OneData) -> some View {
