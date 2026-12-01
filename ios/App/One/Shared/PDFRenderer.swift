@@ -22,13 +22,18 @@ final class PDFRenderer {
   private let files = BundledFiles(folder: "PDFRenderer")
   static let scheme = "maham-pdf"
 
-  /// `generatePdf(doc, company, client)`: a sales or purchase document as the web prints it.
-  func document(_ doc: JSONValue, company: JSONValue, client: JSONValue?, type: DocType) async throws -> Made {
-    let input: JSONValue = .object([
+  /// `generatePdf(doc, company, client)`: a sales or purchase document as the
+  /// web prints it, with its items' pictures when the design prints them
+  /// (`PDFItemImages`, by item id).
+  func document(
+    _ doc: JSONValue, company: JSONValue, client: JSONValue?, type: DocType, itemImages: [String: String]? = nil
+  ) async throws -> Made {
+    var input: [String: JSONValue] = [
       "doc": doc, "company": company, "client": client ?? .null,
       "title": .string("\(type.singular) \(doc.str("number"))"),
-    ])
-    return try await run("document", input)
+    ]
+    if let itemImages { input["itemImages"] = .object(itemImages.mapValues { .string($0) }) }
+    return try await run("document", .object(input))
   }
 
   /// A payment's receipt or payment voucher (`kind` "payment": `source`,

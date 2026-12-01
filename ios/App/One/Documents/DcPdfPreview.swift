@@ -63,7 +63,9 @@ enum DcPdfPreviews {
     let madeFrom = Self.key(model, doc: doc)
     let company = model.one.company ?? .null
     let client = doc.text("clientId").flatMap { model.one.record(.clients, $0) }
-    let pdf = try await PDFRenderer.shared.document(doc, company: company, client: client, type: type)
+    let pictures = await PDFItemImages.of(model, doc: doc, company: company)
+    let pdf = try await PDFRenderer.shared.document(
+      doc, company: company, client: client, type: type, itemImages: pictures)
     let data = pdf.data
     let most = maxPages
     // Drawn away from the screen's thread: a long document doesn't hold the page up.

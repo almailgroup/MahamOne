@@ -14,12 +14,12 @@ cloud).
 
 A third audit on 30 November 2026 closed: recurring invoices made only from a copy that has
 just synced (never from yesterday's copy, never twice from two devices), a document's PDF
-previewed in the app, payment links and draft attachments, and the dashboards' cards.
+previewed in the app, payment links and draft attachments, the dashboards' cards, and the
+items' pictures on PDFs whose design prints them (fetched for up to 4 seconds, then left out,
+as the website leaves out one it doesn't have yet).
 
 Still reduced:
 
-- Item pictures aren't printed on the app's PDFs (the website prints those already on the
-  device; the app doesn't download files with the sync, so it would print some and not others).
 - A cheque marked lost: the log line the website writes with it is written at the next sync.
 - A few lines of Accounting settings are shown but not changed in the app.
 
