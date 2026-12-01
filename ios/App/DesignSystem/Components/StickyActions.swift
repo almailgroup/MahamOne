@@ -31,9 +31,16 @@ struct StickyActions<Content: View>: View {
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
     GlassEffectContainer(spacing: 4) {
-      HStack(spacing: 8) {
-        Spacer(minLength: 0)
-        content
+      // One line when the buttons fit at their full width; more buttons
+      // than that (a draft invoice's four) go on two lines rather than
+      // having their words cut.
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) {
+          Spacer(minLength: 0)
+          content
+        }
+        FlowLayout(spacing: 8, lineSpacing: 8) { content }
+          .frame(maxWidth: .infinity, alignment: .trailing)
       }
       .padding(10)
       .glassEffect(.regular, in: shape)
