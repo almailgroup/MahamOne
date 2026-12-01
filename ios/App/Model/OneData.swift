@@ -252,6 +252,8 @@ final class OneData {
     var configuration = SyncConfiguration()
     // Only the kinds whose saving rules are ported and tested against the web's.
     configuration.writableKinds = OneWritable.kinds
+    // What the engine logs by itself is the signed-in person's.
+    configuration.authorName = author?.id == userId ? author?.name : nil
     // Attachment content goes to Storage before its record (`uploadContent`).
     configuration.uploader = StorageFiles(db: services.db, account: userId)
     // The files of deleted attachments leave Storage (`processFileQueue`), and Clean up files.
@@ -764,6 +766,7 @@ final class OneData {
     configuration.writableKinds = OneWritable.kinds
     configuration.uploader = StorageFiles(db: services.db, account: userId)
     configuration.files = StorageFiles(db: services.db, account: userId)
+    configuration.authorName = author?.id == userId ? author?.name : nil
     // Never started: no timers. One sync, then it is shut down.
     let engine = SyncEngine(
       mirror: copy, api: SupabaseCloudAPI(db: services.db, account: userId), userId: userId,

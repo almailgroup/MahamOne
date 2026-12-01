@@ -84,6 +84,9 @@ public struct SyncConfiguration: Sendable {
   /// queue), and cleans up files nothing uses. Without it the queue waits.
   public var files: (any FileRemover)?
   public var onProgress: (@Sendable (SyncProgress) -> Void)?
+  /// The signed-in person's name, for what the engine logs by itself (a
+  /// cheque's lost leaves).
+  public var authorName: String?
   /// Seconds between syncs while the app is open.
   public var interval: Double = 60
 
@@ -149,6 +152,10 @@ public actor SyncEngine {
   var nextStatusObserver = 0
   /// Syncs finished (successfully or not), for tests of the timers.
   var finishedSyncs = 0
+  /// Payments whose record of cheque leaves a change from the cloud took
+  /// away, as they were here before it (`touched.lostLeaves`): logged once
+  /// the pull is done (`logLostChequeLeaves`).
+  var lostLeaves: [(payment: JSONValue, numbers: [String])] = []
 
   /// `userId`: the signed-in account. A mirror kept for another account on
   /// this device doesn't sync, and nothing is written to it.
@@ -247,6 +254,7 @@ public actor SyncEngine {
       try stillOpen()
       try await catchUpTables(&result)
       try stillOpen()
+      logLostChequeLeaves()
       try await pushAll(&result)
       await refreshFeatures()
       await refreshPermissions(now: result.parked > 0)
@@ -457,7 +465,9 @@ public actor SyncEngine {
   /// `keepCursor` (records of a table brought in by themselves) the cursor stays.
   func applyRows(_ rows: [PulledRow], asked: (since: Int64, epoch: Int)?, keepCursor: Bool = false) throws -> Applied {
     let companyId = self.companyId
-    return try mirror.write { tx -> Applied in
+    var lost: [(payment: JSONValue, numbers: [String])] = []
+    let applied = try mirror.write { tx -> Applied in
+      lost = []
       let state = tx.state
       if state.status == .removed { return .gone }
       if let asked, state.epoch != asked.epoch || state.cursor < asked.since { return .stale }
@@ -466,6 +476,12 @@ public actor SyncEngine {
       let lookup = Privacy.ownersLookup(hidePeople ? Privacy.pageOwners(rows) : [])
       let holding = state.status == .downloading
       var duplicates = OrderedIds(state.duplicates)
+      // `noteRemoved`: cheque leaves a change from the cloud takes away.
+      func noteLost(_ before: JSONValue?, _ after: JSONValue?) {
+        guard let before else { return }
+        let numbers = PmChequeRules.lostChequeLeaves(before, after)
+        if !numbers.isEmpty { lost.append((before, numbers)) }
+      }
       var cursor = state.cursor
       for row in rows {
         if !keepCursor { cursor = max(cursor, row.rev) }
@@ -486,6 +502,7 @@ public actor SyncEngine {
         if row.deleted {
           // The company itself is only ever removed by the person, on purpose.
           if row.tbl == "companies" { continue }
+          if row.tbl == "payments" { noteLost(local, nil) }
           if local != nil { tx.delete(row.tbl, row.id) }
           tx.deleteRev(row.tbl, row.id)
           continue
@@ -496,7 +513,10 @@ public actor SyncEngine {
           tx.pendingCompanyRev = row.rev
           continue
         }
-        if !SyncJSON.sameData(local, data) { tx.put(row.tbl, row.id, data) }
+        if !SyncJSON.sameData(local, data) {
+          if row.tbl == "payments" { noteLost(local, data) }
+          tx.put(row.tbl, row.id, data)
+        }
         tx.setRev(row.tbl, row.id, SyncRev(rev: row.rev, base: row.tbl == "companies" ? data : JSONValue?.none))
         if row.tbl == "documents" { Self.noteDuplicates(tx, data, &duplicates) }
       }
@@ -504,6 +524,8 @@ public actor SyncEngine {
       tx.state.duplicates = Self.stillDuplicated(tx, duplicates)
       return .applied
     }
+    if applied == .applied { lostLeaves += lost }
+    return applied
   }
 
   /// The company record has unsent changes here and a newer copy arrived:

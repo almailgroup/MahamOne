@@ -275,6 +275,40 @@ struct SyncPullTests {
     #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
   }
 
+  @Test("cheque leaves a change from another device takes away are logged once, to destroy")
+  func lostChequeLeaves() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    let cheque: JSONValue = .object([
+      "number": "000123", "printedAt": "2026-11-30T09:00:00.000Z",
+      "spoiledLeaves": .array([.object(["number": "000122"])]),
+    ])
+    cloud.seed(CO, "payments", record("p1", ["number": "PAY-0007", "method": "cheque", "cheque": cheque, "clientId": "c1"]))
+    var configuration = SyncConfiguration()
+    configuration.authorName = "Sample User"
+    configuration.writableKinds = ["activities"]
+    let engine = try await downloadedEngine(cloud, configuration: configuration)
+    let mirror = engine.mirror
+    func logged() -> [JSONValue] {
+      mirror.recordsById("activities").values.filter { $0["action"]?.string == "cheque_leaves_lost" }
+    }
+    #expect(logged().isEmpty)
+    // A device on an older version made it a transfer: both leaves are lost.
+    cloud.seed(CO, "payments", record("p1", ["number": "PAY-0007", "method": "transfer", "clientId": "c1"]))
+    try await engine.sync()
+    #expect(logged().count == 1)
+    let line = try #require(logged().first)
+    #expect(line["entityId"]?.string == "p1")
+    #expect(line["messageVars"]?["numbers"]?.string == "000123, 000122")
+    #expect(line["clientId"]?.string == "c1")
+    #expect(line["byName"]?.string == "Sample User")
+    // It went to the cloud like any change, and isn't logged twice.
+    #expect(cloud.rows(CO, "activities").contains { $0.id == line["id"]?.string })
+    cloud.remove(CO, "payments", "p1")
+    try await engine.sync()
+    #expect(logged().count == 1)
+  }
+
   @Test("a promotion brings in the people data even when a pull is under way")
   func promotionDuringPull() async throws {
     let cloud = FakeCloud()

@@ -247,6 +247,23 @@ public enum PmChequeRules {
     return printed.isEmpty ? WebJS.trim(cheque.dcText("number")) : printed
   }
 
+  /// `lostChequeLeaves(before, after)`: the cheque leaves recorded on
+  /// `before` (the one printed, the spoiled ones) that `after` no longer
+  /// records: a device on an older version of the app changed a printed
+  /// cheque into another way of paying, or deleted it.
+  public static func lostChequeLeaves(_ before: JSONValue?, _ after: JSONValue?) -> [String] {
+    func recorded(_ payment: JSONValue?) -> [String] {
+      guard let cheque = WebJS.present(payment?["cheque"]) else { return [] }
+      var numbers: [String] = []
+      if WebJS.truthy(cheque["printedAt"]) { numbers.append(printedLeafNumber(cheque)) }
+      numbers += cheque.dcList("spoiledLeaves").map { WebJS.trim($0.dcText("number")) }
+      return numbers.filter { !$0.isEmpty }
+    }
+    let kept = Set(recorded(after))
+    var seen = Set<String>()
+    return recorded(before).filter { !kept.contains($0) && seen.insert($0).inserted }
+  }
+
   /// `onSpoiledLeaf(cheque)`.
   public static func onSpoiledLeaf(_ cheque: JSONValue) -> Bool {
     let number = WebJS.trim(cheque.dcText("number"))

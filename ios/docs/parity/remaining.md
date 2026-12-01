@@ -16,11 +16,11 @@ A third audit on 30 November 2026 closed: recurring invoices made only from a co
 just synced (never from yesterday's copy, never twice from two devices), a document's PDF
 previewed in the app, payment links and draft attachments, the dashboards' cards, and the
 items' pictures on PDFs whose design prints them (fetched for up to 4 seconds, then left out,
-as the website leaves out one it doesn't have yet).
+as the website leaves out one it doesn't have yet), and the log line of cheque leaves a
+change from another device took away (a printed leaf to destroy).
 
 Still reduced:
 
-- A cheque marked lost: the log line the website writes with it is written at the next sync.
 - A few lines of Accounting settings are shown but not changed in the app.
 
 ## Inventory
