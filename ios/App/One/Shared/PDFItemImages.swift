@@ -43,20 +43,18 @@ enum PDFItemImages {
       }
     }
     if !missing.isEmpty {
-      Task { @MainActor in
-        await withTaskGroup(of: Void.self) { group in
-          for main in missing {
-            group.addTask { @MainActor in
-              if let image = await AttachmentImages.load(model, id: main.image) { found.images[main.product] = image }
-            }
-          }
+      // One fetch a picture, all at once.
+      found.left = missing.count
+      for main in missing {
+        Task { @MainActor in
+          if let image = await AttachmentImages.load(model, id: main.image) { found.images[main.product] = image }
+          found.left -= 1
         }
-        found.done = true
       }
       // Whichever comes first: every picture, or the time allowed. Those
       // still coming carry on and are kept for the next PDF.
       let start = ContinuousClock.now
-      while !found.done, ContinuousClock.now - start < wait {
+      while found.left > 0, ContinuousClock.now - start < wait {
         try? await Task.sleep(for: .milliseconds(100))
       }
     }
@@ -100,6 +98,7 @@ enum PDFItemImages {
   /// The pictures found so far.
   @MainActor private final class Found {
     var images: [String: UIImage] = [:]
-    var done = false
+    /// Fetches not ended yet.
+    var left = 0
   }
 }
