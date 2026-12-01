@@ -19,9 +19,8 @@ items' pictures on PDFs whose design prints them (fetched for up to 4 seconds, t
 as the website leaves out one it doesn't have yet), and the log line of cheque leaves a
 change from another device took away (a printed leaf to destroy).
 
-Still reduced:
-
-- A few lines of Accounting settings are shown but not changed in the app.
+Since 1 December 2026 Accounting settings also show the current financial year and the account
+each automatic posting uses, as the website's. Nothing known missing.
 
 ## Inventory
 

@@ -620,10 +620,18 @@ struct SuSettingsValues {
     let country = obj("address")?.str("country").uppercased() ?? ""
     let fallback = country == "KW" ? "kw" : country == "AE" ? "ae" : country == "GB" ? "uk" : "generic"
     let chart = t(SuSettings.chartName(accounting?.text("template") ?? fallback))
+    let year = AccountingSettings.currentYear(ISODates.today(), FiscalYearEnd(month: month, day: day))
+    let postings = AccountingSettings.postingAccounts(one.records(.accounts)).map { posting in
+      InfoRow(
+        t(posting.label),
+        posting.account.map { "\($0.str("code")) \(localName($0))".trimmingCharacters(in: .whitespaces) } ?? "—")
+    }
     return [
       SuSettingsCard(
         t("Financial year"),
-        description: t("Reports use it for “this year”, and income and expenses start again at zero each year."),
+        description: t("Reports use it for “this year”, and income and expenses start again at zero each year.")
+          + "\n"
+          + t("Current financial year: {from} – {to}", ["from": format.date(year.from), "to": format.date(year.to)]),
         rows: [InfoRow(t("Year ends on (month)"), yearEnd)]),
       SuSettingsCard(
         t("Lock date"),
@@ -635,7 +643,7 @@ struct SuSettingsValues {
         t("Chart of accounts"),
         description: t(
           "Started from the {chart} chart. Rename accounts or add new ones in the chart of accounts.", ["chart": chart]),
-        rows: []),
+        rows: postings),
     ]
   }
 
