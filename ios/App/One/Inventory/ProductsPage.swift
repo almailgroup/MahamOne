@@ -1,6 +1,13 @@
 import MahamKit
 import SwiftUI
 
+/// What to search for when the Items list opens (the web's `/products?q=`),
+/// set by the page that links here: Settings → Cloud and sync, for an SKU
+/// that items share. Taken once, as the list appears.
+enum InvProductsRequest {
+  @MainActor static var query: String?
+}
+
 /// `/products` (`src/apps/books/pages/products/index.tsx`) on a phone: the
 /// figures (stock value, stock items, low stock), then Active / Archived,
 /// the type filter and the search; each item with its code, other name,
@@ -68,6 +75,13 @@ struct InvProductsPage: View {
       InvItemDialog(
         sheet: itemSheet(inventory, format: format), isPresented: $showing,
         onOpen: { route in follow(route) }))
+    // Opened for a search (`params.get('q')`): it fills the search box, once.
+    .onAppear {
+      if let asked = InvProductsRequest.query {
+        InvProductsRequest.query = nil
+        query = asked
+      }
+    }
     .onChange(of: scope) { _, _ in shown = 50 }
     .onChange(of: kindFilter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }

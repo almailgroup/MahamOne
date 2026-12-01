@@ -2,6 +2,7 @@ import LocalAuthentication
 import MahamKit
 import Observation
 import SwiftUI
+import UIKit
 
 /// The tabs of the app. Home and Search are the app's own; Business is the
 /// Maham One department, Tasks the Maham Tasks one.
@@ -293,10 +294,32 @@ final class AppModel {
     }
   }
 
+  /// Put away with changes not sent yet (an invoice saved a moment ago,
+  /// recurring invoices just made): iOS is asked for the time to send them
+  /// before it suspends the app, so they don't wait on the iPhone for hours
+  /// while the website, not seeing them, makes them again.
+  private func sendBeforeSuspending() {
+    guard phase == .ready, one.sendable else { return }
+    #if DEBUG
+      if PreviewMode.isOn { return }
+    #endif
+    let sending = BackgroundSend()
+    sending.task = UIApplication.shared.beginBackgroundTask(withName: "Send changes") {
+      // Out of time: told on the main thread.
+      MainActor.assumeIsolated { sending.end() }
+    }
+    guard sending.task != .invalid else { return }
+    Task {
+      await one.syncNow()
+      sending.end()
+    }
+  }
+
   func scenePhaseChanged(_ scenePhase: ScenePhase) {
     switch scenePhase {
     case .background:
       backgroundedAt = Date()
+      sendBeforeSuspending()
     case .active:
       // Locked again after five minutes away.
       if phase == .ready, lockEnabled, Biometrics.isAvailable, let away = backgroundedAt,
@@ -399,5 +422,17 @@ enum Biometrics {
     } catch {
       return false
     }
+  }
+}
+
+/// The time iOS gave to send changes once the app is put away, ended once.
+@MainActor
+private final class BackgroundSend {
+  var task = UIBackgroundTaskIdentifier.invalid
+
+  func end() {
+    guard task != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(task)
+    task = .invalid
   }
 }

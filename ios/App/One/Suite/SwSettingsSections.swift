@@ -178,13 +178,14 @@ struct SwSettingsCard<Content: View>: View {
 
 enum SwProfileChange {
   /// The profile as `CompanySettings` saves it: a name needed, a Kuwaiti
-  /// phone written the Kuwaiti way (as it is on leaving the field), then
+  /// phone that was changed written the Kuwaiti way (as the field does on
+  /// leaving it; an untouched phone is saved as stored), then
   /// `withTidyProfile` with the types known here.
   static func tidy(_ draft: JSONValue, saved: JSONValue?) throws -> JSONValue {
     if SwText.trim(draft["name"]?.string).isEmpty { throw WriteFailure("Enter the name of your business.") }
     var company = draft
     let phone = draft["phone"]?.string ?? ""
-    if inKuwait(draft), !SwText.trim(phone).isEmpty,
+    if inKuwait(draft), !SwText.trim(phone).isEmpty, phone != (saved?["phone"]?.string ?? ""),
       let normalized = Kuwait.normalizeKuwaitPhone(Money.normalizeDigits(phone)), normalized != phone
     {
       company.set("phone", .string(normalized))

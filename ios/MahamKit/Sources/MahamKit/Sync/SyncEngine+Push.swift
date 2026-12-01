@@ -553,29 +553,47 @@ extension SyncEngine {
   /// cloud has it. A record the cloud never had is deleted from this device
   /// only with `deleteNew`; the company record never is. What was changed
   /// with it, and held back with it, goes back as the cloud has it too.
+  ///
+  /// Every copy is asked of the cloud first, and only then is anything
+  /// changed here, all at once and only while the engine is still open:
+  /// once the company is let go of (another one opened, signing out), the
+  /// refused change stays as it was, never half undone.
   public func discardParked(table: String, id: String, deleteNew: Bool = false) async throws -> DiscardOutcome {
     let key = RecordKey(tbl: table, id: id)
     let made = Set(mirror.outbox.filter { $0.key == key && $0.parked }.compactMap(\.group))
-    let outcome = try await discardOne(key, deleteNew: deleteNew)
-    guard outcome == .undone, !made.isEmpty else { return outcome }
     var others: [RecordKey] = []
-    for entry in mirror.parkedEntries
-    where entry.group.map(made.contains) == true && entry.table != "companies" && entry.key != key
-      && !others.contains(entry.key)
-    {
-      others.append(entry.key)
+    if !made.isEmpty {
+      for entry in mirror.parkedEntries
+      where entry.group.map(made.contains) == true && entry.table != "companies" && entry.key != key
+        && !others.contains(entry.key)
+      {
+        others.append(entry.key)
+      }
     }
-    for other in others { _ = try await discardOne(other, deleteNew: true) }
+    let stopped = WriteFailure("Something went wrong. Try again in a moment.")
+    var remotes: [RecordKey: CloudRecord] = [:]
+    for wanted in [key] + others {
+      if closed { throw stopped }
+      if let remote = try await cloudCopy(wanted) { remotes[wanted] = remote }
+    }
+    // No waiting from here on: nothing can close the engine in between.
+    if closed { throw stopped }
+    let outcome = try discardOne(key, remote: remotes[key], deleteNew: deleteNew)
+    guard outcome == .undone else { return outcome }
+    for other in others { _ = try discardOne(other, remote: remotes[other], deleteNew: true) }
     return outcome
   }
 
-  private func discardOne(_ key: RecordKey, deleteNew: Bool) async throws -> DiscardOutcome {
-    let remote: CloudRecord?
+  /// The record as the cloud has it now; nil when it never had it.
+  private func cloudCopy(_ key: RecordKey) async throws -> CloudRecord? {
     do {
-      remote = try await api.getRecord(company: companyId, table: key.tbl, id: key.id)
+      return try await api.getRecord(company: companyId, table: key.tbl, id: key.id)
     } catch {
       throw CloudError.from(error)
     }
+  }
+
+  private func discardOne(_ key: RecordKey, remote: CloudRecord?, deleteNew: Bool) throws -> DiscardOutcome {
     let companyId = self.companyId
     return try mirror.write { tx -> DiscardOutcome in
       let local = tx.record(key.tbl, key.id)

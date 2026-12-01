@@ -14,6 +14,9 @@ struct SwCompaniesSection: View {
   @State private var owned: [OwnedCompany]?
   /// The other companies where the person sees employees, with their switch; nil until read.
   @State private var searched: [PeGroupCompany]?
+  /// The other companies the cloud couldn't be asked about the last time (offline, a timeout).
+  @State private var unread: [String] = []
+  @State private var rereading = false
 
   var body: some View {
     let current = model.business.company?.id
@@ -59,18 +62,22 @@ struct SwCompaniesSection: View {
     owned = (try? await api.ownedCompanies()) ?? nil
   }
 
-  /// The other companies of the search across companies, as the cloud has them.
+  /// The other companies of the search across companies, as the cloud has
+  /// them, and those it couldn't be asked about.
   private func loadSearch() async {
-    searched = await PeGroupSearch.others(model, employees: false)
+    let read = await PeGroupSearch.read(model, employees: false)
+    searched = read.companies
+    unread = read.failed
   }
 
   /// `EmployeeSearch`: each company's switch for the employee search across
   /// companies, shown only where it can find anything: with two companies or
-  /// more whose employees the person sees.
+  /// more whose employees the person sees. A company that couldn't be read
+  /// counts, so a failed read doesn't hide the card; it is only said so.
   @ViewBuilder
   private var employeeSearch: some View {
     let here = PeGroupSearch.seesPeopleHere(model, suite: suite)
-    if let others = searched, (here ? 1 : 0) + others.count >= 2 {
+    if let others = searched, (here ? 1 : 0) + others.count + unread.count >= 2 {
       let included = (here && PeGroupSearch.onHere(model) ? 1 : 0) + others.filter(\.on).count
       SwSettingsCard(
         t("Employee search across companies"),
@@ -84,6 +91,22 @@ struct SwCompaniesSection: View {
           }
         }
         PeGroupSearchSwitches(here: here, others: others) { await loadSearch() }
+        if !unread.isEmpty {
+          // Not named: whether the person sees People there isn't known.
+          HStack(spacing: 12) {
+            Text(t("Some companies could not be read"))
+              .font(.web(14))
+              .foregroundStyle(palette.slate(500))
+            Spacer(minLength: 0)
+            WebButton(t("Try again"), icon: .rotateCcw, variant: .outline, size: .sm, loading: rereading) {
+              rereading = true
+              Task {
+                await loadSearch()
+                rereading = false
+              }
+            }
+          }
+        }
       }
     }
   }

@@ -52,16 +52,19 @@ struct HomePage: View {
     }
     // `ApprovalsCard`'s effect: requests that waited longer than the rules
     // allow are cancelled on approvers' iPhones from Home too, not only once
-    // Approvals itself is opened (again once the company's records are here).
+    // Approvals itself is opened (again once the company's records are here,
+    // and once a sync goes through after one failed).
     .task(id: expiryKey) { await SuApprovals.expirePending(model) }
   }
 
-  /// The company, whether the person approves in it, and whether its
-  /// records are here: what the expiry runs again for.
+  /// The company, whether the person approves in it, whether its records
+  /// are here and whether the last sync went through: what the expiry runs
+  /// again for. Syncs that keep failing (offline) leave it as it is, so
+  /// nothing runs again until one goes through.
   private var expiryKey: String {
     let one = model.one
     let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
-    return "\(one.companyId ?? "")|\(approver)|\(one.phase == .ready)"
+    return "\(one.companyId ?? "")|\(approver)|\(one.phase == .ready)|\(one.engineStatus?.error == nil)"
   }
 
   /// Before 12:00, before 18:00, after.

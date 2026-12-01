@@ -497,6 +497,8 @@ private struct PeAllCompaniesView: View {
   @State private var shownCount = 50
   /// The other companies where the person sees employees, as the cloud has them.
   @State private var others: [PeGroupCompany] = []
+  /// The other companies the cloud couldn't be asked about the last time (offline, a timeout).
+  @State private var failed: [String] = []
   @State private var loading = true
 
   /// The person sees the open company's employees (`seesPeopleIn`).
@@ -520,9 +522,7 @@ private struct PeAllCompaniesView: View {
       $0.localizedCompare($1) == .orderedAscending
     }
     let shown = filtered(employees)
-    WebPage(refresh: { [model] in
-      await model.one.sync()
-    }) {
+    WebPage(refresh: { await refresh() }) {
       PageHeader(
         t("All companies"),
         description: companies.isEmpty
@@ -537,6 +537,10 @@ private struct PeAllCompaniesView: View {
       }
       if loading {
         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+      } else if !failed.isEmpty && employees.isEmpty {
+        // A company couldn't be read: not taken for one the person doesn't see
+        // or one without employees.
+        readFailed
       } else if !seesHere && others.isEmpty {
         // No company on this iPhone where the person sees employees after all.
         Card {
@@ -552,6 +556,8 @@ private struct PeAllCompaniesView: View {
             description: t("Switch on below the companies whose employees you want to find from one place."))
         }
       } else {
+        // The employees of the companies read, under what couldn't be.
+        if !failed.isEmpty { readFailed }
         ListCard {
           Segmented(
             selection: $view,
@@ -617,12 +623,39 @@ private struct PeAllCompaniesView: View {
     }
   }
 
+  /// Some other company couldn't be read from the cloud (offline, a timeout):
+  /// said so, with Try again, and nothing of it shown.
+  private var readFailed: some View {
+    Card {
+      WebEmptyState(
+        icon: .cloudOff, title: t("Some companies could not be read"),
+        description: t("Their employees aren’t shown until the cloud can be reached. Try again in a moment.")
+      ) {
+        WebButton(t("Try again"), icon: .rotateCcw, variant: .outline) {
+          loading = true
+          Task { await load() }
+        }
+      }
+    }
+    .padding(.bottom, 16)
+  }
+
+  /// Pulled down: the open company synced, and the others read again (they
+  /// come from the cloud, not from the sync).
+  private func refresh() async {
+    await model.one.sync()
+    await load()
+  }
+
   /// The other companies where the person sees employees: their record, their
-  /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is shown).
+  /// switch and, when it is on, their employees (no pay, IBAN or Civil ID is
+  /// shown), and those that couldn't be read.
   private func load() async {
     defer { loading = false }
     guard model.one.teamAPI != nil else { return }
-    others = await PeGroupSearch.others(model, employees: true)
+    let read = await PeGroupSearch.read(model, employees: true)
+    others = read.companies
+    failed = read.failed
   }
 
   /// Opens the employee in their company (`openInCompany`).
@@ -699,4 +732,11 @@ struct PeGroupCompany: Identifiable {
   let record: JSONValue
   let on: Bool
   let employees: [PeEmployee]
+}
+
+/// The other companies of the search across companies as they were read
+/// (`PeGroupSearch.read`), and the ids of those that couldn't be read now.
+struct PeGroupRead {
+  var companies: [PeGroupCompany] = []
+  var failed: [String] = []
 }

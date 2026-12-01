@@ -58,12 +58,13 @@ extension SyncEngine {
   /// waiting in the queue, this account's only (a removal waits for the
   /// account that deleted the record). Nothing is tried without a way to
   /// reach Storage (`SyncConfiguration.files`): the queue waits.
-  func processFileQueue() async throws {
+  func processFileQueue(only paths: Set<String>? = nil) async throws {
     guard let files = config.files else { return }
     let userId = self.userId
     let tasks = Array(
       mirror.fileQueue.filter { task in
         !task.failed && (task.userId.map { $0.isEmpty || $0 == userId } ?? true)
+          && (paths.map { $0.contains(task.path) } ?? true)
       }.prefix(100))
     if tasks.isEmpty { return }
     var left: Set<String>

@@ -67,7 +67,7 @@ struct SyncFilesTests {
     }
   }
 
-  @Test("an attachment deleted here has its file removed at the next sync")
+  @Test("an attachment deleted here has its file removed in the sync that sends the deletion")
   func removes() async throws {
     let cloud = FakeCloud()
     seedCompany(cloud)
@@ -77,8 +77,6 @@ struct SyncFilesTests {
     try await engine.perform(group: [.delete(table: "attachments", id: "a-inv")])
     try await engine.sync()
     #expect(cloud.record(CO, "attachments", "a-inv") == nil)
-    #expect(engine.mirror.fileQueue.map(\.path) == ["co-1/a-inv"])
-    try await engine.sync()
     #expect(engine.mirror.fileQueue.isEmpty)
     #expect(storage.paths.isEmpty)
   }

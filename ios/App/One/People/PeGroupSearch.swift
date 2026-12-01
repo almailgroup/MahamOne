@@ -23,27 +23,43 @@ enum PeGroupSearch {
 
   /// The other companies where the person sees employees, as the cloud has
   /// them: their record, their switch and, with `employees`, the employees of
-  /// those switched on (no pay, IBAN or Civil ID is shown of them).
+  /// those switched on (no pay, IBAN or Civil ID is shown of them). A company
+  /// the cloud couldn't be asked about now is left out (see `read`).
   static func others(_ model: AppModel, employees: Bool) async -> [PeGroupCompany] {
-    guard let api = model.one.teamAPI else { return [] }
-    var found: [PeGroupCompany] = []
+    await read(model, employees: employees).companies
+  }
+
+  /// `others`, and the companies the cloud couldn't be asked about now
+  /// (offline, a timeout, the server failing): not known, so neither taken
+  /// for one whose People the person doesn't see nor for one without employees.
+  static func read(_ model: AppModel, employees: Bool) async -> PeGroupRead {
+    guard let api = model.one.teamAPI else { return PeGroupRead() }
+    var result = PeGroupRead()
     for company in model.business.companies where company.id != model.one.companyId && company.role.seesPeople {
-      // `seesPeopleIn`: not where the owner turned People off for them (the server
-      // lets their role read the records, so this is the only lock).
-      guard let limits = try? await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
-        continue
+      do {
+        // `seesPeopleIn`: not where the owner turned People off for them (the server
+        // lets their role read the records, so this is the only lock). A server
+        // without the owner's limits leaves the company out, as before.
+        guard let limits = try await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
+          continue
+        }
+        let settings = try await api.records(company: company.id, table: "peopleSettings")
+        let on = settings.contains { $0["groupSearch"]?.bool == true }
+        let record = (try? await api.records(company: company.id, table: "companies"))?.first
+          ?? .object(["id": .string(company.id), "name": .string(company.name)])
+        var list: [PeEmployee] = []
+        if employees, on {
+          list = try await api.records(company: company.id, table: "employees").map(PeEmployee.init)
+        }
+        result.companies.append(PeGroupCompany(id: company.id, record: record, on: on, employees: list))
+      } catch {
+        // Refused (no longer in the company, or its role can't read them): not
+        // one whose employees the person sees, left out as before. Otherwise
+        // it couldn't be read now, and is said so.
+        if CloudError.from(error).retryable { result.failed.append(company.id) }
       }
-      guard let settings = try? await api.records(company: company.id, table: "peopleSettings") else { continue }
-      let on = settings.contains { $0["groupSearch"]?.bool == true }
-      let record = (try? await api.records(company: company.id, table: "companies"))?.first
-        ?? .object(["id": .string(company.id), "name": .string(company.name)])
-      var list: [PeEmployee] = []
-      if employees, on, let rows = try? await api.records(company: company.id, table: "employees") {
-        list = rows.map(PeEmployee.init)
-      }
-      found.append(PeGroupCompany(id: company.id, record: record, on: on, employees: list))
     }
-    return found
+    return result
   }
 
   /// `companyTypeName(company.companyType)`: built-in types with their own names; "" for none.

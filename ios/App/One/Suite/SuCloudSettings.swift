@@ -40,6 +40,8 @@ struct SuCloudSettings: View {
   @State private var stuck: OneStuckCopy?
   /// Copies kept on this iPhone that wait for the person to decide (`OneData.keptToDecide`).
   @State private var kept: [MirrorFolders.Kept] = []
+  /// The account's other companies here with changes the cloud refused (`OneData.keptRefused`).
+  @State private var refusedElsewhere: [MirrorFolders.Kept] = []
   @State private var asking: SuParkedAsk?
   @State private var reason = ""
   @State private var reasonError: String?
@@ -65,6 +67,7 @@ struct SuCloudSettings: View {
         if !problems.numbers.isEmpty { numbers(problems.numbers) }
         if !problems.skus.isEmpty { skus(problems.skus) }
         if !problems.files.isEmpty { files(problems.files) }
+        if !refusedElsewhere.isEmpty { refusedIn(refusedElsewhere) }
         if !kept.isEmpty { keptCopies(kept) }
       }
     }
@@ -86,7 +89,9 @@ struct SuCloudSettings: View {
         DcTextArea(text: reasonBinding, lines: 3)
       }
     } footer: {
+      // Not while it is being sent, as on the web (`disabled={busy}`).
       WebButton(t("Cancel"), variant: .ghost) { asking = nil }
+        .disabled(busy == "ask")
       WebButton(
         asking?.confirmation == true ? t("Send for confirmation") : t("Send for approval"), loading: busy == "ask"
       ) { send() }
@@ -105,10 +110,12 @@ struct SuCloudSettings: View {
     guard let userId = watch.userId else {
       stuck = nil
       kept = []
+      refusedElsewhere = []
       return
     }
     stuck = await model.one.stuckCopy()
     kept = await model.one.keptToDecide(userId: userId, members: watch.members.map { Set($0) })
+    refusedElsewhere = await model.one.keptRefused(userId: userId, members: watch.members.map { Set($0) })
   }
 
   // MARK: The company
@@ -311,7 +318,10 @@ struct SuCloudSettings: View {
         let items = groups[index]
         VStack(alignment: .leading, spacing: 2) {
           Rectangle().fill(palette[.amber(600)].opacity(0.1)).frame(height: 1).padding(.bottom, 4)
-          SuLink((items.first?.str("sku") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)) {
+          let sku = (items.first?.str("sku") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          SuLink(sku) {
+            // The Items list, searched by the code, as the website's link opens it.
+            InvProductsRequest.query = sku
             router.push(.products)
           }
           .environment(\.layoutDirection, .leftToRight)
@@ -352,6 +362,40 @@ struct SuCloudSettings: View {
   /// Copies kept on this iPhone that are not sent by themselves: those put
   /// aside, and those of companies the account is no longer in. Each stays
   /// until the person deletes it.
+  /// Other companies of the account whose changes, sent in the background,
+  /// the cloud refused: each is dealt with in its own company.
+  private func refusedIn(_ copies: [MirrorFolders.Kept]) -> some View {
+    SuProblemBox(fill: palette[.amber(50)].opacity(0.7), ring: palette[.amber(600)].opacity(0.2)) {
+      Text(
+        tp(
+          copies.count, "{count} other company has changes the cloud refused",
+          "{count} other companies have changes the cloud refused")
+      )
+      .font(.web(14, .medium))
+      .foregroundStyle(palette[.amber(900)])
+      ForEach(copies) { copy in
+        VStack(alignment: .leading, spacing: 4) {
+          Rectangle().fill(palette[.amber(600)].opacity(0.1)).frame(height: 1).padding(.bottom, 4)
+          Text(Self.keptName(copy))
+            .font(.web(14, .medium))
+            .foregroundStyle(palette.slate(900))
+          Text(
+            tp(
+              copy.refused ?? 0, "{count} change the cloud refused waits in it.",
+              "{count} changes the cloud refused wait in it."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(600))
+            .fixedSize(horizontal: false, vertical: true)
+          if let company = model.business.companies.first(where: { $0.id == copy.companyId }) {
+            WebButton(t("Switch company"), icon: .arrowLeftRight, variant: .ghost, size: .xs) {
+              model.business.select(company)
+            }
+          }
+        }
+      }
+    }
+  }
+
   private func keptCopies(_ copies: [MirrorFolders.Kept]) -> some View {
     SuProblemBox(fill: palette[.amber(50)].opacity(0.7), ring: palette[.amber(600)].opacity(0.2)) {
       Text(
@@ -410,7 +454,16 @@ struct SuCloudSettings: View {
     } else {
       parts.append(t("What it holds can’t be read."))
     }
+    if let files = copy.files, files > 0 { parts.append(Self.filesLeft(files)) }
     return parts.joined(separator: " ")
+  }
+
+  /// Files of deleted attachments a kept copy was still to remove from the
+  /// cloud: never removed from here, but an owner's Clean up files does it.
+  static func filesLeft(_ count: Int) -> String {
+    tp(
+      count, "{count} deleted file is still in the cloud; an owner can remove it with Clean up files.",
+      "{count} deleted files are still in the cloud; an owner can remove them with Clean up files.")
   }
 
   /// "Delete from this device": only once the person agrees to lose what it holds.
@@ -422,7 +475,7 @@ struct SuCloudSettings: View {
         ? tp(
           changes, "{count} change in it never reached the cloud and will be lost.",
           "{count} changes in it never reached the cloud and will be lost.")
-        : t("Nothing in it is waiting for the cloud.")
+        : (copy.files ?? 0) > 0 ? Self.filesLeft(copy.files ?? 0) : t("Nothing in it is waiting for the cloud.")
     } else {
       description = t("What it holds can’t be read. Anything in it that never reached the cloud will be lost.")
     }
@@ -437,8 +490,11 @@ struct SuCloudSettings: View {
     busy = copy.id
     let name = Self.keptName(copy)
     Task {
-      await model.one.discardKept(copy, userId: userId)
-      model.confirm(t("{name} was removed from this device.", ["name": name]))
+      if await model.one.discardKept(copy, userId: userId) {
+        model.confirm(t("{name} was removed from this device.", ["name": name]))
+      } else {
+        model.toast = Toast(kind: .error, message: t("Something went wrong. Try again in a moment."))
+      }
       busy = nil
     }
   }
@@ -583,6 +639,8 @@ struct SuCloudSettings: View {
       } catch {
         reasonError = Self.message(error)
         busy = nil
+        // Said where it is seen: the dialog may be gone (another company opened).
+        if asking == nil { fail(error) }
       }
     }
   }
@@ -599,7 +657,7 @@ struct SuCloudSettings: View {
   }
 
   private var askingShown: Binding<Bool> {
-    Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })
+    Binding(get: { asking != nil }, set: { if !$0 && busy != "ask" { asking = nil } })
   }
 
   /// At most 1000 characters, as the web's text area.

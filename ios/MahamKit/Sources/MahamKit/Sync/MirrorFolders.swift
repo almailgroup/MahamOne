@@ -262,6 +262,11 @@ public enum MirrorFolders {
     public var changes: Int?
     /// When it was put aside; nil for a copy still in its place.
     public var asideAt: Date?
+    /// Files of deleted attachments it still has to remove from the cloud
+    /// (this account's, not given up); nil when that can't be read.
+    public var files: Int? = nil
+    /// Of `changes`, those the cloud refused; nil when that can't be read.
+    public var refused: Int? = nil
 
     public var id: String { folder.path }
   }
@@ -273,7 +278,9 @@ public enum MirrorFolders {
       let seen = try? Mirror.peek(directory: folder)
       return Kept(
         folder: folder, companyId: companyId(of: folder), name: seen?.state.name, changes: seen?.outbox.count,
-        asideAt: asideDate(of: folder))
+        asideAt: asideDate(of: folder),
+        files: seen?.fileQueue.filter { !$0.failed && ($0.userId.map { $0.isEmpty || $0 == userId } ?? true) }.count,
+        refused: seen?.outbox.filter(\.parked).count)
     }
   }
 

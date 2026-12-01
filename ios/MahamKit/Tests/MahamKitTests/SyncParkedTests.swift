@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MahamKit
@@ -88,6 +89,39 @@ struct SyncParkedTests {
     await #expect(throws: WriteFailure("A request on {number} is already waiting for approval.", ["number": "INV-0002"])) {
       try await engine.sendParkedForApproval(table: "documents", id: "d2", reason: "Again", byName: nil)
     }
+  }
+
+  @Test("a company let go of while its refused change is being sent for approval keeps the change as it was")
+  func closedMidway() async throws {
+    let cloud = seeded()
+    let held = Mutex<(engine: SyncEngine?, gets: Int, armed: Bool)>((nil, 0, false))
+    var configuration = SyncConfiguration()
+    configuration.writableKinds = Self.kinds
+    let engine = try await downloadedEngine(cloud, configuration: configuration) { _, base in
+      var api = InterceptedAPI(base: base)
+      // The second record asked for is the discard's own: the company is let go of then.
+      api.beforeGet = { _, _ in
+        let engine = held.withLock { s -> SyncEngine? in
+          guard s.armed else { return nil }
+          s.gets += 1
+          return s.gets == 2 ? s.engine : nil
+        }
+        await engine?.shutDown(grace: 0)
+      }
+      return api
+    }
+    held.withLock { $0.engine = engine }
+    let mirror = engine.mirror
+    let local = try #require(mirror.record("documents", "d2"))
+    try await refused(engine, cloud, .put(table: "documents", record: local.setting("status", "void")))
+    held.withLock { $0.armed = true }
+    await #expect(throws: WriteFailure("Something went wrong. Try again in a moment.")) {
+      try await engine.sendParkedForApproval(table: "documents", id: "d2", reason: "Wrong client", byName: nil)
+    }
+    // Nothing was undone and nothing was asked: the change waits as it was.
+    #expect(mirror.record("documents", "d2")?["status"] == "void")
+    #expect(mirror.parkedEntries.count == 1)
+    #expect(!mirror.outbox.contains { $0.table == "approvals" })
   }
 
   @Test("an edit of an issued document is asked for with what it would have saved")

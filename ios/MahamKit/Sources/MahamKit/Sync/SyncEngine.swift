@@ -248,6 +248,7 @@ public actor SyncEngine {
       try retryRefusedFiles()
       try await processFileQueue()
       try stillOpen()
+      let queued = Set(mirror.fileQueue.map(\.path))
       try await pushAll(&result)
       try stillOpen()
       try await pullAll(&result)
@@ -256,6 +257,15 @@ public actor SyncEngine {
       try stillOpen()
       logLostChequeLeaves()
       try await pushAll(&result)
+      // The files of attachments whose deletion the cloud just accepted go
+      // now, as the website removes them, under the same membership and
+      // role, not at a next sync that may never come (a kept copy's single
+      // sync, a company left meanwhile).
+      let accepted = Set(mirror.fileQueue.map(\.path)).subtracting(queued)
+      if !accepted.isEmpty {
+        try stillOpen()
+        try await processFileQueue(only: accepted)
+      }
       await refreshFeatures()
       await refreshPermissions(now: result.parked > 0)
       try stillOpen()

@@ -190,14 +190,19 @@ struct SuApprovalsPage: View {
         }
       }
     }
-    // Opened by an approver (again, once the person becomes one).
+    // Opened by an approver (again, once the person becomes one, and once a
+    // sync goes through after one failed).
     .task(id: expiryKey) { await SuApprovals.expirePending(model) }
   }
 
+  /// The company, whether the person approves in it, and whether the last
+  /// sync went through: what the expiry runs again for. Syncs that keep
+  /// failing (offline) leave it as it is, so nothing runs again until one
+  /// goes through.
   private var expiryKey: String {
     let one = model.one
     let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
-    return "\(one.companyId ?? "")|\(approver)"
+    return "\(one.companyId ?? "")|\(approver)|\(one.engineStatus?.error == nil)"
   }
 }
 
