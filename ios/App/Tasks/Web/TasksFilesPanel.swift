@@ -36,15 +36,16 @@ struct TasksFilesPanel: View {
           }
           // The iPhone's own way to the pictures (and screenshots) a phone's browser offers.
           PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
-            HStack(spacing: 6) {
-              IconView(.imageIcon, size: 14)
-              Text(tt("attach.fromPhotos"))
+            GlassLabel {
+              HStack(spacing: 6) {
+                IconView(.imageIcon, size: 14)
+                Text(tt("attach.fromPhotos"))
+              }
+              .font(.web(13, .medium))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 12)
+              .frame(height: 32)
             }
-            .font(.web(13, .medium))
-            .foregroundStyle(palette.slate(700))
-            .padding(.horizontal, 12)
-            .frame(height: 32)
-            .glassButtonLabel()
             .frame(minHeight: 44)
             .contentShape(Rectangle())
           }

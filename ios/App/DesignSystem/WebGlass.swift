@@ -125,6 +125,15 @@ extension View {
   }
 }
 
+/// `glassButtonLabel()` for a label SwiftUI builds off the main actor (a
+/// `PhotosPicker`'s), where the modifier can't be called: the label is
+/// drawn in this view's own body instead.
+struct GlassLabel<Content: View>: View {
+  @ViewBuilder let content: Content
+
+  var body: some View { content.glassButtonLabel() }
+}
+
 /// Liquid Glass behind a button's own label (icon buttons, a menu's
 /// trigger, the language switch): interactive glass, optionally tinted, a
 /// veil while pressed. The label sets its own size (at least 44pt).
