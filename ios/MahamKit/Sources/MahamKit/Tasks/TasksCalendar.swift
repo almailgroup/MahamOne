@@ -57,13 +57,17 @@ public enum TasksCalendar {
 }
 
 extension TasksRepository {
-  /// `getTasksDueBetween(from, to)`: due in the window, the soonest first, with the total.
+  /// `getTasksDueBetween(from, to)`: due in the window, the soonest first,
+  /// with the total; with the labels, the steps and what each waits on
+  /// (`withLabels`), for the day's list to show them as the website's does.
   public func tasksDue(from: Date, to: Date) async throws -> TaskPage {
-    let query: [Query] = [
-      .select(Self.taskColumns), .isNull("deleted_at"), .gte("due_at", TasksDays.stamp(from)),
-      .lt("due_at", TasksDays.stamp(to)), .order("due_at"), .limit(Self.pageSize),
-    ]
-    let (rows, total): ([TaskItem], Int?) = try await db.selectCounted("tasks", schema: .tasks, query)
+    let (rows, total): ([TaskItem], Int?) = try await withLabels { columns in
+      let query: [Query] = [
+        .select(columns), .isNull("deleted_at"), .gte("due_at", TasksDays.stamp(from)),
+        .lt("due_at", TasksDays.stamp(to)), .order("due_at"), .limit(Self.pageSize),
+      ]
+      return try await db.selectCounted("tasks", schema: .tasks, query)
+    }
     return TaskPage(tasks: rows, total: total ?? rows.count)
   }
 

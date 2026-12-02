@@ -13,6 +13,8 @@ struct TasksReportsPage: View {
   @State private var report: TasksWorkReport?
   @State private var missing = false
   @State private var loading = true
+  /// The period `report` is of: another one's figures never show under this one's names.
+  @State private var reportPeriod: TasksReportPeriod?
   @State private var failed = false
   @State private var offline = false
   @State private var bucketsAsTable = false
@@ -31,7 +33,7 @@ struct TasksReportsPage: View {
         options: TasksReportPeriod.allCases.map { SegmentOption($0, tt($0.key)) })
       if missing {
         WebEmptyState(icon: .chartColumn, title: tt("reports.title"), description: tt("reports.notYet"))
-      } else if let report {
+      } else if let report, reportPeriod == period || !failed {
         tiles(report)
         bucketsCard(report, range: range)
         peopleCard(report)
@@ -68,7 +70,7 @@ struct TasksReportsPage: View {
 
   /// "+3 on the 4 weeks before".
   private func change(_ delta: Int, points: Bool = false) -> String {
-    let signed = (delta > 0 ? "+" : delta < 0 ? "−" : "±") + String(abs(delta)) + (points ? tt("reports.points") : "")
+    let signed = (delta > 0 ? "+" : delta < 0 ? "−" : "") + String(abs(delta)) + (points ? tt("reports.points") : "")
     return tt("reports.change.\(period.rawValue)", ["change": signed])
   }
 
@@ -303,6 +305,7 @@ struct TasksReportsPage: View {
       guard asked == period else { return }
       if let next {
         report = next
+        reportPeriod = asked
         missing = false
       } else {
         missing = true
@@ -311,8 +314,12 @@ struct TasksReportsPage: View {
     } catch is CancellationError {
       // A newer load took over.
     } catch {
+      guard asked == period else { return }
       offline = (error as? MahamError) == .offline
       failed = true
+      // Another period's figures don't stay under this one's names (the
+      // website loads each period as a page of its own).
+      if reportPeriod != asked { report = nil }
     }
   }
 }
