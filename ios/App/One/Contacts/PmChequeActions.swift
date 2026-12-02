@@ -67,6 +67,36 @@ final class PmChequeState {
   var note = ""
 }
 
+extension PmChequeState {
+  /// Opens an action's dialog for this payment's cheque, its fields as the
+  /// website starts them (dates not before the payment or the deposit).
+  func prepare(_ action: PmChequeAction, payment: JSONValue) {
+    let today = ISODates.today()
+    let notBefore = { (earliest: String) in today < earliest ? earliest : today }
+    let cheque = payment.obj("cheque") ?? .object([:])
+    bankAccountId = cheque.str("bankAccountId")
+    charge = 0
+    reason = ""
+    otherReason = ""
+    reasonChoice = PmCheques.returnReasons[0]
+    switch action {
+    case .clear:
+      date = notBefore(cheque.text("depositedOn") ?? payment.str("date"))
+    case .replace:
+      date = notBefore(payment.str("date"))
+      amount = payment.num("amount")
+      var patch: DcPatch = [
+        ("bank", cheque["bank"] ?? ""), ("drawer", cheque["drawer"] ?? ""), ("date", .string(today)),
+      ]
+      if let civil = cheque["drawerCivilId"] { patch.append(("drawerCivilId", civil)) }
+      self.cheque = PmPayments.newCheque(today: today, patch)
+    default:
+      date = notBefore(payment.str("date"))
+    }
+    self.action = action
+  }
+}
+
 /// The page's buttons: the cheque's actions and Delete.
 struct PmPaymentActions: View {
   let payment: JSONValue
@@ -106,27 +136,7 @@ struct PmPaymentActions: View {
   private func notBefore(_ earliest: String) -> String { today < earliest ? earliest : today }
 
   private func open(_ action: PmChequeAction) {
-    let cheque = payment.obj("cheque") ?? .object([:])
-    state.bankAccountId = cheque.str("bankAccountId")
-    state.charge = 0
-    state.reason = ""
-    state.otherReason = ""
-    state.reasonChoice = PmCheques.returnReasons[0]
-    switch action {
-    case .clear:
-      state.date = notBefore(cheque.text("depositedOn") ?? payment.str("date"))
-    case .replace:
-      state.date = notBefore(payment.str("date"))
-      state.amount = payment.num("amount")
-      var patch: DcPatch = [
-        ("bank", cheque["bank"] ?? ""), ("drawer", cheque["drawer"] ?? ""), ("date", .string(today)),
-      ]
-      if let civil = cheque["drawerCivilId"] { patch.append(("drawerCivilId", civil)) }
-      state.cheque = PmPayments.newCheque(today: today, patch)
-    default:
-      state.date = notBefore(payment.str("date"))
-    }
-    state.action = action
+    state.prepare(action, payment: payment)
   }
 
   private func remove() {

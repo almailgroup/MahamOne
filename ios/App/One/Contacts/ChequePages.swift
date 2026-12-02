@@ -25,6 +25,9 @@ struct CtChequesPage: View {
   @State private var query = ""
   @State private var shown = 50
   @State private var securityActions = PmSecurityState()
+  /// A row's cheque actions (`ChequeRowMenu`): the payment they are for, and their dialogs.
+  @State private var rowPayment: JSONValue?
+  @State private var rowActions = PmChequeState()
 
   init() {}
 
@@ -63,6 +66,7 @@ struct CtChequesPage: View {
     .onAppear { takeQuery() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .modifier(PmSecurityDialogs(state: securityActions))
+    .modifier(PmChequeDialogs(payment: rowPayment, state: rowActions))
   }
 
   @ViewBuilder private var headerActions: some View {
@@ -167,6 +171,7 @@ struct CtChequesPage: View {
           let waitingOn = self.waitingOn
           ForEach(rows.prefix(shown).map(Rec.init)) { record in
             CtChequeRow(payment: record.raw, outgoing: outgoing, today: today, waiting: waitingOn.contains(record.id))
+              .contextMenu { rowMenu(record.raw) }
           }
           if rows.count > shown {
             ListShowMore(remaining: rows.count - shown) { shown += 50 }
@@ -194,6 +199,21 @@ struct CtChequesPage: View {
           }
         }
       }
+    }
+  }
+
+  /// `ChequeRowMenu`: the cheque's actions where the person may change it, then its payment.
+  @ViewBuilder private func rowMenu(_ payment: JSONValue) -> some View {
+    if PmUI.edits(model) && PmUI.cheques {
+      ForEach(PmChequeAction.available(payment)) { action in
+        Button(action.label, role: action == .returned || action == .cancel ? .destructive : nil) {
+          rowPayment = payment
+          rowActions.prepare(action, payment: payment)
+        }
+      }
+    }
+    Button(t("Open payment {number}", ["number": payment.str("number")])) {
+      router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: payment.rid))
     }
   }
 
