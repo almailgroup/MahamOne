@@ -609,15 +609,13 @@ enum CountryChoices {
   }
 }
 
-/// A country picked from `CountryChoices`, searchable.
+/// An address's country, in `CountryChoices`' order, from the iPhone's own list.
 struct CountryField: View {
   @Binding var country: String
 
   var body: some View {
-    Combobox(
-      selection: Binding(get: { country.isEmpty ? nil : country }, set: { country = $0 ?? "" }),
-      options: CountryChoices.options(), placeholder: t("Select a country"),
-      searchPlaceholder: t("Search countries…"))
+    let choices = CountryChoices.options().map { SelectOption($0.value, $0.label) }
+    Select(selection: $country, options: country.isEmpty ? [SelectOption("", t("Select a country"))] + choices : choices)
   }
 }
 
