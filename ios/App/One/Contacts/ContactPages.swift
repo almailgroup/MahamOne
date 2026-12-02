@@ -468,7 +468,13 @@ struct CtContactBadges: View {
     if contact.flag("archived") { Badge(t("Archived"), tone: .slate) }
     if contact.flag("creditHold"), !vendor { Badge(t("On credit hold"), tone: .red) }
     if returned > 0, !vendor {
-      Badge(tp(returned, "{count} returned cheque", "{count} returned cheques"), tone: .red)
+      // The Payments tab, where the returned cheques are.
+      Button {
+        ListChipRequest.shared.ask("\(router.currentPath)?tab=payments")
+      } label: {
+        Badge(tp(returned, "{count} returned cheque", "{count} returned cheques"), tone: .red)
+      }
+      .buttonStyle(.plain)
     }
     if percent > 0 { Badge(t("{percent} retention", ["percent": format.percent(percent)]), tone: .violet) }
     if contact.flag("taxExempt") { Badge(t("Tax exempt"), tone: .amber) }
@@ -507,16 +513,12 @@ struct CtContactBody: View {
   @State private var tab = "overview"
   @State private var docType = ""
   @State private var list = "payments"
-  @State private var expenseId = ""
-  @State private var showingExpense = false
 
   init(data: CtContactData) {
     self.data = data
   }
 
   var body: some View {
-    let expense = model.one.record(.expenses, expenseId)
-    let dialogRows = expense.map { CtExpenseInfo.rows($0, one: model.one) } ?? []
     VStack(alignment: .leading, spacing: 16) {
       CtContactSummary(data: data)
       if (data.contact.text("currency") ?? data.companyCurrency) != data.companyCurrency {
@@ -527,13 +529,16 @@ struct CtContactBody: View {
       Segmented(selection: $tab, options: tabs)
       section
     }
-    .webDialog(
-      isPresented: $showingExpense,
-      title: t("Expense {number}", ["number": expense?.str("number") ?? ""]),
-      description: t("Something paid straight away, without a bill to pay later.")
-    ) {
-      CtDetailRows(rows: dialogRows)
-    }
+    // `?tab=`: opened on a tab (the Statements report, the returned cheques badge).
+    .onAppear { takeTab() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeTab() }
+  }
+
+  private func takeTab() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["tab"],
+      tabs.contains(where: { $0.value == wanted })
+    else { return }
+    tab = wanted
   }
 
   private var tabs: [SegmentOption<String>] {
@@ -717,10 +722,8 @@ struct CtContactBody: View {
           title: "\(expense.str("number")) · \(data.format.date(expense.text("date")))",
           subtitle: expense.text("description") ?? "—",
           amount: data.format.money(expense.num("amount"), expense.text("currency")),
-          action: {
-            expenseId = expense.rid
-            showingExpense = true
-          })
+          // `/expenses?open=`: the expense on its list, to change, with its receipt and voucher.
+          action: { router.push(path: "/expenses?open=\(expense.rid)") })
       }
     }
   }
@@ -874,6 +877,7 @@ struct CtContactPaymentRow: View {
 /// credit limit, retention and notes.
 struct CtContactDetailsCard: View {
   let data: CtContactData
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
@@ -882,7 +886,7 @@ struct CtContactDetailsCard: View {
     let people = contact.list("contacts")
     Card {
       CardHeader(t("Details")) {
-        if DcWrite.contacts {
+        if DcWrite.contacts && DcWrite.edits(model) {
           WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .sm) {
             router.push(.editContact(data.kind, id: contact.rid))
           }

@@ -160,9 +160,10 @@ struct CtReleaseSheet: View {
     docs.first?.text("currency") ?? client.text("currency") ?? model.one.format.currency
   }
 
-  /// `validCertificate(client, today)`: the newest one valid today.
+  /// `validCertificate(client, today)`: of those valid today, the one that
+  /// lasts longest (one without an expiry first).
   private var certificate: JSONValue? {
-    client.list("clearanceCertificates").first { CtRetentionPanel.validOn($0, ISODates.today()) }
+    DcRules.validCertificate(client, ISODates.today())
   }
 
   var body: some View {
@@ -239,8 +240,9 @@ struct CtReleaseSheet: View {
     let given = (date: date, amount: amount, basis: basis, reference: reference)
     let words = Localization.translator
     do {
-      try await model.one.write { ctx in
-        for id in ids {
+      // One document at a time, as the website: those before a refusal stay released.
+      for id in ids {
+        try await model.one.write { ctx in
           let doc = ctx.get("documents", id) ?? .null
           let places = Money.precision(doc.text("currency") ?? "KWD")
           let value = one != nil ? Money.toNumber(Money.round(given.amount, places)) : DcRetention.held(doc)

@@ -263,6 +263,11 @@ struct DcContactFields: View {
   let compact: Bool
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  /// The row shown when the contact has no people (`[newContact(true)]`),
+  /// kept only once something is typed in it.
+  @State private var blank = DcContacts.person(primary: true)
+  /// "Different shipping address", as chosen here; at first, on when one is filled in.
+  @State private var showShipping: Bool?
 
   var body: some View {
     let company = model.one.company
@@ -306,49 +311,60 @@ struct DcContactFields: View {
       ? t("This Civil ID does not look right. Check the 12 digits.") : nil
   }
 
+  /// `value.contacts.length ? value.contacts : [newContact(true)]`.
+  private var shownPeople: [JSONValue] {
+    let stored = contact.list("contacts")
+    return stored.isEmpty ? [blank] : stored
+  }
+
   private var people: some View {
-    let list = contact.list("contacts")
+    let list = shownPeople
     return VStack(alignment: .leading, spacing: 12) {
       Text(t("Contacts")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
       ForEach(DcIndexed.list(list)) { row in
         DcPersonRow(
           person: personBinding(row.record.rid), canRemove: list.count > 1,
           onPrimary: { makePrimary(row.record.rid) },
-          onRemove: { contact.set("contacts", .array(contact.list("contacts").filter { $0.rid != row.record.rid })) })
+          onRemove: { contact.set("contacts", .array(shownPeople.filter { $0.rid != row.record.rid })) })
       }
       WebButton(t("Add contact"), icon: .plus, variant: .ghost, size: .sm) {
-        contact.set("contacts", .array(contact.list("contacts") + [DcContacts.person(primary: false)]))
+        contact.set("contacts", .array(shownPeople + [DcContacts.person(primary: false)]))
       }
     }
   }
 
   private func personBinding(_ id: String) -> Binding<JSONValue> {
     Binding<JSONValue>(
-      get: { contact.list("contacts").first { $0.rid == id } ?? .null },
+      get: { shownPeople.first { $0.rid == id } ?? .null },
       set: { person in
-        contact.set("contacts", .array(contact.list("contacts").map { $0.rid == id ? person : $0 }))
+        contact.set("contacts", .array(shownPeople.map { $0.rid == id ? person : $0 }))
       })
   }
 
   private func makePrimary(_ id: String) {
-    let people = contact.list("contacts").map { DcDocuments.applying($0, [("primary", .bool($0.rid == id))]) }
+    let people = shownPeople.map { DcDocuments.applying($0, [("primary", .bool($0.rid == id))]) }
     contact.set("contacts", .array(people))
   }
 
   @ViewBuilder
   private var shipping: some View {
     Switch(t("Different shipping address"), isOn: shippingBinding)
-    if contact.obj("shippingAddress") != nil {
+    if shippingBinding.wrappedValue {
       DcAddressFields(title: nil, address: $contact.dcObject("shippingAddress"))
     }
   }
 
   private var shippingBinding: Binding<Bool> {
     Binding<Bool>(
-      get: { contact.obj("shippingAddress") != nil },
+      get: { showShipping ?? !Geo.isAddressEmpty(contact["shippingAddress"]) },
       set: { on in
+        showShipping = on
         let country = contact.obj("address")?.str("country") ?? ""
-        contact.set("shippingAddress", on ? Geo.emptyAddress(country) : JSONValue.null)
+        if on {
+          if contact.obj("shippingAddress") == nil { contact.set("shippingAddress", Geo.emptyAddress(country)) }
+        } else {
+          contact.set("shippingAddress", JSONValue.null)
+        }
       })
   }
 
@@ -566,19 +582,40 @@ struct DcAddressFields: View {
       Field(t("City")) { TextInput(text: $address.dcString("city")) }
       Field(t("State / region"), optional: true) { TextInput(text: $address.dcString("state")) }
       Field(t("Postal code")) { DcTextField(text: $address.dcString("postalCode"), leftToRight: true) }
-      Field(t("Country")) { Select(selection: $address.dcString("country"), options: DcAddressFields.countries()) }
+      Field(t("Country")) { CountryField(country: $address.dcString("country")) }
     }
   }
+}
 
-  @MainActor private static var countryCache: [String: [SelectOption<String>]] = [:]
+/// `CountrySelect` (src/components/fields.tsx): Kuwait first, then the
+/// other GCC countries, then the rest; an Arabic name found by its code and
+/// English name too.
+@MainActor
+enum CountryChoices {
+  private static var cache: [String: [ComboOption]] = [:]
 
-  @MainActor
-  static func countries() -> [SelectOption<String>] {
+  static func options() -> [ComboOption] {
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    if let cached = countryCache[language] { return cached }
-    let options = [SelectOption("", "—")] + Geo.countryOptions(locale: language).map { SelectOption($0.value, $0.label) }
-    countryCache[language] = options
+    if let cached = cache[language] { return cached }
+    let first = ["KW", "SA", "AE", "BH", "QA", "OM"]
+    let english = Dictionary(
+      Geo.countryOptions(locale: "en").map { ($0.value, $0.label) }, uniquingKeysWith: { a, _ in a })
+    let all = Geo.countryOptions(locale: language).map { option in
+      ComboOption(value: option.value, label: option.label, keywords: "\(option.value) \(english[option.value] ?? "")")
+    }
+    let options = first.compactMap { code in all.first { $0.value == code } } + all.filter { !first.contains($0.value) }
+    cache[language] = options
     return options
+  }
+}
+
+/// An address's country, in `CountryChoices`' order, from the iPhone's own list.
+struct CountryField: View {
+  @Binding var country: String
+
+  var body: some View {
+    let choices = CountryChoices.options().map { SelectOption($0.value, $0.label) }
+    Select(selection: $country, options: country.isEmpty ? [SelectOption("", t("Select a country"))] + choices : choices)
   }
 }
 
@@ -623,11 +660,10 @@ struct DcKuwaitAddressFields: View {
           DcTextField(text: $address.dcString("postalCode"), keyboard: .numberPad, leftToRight: true)
         })
       Field(t("Country")) {
-        Select(
-          selection: Binding(
+        CountryField(
+          country: Binding(
             get: { address.str("country").isEmpty ? "KW" : address.str("country") },
-            set: { address.set("country", .string($0)) }),
-          options: DcAddressFields.countries())
+            set: { address.set("country", .string($0)) }))
       }
     }
   }

@@ -298,16 +298,7 @@ struct SwSetupPage: View {
   }
 
   /// Kuwait first, then the other GCC countries, then the rest (`CountrySelect`).
-  private var countries: [ComboOption] {
-    let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    let first = ["KW", "SA", "AE", "BH", "QA", "OM"]
-    let english = Dictionary(
-      Geo.countryOptions(locale: "en").map { ($0.value, $0.label) }, uniquingKeysWith: { a, _ in a })
-    let all = Geo.countryOptions(locale: language).map { option in
-      ComboOption(value: option.value, label: option.label, keywords: "\(option.value) \(english[option.value] ?? "")")
-    }
-    return first.compactMap { code in all.first { $0.value == code } } + all.filter { !first.contains($0.value) }
-  }
+  private var countries: [ComboOption] { CountryChoices.options() }
 
   private var countryBinding: Binding<String?> {
     Binding(get: { draft.country }, set: { code in if let code { applyCountry(code) } })
