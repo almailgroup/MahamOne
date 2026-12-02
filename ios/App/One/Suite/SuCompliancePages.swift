@@ -1052,7 +1052,7 @@ struct SuVehiclesPage: View {
 
   /// While the company's database has no vehicles yet (version 16), as the website says.
   @ViewBuilder private var cloudNotice: some View {
-    if let cloud = model.one.cloud, !cloud.has("tables_v16") {
+    if model.one.cloudKnown, let cloud = model.one.cloud, !cloud.has("tables_v16") {
       let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
       HStack(alignment: .top, spacing: 12) {
         IconView(.circleAlert, size: 20).foregroundStyle(palette[.amber(600)])

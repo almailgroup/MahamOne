@@ -139,6 +139,13 @@ final class OneData {
     return SwCloud(features: mirror.state.features ?? [])
   }
 
+  /// The server has said what it has (`!checking`): until then nothing is
+  /// said about what it lacks.
+  var cloudKnown: Bool {
+    _ = revision
+    return mirror?.state.features != nil
+  }
+
   /// The company is on this iPhone (at least partly, while it downloads again).
   var hasData: Bool {
     _ = revision
