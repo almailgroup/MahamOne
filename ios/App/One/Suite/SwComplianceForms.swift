@@ -48,6 +48,8 @@ struct SwDocDraft: Identifiable {
   var confidentialTouched: Bool
   /// Files taken off its form, removed once it is saved.
   var removedFiles: [String] = []
+  /// Files added on its form, kept with it once it is saved (`useDraftAttachments`).
+  var addedFiles: [SwPendingFile] = []
   var id: String { doc.rid }
 
   init(_ doc: JSONValue, isNew: Bool) {
@@ -192,12 +194,17 @@ private struct SwDocumentDialog: ViewModifier {
     let cloud = model.one.cloud
     let words = SwSave.words
     let removed = current.removedFiles
+    let added = current.addedFiles.map(\.file)
     let ok = await SwSave.run(model, done: current.isNew ? t("Document added") : t("Document saved")) { ctx in
+      let saved: JSONValue
       if confidential {
-        try SwCompliance.makeConfidential(ctx, input, cloud: cloud, removedFiles: removed, words: words)
+        saved = try SwCompliance.makeConfidential(ctx, input, cloud: cloud, removedFiles: removed, words: words)
       } else {
-        try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
+        saved = try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
       }
+      // `files.commit`: the files added go with the document as saved.
+      let ownerId = saved["id"]?.string ?? input.rid
+      for file in added { _ = SwRenewals.addAttachment(ctx, ownerId: ownerId, file: file) }
       // The files taken off the list go once the document is saved.
       for id in removed where ctx.get("attachments", id) != nil {
         SwRenewals.removeAttachment(ctx, id: id)
@@ -285,7 +292,8 @@ private struct SwDocumentFields: View {
       }
       Field(t("Notes"), optional: true) { SwTextArea(text: SwBind.text(record, ["notes"]), lines: 2) }
       if showsConfidential { confidentialSwitch }
-      SwFileRows(ownerId: doc.rid, removed: $draft.removedFiles, model: model, editable: !readOnly)
+      SwFileRows(
+        ownerId: doc.rid, removed: $draft.removedFiles, added: $draft.addedFiles, model: model, editable: !readOnly)
     }
     .disabled(readOnly)
   }
@@ -523,19 +531,124 @@ private struct SwDocumentFields: View {
 struct SwFileRows: View {
   let ownerId: String
   @Binding var removed: [String]
+  /// Files added here, saved with the form (none where the form adds none).
+  var added: Binding<[SwPendingFile]>?
   let model: AppModel
   var editable = true
   @Environment(\.palette) private var palette
+  @State private var photo: PhotosPickerItem?
+  @State private var importing = false
+  @State private var camera = false
+
+  init(
+    ownerId: String, removed: Binding<[String]>, added: Binding<[SwPendingFile]>? = nil, model: AppModel,
+    editable: Bool = true
+  ) {
+    self.ownerId = ownerId
+    _removed = removed
+    self.added = added
+    self.model = model
+    self.editable = editable
+  }
 
   var body: some View {
     let files = model.one.records(.attachments).filter { $0.str("ownerId") == ownerId && !removed.contains($0.rid) }
+    let pending = added?.wrappedValue ?? []
     VStack(alignment: .leading, spacing: 8) {
       Text(t("Files")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
-      if files.isEmpty {
+      if files.isEmpty && pending.isEmpty {
         Text(t("Attach a scan of the document to keep it at hand.")).font(.web(14)).foregroundStyle(palette.slate(500))
       }
       ForEach(files.map(Rec.init)) { file in
         row(file.raw)
+      }
+      ForEach(pending) { file in
+        pendingRow(file)
+      }
+      if adds {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            WebButton(t("Take a photo"), icon: .camera, variant: .outline, size: .sm) { camera = true }
+          }
+          PhotosPicker(selection: $photo, matching: .images) {
+            Label(t("Add a photo"), systemImage: "photo")
+              .font(.web(14, .medium))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 12)
+              .frame(height: 36)
+              .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+              .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(300), lineWidth: 1))
+          }
+          WebButton(t("Add a PDF"), icon: .fileText, variant: .outline, size: .sm) { importing = true }
+        }
+      }
+    }
+    .onChange(of: photo) { _, item in
+      guard let item else { return }
+      Task {
+        let data = try? await item.loadTransferable(type: Data.self)
+        photo = nil
+        guard let data, let image = UIImage(data: data), let file = AppReceipts.fromImage(image) else {
+          model.toast = Toast(kind: .error, message: t("Could not read the file."))
+          return
+        }
+        add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+      }
+    }
+    .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
+      guard case .success(let url) = result else { return }
+      let open = url.startAccessingSecurityScopedResource()
+      defer { if open { url.stopAccessingSecurityScopedResource() } }
+      guard let data = try? Data(contentsOf: url) else {
+        model.toast = Toast(kind: .error, message: t("Could not read the file."))
+        return
+      }
+      guard data.count <= AppReceipts.maxBytes else {
+        model.toast = Toast(kind: .error, message: t("Please choose a file smaller than 10 MB."))
+        return
+      }
+      let file = AppReceipts.fromPDF(data)
+      add(SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl))
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let image, let file = AppReceipts.fromImage(image) {
+          add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+        }
+      }
+      .ignoresSafeArea()
+    }
+  }
+
+  /// Where files can be added: a form that keeps them, for those who change files.
+  private var adds: Bool {
+    added != nil && editable && SwComplianceGate.files && OneData.canWrite(.attachments)
+  }
+
+  private func add(_ file: SwFile) {
+    added?.wrappedValue.append(SwPendingFile(file: file))
+  }
+
+  /// A file added here, not saved yet: opens from this iPhone, or is taken off.
+  private func pendingRow(_ pending: SwPendingFile) -> some View {
+    HStack(spacing: 8) {
+      Button {
+        model.openFile([
+          "id": .string(pending.id.uuidString), "name": .string(pending.file.name), "type": .string(pending.file.type),
+          "dataUrl": .string(pending.file.dataUrl),
+        ])
+      } label: {
+        HStack(spacing: 8) {
+          IconView(.fileText, size: 16).foregroundStyle(palette.slate(400))
+          Text(pending.file.name).font(.web(14)).foregroundStyle(palette.primary(700)).lineLimit(1)
+        }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(t("Open {name}", ["name": pending.file.name])))
+      Spacer(minLength: 8)
+      WebButton(icon: .x, label: t("Remove {name}", ["name": pending.file.name]), variant: .ghost, size: .iconSmall) {
+        added?.wrappedValue.removeAll { $0.id == pending.id }
       }
     }
   }
@@ -561,6 +674,12 @@ struct SwFileRows: View {
       }
     }
   }
+}
+
+/// A file added on a form, saved with it.
+struct SwPendingFile: Identifiable {
+  let id = UUID()
+  let file: SwFile
 }
 
 // MARK: Renewing
