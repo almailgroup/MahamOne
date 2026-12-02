@@ -27,7 +27,8 @@ struct TasksSettingsPage: View {
   @State private var holidayFrom = ""
   @State private var holidayTo = ""
   @State private var labelName = ""
-  @State private var labelColour = "slate"
+  /// `label-settings.tsx`: a new label starts blue.
+  @State private var labelColour = "blue"
   @State private var editingLabel: TasksLabel?
   @State private var editingTemplate: TasksTemplate?
   @State private var confirm: AwConfirm?
@@ -44,13 +45,11 @@ struct TasksSettingsPage: View {
     }
     .task(id: router.reloadTick) { await load() }
     .sheet(item: $editingLabel) { label in
-      TasksLabelSheet(label: label) { name, colour in
-        Task { await updateLabel(label, name: name, colour: colour) }
-      }
+      TasksLabelSheet(label: label) { name, colour in await updateLabel(label, name: name, colour: colour) }
     }
     .sheet(item: $editingTemplate) { template in
       TasksTemplateSheet(template: template) { name, days in
-        Task { await updateTemplate(template, name: name, days: days) }
+        await updateTemplate(template, name: name, days: days)
       }
     }
     .awConfirm($confirm)
@@ -246,13 +245,15 @@ struct TasksSettingsPage: View {
     }
   }
 
-  private func updateLabel(_ label: TasksLabel, name: String, colour: String) async {
-    guard let repo = model.tasks.repository else { return }
+  /// nil once saved, else what went wrong (the sheet stays open with it).
+  private func updateLabel(_ label: TasksLabel, name: String, colour: String) async -> String? {
+    guard let repo = model.tasks.repository else { return nil }
     do {
       try await repo.updateLabel(label.id, name: name, colour: colour)
       await load()
+      return nil
     } catch {
-      model.show(error)
+      return model.message(for: error)
     }
   }
 
@@ -274,13 +275,15 @@ struct TasksSettingsPage: View {
     }
   }
 
-  private func updateTemplate(_ template: TasksTemplate, name: String, days: Int?) async {
-    guard let repo = model.tasks.repository else { return }
+  /// nil once saved, else what went wrong (the sheet stays open with it).
+  private func updateTemplate(_ template: TasksTemplate, name: String, days: Int?) async -> String? {
+    guard let repo = model.tasks.repository else { return nil }
     do {
       try await repo.updateTemplate(template.id, name: name, dueInWorkingDays: days)
       await load()
+      return nil
     } catch {
-      model.show(error)
+      return model.message(for: error)
     }
   }
 
@@ -333,17 +336,21 @@ struct TasksColourPicker: View {
 /// "Change {name}": a label's name and colour.
 private struct TasksLabelSheet: View {
   let label: TasksLabel
-  let onSave: (String, String) -> Void
+  /// Saves; nil once saved, else what went wrong.
+  let onSave: (String, String) async -> String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
   @State private var name = ""
   @State private var colour = "slate"
+  @State private var problem: String?
+  @State private var saving = false
 
   var body: some View {
     NavigationStack {
       VStack(alignment: .leading, spacing: 16) {
         Field(tt("label.name")) { TextInput(text: $name, placeholder: tt("label.namePlaceholder")) }
         Field(tt("label.colour")) { TasksColourPicker(selection: $colour) }
+        if let problem { AwFormError(text: problem) }
         Spacer(minLength: 0)
       }
       .padding(20)
@@ -353,10 +360,16 @@ private struct TasksLabelSheet: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button(tt("common.cancel")) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
+          // Kept open with the reason when it can't be saved (a name already used).
           Button(tt("common.save")) {
-            onSave(name, colour)
-            dismiss()
+            Task {
+              saving = true
+              problem = await onSave(name, colour)
+              saving = false
+              if problem == nil { dismiss() }
+            }
           }
+          .disabled(saving)
         }
       }
     }
@@ -371,12 +384,15 @@ private struct TasksLabelSheet: View {
 /// "Change {name}": a template's name and when its tasks fall due.
 private struct TasksTemplateSheet: View {
   let template: TasksTemplate
-  let onSave: (String, Int?) -> Void
+  /// Saves; nil once saved, else what went wrong.
+  let onSave: (String, Int?) async -> String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
   @State private var name = ""
   @State private var days = 0
   @State private var hasDue = false
+  @State private var problem: String?
+  @State private var saving = false
 
   var body: some View {
     NavigationStack {
@@ -390,6 +406,7 @@ private struct TasksTemplateSheet: View {
             Text("\(days) \(tt("template.workingDays"))").font(.web(14, tabular: true))
           }
         }
+        if let problem { AwFormError(text: problem) }
         Spacer(minLength: 0)
       }
       .padding(20)
@@ -400,9 +417,14 @@ private struct TasksTemplateSheet: View {
         ToolbarItem(placement: .cancellationAction) { Button(tt("common.cancel")) { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
           Button(tt("common.save")) {
-            onSave(name, hasDue ? days : nil)
-            dismiss()
+            Task {
+              saving = true
+              problem = await onSave(name, hasDue ? days : nil)
+              saving = false
+              if problem == nil { dismiss() }
+            }
           }
+          .disabled(saving)
         }
       }
     }

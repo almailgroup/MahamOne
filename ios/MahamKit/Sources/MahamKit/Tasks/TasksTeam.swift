@@ -42,9 +42,10 @@ extension TasksRepository {
     }
     struct Result: Decodable { let status: String? }
     let name = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (2...120).contains(name.count) else { throw TasksActionError("action.checkFields") }
+    // `newMemberSchema`: their full name, then a valid email.
+    try TasksValidation.checkName(name, short: "validation.enterTheirName")
     let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    guard address.contains("@"), address.contains(".") else { throw TasksActionError("action.checkFields") }
+    try TasksValidation.checkEmail(address)
     let data = try await db.rpcData(
       "add_teammate", schema: .tasks,
       body: try MahamJSON.encoder().encode(Params(p_email: address, p_full_name: name, p_role: role.rawValue)))

@@ -1107,12 +1107,12 @@ struct TasksListPage: View {
           VStack(alignment: .leading, spacing: 4) {
             TasksSectionCard(
               title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
-              draggable: project?.archivedAt == nil,
-              onDropOnto: project?.archivedAt == nil
-                ? { id, target in
-                  guard let task = tasks.first(where: { $0.id == id }) else { return }
-                  Task { await drop(task, on: target.status, onto: target.id) }
-                } : nil,
+              // An archived project's board still moves its cards, as the website's (`useSortable`).
+              draggable: true,
+              onDropOnto: { id, target in
+                guard let task = tasks.first(where: { $0.id == id }) else { return }
+                Task { await drop(task, on: target.status, onto: target.id) }
+              },
               showsAge: true
             )
             // The board's drag and drop (kanban-board.tsx): a card dropped on

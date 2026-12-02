@@ -61,7 +61,8 @@ struct AcYearEndPage: View {
           t(
             "Depreciation has not been run for {month} yet.",
             ["month": AcDate.monthLabel(AcDate.period(year.to), arabic: LanguageStore.shared.isArabic)]),
-          icon: .triangleAlert, link: t("Run depreciation"), onLink: { router.push(.assets) })
+          icon: .triangleAlert, link: t("Run depreciation"),
+          onLink: { router.push(path: Route.assets.path + "?tab=runs") })
       }
       profitCard(figures, applies: applies, close: close, label: label, rates: rates)
       if let close {

@@ -34,7 +34,13 @@ pays in the company's, payments and expenses keep their files and receipts with 
 recurring invoice's changes are asked about before they are dropped, deleting opens the list, and
 an order's parts show what is done. A review of clients and vendors then closed the retention
 release's certificate and "Release all", the statement and payments tabs opened from links, and
-a vendor's expenses opening on the Expenses page. Nothing known missing.
+a vendor's expenses opening on the Expenses page. A review of fixed assets and the chart of
+accounts found every amount the website's, and closed depreciation for any started month (it
+stopped at three years), links opening the depreciation runs, voiding landing on the register
+and the asset form's files. A review of the cheque register found every action's postings the
+website's, and closed the waiting requests' view (reachable on an empty tab, kept across tabs,
+its own foot), Approvals' links to the register and staying on the register after cashing a
+security cheque, and each cheque's actions menu on a long press in the register.
 
 ## Inventory
 
@@ -79,9 +85,15 @@ on a document's form and saved with it; a new vehicle and a new purpose (named i
 Arabic) are added from that form; Done offers Undo; the vehicles page has the settings button,
 the cloud notice and the unlinked note as the website's; view-only members open papers'
 details; a link to one paper opens it; and reminder days too large for a whole number no longer
-stop the app.
+stop the app. A review of Settings the same day closed: a template's Use no longer undone by the
+design form's Save, the default currency, the WAMD number written the Kuwaiti way, tax rates saved
+on leaving their fields, and the email templates' placeholders and Restore default.
 
 Still not in the app:
+
+- Templates' preview shows the saved design, not changes not yet saved (the website previews
+  those too), and the company type list offers this company's own types only (the website also
+  offers types other companies on the device made).
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a
@@ -92,7 +104,12 @@ Still not in the app:
 On 2 December 2026 a review of the task form closed: days counted in the Gregorian calendar on
 any iPhone calendar (the shortcuts skip holidays there too), the form's problems in Arabic, a
 picked template starting the form again, no repeat saved with an interval of 1, "Later today"
-at any hour, 255-character link names, and archived projects taking new tasks.
+at any hour, 255-character link names, and archived projects taking new tasks. A review of
+projects, the team, settings and the profile then closed: withdrawing an invite waits for two-step
+sign-in, the forms name their problems in Arabic too, label and template edits stay open when
+refused, new labels start blue, and an archived project's board moves its cards. Still
+different: the profile offers every reminder channel even when the server has no way to send
+one (the website asks the server, which the app can't without holding its secrets).
 
 Since 29 November 2026 Maham Tasks in the app is drawn as tasks.mahamone.com is on a phone: the
 top bar, Today / Tasks / Home / My List / More, the menu with the projects, and Today, Tasks,

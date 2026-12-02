@@ -111,6 +111,14 @@ struct AcAssetsPage: View {
     }
     .awRunDialog($running)
     .awConfirm($confirm)
+    // `?tab=runs`: opened on the depreciation runs (a depreciation journal, the year-end close).
+    .onAppear { takeTab() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeTab() }
+  }
+
+  private func takeTab() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), asked["tab"] == "runs" else { return }
+    tab = "runs"
   }
 
   /// Bill lines booked to fixed asset accounts that no asset was made from.

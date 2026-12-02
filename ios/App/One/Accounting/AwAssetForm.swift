@@ -143,6 +143,8 @@ struct AwAssetForm: View {
   @State private var asset: JSONValue
   @State private var saving = false
   @State private var confirm: AwConfirm?
+  /// Its files, saved with it (`useDraftAttachments(asset.id)`).
+  @State private var files = DcFileChanges()
 
   init(initial: JSONValue, isNew: Bool) {
     self.initial = initial
@@ -301,10 +303,20 @@ struct AwAssetForm: View {
   }
 
   private var notesCard: some View {
-    Card {
-      CardHeader(t("Notes"))
+    let ownerId = asset.rid
+    let stored = model.one.records(.attachments).filter { file in
+      file.str("ownerId") == ownerId && !files.removed.contains(file.rid)
+    }
+    return Card {
+      CardHeader(t("Notes and files"))
       CardBody {
-        Field(t("Notes"), optional: true) { AwTextArea(text: text("notes")) }
+        VStack(alignment: .leading, spacing: 16) {
+          Field(t("Notes"), optional: true) { AwTextArea(text: text("notes")) }
+          DcDraftAttachmentList(
+            files: $files.added, emptyText: t("Keep the invoice, warranty or photos with the asset."),
+            editable: OneData.canWrite(.attachments) && DcWrite.edits(model), stored: stored,
+            onRemoveStored: { id in files.removed.append(id) })
+        }
       }
     }
   }
@@ -433,7 +445,7 @@ struct AwAssetForm: View {
   // MARK: Saving
 
   private func leave() {
-    if asset != initial {
+    if asset != initial || files.dirty {
       confirm = AwUnsaved.confirm { router.back() }
     } else {
       router.back()
@@ -448,7 +460,18 @@ struct AwAssetForm: View {
       let saved = await AwSave.run(model) { ctx, tr in try AwAssets.save(ctx, input, tr: tr) }
       saving = false
       guard let saved else { return }
-      model.confirm(t("Asset {number} saved", ["number": saved.str("number")]))
+      // Then its files, as the web's `attachments.commit` saves them.
+      let changes = files
+      files = DcFileChanges()
+      if changes.dirty, !(await DcDraftFiles.commit(model, changes, ownerId: saved.rid)) {
+        model.toast = Toast(
+          kind: .error,
+          message: t(
+            "{document} {number} saved, but its files were not. Attach them again on its page.",
+            ["document": t("Asset"), "number": saved.str("number")]))
+      } else {
+        model.confirm(t("Asset {number} saved", ["number": saved.str("number")]))
+      }
       router.back()
       if created { router.push(.asset(id: saved.rid)) }
     }

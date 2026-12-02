@@ -340,22 +340,24 @@ struct SuRequestCard: View {
     return cheque
   }
 
-  /// Where the cheque is: the payment recorded (or the one a change is
-  /// about), or the security cheques; nil while it is only asked for.
-  private var chequeRoute: Route? {
+  /// `subjectLink`: the payment recorded (or the one a change is about);
+  /// else the register's tab, on the requests waiting or on all of them.
+  private var chequeLink: (route: Route, path: String?) {
     let one = model.one
-    let id = request.str("subjectId")
-    if request.str("subjectTbl") == "securityCheques" {
-      return one.record(.securityCheques, id) != nil ? .cheques : nil
-    }
-    var ids = [id]
-    if request.str("status") == "applied", let result = request.text("resultId") { ids.insert(result, at: 0) }
-    for target in ids {
+    let payments = request.str("subjectTbl") == "payments"
+    var targets: [String] = []
+    if request.str("status") == "applied", payments, let result = request.text("resultId") { targets.append(result) }
+    if payments && request.str("kind") != "cheque_create" { targets.append(request.str("subjectId")) }
+    for target in targets {
       if let payment = one.record(.payments, target) {
-        return .payment(payment.str("direction") == "out" ? .made : .received, id: target)
+        return (.payment(payment.str("direction") == "out" ? .made : .received, id: target), nil)
       }
     }
-    return nil
+    let tab =
+      request.str("subjectTbl") == "securityCheques"
+      ? "security" : PmChequeChanges.summary(request)?.direction == "out" ? "issued" : "received"
+    let filter = request.str("status") == "pending" ? "pending" : "all"
+    return (.cheques, Route.cheques.path + "?tab=\(tab)&filter=\(filter)")
   }
 
   /// The document it is about, when it is on this iPhone.
@@ -389,8 +391,11 @@ struct SuRequestCard: View {
       // "Cheque received 000123", "Security cheque given S-55"…
       let title = "\(t(SuApprovals.chequeWhat(PmChequeChanges.summary(request)))) \(number)"
       // Plain words on the payment's own page, as while the cheque is only asked for.
-      if let route = chequeRoute, !onItsPage(route) {
-        SuLink(title) { router.push(route) }
+      let link = chequeLink
+      if link.path != nil || !onItsPage(link.route) {
+        SuLink(title) {
+          if let path = link.path { router.push(path: path) } else { router.push(link.route) }
+        }
       } else {
         Text(verbatim: title).font(.web(14)).foregroundStyle(palette.slate(600))
       }

@@ -25,6 +25,9 @@ struct CtChequesPage: View {
   @State private var query = ""
   @State private var shown = 50
   @State private var securityActions = PmSecurityState()
+  /// A row's cheque actions (`ChequeRowMenu`): the payment they are for, and their dialogs.
+  @State private var rowPayment: JSONValue?
+  @State private var rowActions = PmChequeState()
 
   init() {}
 
@@ -55,16 +58,15 @@ struct CtChequesPage: View {
         register(tab == "issued" ? issued : received, outgoing: tab == "issued")
       }
     }
-    .onChange(of: tab) { _, _ in
-      shown = 50
-      pending = false
-    }
+    // The waiting view stays as the tab changes, as the website keeps `filter=pending`.
+    .onChange(of: tab) { _, _ in shown = 50 }
     .onChange(of: filter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
     // `?tab=issued&filter=week` (search's shortcuts, the dashboards' links).
     .onAppear { takeQuery() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .modifier(PmSecurityDialogs(state: securityActions))
+    .modifier(PmChequeDialogs(payment: rowPayment, state: rowActions))
   }
 
   @ViewBuilder private var headerActions: some View {
@@ -136,7 +138,8 @@ struct CtChequesPage: View {
         hint: tp(strip[3].count, "{count} cheque", "{count} cheques"))
     }
     .padding(.bottom, 20)
-    if list.isEmpty {
+    // The empty state, unless the waiting requests were asked for (`!pendingView`).
+    if list.isEmpty && !pending {
       Card {
         if !model.one.hasData {
           DataLoadingRow()
@@ -168,22 +171,49 @@ struct CtChequesPage: View {
           let waitingOn = self.waitingOn
           ForEach(rows.prefix(shown).map(Rec.init)) { record in
             CtChequeRow(payment: record.raw, outgoing: outgoing, today: today, waiting: waitingOn.contains(record.id))
+              .contextMenu { rowMenu(record.raw) }
           }
           if rows.count > shown {
             ListShowMore(remaining: rows.count - shown) { shown += 50 }
           }
         }
-        ListCardFooter {
-          Text(tp(rows.count, "{count} cheque", "{count} cheques"))
-          HStack(spacing: 4) {
-            Text(t("Total"))
-            Text(companyMoney(total(rows)))
-              .foregroundStyle(palette.slate(900))
-              .fontWeight(.semibold)
-              .environment(\.layoutDirection, .leftToRight)
+        if pending {
+          // Requests aren't cheques yet: no count or total of them.
+          Text(t("Not in the books, the invoices and bills or the totals above until confirmed."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        } else {
+          ListCardFooter {
+            Text(tp(rows.count, "{count} cheque", "{count} cheques"))
+            HStack(spacing: 4) {
+              Text(t("Total"))
+              Text(companyMoney(total(rows)))
+                .foregroundStyle(palette.slate(900))
+                .fontWeight(.semibold)
+                .environment(\.layoutDirection, .leftToRight)
+            }
           }
         }
       }
+    }
+  }
+
+  /// `ChequeRowMenu`: the cheque's actions where the person may change it, then its payment.
+  @ViewBuilder private func rowMenu(_ payment: JSONValue) -> some View {
+    if PmUI.edits(model) && PmUI.cheques {
+      ForEach(PmChequeAction.available(payment)) { action in
+        Button(action.label, role: action == .returned || action == .cancel ? .destructive : nil) {
+          rowPayment = payment
+          rowActions.prepare(action, payment: payment)
+        }
+      }
+    }
+    Button(t("Open payment {number}", ["number": payment.str("number")])) {
+      router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: payment.rid))
     }
   }
 
@@ -367,7 +397,7 @@ struct CtChequesPage: View {
       .padding(16)
     }
     .padding(.bottom, 20)
-    if security.isEmpty {
+    if security.isEmpty && !pending {
       Card {
         if !model.one.hasData {
           DataLoadingRow()

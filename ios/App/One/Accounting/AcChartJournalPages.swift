@@ -385,6 +385,8 @@ struct AcJournalPage: View {
 
   private func ownerAction(_ journal: JSONValue) -> (() -> Void)? {
     guard let route = AcJournalKind.ownerRoute(journal, one: model.one) else { return nil }
+    // A depreciation run is managed on the runs (`/assets?tab=runs`).
+    if route == .assets { return { router.push(path: Route.assets.path + "?tab=runs") } }
     return { router.push(route) }
   }
 

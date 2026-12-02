@@ -29,7 +29,8 @@ enum AwAssetActions {
         let done = await AwSave.perform(model, done: t("Asset {number} voided", ["number": number])) { ctx, tr in
           try AwAssets.voidAsset(ctx, id: id, tr: tr)
         }
-        if done { router.back() }
+        // `navigate('/assets')`: the register, never the page it was opened from.
+        if done { router.leave(to: .assets) }
       }
     }
   }
@@ -237,10 +238,19 @@ private struct AwRunDialog: ViewModifier {
     AcDate.monthLabel(period, arabic: LanguageStore.shared.isArabic)
   }
 
-  /// This month and the three years before it, newest first.
+  /// Every month that has started, newest first (`max={periodOf(today())}`): back to the
+  /// oldest asset's purchase, and at least three years, so each year's depreciation can be
+  /// posted in its own year.
   private var months: [SelectOption<String>] {
+    let oldest = model.one.records(.assets).compactMap { $0.text("purchaseDate") }.map(AcDate.period).min()
     var periods: [String] = []
-    for back in 0..<36 { periods.append(AcDate.shiftPeriod(current, -back)) }
+    var back = 0
+    while back < 600 {
+      let period = AcDate.shiftPeriod(current, -back)
+      guard back < 36 || (oldest.map { period >= $0 } ?? false) else { break }
+      periods.append(period)
+      back += 1
+    }
     if !periods.contains(month) { periods.append(month) }
     return periods.map { SelectOption($0, label($0)) }
   }

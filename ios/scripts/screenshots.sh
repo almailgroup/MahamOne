@@ -88,6 +88,8 @@ CASES=(
   "client-address-dark-en||Editing a client: the Kuwaiti address, dark (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme dark -MahamLanguage en -MahamScroll 0.33"
   "item-new-pictures-dark-ar||New item form: its pictures, dark, Arabic (scrolled)|$P -MahamRoute /products?new=1 -MahamScheme dark -MahamLanguage ar -MahamScroll 0.5"
   "journal-new-light-en||New journal|$P -MahamRoute /journals/new -MahamScheme light -MahamLanguage en"
+  "assets-light-en||Fixed assets: the register|$P -MahamRoute /assets -MahamScheme light -MahamLanguage en"
+  "asset-new-files-light-en||New asset form: notes and files, saved with the asset (scrolled)|$P -MahamRoute /assets/new -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "adjust-new-light-en||Stock adjustment form|$P -MahamRoute /inventory/adjustments/new -MahamScheme light -MahamLanguage en"
   "payment-new-light-en||Recording a payment received|$P -MahamRoute /payments/new -MahamScheme light -MahamLanguage en"
   "payment-new-files-light-en||Recording a payment received: its attachments and the invoices it pays (scrolled)|$P -MahamRoute /payments/new -MahamScheme light -MahamLanguage en -MahamScroll 0.8"
