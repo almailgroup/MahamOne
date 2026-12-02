@@ -40,7 +40,14 @@ stopped at three years), links opening the depreciation runs, voiding landing on
 and the asset form's files. A review of the cheque register found every action's postings the
 website's, and closed the waiting requests' view (reachable on an empty tab, kept across tabs,
 its own foot), Approvals' links to the register and staying on the register after cashing a
-security cheque, and each cheque's actions menu on a long press in the register.
+security cheque, and each cheque's actions menu on a long press in the register. A review of the
+Approvals inbox found who may decide what, the tabs, the counts and what each decision writes the
+website's, and closed: the menu's entries the company's settings turn on (VAT returns, Approvals,
+Files, Vehicles, Manpower costing), which never showed; an approval given offline carried out after
+the sync that sends it; a request to issue items shown with its items; an edit's Total row; and the
+"changed since this was asked" warning comparing the whole document. Files, Prospects, the register
+and People's directory find what is typed as the website's search does (Arabic letters in any form,
+numbers without their separators), and an expense's file opens the expense.
 
 ## Inventory
 
