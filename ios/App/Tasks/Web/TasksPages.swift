@@ -168,7 +168,7 @@ struct TasksTodayPage: View {
       let kept = model.tasks.myTasks
       open = TaskFilter.pending.apply(kept, now: now, zone: .current)
       doneToday = kept.filter {
-        $0.status == .done && ($0.updatedAt.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false)
+        $0.status == .done && ($0.updatedAt.map { TasksWorkWeek.gregorian.isDate($0, inSameDayAs: now) } ?? false)
       }
       followUps = kept.filter { $0.status != .done && $0.followUpAt != nil }
         .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
@@ -1051,7 +1051,8 @@ struct TasksListPage: View {
         if let project {
           WebButton(tt("members.title"), icon: .users, variant: .outline) { showsMembers = true }
         }
-        if can.canCreate && project?.archivedAt == nil {
+        // An archived project still takes new tasks from those who may create them, as on the website.
+        if can.canCreate {
           WebButton(projectId == nil ? tt("general.new") : tt("palette.newTask"), icon: .plus) {
             router.create(in: projectId)
           }
@@ -1094,8 +1095,7 @@ struct TasksListPage: View {
         followUpList
       } else if view == 3 {
         listView(
-          rows, canTick: can.manages && project?.archivedAt == nil,
-          canAdd: can.canCreate && project?.archivedAt == nil)
+          rows, canTick: can.manages, canAdd: can.canCreate)
       } else if view == 2, let projectId {
         TasksProjectTimeline(
           projectId: projectId, tasks: rows, allTasks: tasks,
@@ -1137,7 +1137,7 @@ struct TasksListPage: View {
             }
             // The column's quick add (`QuickAddTask`): a title and Return, in
             // this status; its expand button opens the whole form.
-            if can.canCreate && project?.archivedAt == nil && (status != .done || can.canComplete) {
+            if can.canCreate && (status != .done || can.canComplete) {
               TasksQuickAdd(
                 projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
               ) {

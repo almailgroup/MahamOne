@@ -16,7 +16,7 @@ public enum TasksQuickDate: String, CaseIterable, Sendable {
   }
 
   public func value(
-    now: Date = Date(), holidays: Set<String>, hour: Int = 17, calendar: Calendar = .current
+    now: Date = Date(), holidays: Set<String>, hour: Int = 17, calendar: Calendar = TasksWorkWeek.gregorian
   ) -> Date {
     switch self {
     case .laterToday:
@@ -37,7 +37,7 @@ public enum TasksQuickDate: String, CaseIterable, Sendable {
 extension TasksWorkWeek {
   /// `startOfNextWeek`: the coming Sunday (from Friday or Saturday, the day
   /// after the weekend), or the first working day from it.
-  public static func startOfNextWeek(from: Date, holidays: Set<String>, calendar: Calendar = .current) -> Date {
+  public static func startOfNextWeek(from: Date, holidays: Set<String>, calendar: Calendar = TasksWorkWeek.gregorian) -> Date {
     let weekday = calendar.component(.weekday, from: from)
     let until = (1 - weekday + 7) % 7
     let ahead = calendar.date(byAdding: .day, value: until == 0 ? 7 : until, to: from) ?? from

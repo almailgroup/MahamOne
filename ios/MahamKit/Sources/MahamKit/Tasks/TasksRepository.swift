@@ -141,7 +141,7 @@ public struct TasksRepository: Sendable {
   }
 
   public func createTask(_ draft: TaskDraft, by userId: String) async throws -> TaskItem {
-    if let problem = draft.problem { throw MahamError.permission(problem) }
+    if let problem = draft.problemKey { throw TasksActionError(problem) }
     let position = try await nextPosition(projectId: draft.projectId, status: draft.status)
 
     struct NewTask: Encodable {
@@ -187,7 +187,8 @@ public struct TasksRepository: Sendable {
           project_id: draft.projectId, title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
           description: description.isEmpty ? nil : description, status: draft.status,
           priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-          repeat_interval: draft.repeatInterval, position: position, created_by: userId,
+          // No repeat sends no interval on the website's form: 1 is saved.
+          repeat_interval: draft.repeatEvery == nil ? 1 : draft.repeatInterval, position: position, created_by: userId,
           milestone_id: { if case .set(let id) = draft.milestone { return id } else { return nil } }())
       ], returning: Self.taskColumns)
     guard var task = rows.first else { throw MahamError.permission("") }
@@ -241,7 +242,7 @@ public struct TasksRepository: Sendable {
   }
 
   public func updateTask(_ id: String, with draft: TaskDraft) async throws -> TaskItem {
-    if let problem = draft.problem { throw MahamError.permission(problem) }
+    if let problem = draft.problemKey { throw TasksActionError(problem) }
     struct Change: Encodable {
       let title: String
       let description: String?
@@ -274,7 +275,7 @@ public struct TasksRepository: Sendable {
         title: draft.title.trimmingCharacters(in: .whitespacesAndNewlines),
         description: description.isEmpty ? nil : description, status: draft.status,
         priority: draft.priority, due_at: draft.dueAt, repeat_every: draft.repeatEvery,
-        repeat_interval: draft.repeatInterval, milestone: draft.milestone),
+        repeat_interval: draft.repeatEvery == nil ? 1 : draft.repeatInterval, milestone: draft.milestone),
       where: [.eq("id", id)], returning: Self.taskColumns)
     guard var task = rows.first else {
       throw MahamError.permission("You can't edit this task.")

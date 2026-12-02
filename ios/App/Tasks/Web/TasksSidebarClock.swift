@@ -66,7 +66,7 @@ struct TasksDateCounter: View {
   @State private var selected: Date?
 
   var body: some View {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     let today = calendar.startOfDay(for: Date())
     NavigationStack {
       ScrollView {
@@ -172,7 +172,7 @@ struct TasksDateCounter: View {
       Haptics.play(.selection)
       withAnimation(WebMotion.fade) { selected = chosen ? nil : day }
     } label: {
-      Text(String(Calendar.current.component(.day, from: day)))
+      Text(String(TasksWorkWeek.gregorian.component(.day, from: day)))
         .font(.web(14, today || chosen ? .semibold : .regular, tabular: true))
         .foregroundStyle(
           chosen ? Color.white : today ? palette.primary(700) : inMonth ? palette.slate(900) : palette.slate(400))

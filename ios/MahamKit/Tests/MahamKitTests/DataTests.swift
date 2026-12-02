@@ -103,6 +103,9 @@ struct TasksTests {
     #expect(TaskDraft(title: "  ").problem != nil)
     #expect(TaskDraft(title: String(repeating: "x", count: 201)).problem != nil)
     #expect(TaskDraft(title: "Call the bank").problem == nil)
+    #expect(TaskDraft(title: "  ").problemKey == "validation.titleRequired")
+    #expect(TaskDraft(title: String(repeating: "x", count: 201)).problemKey == "validation.titleMax")
+    #expect(TaskDraft(title: "Call the bank").problemKey == nil)
   }
 
   @Test("a status the rules refuse says so")

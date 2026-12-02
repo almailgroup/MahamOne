@@ -420,4 +420,16 @@ public struct TaskDraft: Sendable, Equatable {
     if !(1...365).contains(repeatInterval) { return "Repeat every 1 to 365." }
     return nil
   }
+
+  /// The same rules' messages as the website's words (`validation.*`), to be
+  /// shown in the interface's language.
+  public var problemKey: String? {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty { return "validation.titleRequired" }
+    if trimmed.utf16.count > 200 { return "validation.titleMax" }
+    if description.utf16.count > 20_000 { return "validation.descriptionTooLong" }
+    // Without a repeat the website's form sends no interval (1).
+    if repeatEvery != nil, !(1...365).contains(repeatInterval) { return "validation.repeatInterval" }
+    return nil
+  }
 }
