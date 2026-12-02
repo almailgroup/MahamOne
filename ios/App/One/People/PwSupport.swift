@@ -387,7 +387,8 @@ enum PwAccounts {
   static func cash(_ one: OneData) -> [SelectOption<String>] {
     one.records(.accounts)
       .filter { $0.str("type") == "asset_cash" && !$0.flag("archived") }
-      .sorted { $0.str("code") < $1.str("code") }
+      // Codes in number order (`localeCompare(…, { numeric: true })`): 1010 before 10100.
+      .sorted { $0.str("code").compare($1.str("code"), options: .numeric) == .orderedAscending }
       .map { SelectOption($0.rid, [$0.str("code"), localName($0.str("name"), $0.text("nameAr"))].joined(separator: " ")) }
   }
 
