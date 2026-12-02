@@ -219,7 +219,7 @@ struct DcActionRunner {
         let link = self.link
         try await one.write { ctx in try DcDocuments.deleteDocument(ctx, id: id, link: link) }
         model.confirm(t("{document} deleted", ["document": t(type.singular)]))
-        router.back()
+        router.leave(to: DcWrite.listRoute(type))
       }
     }
   }
@@ -811,17 +811,22 @@ struct DcPartLine: View {
   var body: some View {
     let left = DcOrders.remainingOf(line, target)
     let unit = line.line.str("unit")
+    // `localName(p.line) || p.line.description || '—'`
+    let named = localName(line.line)
+    let name = !named.isEmpty ? named : line.line.str("description").isEmpty ? "—" : line.line.str("description")
+    let ordered = t("Ordered {quantity}", ["quantity": withUnit(line.ordered, unit)])
+    let tooMuch = quantity.wrappedValue > left
     VStack(alignment: .leading, spacing: 6) {
-      Text(localName(line.line)).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
-      Text(t("Ordered {quantity}", ["quantity": withUnit(line.ordered, unit)]))
+      Text(name).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+      Text(done(unit).map { "\(ordered) · \($0)" } ?? ordered)
         .font(.web(12))
         .foregroundStyle(palette.slate(500))
       if left > 0 {
         HStack(spacing: 8) {
-          DcAmountField(value: quantity).frame(width: 120)
+          DcAmountField(value: quantity, allowNegative: false).frame(width: 120)
           Text(t("{quantity} left", ["quantity": withUnit(left, unit)]))
             .font(.web(12))
-            .foregroundStyle(palette.slate(500))
+            .foregroundStyle(tooMuch ? palette[.red(600)] : palette.slate(500))
         }
       } else {
         Text(t("Nothing left")).font(.web(12, .medium)).foregroundStyle(palette[.emerald(700)])
@@ -832,6 +837,22 @@ struct DcPartLine: View {
 
   private func withUnit(_ value: Double, _ unit: String) -> String {
     unit.isEmpty ? format.quantity(value) : "\(format.quantity(value)) \(unit)"
+  }
+
+  /// `doneText`: what is on delivery notes already, or invoiced (billed).
+  private func done(_ unit: String) -> String? {
+    if target == "delivery_note" {
+      var parts: [String] = []
+      if line.delivered != 0 { parts.append(t("Delivered {quantity}", ["quantity": withUnit(line.delivered, unit)])) }
+      if line.inDelivery != 0 {
+        parts.append(t("{quantity} on draft delivery notes", ["quantity": withUnit(line.inDelivery, unit)]))
+      }
+      return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+    if line.invoiced == 0 { return nil }
+    return target == "bill"
+      ? t("Billed {quantity}", ["quantity": withUnit(line.invoiced, unit)])
+      : t("Invoiced {quantity}", ["quantity": withUnit(line.invoiced, unit)])
   }
 
   private var quantity: Binding<Double> {

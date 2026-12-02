@@ -78,6 +78,8 @@ struct PmPaymentFormPage: View {
   @State private var note = ""
   @State private var sending = false
   @State private var confirm: DcConfirm?
+  /// Its scans, saved with it (`useDraftAttachments(payment.id)`).
+  @State private var files = DcFileChanges()
 
   init(direction: PaymentDirection, id: String?) {
     self.direction = direction
@@ -149,6 +151,7 @@ struct PmPaymentFormPage: View {
       if current.str("method") == "cheque" {
         PmPaymentChequeCard(payment: binding(current), side: side, before: original, settled: settled, waits: waits)
       }
+      filesCard(current)
       PmAllocationsCard(payment: binding(current), copy: copy, open: open) { autoApply(open) }
     }
     .stickyActions {
@@ -167,7 +170,7 @@ struct PmPaymentFormPage: View {
     Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })
   }
 
-  private var dirty: Bool { payment != nil && payment != original }
+  private var dirty: Bool { payment != nil && (payment != original || files.dirty) }
 
   /// A cheque that cleared, came back or was cancelled keeps its money as it is.
   private var settled: Bool { original.map { PmPayments.isChequeSettled($0) } ?? false }
@@ -287,7 +290,9 @@ struct PmPaymentFormPage: View {
     next.set("clientId", .string(clientId))
     next.set("allocations", .array([]))
     next.set("creditId", .null)
-    next.set("currency", picked?["currency"] ?? one.company?["currency"] ?? "KWD")
+    // `next?.currency ?? company.currency`: a contact's currency is null unless it has its own.
+    let own = picked?["currency"].flatMap { $0.isNull ? nil : $0 }
+    next.set("currency", own ?? one.company?["currency"].flatMap { $0.isNull ? nil : $0 } ?? "KWD")
     if var cheque = next.obj("cheque") {
       let drawer = cheque.str("drawer")
       if drawer.isEmpty || drawer == previous?.str("name") {
@@ -391,6 +396,30 @@ struct PmPaymentFormPage: View {
     return nil
   }
 
+  /// The payment's files and those picked now, kept until it saves.
+  private func filesCard(_ current: JSONValue) -> some View {
+    let stored = model.one.records(.attachments).filter { file in
+      file.str("ownerId") == current.rid && !files.removed.contains(file.rid)
+    }
+    return Card {
+      CardHeader(t("Attachments"), description: t("A scan of the cheque or the transfer receipt."))
+      CardBody {
+        DcDraftAttachmentList(
+          files: $files.added, editable: OneData.canWrite(.attachments) && PmUI.edits(model), stored: stored,
+          onRemoveStored: { id in files.removed.append(id) })
+      }
+    }
+  }
+
+  /// `attachments.commit(company.id)`: the files picked saved with the
+  /// payment, those taken off removed. False when one of them wasn't.
+  private func commitFiles(_ ownerId: String) async -> Bool {
+    let changes = files
+    files = DcFileChanges()
+    guard changes.dirty else { return true }
+    return await DcDraftFiles.commit(model, changes, ownerId: ownerId)
+  }
+
   private func save() async {
     guard let input = toSave, !saving else { return }
     if let problem = problem(input) {
@@ -404,7 +433,16 @@ struct PmPaymentFormPage: View {
     let tr = PmUI.words
     do {
       let saved = try await one.write { ctx in try PmPayments.savePayment(ctx, input, link: link, tr: tr) }
-      model.confirm(t("Payment {number} saved", ["number": saved.str("number")]))
+      // The payment is saved even when its files can't be: say so.
+      if await commitFiles(input.rid) {
+        model.confirm(t("Payment {number} saved", ["number": saved.str("number")]))
+      } else {
+        model.toast = Toast(
+          kind: .error,
+          message: t(
+            "Payment {number} saved, but its files were not. Attach them again on the payment.",
+            ["number": saved.str("number")]))
+      }
       original = payment
       finish(saved.rid)
     } catch let wait as PmChequeConfirmationRequired {
@@ -435,15 +473,18 @@ struct PmPaymentFormPage: View {
       try await model.one.write { ctx in
         try PmChequeApprovals.requestConfirmation(ctx, ask, reason: reason, byName: ctx.userName, link: link, tr: tr)
       }
+      // Its scans go with the request.
+      _ = await commitFiles(payment?.rid ?? "")
       model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
       asking = nil
       original = payment
+      router.back()
       if let id {
-        router.back()
         let page = Route.payment(direction, id: id)
         if router.current != page { router.push(page) }
       } else {
-        router.back()
+        // The cheque register's list of cheques waiting for confirmation.
+        router.push(path: "/cheques?tab=\(direction == .made ? "issued" : "received")&filter=pending")
       }
     } catch {
       PmUI.fail(model, error)

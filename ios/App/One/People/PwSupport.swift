@@ -243,7 +243,13 @@ private struct PwTypedNumber: View {
     .onTapGesture { focused = true }
     .onAppear { text = shown(value) }
     .onChange(of: text) { _, typed in
-      if focused { value = read(typed) }
+      guard focused else { return }
+      if typed.trimmingCharacters(in: .whitespaces).isEmpty {
+        value = blankZero ? 0 : nil
+      } else if let number = NumberInputText.parse(typed, allowNegative: allowNegative) {
+        // Text that isn't a number yet ("1.2.") leaves the value as it was.
+        value = number
+      }
     }
     .onChange(of: value) { _, now in
       if !focused { text = shown(now) }
@@ -251,12 +257,6 @@ private struct PwTypedNumber: View {
     .onChange(of: focused) { _, now in
       if !now { text = shown(value) }
     }
-  }
-
-  private func read(_ typed: String) -> Double? {
-    let trimmed = typed.trimmingCharacters(in: .whitespaces)
-    if trimmed.isEmpty { return blankZero ? 0 : nil }
-    return Money.parseAmount(trimmed)
   }
 
   private func shown(_ number: Double?) -> String {

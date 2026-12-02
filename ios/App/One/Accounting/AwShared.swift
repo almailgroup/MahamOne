@@ -212,7 +212,7 @@ struct AwAmountField: View {
     .environment(\.layoutDirection, .leftToRight)
     .onAppear { text = shown(value) }
     .onChange(of: text) { _, typed in
-      if focused { value = Money.parseAmount(typed) }
+      if focused, let number = NumberInputText.parse(typed) { value = number }
     }
     .onChange(of: value) { _, now in
       if !focused { text = shown(now) }

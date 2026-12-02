@@ -189,6 +189,7 @@ struct PmRecurringSheet: View {
   @State private var profile: JSONValue
   @State private var defaultTaxes: [JSONValue] = []
   @State private var saving = false
+  @State private var confirm: DcConfirm?
 
   init(profile: JSONValue) {
     original = profile
@@ -208,7 +209,7 @@ struct PmRecurringSheet: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button(t("Cancel")) { dismiss() }
+          Button(t("Cancel")) { cancel() }
         }
         ToolbarItem(placement: .confirmationAction) {
           Button(t("Save")) {
@@ -220,7 +221,21 @@ struct PmRecurringSheet: View {
         }
       }
     }
+    // Changes aren't swiped away: Cancel asks first, as the web's unsaved-changes guard.
+    .interactiveDismissDisabled(profile != original)
+    .dcConfirm($confirm)
     .task { await loadTaxes() }
+  }
+
+  private func cancel() {
+    if profile != original {
+      confirm = DcConfirm(
+        title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
+        confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
+      ) { dismiss() }
+    } else {
+      dismiss()
+    }
   }
 
   private func loadTaxes() async {
@@ -251,7 +266,7 @@ struct PmRecurringForm: View {
     PmScheduleCard(profile: $profile)
     DcLinesCard(
       type: .quote, doc: docBinding(doc), errors: .constant([:]), result: result, defaultTaxes: defaultTaxes,
-      placeholders: placeholders(client))
+      placeholders: placeholders(client), withoutLanguage: true)
     DcTotalsCard(
       type: .quote, doc: docBinding(doc), result: result, defaultTaxes: defaultTaxes, contact: client, exempt: exempt)
     Card {

@@ -322,6 +322,6 @@ enum TasksReportDates {
   static func day(_ text: String) -> Date? {
     let parts = text.split(separator: "-").compactMap { Int($0) }
     guard parts.count == 3 else { return nil }
-    return Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+    return TasksWorkWeek.gregorian.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
   }
 }

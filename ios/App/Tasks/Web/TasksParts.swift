@@ -14,7 +14,7 @@ enum TasksWhen {
   }
 
   static func dateTime(_ date: Date, now: Date = Date()) -> String {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     var style = Date.FormatStyle(locale: locale).day().month(.abbreviated).hour().minute()
     if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
     return date.formatted(style)
@@ -46,7 +46,7 @@ enum TasksWhen {
 
   /// `relativeDay`: today, tomorrow, yesterday, in 3 days, 2 days ago.
   static func relative(_ date: Date, now: Date = Date()) -> String {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
     switch days {
     case 0: return tt("rel.today")
@@ -65,7 +65,7 @@ enum TasksWhen {
   /// `isDueToday` in the phone's time zone.
   static func dueToday(_ task: TaskItem, now: Date = Date()) -> Bool {
     guard let due = task.dueAt else { return false }
-    return Calendar.current.isDate(due, inSameDayAs: now)
+    return TasksWorkWeek.gregorian.isDate(due, inSameDayAs: now)
   }
 }
 
@@ -397,8 +397,8 @@ struct TasksTaskMenu: View {
     if can.canPutOff(task) {
       Menu {
         let now = Date()
-        ForEach(TasksQuickDate.options(includeToday: Calendar.current.component(.hour, from: now) < 17), id: \.self) {
-          choice in
+        // `quickDateOptions(i18n, holidays)`: "Later today" too, at any hour.
+        ForEach(TasksQuickDate.options(includeToday: true), id: \.self) { choice in
           Button(tt(choice.key)) {
             Task {
               await TasksTaskActions.reschedule(

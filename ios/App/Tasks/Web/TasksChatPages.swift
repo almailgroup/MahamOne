@@ -93,7 +93,7 @@ struct TasksTranscript: View {
   }
 
   private func dayLabel(_ date: Date) -> String {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     if calendar.isDateInToday(date) { return tt("chat.today") }
     if calendar.isDateInYesterday(date) { return tt("chat.yesterday") }
     return TasksWhen.longDay(date)

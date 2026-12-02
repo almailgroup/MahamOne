@@ -23,7 +23,7 @@ struct TasksCalendarPage: View {
   }
 
   var body: some View {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     let days = TasksCalendar.grid(month)
     let byDay = TasksCalendar.byDay(page.tasks)
     let holidays = Dictionary(model.tasks.holidays.map { ($0.day, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -99,7 +99,7 @@ struct TasksCalendarPage: View {
   }
 
   private func cell(_ day: Date, tasks: [TaskItem], holiday: String?, inMonth: Bool) -> some View {
-    let calendar = Calendar.current
+    let calendar = TasksWorkWeek.gregorian
     let today = calendar.isDateInToday(day)
     let dayOff = !TasksWorkWeek.isWorkingDay(day, holidays: model.tasks.holidayDays)
     let late = tasks.filter { TasksWhen.overdue($0) }.count

@@ -283,7 +283,7 @@ struct AwJournalEditor: View {
         let deleted = await AwSave.perform(model, done: t("Journal deleted")) { ctx, tr in
           try AwJournals.delete(ctx, id: id, tr: tr)
         }
-        if deleted { router.back() }
+        if deleted { router.leave(to: .journals) }
       }
     }
   }

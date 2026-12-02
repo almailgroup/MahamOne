@@ -121,7 +121,10 @@ enum DcOptions {
         let detail = [product.str("sku"), format.money(price)].filter { !$0.isEmpty }.joined(separator: " · ")
         return ComboOption(
           value: product.rid, label: localName(product), detail: detail,
-          keywords: [product.str("name"), product.str("nameAr"), product.str("sku")].joined(separator: " "))
+          keywords: [
+            product.str("name"), product.str("nameAr"), product.str("sku"), product.str("barcode"),
+            product.str("description"),
+          ].joined(separator: " "))
       }
       .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
   }
@@ -165,6 +168,8 @@ struct DcEditorForm: View {
   let isNew: Bool
   @Binding var doc: JSONValue
   @Binding var errors: [String: String]
+  /// A purchase's files, saved with it (`useDraftAttachments(doc.id)`).
+  @Binding var files: DcFileChanges
   let numberHint: String
   let defaultTaxes: [JSONValue]
   let saving: String?
@@ -188,6 +193,9 @@ struct DcEditorForm: View {
       DcLinesCard(type: type, doc: $doc, errors: $errors, result: result, defaultTaxes: defaultTaxes)
       if type.priced {
         DcTotalsCard(type: type, doc: $doc, result: result, defaultTaxes: defaultTaxes, contact: contact, exempt: exempt)
+      }
+      if type.isPurchase {
+        DcPurchaseFilesCard(type: type, ownerId: doc.rid, files: $files)
       }
       DcNotesCard(type: type, doc: $doc)
       if !type.isPurchase {
@@ -238,6 +246,34 @@ struct DcEditorForm: View {
 
 /// This document's own template and colour (the editor's `templateSelect` and
 /// `accentPicker`), over its type's design (Templates) or the company's.
+/// The bill editor's Attachments card: the bill's files and those picked
+/// now, kept until the document saves.
+struct DcPurchaseFilesCard: View {
+  let type: DocType
+  let ownerId: String
+  @Binding var files: DcFileChanges
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    let stored = model.one.records(.attachments).filter { file in
+      file.str("ownerId") == ownerId && !files.removed.contains(file.rid)
+    }
+    Card {
+      CardHeader(
+        t("Attachments"),
+        description: type == .bill
+          ? t("A photo or PDF of the bill you received.")
+          : type == .vendorCredit
+            ? t("A photo or PDF of the credit note you received.") : t("Quotes or other files for this order."))
+      CardBody {
+        DcDraftAttachmentList(
+          files: $files.added, editable: OneData.canWrite(.attachments) && DcWrite.edits(model), stored: stored,
+          onRemoveStored: { id in files.removed.append(id) })
+      }
+    }
+  }
+}
+
 struct DcDesignCard: View {
   let type: DocType
   @Binding var doc: JSONValue
@@ -378,7 +414,7 @@ struct DcHeaderCard: View {
         }
         if doc.str("currency") != companyCurrency && showsRate {
           Field(t("Exchange rate"), hint: rateHint(companyCurrency)) {
-            DcAmountField(value: $doc.dcDouble("exchangeRate"))
+            DcAmountField(value: $doc.dcDouble("exchangeRate"), allowNegative: false)
           }
         }
       }

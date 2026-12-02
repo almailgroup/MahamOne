@@ -148,7 +148,7 @@ struct PmPaymentActions: View {
         do {
           try await model.one.write { ctx in try PmPayments.deletePayment(ctx, id: id, link: link) }
           model.confirm(t("Payment deleted"))
-          router.back()
+          router.leave(to: .payments(out ? .made : .received))
         } catch let wait as PmChequeConfirmationRequired {
           state.note = ""
           state.asking = wait.ask

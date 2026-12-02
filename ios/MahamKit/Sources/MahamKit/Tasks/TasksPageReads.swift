@@ -276,7 +276,7 @@ extension TasksRepository {
   }
 
   /// `getHolidays`: the company's holidays from a month ago to a little over a year ahead, by day.
-  public func holidays(now: Date = Date(), calendar: Calendar = .current) async throws -> [TasksHoliday] {
+  public func holidays(now: Date = Date(), calendar: Calendar = TasksWorkWeek.gregorian) async throws -> [TasksHoliday] {
     let from = calendar.date(byAdding: .day, value: -31, to: now) ?? now
     let to = calendar.date(byAdding: .day, value: 400, to: now) ?? now
     return try await db.select(

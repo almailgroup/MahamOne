@@ -125,7 +125,7 @@ extension TasksRepository {
   public func attachLink(taskId: String, name: String, url: String, by me: String) async throws {
     let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let address = url.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !label.isEmpty, label.count <= 200,
+    guard !label.isEmpty, label.utf16.count <= 255,
       let parsed = URL(string: address), ["http", "https"].contains(parsed.scheme?.lowercased() ?? "")
     else { throw TasksActionError("action.checkFields") }
     try await db.insert(

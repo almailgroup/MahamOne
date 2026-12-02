@@ -32,8 +32,32 @@ struct DcDraftFile: Identifiable, Equatable {
   }
 }
 
+/// A form's file changes (`useDraftAttachments(ownerId)`): the record's
+/// stored files taken off the list, and the files picked, both saved once
+/// the record is.
+struct DcFileChanges: Equatable {
+  var added: [DcDraftFile] = []
+  var removed: [String] = []
+
+  var dirty: Bool { !added.isEmpty || !removed.isEmpty }
+}
+
 @MainActor
 enum DcDraftFiles {
+  /// `commit(companyId, owner)` with stored files taken off: those removed
+  /// first, then the new ones saved. False when one of them wasn't.
+  static func commit(_ model: AppModel, _ changes: DcFileChanges, ownerId: String) async -> Bool {
+    var saved = true
+    for id in changes.removed {
+      do {
+        try await model.one.write { ctx in SwRenewals.removeAttachment(ctx, id: id) }
+      } catch {
+        saved = false
+      }
+    }
+    return await commit(model, changes.added, ownerId: ownerId) && saved
+  }
+
   /// `commit(companyId, owner)`: each file saved with the record, one write
   /// each, in the order picked. False when one of them wasn't.
   static func commit(_ model: AppModel, _ files: [DcDraftFile], ownerId: String) async -> Bool {
@@ -57,6 +81,10 @@ struct DcDraftAttachmentList: View {
   var emptyText: String?
   /// Files may be added and removed (not for someone who only looks).
   var editable = true
+  /// The record's files saved already, listed first.
+  var stored: [JSONValue] = []
+  /// Takes a stored file off the list (removed once the form saves).
+  var onRemoveStored: ((String) -> Void)?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var photo: PhotosPickerItem?
@@ -66,12 +94,28 @@ struct DcDraftAttachmentList: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if files.isEmpty, let emptyText {
+      if files.isEmpty, stored.isEmpty, let emptyText {
         Text(emptyText)
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
           .padding(.horizontal, 16)
           .padding(.top, 12)
+      }
+      ForEach(Array(stored.enumerated()), id: \.element.rid) { index, file in
+        HStack(spacing: 0) {
+          AttachmentRow(file: file)
+          if editable, let onRemoveStored {
+            WebButton(
+              icon: .x, label: t("Remove {name}", ["name": file.str("name")]), variant: .ghost, size: .iconSmall
+            ) {
+              onRemoveStored(file.rid)
+            }
+            .padding(.trailing, 8)
+          }
+        }
+        .overlay(alignment: .top) {
+          if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        }
       }
       ForEach(Array(files.enumerated()), id: \.element.id) { index, draft in
         HStack(spacing: 0) {
@@ -86,7 +130,7 @@ struct DcDraftAttachmentList: View {
           }
         }
         .overlay(alignment: .top) {
-          if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          if index > 0 || !stored.isEmpty { Rectangle().fill(palette.slate(100)).frame(height: 1) }
         }
       }
       if editable {

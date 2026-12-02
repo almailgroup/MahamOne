@@ -8,17 +8,17 @@ public enum TasksCalendar {
   public static let firstWeekday = 1
 
   /// `startOfMonth`.
-  public static func startOfMonth(_ date: Date, calendar: Calendar = .current) -> Date {
+  public static func startOfMonth(_ date: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> Date {
     calendar.date(from: calendar.dateComponents([.year, .month], from: date)) ?? date
   }
 
   /// `addMonths`: the 1st of the month `delta` months on.
-  public static func adding(months delta: Int, to month: Date, calendar: Calendar = .current) -> Date {
+  public static func adding(months delta: Int, to month: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> Date {
     calendar.date(byAdding: .month, value: delta, to: startOfMonth(month, calendar: calendar)) ?? month
   }
 
   /// `monthGrid`: the 42 days shown, Sunday first.
-  public static func grid(_ month: Date, calendar: Calendar = .current) -> [Date] {
+  public static func grid(_ month: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> [Date] {
     let first = startOfMonth(month, calendar: calendar)
     let back = (calendar.component(.weekday, from: first) - firstWeekday + 7) % 7
     let start = calendar.date(byAdding: .day, value: -back, to: first) ?? first
@@ -26,7 +26,7 @@ public enum TasksCalendar {
   }
 
   /// `monthWindow`: from the day before the grid to two days after its last day.
-  public static func window(_ month: Date, calendar: Calendar = .current) -> (from: Date, to: Date) {
+  public static func window(_ month: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> (from: Date, to: Date) {
     let days = grid(month, calendar: calendar)
     let from = calendar.date(byAdding: .day, value: -1, to: days[0]) ?? days[0]
     let to = calendar.date(byAdding: .day, value: 2, to: days[41]) ?? days[41]
@@ -34,13 +34,13 @@ public enum TasksCalendar {
   }
 
   /// `monthParam`: "2026-11".
-  public static func param(_ month: Date, calendar: Calendar = .current) -> String {
+  public static func param(_ month: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> String {
     let parts = calendar.dateComponents([.year, .month], from: month)
     return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
   }
 
   /// The tasks by their due day (`dayKey`), each day's in due order.
-  public static func byDay(_ tasks: [TaskItem], calendar: Calendar = .current) -> [String: [TaskItem]] {
+  public static func byDay(_ tasks: [TaskItem], calendar: Calendar = TasksWorkWeek.gregorian) -> [String: [TaskItem]] {
     var days: [String: [TaskItem]] = [:]
     for task in tasks {
       guard let due = task.dueAt else { continue }
@@ -50,7 +50,7 @@ public enum TasksCalendar {
   }
 
   /// "{n} due this month": the tasks on days of the month itself.
-  public static func dueIn(_ month: Date, _ tasks: [TaskItem], calendar: Calendar = .current) -> Int {
+  public static func dueIn(_ month: Date, _ tasks: [TaskItem], calendar: Calendar = TasksWorkWeek.gregorian) -> Int {
     let key = param(month, calendar: calendar)
     return tasks.filter { task in task.dueAt.map { param($0, calendar: calendar) == key } ?? false }.count
   }
@@ -79,7 +79,7 @@ extension TasksRepository {
 public enum TasksDayGap {
   /// `daysBetween`: calendar days from one day to the other, whatever the
   /// time of day or a clock change between them.
-  public static func days(from: Date, to: Date, calendar: Calendar = .current) -> Int {
+  public static func days(from: Date, to: Date, calendar: Calendar = TasksWorkWeek.gregorian) -> Int {
     calendar.dateComponents([.day], from: calendar.startOfDay(for: from), to: calendar.startOfDay(for: to)).day ?? 0
   }
 

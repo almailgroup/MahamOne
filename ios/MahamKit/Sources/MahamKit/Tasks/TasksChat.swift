@@ -57,7 +57,7 @@ public enum TasksChatGrouping {
   public static let runGap: TimeInterval = 5 * 60
 
   /// `startsNewDay`.
-  public static func startsNewDay(_ previous: TasksChatMessage?, _ message: TasksChatMessage, calendar: Calendar = .current)
+  public static func startsNewDay(_ previous: TasksChatMessage?, _ message: TasksChatMessage, calendar: Calendar = TasksWorkWeek.gregorian)
     -> Bool
   {
     guard let previous else { return true }

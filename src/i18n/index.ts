@@ -122,9 +122,13 @@ function formatCount(n: number): string {
 
 export function interpolate(text: string, vars?: Vars): string {
   if (!vars) return text;
-  return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
-    name in vars ? String(vars[name]) : whole,
-  );
+  // A full stop right after a value that already ends in one ("Sample
+  // Trading Co.") is left out, so a sentence never ends in two.
+  return text.replace(/\{(\w+)\}(\.(?=\s|$))?/g, (whole, name: string, stop?: string) => {
+    if (!(name in vars)) return whole;
+    const value = String(vars[name]);
+    return stop && /[.…]$/.test(value) ? value : value + (stop ?? '');
+  });
 }
 
 /** Translates interface text. */

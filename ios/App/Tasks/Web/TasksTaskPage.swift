@@ -875,15 +875,20 @@ struct TasksTaskPage: View {
   /// many working days from today at 17:00 (none: today, or the next working day).
   private func apply(template id: String) {
     templateId = id
-    guard let template = templates.first(where: { $0.id == id }) else {
-      draft.steps = []
+    // The website's form starts again from the template, or blank
+    // (`key={template?.id ?? "blank"}`): its title, words, priority and due
+    // date, or none; its labels only when there is one.
+    let template = templates.first(where: { $0.id == id })
+    draft.title = template?.title ?? ""
+    draft.description = template?.description ?? ""
+    draft.priority = template?.priority ?? .medium
+    draft.steps = Array((template?.steps ?? []).prefix(50))
+    guard let template else {
+      draft.dueAt = nil
       return
     }
-    draft.title = template.title
-    draft.description = template.description ?? ""
-    draft.priority = template.priority
-    draft.steps = Array(template.steps.prefix(50))
     draft.labelIds = template.labelIds.filter { id in model.tasks.labels.contains { $0.id == id } }
+    draft.dueAt = nil
     if let days = template.dueInWorkingDays {
       let holidays = model.tasks.holidayDays
       let day =
@@ -965,7 +970,7 @@ struct TasksTaskPage: View {
   /// `validation.repeatNeedsDue` and the draft's own rules.
   private var validation: String? {
     if draft.repeatEvery != nil && draft.dueAt == nil { return tt("validation.repeatNeedsDue") }
-    return draft.problem
+    return draft.problemKey.map { tt($0) }
   }
 
   private func save() async {

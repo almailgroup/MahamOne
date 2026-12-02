@@ -56,6 +56,7 @@ struct DcEditorPage: View {
   @State private var defaultTaxes: [JSONValue] = []
   @State private var missing = false
   @State private var errors: [String: String] = [:]
+  @State private var files = DcFileChanges()
   @State private var saving: String?
   @State private var numberHint = ""
   @State private var confirm: DcConfirm?
@@ -105,7 +106,7 @@ struct DcEditorPage: View {
   private var content: some View {
     if let doc {
       DcEditorForm(
-        type: type, isNew: id == nil, doc: docBinding(doc), errors: $errors, numberHint: numberHint,
+        type: type, isNew: id == nil, doc: docBinding(doc), errors: $errors, files: $files, numberHint: numberHint,
         defaultTaxes: defaultTaxes, saving: saving, sendsForApproval: sendsForApproval(doc),
         onContact: { selectContact($0, picked: model.one.record(.clients, $0)) },
         onNewContact: { name in newContact = DcNewContact(name: name, kind: type.isPurchase ? .vendor : .customer) },
@@ -131,7 +132,7 @@ struct DcEditorPage: View {
     Binding(get: { asking != nil }, set: { if !$0 { asking = nil } })
   }
 
-  private var dirty: Bool { doc != nil && doc != original }
+  private var dirty: Bool { doc != nil && (doc != original || files.dirty) }
 
   /// When the number shown as a hint is worked out again.
   private var hintKey: String {
@@ -339,15 +340,15 @@ struct DcEditorPage: View {
   nonisolated static func hasContent(_ doc: JSONValue, purchase: Bool) -> Bool {
     doc.list("items").contains { line in
       guard line.str("kind") == "item" else { return false }
-      let named = !line.str("name").trimmingCharacters(in: .whitespaces).isEmpty
-      let described = !line.str("description").trimmingCharacters(in: .whitespaces).isEmpty
+      let named = !SwText.trim(line.str("name")).isEmpty
+      let described = !SwText.trim(line.str("description")).isEmpty
       return named || (!purchase && described) || line.num("unitPrice") != 0
     }
   }
 
   /// What is saved: the lines and charges kept, and for the purchase editor the status it takes.
   nonisolated static func cleaned(_ doc: JSONValue, type: DocType, intent: String) -> JSONValue {
-    let trimmed = { (value: String) in !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    let trimmed = { (value: String) in !SwText.trim(value).isEmpty }
     let items = doc.list("items").filter { line in
       if type.isPurchase { return trimmed(line.str("name")) || line.num("unitPrice") != 0 }
       if line.str("kind") == "heading" { return trimmed(line.str("name")) || trimmed(line.str("description")) }
@@ -386,7 +387,18 @@ struct DcEditorPage: View {
         try await one.write { ctx in try DcDocuments.markSent(ctx, id: savedId, reserved: counter, link: link) }
       }
       let issued = one.record(.documents, saved.rid) ?? saved
-      model.confirm(DcWrite.savedText(type, number: issued.str("number")))
+      // Then its files, as the web's `attachments.commit` saves them.
+      let changes = files
+      files = DcFileChanges()
+      if changes.dirty, !(await DcDraftFiles.commit(model, changes, ownerId: saved.rid)) {
+        model.toast = Toast(
+          kind: .error,
+          message: t(
+            "{document} {number} saved, but its files were not. Attach them again on its page.",
+            ["document": t(type.singular), "number": issued.str("number")]))
+      } else {
+        model.confirm(DcWrite.savedText(type, number: issued.str("number")))
+      }
       original = self.doc
       finish(issued)
       // "Save and download PDF": the document's page, with its PDF.

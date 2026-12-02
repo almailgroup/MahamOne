@@ -406,7 +406,7 @@ struct CtPaymentBody: View {
     CtRowsCard(t("Attachments"), description: t("A scan of the cheque or the transfer receipt.")) {
       AttachmentEditor(
         ownerId: payment.rid, emptyText: t("No files attached."),
-        editable: PmUI.payments && !payment.flag("voided"))
+        editable: PmUI.payments)
     }
   }
 
