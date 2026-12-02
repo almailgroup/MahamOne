@@ -34,7 +34,10 @@ pays in the company's, payments and expenses keep their files and receipts with 
 recurring invoice's changes are asked about before they are dropped, deleting opens the list, and
 an order's parts show what is done. A review of clients and vendors then closed the retention
 release's certificate and "Release all", the statement and payments tabs opened from links, and
-a vendor's expenses opening on the Expenses page. Nothing known missing.
+a vendor's expenses opening on the Expenses page. A review of fixed assets and the chart of
+accounts found every amount the website's, and closed depreciation for any started month (it
+stopped at three years), links opening the depreciation runs, voiding landing on the register
+and the asset form's files. Nothing known missing.
 
 ## Inventory
 
@@ -98,7 +101,12 @@ Still not in the app:
 On 2 December 2026 a review of the task form closed: days counted in the Gregorian calendar on
 any iPhone calendar (the shortcuts skip holidays there too), the form's problems in Arabic, a
 picked template starting the form again, no repeat saved with an interval of 1, "Later today"
-at any hour, 255-character link names, and archived projects taking new tasks.
+at any hour, 255-character link names, and archived projects taking new tasks. A review of
+projects, the team, settings and the profile then closed: withdrawing an invite waits for two-step
+sign-in, the forms name their problems in Arabic too, label and template edits stay open when
+refused, new labels start blue, and an archived project's board moves its cards. Still
+different: the profile offers every reminder channel even when the server has no way to send
+one (the website asks the server, which the app can't without holding its secrets).
 
 Since 29 November 2026 Maham Tasks in the app is drawn as tasks.mahamone.com is on a phone: the
 top bar, Today / Tasks / Home / My List / More, the menu with the projects, and Today, Tasks,
