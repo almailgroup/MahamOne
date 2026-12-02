@@ -37,7 +37,11 @@ release's certificate and "Release all", the statement and payments tabs opened 
 a vendor's expenses opening on the Expenses page. A review of fixed assets and the chart of
 accounts found every amount the website's, and closed depreciation for any started month (it
 stopped at three years), links opening the depreciation runs, voiding landing on the register
-and the asset form's files. Nothing known missing.
+and the asset form's files. A review of the cheque register found every action's postings the
+website's, and closed the waiting requests' view (reachable on an empty tab, kept across tabs,
+its own foot), Approvals' links to the register and staying on the register after cashing a
+security cheque. Still different: the register's rows have no actions menu; Deposit, Clear,
+Return, Replace and Cancel are on the payment's page.
 
 ## Inventory
 
