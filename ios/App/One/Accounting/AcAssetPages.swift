@@ -332,6 +332,7 @@ struct AcAssetPage: View {
 struct AcAssetDetails: View {
   let asset: JSONValue
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
 
   var body: some View {
     let one = model.one
@@ -375,7 +376,7 @@ struct AcAssetDetails: View {
     var rows = [
       InfoRow(t("Asset account"), label(books, asset.text("assetAccountId"))),
       InfoRow(t("Purchase date"), format.date(asset.text("purchaseDate"))),
-      InfoRow(t("Bought"), bought(books)),
+      boughtRow(books),
       InfoRow(t("Depreciation method"), method),
       InfoRow(t("Useful life"), AcAssets.lifeText(Int(asset.num("usefulLifeMonths")))),
       InfoRow(t("Depreciation starts"), format.date(asset.text("depreciationStart"))),
@@ -389,6 +390,16 @@ struct AcAssetDetails: View {
       rows.append(InfoRow(t("Name in Arabic"), arabic))
     }
     return rows
+  }
+
+  /// How it was bought; one from a bill opens the bill (`Open the bill`).
+  private func boughtRow(_ books: AcBooks) -> InfoRow {
+    if asset.str("source") == "bill", let id = asset.text("billId") {
+      let bill = model.one.record(.documents, id)
+      let text = bill.map { "\(t("Bill")) \($0.str("number"))" } ?? t("Open the bill")
+      return InfoRow(t("Bought"), text) { router.push(.purchaseDocument(.bill, id: id)) }
+    }
+    return InfoRow(t("Bought"), bought(books))
   }
 
   private func bought(_ books: AcBooks) -> String {

@@ -510,11 +510,25 @@ struct InfoCard: View {
                 .font(.web(14))
                 .foregroundStyle(palette.slate(500))
               Spacer(minLength: 8)
-              Text(row.value)
-                .font(.web(14, row.strong ? .semibold : .regular, tabular: row.tabular))
-                .foregroundStyle(row.tone.map { palette.color($0) } ?? palette.slate(900))
-                .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
+              if let action = row.action {
+                // A link (the web's text-primary-700).
+                Button {
+                  Haptics.play(.tap)
+                  action()
+                } label: {
+                  Text(row.value)
+                    .font(.web(14, .medium))
+                    .foregroundStyle(palette.primary(700))
+                    .multilineTextAlignment(.trailing)
+                }
+                .buttonStyle(.plain)
+              } else {
+                Text(row.value)
+                  .font(.web(14, row.strong ? .semibold : .regular, tabular: row.tabular))
+                  .foregroundStyle(row.tone.map { palette.color($0) } ?? palette.slate(900))
+                  .multilineTextAlignment(.trailing)
+                  .textSelection(.enabled)
+              }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 11)
@@ -536,13 +550,19 @@ struct InfoRow {
   var strong = false
   var tabular = false
   var tone: Token?
+  /// The value is a link that does this.
+  var action: (() -> Void)?
 
-  init(_ label: String, _ value: String, strong: Bool = false, tabular: Bool = false, tone: Token? = nil) {
+  init(
+    _ label: String, _ value: String, strong: Bool = false, tabular: Bool = false, tone: Token? = nil,
+    action: (() -> Void)? = nil
+  ) {
     self.label = label
     self.value = value
     self.strong = strong
     self.tabular = tabular
     self.tone = tone
+    self.action = action
   }
 }
 
