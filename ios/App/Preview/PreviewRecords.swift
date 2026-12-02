@@ -47,6 +47,8 @@
           "id": c, "name": company.name, "currency": "KWD", "locale": "en-KW", "dateFormat": "dd/MM/yyyy",
           "email": "hello@example.com", "phone": "+965 2200 0000", "registerExtras": true, "fileFinder": true, "chequePrinting": true,
           "accounting": ["vat": ["registered": true]],
+          // Items have pictures (Settings → Items and units).
+          "items": ["images": true],
           // The company's own tools and an integration's portal (Settings → Links).
           "links": [
             ["id": "p-ln-1", "label": "Shift rota", "labelAr": "جدول المناوبات", "url": "https://rota.example.com/"],

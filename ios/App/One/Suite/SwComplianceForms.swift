@@ -48,6 +48,8 @@ struct SwDocDraft: Identifiable {
   var confidentialTouched: Bool
   /// Files taken off its form, removed once it is saved.
   var removedFiles: [String] = []
+  /// Files added on its form, kept with it once it is saved (`useDraftAttachments`).
+  var addedFiles: [SwPendingFile] = []
   var id: String { doc.rid }
 
   init(_ doc: JSONValue, isNew: Bool) {
@@ -192,12 +194,17 @@ private struct SwDocumentDialog: ViewModifier {
     let cloud = model.one.cloud
     let words = SwSave.words
     let removed = current.removedFiles
+    let added = current.addedFiles.map(\.file)
     let ok = await SwSave.run(model, done: current.isNew ? t("Document added") : t("Document saved")) { ctx in
+      let saved: JSONValue
       if confidential {
-        try SwCompliance.makeConfidential(ctx, input, cloud: cloud, removedFiles: removed, words: words)
+        saved = try SwCompliance.makeConfidential(ctx, input, cloud: cloud, removedFiles: removed, words: words)
       } else {
-        try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
+        saved = try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
       }
+      // `files.commit`: the files added go with the document as saved.
+      let ownerId = saved["id"]?.string ?? input.rid
+      for file in added { _ = SwRenewals.addAttachment(ctx, ownerId: ownerId, file: file) }
       // The files taken off the list go once the document is saved.
       for id in removed where ctx.get("attachments", id) != nil {
         SwRenewals.removeAttachment(ctx, id: id)
@@ -234,6 +241,11 @@ private struct SwDocumentFields: View {
   @Binding var draft: SwDocDraft
   let model: AppModel
   let register: SuRegister
+  /// `PurposeDialog`: a new purpose's English and Arabic names.
+  @State private var newPurpose: SwNewPurpose?
+  /// A vehicle added from the form (`New vehicle`), linked once saved.
+  @State private var newVehicle: SwVehicleDraft?
+  @State private var addingPurpose = false
 
   private var doc: JSONValue { draft.doc }
   private var extras: Bool { register.extras }
@@ -285,7 +297,8 @@ private struct SwDocumentFields: View {
       }
       Field(t("Notes"), optional: true) { SwTextArea(text: SwBind.text(record, ["notes"]), lines: 2) }
       if showsConfidential { confidentialSwitch }
-      SwFileRows(ownerId: doc.rid, removed: $draft.removedFiles, model: model, editable: !readOnly)
+      SwFileRows(
+        ownerId: doc.rid, removed: $draft.removedFiles, added: $draft.addedFiles, model: model, editable: !readOnly)
     }
     .disabled(readOnly)
   }
@@ -314,7 +327,15 @@ private struct SwDocumentFields: View {
         Field(t("Vehicle")) {
           Combobox(
             selection: vehicleBinding, options: [ComboOption(value: "", label: t("Not in the list"))] + vehicleOptions,
-            placeholder: t("Choose a vehicle…"), searchPlaceholder: t("Search vehicles…"), emptyText: t("No matches"))
+            placeholder: t("Choose a vehicle…"), searchPlaceholder: t("Search vehicles…"), emptyText: t("No matches"),
+            createLabel: addsVehicles ? t("New vehicle") : nil,
+            onCreate: addsVehicles ? { plate in addVehicle(plate) } : nil)
+        }
+        .swVehicleDialog($newVehicle, model: model) { vehicle in
+          var fields = draft.doc.object ?? [:]
+          fields["vehicleId"] = .string(vehicle.rid)
+          fields["ownerName"] = .string(vehicle.str("plate"))
+          draft.doc = .object(fields)
         }
         if doc.text("vehicleId") == nil { ownerInput(t("Plate number or model"), optional: false) }
       } else {
@@ -364,6 +385,14 @@ private struct SwDocumentFields: View {
         value: vehicle.rid, label: vehicle.str("plate"), detail: about.isEmpty ? nil : about,
         keywords: vehicle.str("chassisNumber"))
     }
+  }
+
+  /// `cloudReady && !readOnly`: vehicles can be added from here.
+  private var addsVehicles: Bool { !readOnly && SwVehicleActions.editable(model) }
+
+  private func addVehicle(_ plate: String) {
+    guard let companyId = register.company?.rid else { return }
+    newVehicle = SwVehicleDraft(SwVehicles.newVehicle(companyId: companyId, ["plate": .string(plate)]), isNew: true)
   }
 
   private var vehicleBinding: Binding<String?> {
@@ -455,19 +484,53 @@ private struct SwDocumentFields: View {
         searchPlaceholder: t("Search purposes…"), emptyText: t("No matches"),
         createLabel: readOnly ? nil : t("Add purpose"), onCreate: readOnly ? nil : { addPurpose($0) })
     }
+    .webDialog(
+      isPresented: Binding(get: { newPurpose != nil }, set: { if !$0 { newPurpose = nil } }), title: t("Add purpose"),
+      description: t("What documents are for, such as a tender, a site or a bank facility.")
+    ) {
+      purposeDialogFields
+    } footer: {
+      WebButton(t("Cancel"), variant: .outline) { newPurpose = nil }
+      WebButton(t("Add purpose"), loading: addingPurpose) {
+        if let purpose = newPurpose { savePurpose(purpose) }
+      }
+    }
   }
 
-  /// A purpose typed in the box (`PurposeDialog` with what was typed): Arabic text is its Arabic name.
+  /// A purpose typed in the box opens `PurposeDialog` with what was typed:
+  /// Arabic text as its Arabic name, else as its English one.
   private func addPurpose(_ typed: String) {
     let arabic = typed.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-    let name = arabic ? "" : typed
-    let nameAr = arabic ? typed : ""
+    newPurpose = SwNewPurpose(name: arabic ? "" : typed, nameAr: arabic ? typed : "")
+  }
+
+  private func savePurpose(_ purpose: SwNewPurpose) {
+    let name = purpose.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let nameAr = purpose.nameAr.trimmingCharacters(in: .whitespacesAndNewlines)
+    addingPurpose = true
     Task {
       var added: String?
-      _ = await SwSave.run(model) { ctx in
+      let ok = await SwSave.run(model) { ctx in
         added = try SwCompliance.addPurpose(ctx, name: name, nameAr: nameAr)["id"]?.string
       }
+      addingPurpose = false
       if let added { draft.doc = SwBind.set(draft.doc, ["purposeId"], .string(added)) }
+      if ok { newPurpose = nil }
+    }
+  }
+
+  /// The dialog's two names.
+  @ViewBuilder private var purposeDialogFields: some View {
+    if newPurpose != nil {
+      VStack(alignment: .leading, spacing: 12) {
+        Field(t("Name (English)")) {
+          TextInput(text: Binding(get: { newPurpose?.name ?? "" }, set: { newPurpose?.name = $0 }))
+        }
+        Field(t("Name (Arabic)"), optional: true) {
+          TextInput(text: Binding(get: { newPurpose?.nameAr ?? "" }, set: { newPurpose?.nameAr = $0 }))
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+      }
     }
   }
 
@@ -523,19 +586,124 @@ private struct SwDocumentFields: View {
 struct SwFileRows: View {
   let ownerId: String
   @Binding var removed: [String]
+  /// Files added here, saved with the form (none where the form adds none).
+  var added: Binding<[SwPendingFile]>?
   let model: AppModel
   var editable = true
   @Environment(\.palette) private var palette
+  @State private var photo: PhotosPickerItem?
+  @State private var importing = false
+  @State private var camera = false
+
+  init(
+    ownerId: String, removed: Binding<[String]>, added: Binding<[SwPendingFile]>? = nil, model: AppModel,
+    editable: Bool = true
+  ) {
+    self.ownerId = ownerId
+    _removed = removed
+    self.added = added
+    self.model = model
+    self.editable = editable
+  }
 
   var body: some View {
     let files = model.one.records(.attachments).filter { $0.str("ownerId") == ownerId && !removed.contains($0.rid) }
+    let pending = added?.wrappedValue ?? []
     VStack(alignment: .leading, spacing: 8) {
       Text(t("Files")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
-      if files.isEmpty {
+      if files.isEmpty && pending.isEmpty {
         Text(t("Attach a scan of the document to keep it at hand.")).font(.web(14)).foregroundStyle(palette.slate(500))
       }
       ForEach(files.map(Rec.init)) { file in
         row(file.raw)
+      }
+      ForEach(pending) { file in
+        pendingRow(file)
+      }
+      if adds {
+        FlowLayout(spacing: 8, lineSpacing: 8) {
+          if UIImagePickerController.isSourceTypeAvailable(.camera) {
+            WebButton(t("Take a photo"), icon: .camera, variant: .outline, size: .sm) { camera = true }
+          }
+          PhotosPicker(selection: $photo, matching: .images) {
+            Label(t("Add a photo"), systemImage: "photo")
+              .font(.web(14, .medium))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 12)
+              .frame(height: 36)
+              .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
+              .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(300), lineWidth: 1))
+          }
+          WebButton(t("Add a PDF"), icon: .fileText, variant: .outline, size: .sm) { importing = true }
+        }
+      }
+    }
+    .onChange(of: photo) { _, item in
+      guard let item else { return }
+      Task {
+        let data = try? await item.loadTransferable(type: Data.self)
+        photo = nil
+        guard let data, let image = UIImage(data: data), let file = AppReceipts.fromImage(image) else {
+          model.toast = Toast(kind: .error, message: t("Could not read the file."))
+          return
+        }
+        add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+      }
+    }
+    .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf]) { result in
+      guard case .success(let url) = result else { return }
+      let open = url.startAccessingSecurityScopedResource()
+      defer { if open { url.stopAccessingSecurityScopedResource() } }
+      guard let data = try? Data(contentsOf: url) else {
+        model.toast = Toast(kind: .error, message: t("Could not read the file."))
+        return
+      }
+      guard data.count <= AppReceipts.maxBytes else {
+        model.toast = Toast(kind: .error, message: t("Please choose a file smaller than 10 MB."))
+        return
+      }
+      let file = AppReceipts.fromPDF(data)
+      add(SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl))
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let image, let file = AppReceipts.fromImage(image) {
+          add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+        }
+      }
+      .ignoresSafeArea()
+    }
+  }
+
+  /// Where files can be added: a form that keeps them, for those who change files.
+  private var adds: Bool {
+    added != nil && editable && SwComplianceGate.files && OneData.canWrite(.attachments)
+  }
+
+  private func add(_ file: SwFile) {
+    added?.wrappedValue.append(SwPendingFile(file: file))
+  }
+
+  /// A file added here, not saved yet: opens from this iPhone, or is taken off.
+  private func pendingRow(_ pending: SwPendingFile) -> some View {
+    HStack(spacing: 8) {
+      Button {
+        model.openFile([
+          "id": .string(pending.id.uuidString), "name": .string(pending.file.name), "type": .string(pending.file.type),
+          "dataUrl": .string(pending.file.dataUrl),
+        ])
+      } label: {
+        HStack(spacing: 8) {
+          IconView(.fileText, size: 16).foregroundStyle(palette.slate(400))
+          Text(pending.file.name).font(.web(14)).foregroundStyle(palette.primary(700)).lineLimit(1)
+        }
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel(Text(t("Open {name}", ["name": pending.file.name])))
+      Spacer(minLength: 8)
+      WebButton(icon: .x, label: t("Remove {name}", ["name": pending.file.name]), variant: .ghost, size: .iconSmall) {
+        added?.wrappedValue.removeAll { $0.id == pending.id }
       }
     }
   }
@@ -561,6 +729,18 @@ struct SwFileRows: View {
       }
     }
   }
+}
+
+/// A purpose being added (`PurposeDialog`'s draft).
+struct SwNewPurpose {
+  var name: String
+  var nameAr: String
+}
+
+/// A file added on a form, saved with it.
+struct SwPendingFile: Identifiable {
+  let id = UUID()
+  let file: SwFile
 }
 
 // MARK: Renewing
@@ -931,14 +1111,18 @@ struct SwVehicleDraft: Identifiable {
 
 extension View {
   /// The vehicle form, open while `draft` is set.
-  func swVehicleDialog(_ draft: Binding<SwVehicleDraft?>, model: AppModel) -> some View {
-    modifier(SwVehicleDialog(draft: draft, model: model))
+  /// `onSaved`: the vehicle as saved (the register's form links a new one).
+  func swVehicleDialog(
+    _ draft: Binding<SwVehicleDraft?>, model: AppModel, onSaved: ((JSONValue) -> Void)? = nil
+  ) -> some View {
+    modifier(SwVehicleDialog(draft: draft, model: model, onSaved: onSaved))
   }
 }
 
 private struct SwVehicleDialog: ViewModifier {
   @Binding var draft: SwVehicleDraft?
   let model: AppModel
+  var onSaved: ((JSONValue) -> Void)?
   @State private var saving = false
   @State private var deleting = false
 
@@ -993,11 +1177,15 @@ private struct SwVehicleDialog: ViewModifier {
     let cloud = model.one.cloud
     saving = true
     Task {
+      var saved: JSONValue?
       let ok = await SwSave.run(model, done: current.isNew ? t("Vehicle added") : t("Vehicle saved")) { ctx in
-        try SwVehicles.save(ctx, input, cloud: cloud)
+        saved = try SwVehicles.save(ctx, input, cloud: cloud)
       }
       saving = false
-      if ok { draft = nil }
+      if ok {
+        draft = nil
+        if let saved { onSaved?(saved) }
+      }
     }
   }
 

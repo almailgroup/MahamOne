@@ -510,11 +510,25 @@ struct InfoCard: View {
                 .font(.web(14))
                 .foregroundStyle(palette.slate(500))
               Spacer(minLength: 8)
-              Text(row.value)
-                .font(.web(14, row.strong ? .semibold : .regular, tabular: row.tabular))
-                .foregroundStyle(row.tone.map { palette.color($0) } ?? palette.slate(900))
-                .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
+              if let action = row.action {
+                // A link (the web's text-primary-700).
+                Button {
+                  Haptics.play(.tap)
+                  action()
+                } label: {
+                  Text(row.value)
+                    .font(.web(14, .medium))
+                    .foregroundStyle(palette.primary(700))
+                    .multilineTextAlignment(.trailing)
+                }
+                .buttonStyle(.plain)
+              } else {
+                Text(row.value)
+                  .font(.web(14, row.strong ? .semibold : .regular, tabular: row.tabular))
+                  .foregroundStyle(row.tone.map { palette.color($0) } ?? palette.slate(900))
+                  .multilineTextAlignment(.trailing)
+                  .textSelection(.enabled)
+              }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 11)
@@ -536,13 +550,19 @@ struct InfoRow {
   var strong = false
   var tabular = false
   var tone: Token?
+  /// The value is a link that does this.
+  var action: (() -> Void)?
 
-  init(_ label: String, _ value: String, strong: Bool = false, tabular: Bool = false, tone: Token? = nil) {
+  init(
+    _ label: String, _ value: String, strong: Bool = false, tabular: Bool = false, tone: Token? = nil,
+    action: (() -> Void)? = nil
+  ) {
     self.label = label
     self.value = value
     self.strong = strong
     self.tabular = tabular
     self.tone = tone
+    self.action = action
   }
 }
 
@@ -596,4 +616,15 @@ struct RelatedCard<Row: View>: View {
 func statusBadge(_ status: String) -> Badge {
   let meta = StatusMeta.document(status)
   return Badge(status: meta == .unknown && !status.isEmpty ? StatusMeta(label: status.capitalized, tone: .gray) : meta)
+}
+
+extension Double {
+  /// `Math.trunc(x)` as a count of days, months or the like: past ±100,000
+  /// it stays at ±100,000 (beyond every date, as the website's larger figure
+  /// is) and something not a number is 0, so a stored figure too large for
+  /// a whole number never stops the app.
+  var wholeCount: Int {
+    guard isFinite else { return 0 }
+    return Int(Swift.min(100_000, Swift.max(-100_000, rounded(.towardZero))))
+  }
 }

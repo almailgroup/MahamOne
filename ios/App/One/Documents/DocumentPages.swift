@@ -612,10 +612,13 @@ extension DocumentPage {
       rows.append(InfoRow(t("Total"), money(totals?.num("total") ?? 0), strong: true, tabular: true))
       rows += taxes?.afterTotal ?? []
       rows.append(InfoRow(t("Deposit"), optional(doc.num("deposit")), tabular: true))
-      rows.append(InfoRow(t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
+      // A credit is applied, not paid, and what is left of it remains (view.tsx, bill-view.tsx).
+      let credit = type == .credit || type == .vendorCredit
+      rows.append(InfoRow(credit ? t("Applied") : t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
       rows.append(
         InfoRow(
-          t("Balance"), owes.contains(type) ? money(balance) : "", strong: true, tabular: true,
+          credit ? t("Remaining") : type == .bill ? t("Balance due") : t("Balance"),
+          owes.contains(type) ? money(balance) : "", strong: true, tabular: true,
           tone: balance > 0 && status == "overdue" ? .red(600) : nil))
     }
     rows.append(InfoRow(t("Sent"), format.dateTime(doc.text("sentAt"))))
@@ -1062,10 +1065,11 @@ struct DocumentWaitingChequesNote: View {
                 "Cheque {number} of {amount} for this document is waiting for confirmation. It counts once an approver confirms it.",
                 ["number": record.raw.str("subjectNumber"), "amount": amount(record.raw)]))
           }
-          // The web opens the register's waiting cheques; the app's register opens on its first tab.
+          // The register's waiting cheques, on a bill's cheques issued or another document's received.
           Button {
             Haptics.play(.tap)
-            router.push(.cheques)
+            let tab = doc.str("type") == "bill" ? "issued" : "received"
+            router.push(path: "/cheques?tab=\(tab)&filter=pending")
           } label: {
             Text(t("Cheques waiting for confirmation")).font(.web(14, .medium)).underline()
           }
