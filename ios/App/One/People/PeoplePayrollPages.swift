@@ -573,6 +573,7 @@ private struct PePayLineDetail: View {
   let rulesJSON: JSONValue
   let format: CompanyFormat
   let precision: Int
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -605,6 +606,31 @@ private struct PePayLineDetail: View {
       ForEach(0..<line.leaveDetail.count, id: \.self) { index in
         PeHint(PeLeaveDetailText.text(line.leaveDetail[index], format))
       }
+      // As the website's dialog, read only: each loan recovered and each addition or deduction with its note.
+      let recoveries = line.raw["loans"]?.array ?? []
+      if !recoveries.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(t("Loan instalments")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+          ForEach(Array(recoveries.enumerated()), id: \.offset) { _, recovery in
+            PeFigureLine(label: loanLabel(recovery.str("loanId")), value: format.money(recovery.num("amount")))
+          }
+        }
+      }
+      let adjustments = line.raw["adjustments"]?.array ?? []
+      if !adjustments.isEmpty {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(t("Additions and deductions")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+          ForEach(Array(adjustments.enumerated()), id: \.offset) { _, item in
+            let deduction = item.str("type") == "deduction"
+            VStack(alignment: .leading, spacing: 2) {
+              PeFigureLine(
+                label: deduction ? t("Deduction") : t("Addition"),
+                value: (deduction ? "−" : "") + format.money(item.num("amount")))
+              if let note = item.text("note") { PeHint(note) }
+            }
+          }
+        }
+      }
       PeAmountList(rows: rows)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
@@ -635,6 +661,17 @@ private struct PePayLineDetail: View {
     rows.add(t("Net pay"), format.money(line.net), strong: true)
     if line.pifssEmployer > 0 { rows.add(t("PIFSS – employer share"), format.money(line.pifssEmployer), muted: true) }
     return rows.rows
+  }
+
+  /// The loan an instalment is of: a PIFSS share owed, a loan of an amount from a date, or "Loan".
+  private func loanLabel(_ id: String) -> String {
+    guard let loan = model.one.peStaffLoans.first(where: { $0.id == id }) else { return t("Loan") }
+    if loan.payRunId != nil {
+      return t(
+        "PIFSS share owed from {month}",
+        ["month": AcDate.monthLabel(String(loan.date.prefix(7)), arabic: LanguageStore.shared.isArabic)])
+    }
+    return t("Loan of {amount} from {date}", ["amount": format.money(loan.amount), "date": format.date(loan.date)])
   }
 
 }

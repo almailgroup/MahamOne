@@ -163,7 +163,8 @@ struct PwPayRunActions: View {
         confirming = .approve
       }
     }
-    if PwKinds.can(PwKinds.payRun) && run.list("reversalJournalIds").isEmpty {
+    // Offered on every draft, as on the website; one approved before is kept, and deleting it says why.
+    if PwKinds.can(PwKinds.payRun) {
       WebButton(t("Delete draft"), icon: .trash2, variant: .ghost, size: .sm) { confirming = .delete }
     }
   }
@@ -379,7 +380,8 @@ private struct PwPayRunConfirms: ViewModifier {
     let id = run.rid
     guard await PwSave.run(model, success: t("Draft deleted"), { ctx in try PwPayRuns.delete(ctx, id: id) }) != nil
     else { return }
-    router.back()
+    // `navigate('/payroll')`: the pay runs, wherever the draft was opened from.
+    router.leave(to: .payroll)
   }
 }
 
