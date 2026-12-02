@@ -426,8 +426,7 @@ struct AcStatementLineRow: View {
 
   private var action: (() -> Void)? {
     guard let entry else { return nil }
-    let route = AcLinks.source(entry.source, entry.id, one: model.one)
-    return { router.push(route) }
+    return { AcLinks.open(entry.source, entry.id, one: model.one, router: router) }
   }
 
   private var dateText: String {

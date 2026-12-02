@@ -241,7 +241,7 @@ struct AwAssetForm: View {
         }
         .disabled(locked)
         Field(t("Cost")) {
-          AwAmountField(value: number("cost"))
+          AwAmountField(value: number("cost"), allowNegative: false)
         }
         .disabled(locked)
       }
@@ -261,7 +261,7 @@ struct AwAssetForm: View {
           DateField(value: text("depreciationStart"), required: true)
         }
         Field(t("Useful life (months)"), hint: AcAssets.lifeText(Int(months))) {
-          AwAmountField(value: lifeBinding, blankZero: false)
+          AwAmountField(value: lifeBinding, blankZero: false, allowNegative: false)
         }
         Field(t("Depreciation method")) {
           Select(selection: text("method"), options: methodOptions)
@@ -271,15 +271,15 @@ struct AwAssetForm: View {
             t("Yearly rate (%)"), hint: t("Empty uses twice the straight-line rate ({rate}).", ["rate": format.percent(defaultRate)]),
             optional: true
           ) {
-            AwAmountField(value: rateBinding)
+            AwAmountField(value: rateBinding, allowNegative: false)
           }
         }
         Field(t("Salvage value"), hint: t("What it will be worth at the end."), optional: true) {
-          AwAmountField(value: number("salvageValue"))
+          AwAmountField(value: number("salvageValue"), allowNegative: false)
         }
         if source != "purchase" {
           Field(t("Depreciation already charged"), hint: t("Before the asset was entered here."), optional: true) {
-            AwAmountField(value: number("openingDepreciation"))
+            AwAmountField(value: number("openingDepreciation"), allowNegative: false)
           }
           if asset.num("openingDepreciation") > 0 {
             Field(t("Charged up to")) {

@@ -137,7 +137,7 @@ private struct AwDisposeDialog: ViewModifier {
   @ViewBuilder
   private var form: some View {
     Field(t("Date")) { DateField(value: $date, required: true) }
-    Field(t("Sale price"), hint: t("Leave at zero if it was scrapped.")) { AwAmountField(value: $proceeds) }
+    Field(t("Sale price"), hint: t("Leave at zero if it was scrapped.")) { AwAmountField(value: $proceeds, allowNegative: false) }
     if proceeds > 0 {
       Field(t("Money received in")) {
         Select(selection: $depositAccountId, options: AwPick.select(deposits))

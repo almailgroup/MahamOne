@@ -185,14 +185,17 @@ struct AwAmountField: View {
   @Binding var value: Double
   var placeholder: String
   var blankZero: Bool
+  /// `allowNegative={false}`: a number below zero (pasted) is read as positive.
+  var allowNegative: Bool
   @State private var text = ""
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
 
-  init(value: Binding<Double>, placeholder: String = "", blankZero: Bool = true) {
+  init(value: Binding<Double>, placeholder: String = "", blankZero: Bool = true, allowNegative: Bool = true) {
     _value = value
     self.placeholder = placeholder
     self.blankZero = blankZero
+    self.allowNegative = allowNegative
   }
 
   var body: some View {
@@ -212,7 +215,7 @@ struct AwAmountField: View {
     .environment(\.layoutDirection, .leftToRight)
     .onAppear { text = shown(value) }
     .onChange(of: text) { _, typed in
-      if focused, let number = NumberInputText.parse(typed) { value = number }
+      if focused, let number = NumberInputText.parse(typed, allowNegative: allowNegative) { value = number }
     }
     .onChange(of: value) { _, now in
       if !focused { text = shown(now) }

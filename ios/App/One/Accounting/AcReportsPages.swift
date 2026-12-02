@@ -319,7 +319,7 @@ struct AcProblemsNotice: View {
   private func problemRow(_ problem: AcProblem) -> some View {
     Button {
       Haptics.play(.tap)
-      router.push(AcLinks.source(problem.source, problem.sourceId, one: model.one))
+      AcLinks.open(problem.source, problem.sourceId, one: model.one, router: router)
     } label: {
       Text(verbatim: problem.number + ": " + problem.text)
         .font(.web(14))
@@ -894,7 +894,7 @@ struct AcGeneralLedgerReport: View {
 
   private func lineRow(_ line: AcLine, balance: Int, primary: AcReportLang) -> some View {
     let format = primary.format
-    return AcTapRow(action: { router.push(AcLinks.source(line.source, line.sourceId, one: model.one)) }) {
+    return AcTapRow(action: { AcLinks.open(line.source, line.sourceId, one: model.one, router: router) }) {
       HStack(alignment: .top, spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
           HStack(spacing: 6) {

@@ -277,10 +277,13 @@ struct AcVatReturnPage: View {
           icon: .triangleAlert)
       }
       if !untaxed.isEmpty {
+        // Each document a link to it, as the web's notice has them.
         AcNotice(
-          t(
-            "Lines without a tax rate in {documents}. Choose a rate (zero-rated, exempt…) so they are reported correctly.",
-            ["documents": untaxed.map(\.number).joined(separator: LanguageStore.shared.isArabic ? "، " : ", ")]),
+          "Lines without a tax rate in {documents}. Choose a rate (zero-rated, exempt…) so they are reported correctly.",
+          placeholder: "documents",
+          links: untaxed.map { line in
+            (text: line.number, open: { AcLinks.open(line.source, line.sourceId, one: one, router: router) })
+          },
           icon: .triangleAlert)
       }
       if !problems.isEmpty {
@@ -450,7 +453,7 @@ struct AcVatBoxLines: View {
     let contact = model.one.contactName(line.contactId)
     return Button {
       Haptics.play(.tap)
-      router.push(AcLinks.source(line.source, line.sourceId, one: model.one))
+      AcLinks.open(line.source, line.sourceId, one: model.one, router: router)
     } label: {
       HStack(alignment: .top, spacing: 10) {
         VStack(alignment: .leading, spacing: 2) {
