@@ -612,10 +612,13 @@ extension DocumentPage {
       rows.append(InfoRow(t("Total"), money(totals?.num("total") ?? 0), strong: true, tabular: true))
       rows += taxes?.afterTotal ?? []
       rows.append(InfoRow(t("Deposit"), optional(doc.num("deposit")), tabular: true))
-      rows.append(InfoRow(t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
+      // A credit is applied, not paid, and what is left of it remains (view.tsx, bill-view.tsx).
+      let credit = type == .credit || type == .vendorCredit
+      rows.append(InfoRow(credit ? t("Applied") : t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
       rows.append(
         InfoRow(
-          t("Balance"), owes.contains(type) ? money(balance) : "", strong: true, tabular: true,
+          credit ? t("Remaining") : type == .bill ? t("Balance due") : t("Balance"),
+          owes.contains(type) ? money(balance) : "", strong: true, tabular: true,
           tone: balance > 0 && status == "overdue" ? .red(600) : nil))
     }
     rows.append(InfoRow(t("Sent"), format.dateTime(doc.text("sentAt"))))
