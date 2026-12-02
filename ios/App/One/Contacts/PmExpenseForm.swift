@@ -29,9 +29,20 @@ enum PmExpenseSaving {
   }
 
   /// Saves it; whether it was saved.
-  static func save(_ model: AppModel, _ draft: JSONValue, isNew: Bool) async -> Bool {
+  static func save(_ model: AppModel, _ draft: JSONValue, isNew: Bool, files: DcFileChanges = DcFileChanges()) async
+    -> Bool
+  {
     do {
       let saved = try await model.one.write { ctx in try PmExpenses.saveExpense(ctx, draft) }
+      // Then its receipt, as the web's `attachments.commit` saves it.
+      if files.dirty, !(await DcDraftFiles.commit(model, files, ownerId: draft.rid)) {
+        model.toast = Toast(
+          kind: .error,
+          message: t(
+            "{document} {number} saved, but its files were not. Attach them again on its page.",
+            ["document": t("Expense"), "number": saved.str("number")]))
+        return true
+      }
       model.confirm(
         isNew
           ? t("Expense {number} recorded", ["number": saved.str("number")])
@@ -90,6 +101,8 @@ struct PmExpenseFormPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var draft: JSONValue?
   @State private var saving = false
+  /// Its receipt, saved with it.
+  @State private var files = DcFileChanges()
 
   init(id: String?, onDone: (() -> Void)?) {
     self.id = id
@@ -110,7 +123,10 @@ struct PmExpenseFormPage: View {
           breadcrumb: t("Expenses"), onBreadcrumb: { finish() })
         Card {
           CardBody {
-            PmExpenseFields(draft: binding(draft))
+            VStack(alignment: .leading, spacing: 16) {
+              PmExpenseReceipt(ownerId: draft.rid, files: $files)
+              PmExpenseFields(draft: binding(draft))
+            }
           }
         }
       }
@@ -140,7 +156,10 @@ struct PmExpenseFormPage: View {
     guard let draft, !saving else { return }
     saving = true
     defer { saving = false }
-    if await PmExpenseSaving.save(model, draft, isNew: true) { finish() }
+    if await PmExpenseSaving.save(model, draft, isNew: true, files: files) {
+      files = DcFileChanges()
+      finish()
+    }
   }
 
   private func finish() {
@@ -157,6 +176,8 @@ struct PmExpenseSheet: View {
   @State private var draft: JSONValue
   @State private var saving = false
   @State private var confirm: DcConfirm?
+  /// Receipts added or taken off: kept only once saved.
+  @State private var files = DcFileChanges()
 
   init(expense: JSONValue) {
     self.expense = expense
@@ -170,6 +191,7 @@ struct PmExpenseSheet: View {
           Text(t("Something paid straight away, without a bill to pay later."))
             .font(.web(14))
             .foregroundStyle(palette.slate(500))
+          PmExpenseReceipt(ownerId: expense.rid, files: $files)
           PmExpenseFields(draft: $draft)
           WebButton(t("Delete"), icon: .trash2, variant: .ghost) {
             confirm = PmExpenseSaving.confirmDelete(model, expense) { dismiss() }
@@ -201,7 +223,33 @@ struct PmExpenseSheet: View {
     guard !saving else { return }
     saving = true
     defer { saving = false }
-    if await PmExpenseSaving.save(model, draft, isNew: false) { dismiss() }
+    if await PmExpenseSaving.save(model, draft, isNew: false, files: files) {
+      files = DcFileChanges()
+      dismiss()
+    }
+  }
+}
+
+/// "Receipt": the expense's files and those picked now (camera too),
+/// kept until it saves.
+struct PmExpenseReceipt: View {
+  let ownerId: String
+  @Binding var files: DcFileChanges
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let stored = model.one.records(.attachments).filter { file in
+      file.str("ownerId") == ownerId && !files.removed.contains(file.rid)
+    }
+    VStack(alignment: .leading, spacing: 8) {
+      Text(t("Receipt"))
+        .font(.web(14, .medium))
+        .foregroundStyle(palette.slate(700))
+      DcDraftAttachmentList(
+        files: $files.added, editable: OneData.canWrite(.attachments) && PmUI.edits(model), stored: stored,
+        onRemoveStored: { id in files.removed.append(id) })
+    }
   }
 }
 

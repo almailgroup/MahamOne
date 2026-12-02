@@ -89,6 +89,10 @@ struct DcLinesCard: View {
   /// A recurring invoice's: each date placeholder with what it gives on the
   /// next invoice (`datePlaceholderExamples`), said under the title.
   var placeholders: [(token: String, example: String)] = []
+  /// The items have no document language (a recurring invoice's
+  /// `LineItemsEditor` without one): the Arabic name always shows, and a
+  /// picked item brings its English description.
+  var withoutLanguage = false
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -151,8 +155,8 @@ struct DcLinesCard: View {
     let items = doc.list("items")
     let lineTaxes = company?.obj("defaults")?.flag("lineTaxes") ?? false
     let contact = one.record(.clients, doc.str("clientId"))
-    let language = contact?.text("language") ?? company?.str("language") ?? ""
-    let arabicDocument = language.isEmpty || language == "ar" || language == "ar-en"
+    let language = withoutLanguage ? "" : contact?.text("language") ?? company?.str("language") ?? ""
+    let arabicDocument = withoutLanguage || language.isEmpty || language == "ar" || language == "ar-en"
     let anyArabic = items.contains { !($0.text("nameAr") ?? "").isEmpty }
     let companyId = company?.rid ?? ""
     // `roleMap(accounts).expense` and the inventory account, as the bill editor finds them.
@@ -515,7 +519,7 @@ struct DcLineCard: View {
     let format = model.one.format
     let amount = context.type.isPurchase ? product.num("costPrice") : product.num("unitPrice")
     return Format.isolateAmount(
-      Format.unitPrice(amount, currency: format.currency, locale: format.locale, display: format.currencyDisplay),
+      Format.unitPrice(amount, currency: format.currency, locale: format.locale, display: format.display),
       locale: format.locale)
   }
 
