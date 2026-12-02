@@ -102,6 +102,8 @@ CASES=(
   "pnl-print-light-en|Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "settings-accounting-light-en||Settings: Accounting, the current financial year and each posting's account (scrolled)|$P -MahamRoute /settings/accounting -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "settings-emails-light-en||Settings: email templates, their placeholders and Restore default|$P -MahamRoute /settings/emails -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "settings-documents-light-en||Settings: invoice defaults, the default currency and paper size|$P -MahamRoute /settings/documents -MahamScheme light -MahamLanguage en"
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "labels-light-en|~45|Item labels, laid out by the web's labels page|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
   "labels-print-light-en|40~Print~20|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
