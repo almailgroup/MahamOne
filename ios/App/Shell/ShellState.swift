@@ -66,6 +66,17 @@ final class ShellRouter {
   func back() {
     if !path.isEmpty { path.removeLast() }
   }
+
+  /// After a record is deleted (`navigate(base)`): its list, never the
+  /// page it was on, nor a "not found" one when it was opened on its own.
+  func leave(to list: Route) {
+    if path.isEmpty {
+      go(list)
+    } else {
+      back()
+      if current != list { push(list) }
+    }
+  }
 }
 
 /// The native app's two departments: Maham One (the web's shell) and Maham Tasks.

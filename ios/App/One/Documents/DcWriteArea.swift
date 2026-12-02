@@ -93,6 +93,21 @@ enum DcWrite {
       : t("{document} {number} created", ["document": t(type.singular), "number": number])
   }
 
+  /// The list of a type's documents (`base`).
+  static func listRoute(_ type: DocType) -> Route {
+    switch type {
+    case .invoice: .salesDocuments(.invoice)
+    case .quote: .salesDocuments(.quote)
+    case .credit: .salesDocuments(.credit)
+    case .proforma: .salesDocuments(.proforma)
+    case .salesOrder: .salesDocuments(.salesOrder)
+    case .deliveryNote: .salesDocuments(.deliveryNote)
+    case .bill: .purchaseDocuments(.bill)
+    case .vendorCredit: .purchaseDocuments(.vendorCredit)
+    case .purchaseOrder: .purchaseDocuments(.purchaseOrder)
+    }
+  }
+
   /// The route of a document's editor.
   static func editRoute(_ type: DocType, id: String) -> Route {
     switch type {
