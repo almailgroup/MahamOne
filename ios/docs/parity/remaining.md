@@ -28,7 +28,11 @@ document editor the same day found its saving, totals, numbering and approvals t
 and closed what differed: numbers typed as the website's NumberInput reads them (decimal commas,
 negative prices and quantities), item suggestions under a line's name (barcode and description
 too, a scanned code picks its item), a typed unit recorded as the company's unit, and the
-bill's Attachments card saved with the bill. Nothing known missing.
+bill's Attachments card saved with the bill. Reviews of payments, expenses, manual journals,
+recurring invoices and a document's own actions followed: a party without its own currency now
+pays in the company's, payments and expenses keep their files and receipts with the form, a
+recurring invoice's changes are asked about before they are dropped, deleting opens the list, and
+an order's parts show what is done. Nothing known missing.
 
 ## Inventory
 
@@ -79,6 +83,11 @@ Still not in the app:
   template change on the server) and a code screen here, or the app to own mahamone.com links.
 
 ## Maham Tasks
+
+On 2 December 2026 a review of the task form closed: days counted in the Gregorian calendar on
+any iPhone calendar (the shortcuts skip holidays there too), the form's problems in Arabic, a
+picked template starting the form again, no repeat saved with an interval of 1, "Later today"
+at any hour, 255-character link names, and archived projects taking new tasks.
 
 Since 29 November 2026 Maham Tasks in the app is drawn as tasks.mahamone.com is on a phone: the
 top bar, Today / Tasks / Home / My List / More, the menu with the projects, and Today, Tasks,
