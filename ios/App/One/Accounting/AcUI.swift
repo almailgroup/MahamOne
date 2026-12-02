@@ -54,6 +54,17 @@ enum AcLinks {
     }
   }
 
+  /// Opens the document behind a line: an expense in its dialog on the
+  /// Expenses list (`/expenses?open=`), as the web's link opens it.
+  @MainActor
+  static func open(_ source: AcSource, _ id: String, one: OneData, router: ShellRouter) {
+    if source == .expense {
+      router.push(path: Route.expenses.path + "?open=\(id)")
+    } else {
+      router.push(Self.source(source, id, one: one))
+    }
+  }
+
   /// `ledgerLink`: the general ledger of one account, over a range.
   static func ledger(_ accountId: String, _ range: AcRange? = nil) -> Route {
     var query = "account=\(accountId)"
@@ -123,6 +134,9 @@ struct AcNotice: View {
   let text: String
   var link: String?
   var onLink: (() -> Void)?
+  /// Words of the text that are links (`<Link>` inside the web's notice):
+  /// each opens what `onWord` is given for it.
+  var words: [(text: String, open: () -> Void)] = []
   @Environment(\.palette) private var palette
 
   init(_ text: String, icon: Icon = .info, tone: AcTone = .amber, link: String? = nil, onLink: (() -> Void)? = nil) {
@@ -133,12 +147,55 @@ struct AcNotice: View {
     self.onLink = onLink
   }
 
+  /// A notice whose `{placeholder}` is a list of links, joined as the web
+  /// joins them (", ", or "، " in Arabic).
+  init(
+    _ key: String, placeholder: String, links: [(text: String, open: () -> Void)], icon: Icon = .info,
+    tone: AcTone = .amber
+  ) {
+    self.init(t(key, [placeholder: AcNotice.marker]), icon: icon, tone: tone)
+    words = links
+  }
+
+  /// Stands for the links in the translated sentence until they are put in.
+  private static let marker = "\u{E000}"
+
+  /// The sentence with its links: underlined, opening their page in the app.
+  private var sentence: AttributedString {
+    guard !words.isEmpty else { return AttributedString(text) }
+    let parts = text.components(separatedBy: Self.marker)
+    var out = AttributedString(parts[0])
+    let separator = LanguageStore.shared.isArabic ? "، " : ", "
+    for (index, word) in words.enumerated() {
+      if index > 0 { out += AttributedString(separator) }
+      var link = AttributedString(word.text)
+      link.link = URL(string: "maham-notice://\(index)")
+      link.underlineStyle = .single
+      link.font = .web(14, .medium)
+      out += link
+    }
+    out += AttributedString(parts.dropFirst().joined(separator: Self.marker))
+    return out
+  }
+
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
     HStack(alignment: .top, spacing: 10) {
       IconView(icon, size: 16).padding(.top, 2)
       VStack(alignment: .leading, spacing: 4) {
-        Text(text).font(.web(14)).fixedSize(horizontal: false, vertical: true)
+        Text(sentence)
+          .font(.web(14))
+          .fixedSize(horizontal: false, vertical: true)
+          .tint(palette.color(tone.text))
+          .environment(
+            \.openURL,
+            OpenURLAction { url in
+              guard url.scheme == "maham-notice", let index = Int(url.host() ?? ""), words.indices.contains(index)
+              else { return .discarded }
+              Haptics.play(.tap)
+              words[index].open()
+              return .handled
+            })
         if let link, let onLink {
           Button {
             Haptics.play(.tap)

@@ -486,8 +486,16 @@ private struct SuProspectList: View {
 
   private var filtered: [SuProspect] {
     list.filter { prospect in
-      (view == "all" || prospect.kind.rawValue == view) && searchText(prospect).matches(query)
+      (view == "all" || prospect.kind.rawValue == view) && searched(prospect)
     }
+  }
+
+  /// Every word typed in the name, Arabic name, email or phone, folded as
+  /// the website's search folds them (`normalizeSearch`).
+  private func searched(_ prospect: SuProspect) -> Bool {
+    let words = SearchNormalize.normalize(query).split(separator: " ")
+    let text = SearchNormalize.normalize(searchText(prospect))
+    return words.allSatisfy { text.contains($0) }
   }
 
   private func searchText(_ prospect: SuProspect) -> String {

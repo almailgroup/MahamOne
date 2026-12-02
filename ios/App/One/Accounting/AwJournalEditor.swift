@@ -166,10 +166,10 @@ struct AwJournalEditor: View {
       TextInput(text: textBinding(lineId, "description"), placeholder: t("Description"))
       HStack(spacing: 8) {
         Field(t("Debit")) {
-          AwAmountField(value: amountBinding(lineId, "debit", other: "credit"))
+          AwAmountField(value: amountBinding(lineId, "debit", other: "credit"), allowNegative: false)
         }
         Field(t("Credit")) {
-          AwAmountField(value: amountBinding(lineId, "credit", other: "debit"))
+          AwAmountField(value: amountBinding(lineId, "credit", other: "debit"), allowNegative: false)
         }
       }
     }

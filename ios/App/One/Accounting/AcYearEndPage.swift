@@ -249,7 +249,9 @@ struct AcYearEndPage: View {
     -> some View
   {
     if editing {
-      AwAmountField(value: amountBinding(proposal), placeholder: t(AcYearEnd.label(proposal.kind)), blankZero: false)
+      AwAmountField(
+        value: amountBinding(proposal), placeholder: t(AcYearEnd.label(proposal.kind)), blankZero: false,
+        allowNegative: false)
         .frame(width: 150)
     } else {
       Text(format.acMoney(amount))

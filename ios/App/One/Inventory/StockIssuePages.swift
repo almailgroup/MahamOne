@@ -357,34 +357,49 @@ struct InvIssueRequestCard: View {
   let warehouse: String
   let format: CompanyFormat
   var names: [String: String] = [:]
+  /// In Approvals' list (`showSubject`): a row of the list, not a card of
+  /// its own, its title opening the issue's page.
+  var inList = false
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
+    if inList {
+      content
+    } else {
+      Card {
+        content.padding(20)
+      }
+    }
+  }
+
+  private var content: some View {
     let meta = InvIssues.requestMeta(request.str("status"))
     let arabic = InvText.arabic
-    Card {
-      VStack(alignment: .leading, spacing: 12) {
-        FlowLayout(spacing: 8, lineSpacing: 6) {
+    return VStack(alignment: .leading, spacing: 12) {
+      FlowLayout(spacing: 8, lineSpacing: 6) {
+        if inList {
+          SuLink(t("Items issued")) { router.push(.stockIssue(id: request.str("subjectId"))) }
+        } else {
           Text(t("Items issued")).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
-          Badge(status: meta)
-          if request.flag("expired") { Badge(t("Expired"), tone: .gray) }
         }
-        Text(issuedLine(arabic: arabic))
-          .font(.web(14))
-          .foregroundStyle(palette.slate(800))
-        lines(arabic: arabic)
-        InvFactRows(facts: facts, inset: 0)
-        Text(askedLine)
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-        reason
-        decision(meta)
-        SuRequestActions(request: request)
+        Badge(status: meta)
+        if request.flag("expired") { Badge(t("Expired"), tone: .gray) }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(20)
+      Text(issuedLine(arabic: arabic))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(800))
+      lines(arabic: arabic)
+      InvFactRows(facts: facts, inset: 0)
+      Text(askedLine)
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+      reason
+      decision(meta)
+      SuRequestActions(request: request)
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   /// "{issuer} issued to {name}:".

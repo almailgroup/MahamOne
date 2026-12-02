@@ -92,13 +92,16 @@ enum NavCondition: Sendable {
 }
 
 /// The company settings that show or hide navigation entries.
-struct NavFlags: Sendable {
+struct NavFlags: Sendable, Equatable {
   var taxes = false
   var registerExtras = false
   var fileFinder = false
   var approvals = false
   var payrollApprovals = false
+  /// Manpower costing can be used here (its page is listed).
   var costing = false
+  /// Manpower costing is on (New costing is offered).
+  var costingOn = false
 
   func shows(_ condition: NavCondition?) -> Bool {
     switch condition {
@@ -281,5 +284,29 @@ enum PathMatch {
       if best == nil || target.count > (best?.count ?? 0) { best = target }
     }
     return best
+  }
+}
+
+extension OneData {
+  /// What the web's sidebar reads to show or hide entries (`SidebarContent`):
+  /// taxes on (`useTaxesEnabled`), the register's extras, the document
+  /// finder, approvals of Books (`approvalsOn`), salary approval turned on
+  /// at some time (`payrollApprovalsShown`), and manpower costing where the
+  /// company's server has it (`costingsAvailable`) and once it is on.
+  var navFlags: NavFlags {
+    let company = self.company
+    let companyId = self.companyId ?? ""
+    var flags = NavFlags()
+    let rates = records(.taxRates).filter { $0.str("companyId") == companyId }.count
+    flags.taxes = SwCompany.taxesEnabled(company, rates: rates)
+    flags.registerExtras = company?["registerExtras"]?.bool == true
+    flags.fileFinder = company?["fileFinder"]?.bool == true
+    flags.approvals = DcApprovals.approvalsOn(company)
+    if case .object(let rules)? = Roles.approvalRulesOf(company) { flags.payrollApprovals = rules["payroll"] != nil }
+    // Not before the company's copy is open (the web's link is still loading).
+    let costing = writeLink != nil && PwCosting.available(pwLink)
+    flags.costing = costing
+    flags.costingOn = costing && pePeopleSettings.costing.on
+    return flags
   }
 }

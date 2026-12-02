@@ -702,7 +702,7 @@ struct TasksHomePage: View {
       if offline { TasksOfflineNote() }
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
-      } else if projects.isEmpty && counts.total == 0 {
+      } else if projects.isEmpty {
         // The guide above the empty message too, as the dashboard has it: a
         // new workspace is where its steps help most.
         TasksGuideCard()
@@ -723,10 +723,13 @@ struct TasksHomePage: View {
           .foregroundStyle(palette.slate(500))
         progress
         // The website's "See all" here goes to My List.
+        // A row opens its project's board or General, as the dashboard's links do.
         TasksSectionCard(
-          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList)
+          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList,
+          opensWhereItLives: true)
         TasksSectionCard(
-          title: tt("dash.needsAttention"), tasks: late, empty: tt("dash.noOverdue"), seeAll: .tasks(.overdue))
+          title: tt("dash.needsAttention"), tasks: late, empty: tt("dash.noOverdue"), seeAll: .tasks(.overdue),
+          opensWhereItLives: true)
         workloadCard
       }
     }
@@ -895,8 +898,15 @@ struct TasksHomePage: View {
 
   /// Workload: each person with open or finished work, the most late first.
   @ViewBuilder private var workloadCard: some View {
-    let people = workload.filter { $0.open > 0 || $0.done > 0 }
-      .sorted { ($0.overdue, $0.open) > ($1.overdue, $1.open) }
+    // `getWorkload`: the team's people (by name, as the team is read), the
+    // most late first, then the most open; equals stay in the team's order.
+    let team = model.tasks.team
+    let order = Dictionary(team.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+    let people = workload.filter { ($0.open > 0 || $0.done > 0) && (team.isEmpty || order[$0.userId] != nil) }
+      .sorted { a, b in
+        if (a.overdue, a.open) != (b.overdue, b.open) { return (a.overdue, a.open) > (b.overdue, b.open) }
+        return (order[a.userId] ?? Int.max) < (order[b.userId] ?? Int.max)
+      }
     let most = max(1, people.map(\.open).max() ?? 1)
     Card {
       CardHeader(tt("dash.workload"))

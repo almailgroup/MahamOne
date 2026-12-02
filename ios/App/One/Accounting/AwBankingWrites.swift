@@ -127,7 +127,7 @@ private struct AwTransferDialog: ViewModifier {
         Field(t("From")) { Select(selection: $from, options: options) }
         Field(t("To")) { Select(selection: $to, options: options) }
         Field(t("Date")) { DateField(value: $date, required: true) }
-        Field(t("Amount ({currency})", ["currency": currency])) { AwAmountField(value: $amount) }
+        Field(t("Amount ({currency})", ["currency": currency])) { AwAmountField(value: $amount, allowNegative: false) }
         Field(t("Reference"), optional: true) { TextInput(text: $reference) }
         AwFormError(text: error)
       } footer: {

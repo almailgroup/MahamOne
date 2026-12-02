@@ -203,6 +203,10 @@ struct TasksCalendarPage: View {
     } catch is CancellationError {
       // A newer load took over.
     } catch {
+      guard asked == month else { return }
+      // The month failed: no tasks on its grid, not the last month's (as
+      // the website records a failed month with none).
+      page = TaskPage(tasks: [], total: 0)
       failed = true
     }
   }

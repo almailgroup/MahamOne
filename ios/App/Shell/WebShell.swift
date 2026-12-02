@@ -77,6 +77,11 @@ struct WebShell: View {
     // A demotion while the app is open, however it is learned.
     .onChange(of: model.business.company?.role) { _, _ in syncRole() }
     .onChange(of: model.one.copyRole) { _, _ in syncRole() }
+    // The company's switches that show or hide the menu's entries (VAT
+    // returns, Approvals, Files, Vehicles, Manpower costing), as the web's
+    // sidebar; read in a view of their own, so a change to the records
+    // doesn't draw the whole shell again.
+    .background { NavFlagsWatcher(model: model, suite: suite) }
     .onChange(of: router.currentPath, initial: true) { _, path in
       suite.rememberApp(forPath: path)
     }
@@ -133,6 +138,18 @@ struct WebShell: View {
       suite.department = .one
       router.go(.contact(.customer, id: id))
     }
+  }
+}
+
+/// Keeps the suite's menu switches as the company open has them (`NavFlags`).
+private struct NavFlagsWatcher: View {
+  let model: AppModel
+  let suite: SuiteState
+
+  var body: some View {
+    Color.clear
+      .accessibilityHidden(true)
+      .onChange(of: model.one.navFlags, initial: true) { _, flags in suite.flags = flags }
   }
 }
 

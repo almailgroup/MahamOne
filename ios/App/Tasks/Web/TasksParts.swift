@@ -139,6 +139,9 @@ struct TasksTaskCard: View {
   var swipeable = false
   /// The board's card (task-card.tsx): how long the task has been open.
   var showsAge = false
+  /// Home's lists (`taskHref`): a tap opens where the task lives, its
+  /// project's board or General, not the task itself.
+  var opensWhereItLives = false
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -214,6 +217,9 @@ struct TasksTaskCard: View {
       if let selection {
         Haptics.play(.selection)
         if chosen { selection.wrappedValue.remove(task.id) } else { selection.wrappedValue.insert(task.id) }
+      } else if opensWhereItLives {
+        Haptics.play(.tap)
+        router.push(task.projectId.map { .project($0) } ?? .general)
       } else {
         Haptics.play(.tap)
         router.open(task)
@@ -237,7 +243,8 @@ struct TasksTaskCard: View {
             AvatarStack(people: Array(people.prefix(3)), size: 20)
           }
         }
-        Text(project?.name ?? tt("common.general"))
+        // A project not in the list (archived) is "Project", never "General".
+        Text(project?.name ?? (task.projectId == nil ? tt("common.general") : tt("common.project")))
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
           .lineLimit(1)
@@ -556,6 +563,8 @@ struct TasksSectionCard: View {
   var onDropOnto: ((String, TaskItem) -> Void)?
   /// The board: each card says how long its task has been open (task-card.tsx).
   var showsAge = false
+  /// Home's lists: a card opens its project's board or General (`taskHref`).
+  var opensWhereItLives = false
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
   /// The card a dragged one is over.
@@ -608,7 +617,7 @@ struct TasksSectionCard: View {
               }
             }
         } else {
-          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge)
+          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge, opensWhereItLives: opensWhereItLives)
         }
       }
     }

@@ -40,7 +40,17 @@ stopped at three years), links opening the depreciation runs, voiding landing on
 and the asset form's files. A review of the cheque register found every action's postings the
 website's, and closed the waiting requests' view (reachable on an empty tab, kept across tabs,
 its own foot), Approvals' links to the register and staying on the register after cashing a
-security cheque, and each cheque's actions menu on a long press in the register.
+security cheque, and each cheque's actions menu on a long press in the register. A review of the
+Approvals inbox found who may decide what, the tabs, the counts and what each decision writes the
+website's, and closed: the menu's entries the company's settings turn on (VAT returns, Approvals,
+Files, Vehicles, Manpower costing), which never showed; an approval given offline carried out after
+the sync that sends it; a request to issue items shown with its items; an edit's Total row; and the
+"changed since this was asked" warning comparing the whole document. Files, Prospects, the register
+and People's directory find what is typed as the website's search does (Arabic letters in any form,
+numbers without their separators), and an expense's file opens the expense. A review of VAT
+returns and the year-end close found every return, journal, lock date and closing entry the
+website's; what differed was closed (a line from an expense opens the expense from any report, the
+untaxed-lines notice links its documents, and amounts the website reads as positive are read so).
 
 ## Inventory
 
@@ -66,7 +76,12 @@ the website's line by line: they agree. An approved pay line now also shows its 
 days. A review of People's forms the same day found no way for staff or viewers to reach payroll
 or employee papers, and closed: the employee form's unsaved-changes question and Personnel file,
 countries Kuwait and the GCC first, links opening an employee's Leave or Loans tab, and "New
-loan" without a current employee. Nothing known missing.
+loan" without a current employee. A review of pay runs as actions found every amount and
+posting the website's, and closed: an approved line's loans and additions with their notes,
+Delete draft on every draft, landing on Payroll and "Paid from" in number order. Still
+different: with provisions on, a run whose provision account other kinds of records also use is
+refused on the iPhone (the website approves it), because the iPhone can't work out that
+account's balance exactly and won't post a different amount.
 
 ## Settings and the suite
 
@@ -107,7 +122,11 @@ picked template starting the form again, no repeat saved with an interval of 1, 
 at any hour, 255-character link names, and archived projects taking new tasks. A review of
 projects, the team, settings and the profile then closed: withdrawing an invite waits for two-step
 sign-in, the forms name their problems in Arabic too, label and template edits stay open when
-refused, new labels start blue, and an archived project's board moves its cards. Still
+refused, new labels start blue, and an archived project's board moves its cards. A review of
+Today, Home, the Calendar and Reports found what each shows, and to whom, the website's; it closed
+Reports keeping another period's figures after a failed load, Home's "No projects yet" and its
+rows opening the project's board, an archived project's tasks labelled "Project", and the
+Calendar's steps and "Waiting" on each day's tasks. Still
 different: the profile offers every reminder channel even when the server has no way to send
 one (the website asks the server, which the app can't without holding its secrets).
 
