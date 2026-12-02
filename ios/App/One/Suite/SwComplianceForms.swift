@@ -1045,16 +1045,7 @@ private struct SwRenewFields: View {
   }
 
   /// `isPurchaseCategory`: costs and things bought, never an account the app manages itself.
-  private static func isCategory(_ account: JSONValue) -> Bool {
-    let managed: Set<String> = [
-      "receivable", "payable", "bank", "cash", "credit_card", "output_tax", "input_tax", "tax_settlement",
-      "retained_earnings", "opening_balance",
-    ]
-    if let role = account.text("role"), managed.contains(role) { return false }
-    let type = account.str("type")
-    if type == "cost_of_sales" || type.hasPrefix("expense") { return true }
-    return type.hasPrefix("asset") && type != "asset_cash" && type != "asset_receivable"
-  }
+  private static func isCategory(_ account: JSONValue) -> Bool { DcOptions.isPurchaseCategory(account) }
 
   private var categoryOptions: [ComboOption] {
     let chosen = form.category

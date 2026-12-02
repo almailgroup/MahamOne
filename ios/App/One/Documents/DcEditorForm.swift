@@ -132,17 +132,31 @@ enum DcOptions {
     return one.records(.taxRates).filter { $0.str("companyId") == companyId && !$0.flag("archived") }
   }
 
-  /// The accounts a purchase line can go to (`categoryOptions`): expenses, costs and assets.
+  /// The accounts a bill line, an expense or a bank line can be booked to
+  /// (`categoryOptions`): every cost (direct costs and depreciation too) and
+  /// things bought, never an account the app manages itself.
   static func categories(_ one: OneData, keep: [String]) -> [ComboOption] {
-    let wanted: Set<String> = [
-      "expense", "cost_of_sales", "asset_current", "asset_fixed", "asset_non_current", "expense_other",
-    ]
-    return one.records(.accounts)
-      .filter { account in
-        (wanted.contains(account.str("type")) && !account.flag("archived")) || keep.contains(account.rid)
-      }
+    one.records(.accounts)
+      .filter { account in (isPurchaseCategory(account) && !account.flag("archived")) || keep.contains(account.rid) }
       .sorted { $0.str("code").localizedStandardCompare($1.str("code")) == .orderedAscending }
-      .map { ComboOption(value: $0.rid, label: "\($0.str("code")) \(localName($0))", keywords: $0.str("code")) }
+      .map { account in
+        // Either name finds the account, whatever the interface language.
+        ComboOption(
+          value: account.rid, label: "\(account.str("code")) \(localName(account))",
+          keywords: "\(account.str("code")) \(account.str("name")) \(account.str("nameAr"))")
+      }
+  }
+
+  /// `isPurchaseCategory` (src/lib/accounting/account-types.ts).
+  nonisolated static func isPurchaseCategory(_ account: JSONValue) -> Bool {
+    let managed: Set<String> = [
+      "receivable", "payable", "bank", "cash", "credit_card", "output_tax", "input_tax", "tax_settlement",
+      "retained_earnings", "opening_balance",
+    ]
+    if let role = account.text("role"), managed.contains(role) { return false }
+    let type = account.str("type")
+    if type.hasPrefix("expense") { return true }
+    return type.hasPrefix("asset") && type != "asset_cash" && type != "asset_receivable"
   }
 }
 

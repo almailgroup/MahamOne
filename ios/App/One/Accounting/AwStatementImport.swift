@@ -24,6 +24,11 @@ final class AwStatementImportState {
   var remember = false
   var busy = false
   var choosing = false
+  /// The way amounts are shown, as picked under Amounts (`chosenPreset`):
+  /// kept while its debit or credit column is still to be chosen (the
+  /// mapping alone reads as one column). Forgotten when the table is laid
+  /// out again.
+  var chosenPreset: String?
 }
 
 extension View {
@@ -123,12 +128,18 @@ private struct AwStatementImportDialog: ViewModifier {
     let mapping = view["mapping"] ?? .null
     let head = view.list("head")
     let start = Int(view.num("start"))
-    let rows = head.prefix(min(50, max(12, start + 4)))
+    // `rows.slice(0, START_ROWS)`: any of the first 50 rows.
+    let rows = head.prefix(50)
     Field(
       t("The table starts at row"), hint: t("Rows above it, such as the account name and the period, are left out.")
     ) {
       Select(
-        selection: Binding(get: { start }, set: { picked in step(["op": "start", "start": .number(Double(picked))]) }),
+        selection: Binding(
+          get: { start },
+          set: { picked in
+            state.chosenPreset = nil
+            step(["op": "start", "start": .number(Double(picked))])
+          }),
         options: rows.enumerated().map { index, row in
           SelectOption(index, t("Row {number}: {sample}", ["number": "\(index + 1)", "sample": sample(row)]))
         })
@@ -148,20 +159,24 @@ private struct AwStatementImportDialog: ViewModifier {
         })
     }
     column(t("Description"), mapping, "description")
+    let preset = state.chosenPreset ?? view.str("preset")
     Field(t("Amounts")) {
       Select(
         selection: Binding(
-          get: { view.str("preset") },
-          set: { picked in step(["op": "preset", "start": .number(Double(start)), "mapping": mapping, "preset": .string(picked)]) }),
+          get: { preset },
+          set: { picked in
+            state.chosenPreset = picked
+            step(["op": "preset", "start": .number(Double(start)), "mapping": mapping, "preset": .string(picked)])
+          }),
         options: view.list("presets").map { SelectOption($0.str("value"), t($0.str("label"))) })
     }
-    switch view.str("preset") {
+    switch preset {
     case "debit-credit":
       column(t("Money in"), mapping, "moneyIn")
       column(t("Money out"), mapping, "moneyOut")
     case "amount-type":
       column(t("Amount"), mapping, "amount")
-      column(t("Debit or credit"), mapping, "debitCredit")
+      column(t("Debit or credit"), mapping, "debitCredit", optional: true)
     default:
       column(t("Amount"), mapping, "amount")
     }
@@ -339,6 +354,7 @@ private struct AwStatementImportDialog: ViewModifier {
       state.name = name
       state.data = data
       state.view = view
+      state.chosenPreset = nil
       state.remember = owner?["statementFormat"].map { !$0.isNull } ?? false
     } catch {
       model.toast = Toast(kind: .error, message: DcWrite.message(error))
