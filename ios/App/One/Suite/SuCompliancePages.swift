@@ -676,14 +676,17 @@ private struct SuRegisterList: View {
     return sorted.isEmpty ? [] : [SelectOption("", t("Every customer"))] + sorted
   }
 
-  private func searchText(_ row: SuDocumentRow) -> String {
+  /// What a paper is found by (`textMatches`: Arabic letters in any form, a
+  /// number without its separators).
+  private func searchFields(_ row: SuDocumentRow) -> [String?] {
     let entry = row.entry
     let employee = register.employee(entry.employeeId)
     let client = entry.clientId.flatMap { clients[$0] }
     let label = SuDocTypes.label(entry.type)
-    let names: [String?] = [employee?.str("name"), employee?.str("nameAr"), client?.str("name"), client?.str("nameAr")]
-    let parts: [String] = [row.title, t(label), label, row.owner, entry.number, entry.issuer, row.purpose]
-    return (parts + names.compactMap { $0 }).joined(separator: " ")
+    return [
+      row.title, t(label), label, row.owner, employee?.str("name"), employee?.str("nameAr"), client?.str("name"),
+      client?.str("nameAr"), entry.number, entry.issuer, row.purpose,
+    ]
   }
 
   private func matches(_ row: SuDocumentRow, _ status: String, customer shownCustomer: String) -> Bool {
@@ -695,7 +698,7 @@ private struct SuRegisterList: View {
     default: byStatus = row.info.status.rawValue == status
     }
     return byStatus && (owner.isEmpty || row.entry.ownerType == owner)
-      && (shownCustomer.isEmpty || row.entry.clientId == shownCustomer) && searchText(row).matches(query)
+      && (shownCustomer.isEmpty || row.entry.clientId == shownCustomer) && SearchNormalize.textMatches(query, searchFields(row))
   }
 
   // MARK: The lines
@@ -725,8 +728,8 @@ private struct SuRegisterList: View {
   /// Drivers are employees: found by their name, number or job title.
   private func driverMatches(_ missing: SuMissingLicence) -> Bool {
     let employee = register.employee(missing.employeeId)
-    let fields = ["name", "nameAr", "number", "jobTitle", "jobTitleAr"].map { employee?.str($0) ?? "" }
-    return fields.joined(separator: " ").matches(query)
+    let fields = ["name", "nameAr", "number", "jobTitle", "jobTitleAr"].map { employee?.str($0) }
+    return SearchNormalize.textMatches(query, fields)
   }
 
   @ViewBuilder

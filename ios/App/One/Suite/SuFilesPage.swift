@@ -58,8 +58,10 @@ struct SuFileEntry: Identifiable {
   let route: Route?
   /// The address to open instead of `route`, with its query (`?doc=`).
   var path: String?
-  /// The date of what it is kept with (newest first), else when the file was added.
+  /// The date of what it is kept with (newest first; none last).
   let date: String?
+  /// When the file was added, shown when what it is kept with has no date.
+  let added: String?
   /// Its content is in the cloud, not on this iPhone.
   let inCloud: Bool
   let terms: [String]
@@ -113,7 +115,7 @@ struct SuFileIndex {
     return SuFileEntry(
       id: file.rid, name: name, size: file.num("size"), format: SuFileFormat(name: name), kind: info.kind,
       owner: info.owner, detail: info.detail, route: info.route, path: info.path,
-      date: info.date ?? SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms)
+      date: info.date, added: SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms)
   }
 
   static func order(_ a: SuFileEntry, _ b: SuFileEntry) -> Bool {
@@ -155,22 +157,29 @@ struct SuFileIndex {
 
   private func describe(document: JSONValue) -> SuOwnerInfo {
     let type = DocType(rawValue: document.str("type"))
-    let label = type.map { t($0.singular) } ?? t("Document")
+    let english = type?.singular ?? "Document"
+    let label = t(english)
     let client = one.record(.clients, document.str("clientId"))
     return SuOwnerInfo(
       kind: .document, owner: "\(label) \(document.str("number"))".trimmingCharacters(in: .whitespaces),
       detail: client.map { localName($0) } ?? "", route: type?.route(document.rid), date: document.text("issueDate"),
-      terms: words([label, client?.str("name"), client?.str("nameAr"), document.str("poNumber"),
-        document.str("vendorReference")]))
+      terms: words([label, english, client?.str("name"), client?.str("nameAr"), document.str("number"),
+        document.str("poNumber"), document.str("vendorReference")]))
   }
 
   private func describe(expense: JSONValue) -> SuOwnerInfo {
     let vendor = one.record(.clients, expense.str("vendorId"))
-    let detail = expense.text("description") ?? vendor.map { localName($0) } ?? expense.str("payee")
+    // `expense.description || localName(vendor) || expense.payee?.trim() || ''`.
+    let vendorName = vendor.map { localName($0) } ?? ""
+    let payee = expense.str("payee").trimmingCharacters(in: .whitespacesAndNewlines)
+    let detail = !expense.str("description").isEmpty ? expense.str("description") : !vendorName.isEmpty ? vendorName : payee
     return SuOwnerInfo(
       kind: .expense, owner: "\(t("Expense")) \(expense.str("number"))".trimmingCharacters(in: .whitespaces),
       detail: detail, route: .expenses, date: expense.text("date"),
-      terms: words([expense.str("description"), vendor?.str("name"), vendor?.str("nameAr"), expense.str("reference")]))
+      terms: words([expense.str("description"), vendor?.str("name"), vendor?.str("nameAr"), expense.str("payee"),
+        expense.str("number"), expense.str("reference")]),
+      // The expense itself, as the website's link opens it.
+      path: "/expenses?open=\(expense.rid)")
   }
 
   private func describe(payment: JSONValue) -> SuOwnerInfo {
@@ -181,7 +190,8 @@ struct SuFileIndex {
       kind: .payment, owner: "\(label) \(payment.str("number"))".trimmingCharacters(in: .whitespaces),
       detail: client.map { localName($0) } ?? "", route: .payment(out ? .made : .received, id: payment.rid),
       date: payment.text("date"),
-      terms: words([client?.str("name"), client?.str("nameAr"), payment.str("reference")]))
+      terms: words([client?.str("name"), client?.str("nameAr"), payment.str("number"), payment.str("reference"),
+        payment.obj("cheque")?.str("number")]))
   }
 
   private func describe(asset: JSONValue) -> SuOwnerInfo {
@@ -190,7 +200,8 @@ struct SuFileIndex {
       kind: .asset, owner: name.isEmpty ? asset.str("number") : name,
       detail: suJoin([t("Fixed asset"), asset.str("number")]), route: .asset(id: asset.rid),
       date: asset.text("purchaseDate"),
-      terms: words([asset.str("name"), asset.str("nameAr"), asset.str("location"), asset.str("serialNumber")]))
+      terms: words([asset.str("name"), asset.str("nameAr"), asset.str("location"), asset.str("custodian"),
+        asset.str("number"), asset.str("serialNumber")]))
   }
 
   /// A paper of the register: its name, whom it belongs to; an employee's opens the employee.
@@ -198,12 +209,15 @@ struct SuFileIndex {
     let entry = SuCompliance.recordEntry(paper, days: [], byType: [:])
     let employeeId = paper.text("employeeId")
     let employee = employeeId.flatMap { one.record(.employees, $0) }
+    let client = paper.text("clientId").flatMap { one.record(.clients, $0) }
     let route: Route = employeeId.map { Route.employee(id: $0) } ?? .complianceDocuments
+    let type = SuDocTypes.label(paper.str("type"))
     return SuOwnerInfo(
       kind: .paper, owner: SuCompliance.title(paper), detail: paperOwner(entry), route: route,
       date: paper.text("expiryDate") ?? paper.text("issueDate"),
-      terms: words([paper.str("title"), t(SuDocTypes.label(paper.str("type"))), paper.str("ownerName"),
-        paper.str("issuer"), employee?.str("name"), employee?.str("nameAr"), paper.str("number")]),
+      terms: words([paper.str("title"), t(type), type, paper.str("ownerName"), paper.str("issuer"),
+        employee?.str("name"), employee?.str("nameAr"), client?.str("name"), client?.str("nameAr"),
+        paper.str("number")]),
       // `file-index.ts`: the register opens the paper itself.
       path: employeeId == nil ? "/compliance/documents?doc=\(paper.rid)" : nil)
   }
@@ -231,13 +245,15 @@ struct SuFileIndex {
     return SuOwnerInfo(
       kind: .paper, owner: t(SuDocTypes.label(renewal.str("type"))),
       detail: suJoin([t("Renewal"), employee.map { localName($0) }]), route: employeeId.map { Route.employee(id: $0) },
-      date: renewal.text("renewedOn"), terms: words([employee?.str("name"), employee?.str("nameAr")]))
+      date: renewal.text("renewedOn"),
+      terms: words([employee?.str("name"), employee?.str("nameAr"), renewal.str("number")]))
   }
 
   private func describe(employee: JSONValue) -> SuOwnerInfo {
     SuOwnerInfo(
       kind: .employee, owner: localName(employee), detail: t("Personnel file"), route: .employee(id: employee.rid),
-      terms: words([employee.str("name"), employee.str("nameAr"), employee.str("jobTitle"), employee.str("number")]))
+      terms: words([employee.str("name"), employee.str("nameAr"), employee.str("jobTitle"), employee.str("jobTitleAr"),
+        employee.str("number")]))
   }
 
   private func describe(letter: JSONValue) -> SuOwnerInfo {
@@ -374,7 +390,8 @@ private struct SuFileFinder: View {
 
   private func matches(_ file: SuFileEntry, kind: String) -> Bool {
     guard kind.isEmpty || file.kind.rawValue == kind else { return false }
-    return ([file.name, file.owner, file.detail] + file.terms).joined(separator: " ").matches(query)
+    // `textMatches`: Arabic letters in any form, a number without its separators.
+    return SearchNormalize.textMatches(query, [file.name, file.owner, file.detail] + file.terms)
   }
 }
 
@@ -400,7 +417,7 @@ private struct SuFileRow: View {
             .font(.web(12))
             .foregroundStyle(palette.slate(500))
             .lineLimit(1)
-          Text(suJoin([model.one.format.date(file.date), SuFileSize.text(file.size), t(file.kind.label)]))
+          Text(suJoin([model.one.format.date(file.date ?? file.added), SuFileSize.text(file.size), t(file.kind.label)]))
             .font(.web(12, tabular: true))
             .foregroundStyle(palette.slate(500))
             .lineLimit(1)

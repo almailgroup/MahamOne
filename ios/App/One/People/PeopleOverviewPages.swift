@@ -705,7 +705,8 @@ private struct PeAllCompaniesView: View {
   private func filtered(_ employees: [(company: PeGroupCompany, employee: PeEmployee)]) -> [(
     company: PeGroupCompany, employee: PeEmployee
   )] {
-    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    // `normalizeSearch`: Arabic letters in any form, as the website finds them.
+    let words = SearchNormalize.normalize(query).split(separator: " ").map(String.init)
     return employees.filter { item in
       let e = item.employee
       if !department.isEmpty && e.department != department { return false }
@@ -713,12 +714,13 @@ private struct PeAllCompaniesView: View {
       if view == "current" && !e.isCurrent { return false }
       if view == "left" && e.isCurrent { return false }
       if words.isEmpty { return true }
-      let text = [e.name, e.nameAr ?? "", e.number, e.jobTitle, e.jobTitleAr ?? "", e.department, e.email]
-        .joined(separator: " ")
-      let numbers = [PeDirectory.digits(e.phone), PeDirectory.digits(e.civilId)].filter { !$0.isEmpty }
+      let text = SearchNormalize.normalize(
+        [e.name, e.nameAr ?? "", e.number, e.jobTitle, e.jobTitleAr ?? "", e.department, e.email]
+          .filter { !$0.isEmpty }.joined(separator: " "))
+      let numbers = [SearchNormalize.compact(e.phone), SearchNormalize.compact(e.civilId)].filter { !$0.isEmpty }
       return words.allSatisfy { word in
-        if text.matches(word) { return true }
-        let typed = PeDirectory.digits(word)
+        if text.contains(word) { return true }
+        let typed = SearchNormalize.compact(word)
         return !typed.isEmpty && numbers.contains { $0.contains(typed) }
       }
     }

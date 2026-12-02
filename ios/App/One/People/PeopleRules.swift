@@ -739,26 +739,21 @@ enum PeDirectory {
 
   /// Contacts matching every word typed (phone numbers however they are spaced) and the department chosen.
   static func find(_ contacts: [PeContact], query: String, department: String?) -> [PeContact] {
-    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    // `normalizeSearch`: Arabic letters in any form, as the website finds them.
+    let words = SearchNormalize.normalize(query).split(separator: " ").map(String.init)
     return contacts.filter { c in
       if let department, c.department != department { return false }
       if words.isEmpty { return true }
-      let text = [c.name, c.nameAr ?? "", c.jobTitle, c.jobTitleAr ?? "", c.department, c.departmentAr ?? "", c.email]
-        .joined(separator: " ")
-      let phone = digits(c.phone)
+      let text = SearchNormalize.normalize(
+        [c.name, c.nameAr ?? "", c.jobTitle, c.jobTitleAr ?? "", c.department, c.departmentAr ?? "", c.email]
+          .filter { !$0.isEmpty }.joined(separator: " "))
+      let phone = SearchNormalize.compact(c.phone)
       return words.allSatisfy { word in
-        if text.matches(word) { return true }
-        let typed = digits(word)
+        if text.contains(word) { return true }
+        let typed = SearchNormalize.compact(word)
         return !typed.isEmpty && phone.contains(typed)
       }
     }
-  }
-
-  /// Letters and digits only, for numbers typed with or without their spaces.
-  static func digits(_ text: String) -> String {
-    String(String.UnicodeScalarView(Money.normalizeDigits(text).lowercased().unicodeScalars.filter {
-      CharacterSet.alphanumerics.contains($0)
-    }))
   }
 
   /// Probation and fixed-term contracts ending, and people who start, in the next `days` days.
