@@ -53,6 +53,15 @@ at its next sign-in), and search across every kind of record, as the website's, 
 shortcuts opening the list already filtered (cheques due this week, low stock, an expense or a
 security cheque found by its number).
 
+Since 2 December 2026 also: Kuwaiti addresses (governorate, area, block, street and the rest)
+for customers, vendors, the company and a new company; Compliance as the website's, from a
+review that day: drivers without a valid licence get Add licence, Renew or Edit; files are added
+on a document's form and saved with it; a new vehicle and a new purpose (named in English and
+Arabic) are added from that form; Done offers Undo; the vehicles page has the settings button,
+the cloud notice and the unlinked note as the website's; view-only members open papers'
+details; a link to one paper opens it; and reminder days too large for a whole number no longer
+stop the app.
+
 Still not in the app:
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
