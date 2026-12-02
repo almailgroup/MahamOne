@@ -75,6 +75,7 @@ CASES=(
   "payroll-light-en||Payroll|$P -MahamRoute /payroll -MahamScheme light -MahamLanguage en"
   "people-light-ar||People overview, Arabic|$P -MahamRoute /people -MahamScheme light -MahamLanguage ar"
   "invoice-new-light-en||New invoice form|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
+  "bill-new-files-light-en||New bill form: its totals and attachments, saved with the bill (scrolled)|$P -MahamRoute /bills/new -MahamScheme light -MahamLanguage en -MahamScroll 0.7"
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "client-address-light-en||Editing a client: the Kuwaiti address (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage en -MahamScroll 0.33"

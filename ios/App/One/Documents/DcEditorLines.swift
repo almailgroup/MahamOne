@@ -238,6 +238,8 @@ struct DcLineCard: View {
   let onDuplicate: () -> Void
   let onHeading: () -> Void
   let onRemove: () -> Void
+  /// The name is being typed in: the products it matches show under it.
+  @State private var naming = false
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -276,9 +278,10 @@ struct DcLineCard: View {
     let priced = context.type.priced
     return VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .top, spacing: 8) {
-        TextInput(text: nameBinding, placeholder: t("Item name or search products…"))
+        nameInput
         menu
       }
+      if naming { nameSuggestions }
       if !context.products.isEmpty {
         Combobox(
           selection: productBinding, options: context.products, placeholder: t("Products & services"),
@@ -300,12 +303,12 @@ struct DcLineCard: View {
         }
       }
       HStack(alignment: .top, spacing: 8) {
-        miniField(t("Qty")) { DcAmountField(value: quantityBinding) }
-        miniField(t("Unit")) { DcTextField(text: $line.dcString("unit"), placeholder: t("pcs, hrs…")) }
+        miniField(t("Qty")) { DcAmountField(value: quantityBinding, minusKey: true) }
+        miniField(t("Unit")) { DcTextField(text: unitBinding, placeholder: t("pcs, hrs…")) }
       }
       if priced {
         HStack(alignment: .top, spacing: 8) {
-          miniField(t("Price")) { DcAmountField(value: priceBinding) }
+          miniField(t("Price")) { DcAmountField(value: priceBinding, minusKey: true) }
           miniField(t("Discount")) { discountField }
         }
         if context.showTaxes {
@@ -329,9 +332,8 @@ struct DcLineCard: View {
         WebButton(icon: .trash2, label: t("Remove line {number}", ["number": String(index + 1)])) { onRemove() }
           .disabled(itemCount <= 1)
       }
-      miniField(t("Description")) {
-        TextInput(text: nameBinding, placeholder: t("Item name or search products…"))
-      }
+      miniField(t("Description")) { nameInput }
+      if naming { nameSuggestions }
       if !context.products.isEmpty {
         Combobox(
           selection: productBinding, options: context.products, placeholder: t("Products & services"),
@@ -342,8 +344,8 @@ struct DcLineCard: View {
       }
       stockHint(use: context.type == .bill ? "receive" : "sell")
       HStack(alignment: .top, spacing: 8) {
-        miniField(t("Qty")) { DcAmountField(value: quantityBinding) }
-        miniField(t("Price")) { DcAmountField(value: priceBinding) }
+        miniField(t("Qty")) { DcAmountField(value: quantityBinding, minusKey: true) }
+        miniField(t("Price")) { DcAmountField(value: priceBinding, minusKey: true) }
       }
       miniField(t("Tax")) { DcTaxPicker(taxes: $line.dcTaxes, rates: context.taxRates) }
       amountRow
@@ -429,7 +431,7 @@ struct DcLineCard: View {
     let percent = line.str("discountType") != "amount"
     let symbol = Format.currencySymbol(context.currency, locale: model.one.format.locale)
     return HStack(spacing: 4) {
-      DcAmountField(value: $line.dcDouble("discount"))
+      DcAmountField(value: $line.dcDouble("discount"), allowNegative: false)
       Button {
         Haptics.play(.selection)
         line.set("discountType", .string(percent ? "amount" : "percent"))
@@ -464,6 +466,91 @@ struct DcLineCard: View {
   }
 
   // MARK: Bindings
+
+  // MARK: Item suggestions (`ItemNameInput`)
+
+  private var nameInput: some View {
+    TextInput(
+      text: nameBinding, placeholder: t("Item name or search products…"),
+      onSubmit: pickScanned, onFocusChange: { naming = $0 })
+  }
+
+  /// The products the typed name matches, as the web's list under the name.
+  private var suggestions: [JSONValue] {
+    // A picked product's line shows none until its name is typed over.
+    guard line.str("productId").isEmpty else { return [] }
+    return DcItemSuggestions.matches(model.one.records(.products), typed: line.str("name"))
+  }
+
+  @ViewBuilder
+  private var nameSuggestions: some View {
+    let matches = suggestions
+    if !matches.isEmpty {
+      let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+      VStack(alignment: .leading, spacing: 0) {
+        Text(t("Products & services"))
+          .font(.web(12, .medium))
+          .foregroundStyle(palette.slate(500))
+          .padding(.horizontal, 10)
+          .padding(.top, 6)
+          .padding(.bottom, 4)
+        ForEach(matches, id: \.rid) { product in
+          Button {
+            productBinding.wrappedValue = product.rid
+          } label: {
+            DcItemSuggestionRow(product: product, price: suggestionPrice(product), stock: suggestionStock(product))
+          }
+          .buttonStyle(.plain)
+        }
+      }
+      .padding(4)
+      .background(palette.surface, in: shape)
+      .overlay { shape.stroke(palette.slate(200), lineWidth: 1) }
+      .shadow(color: .black.opacity(0.08), radius: 8, y: 4)
+    }
+  }
+
+  /// The price shown: bills show the cost price.
+  private func suggestionPrice(_ product: JSONValue) -> String {
+    let format = model.one.format
+    let amount = context.type.isPurchase ? product.num("costPrice") : product.num("unitPrice")
+    return Format.isolateAmount(
+      Format.unitPrice(amount, currency: format.currency, locale: format.locale, display: format.currencyDisplay),
+      locale: format.locale)
+  }
+
+  /// `StockSuggestion`: "12 pcs in stock" under a stock item, when the company keeps stock.
+  private func suggestionStock(_ product: JSONValue) -> (text: String, inStock: Bool)? {
+    guard let stock = context.stock, product.str("kind") == "stock" else { return nil }
+    let quantity = stock.levels[product.rid]?.quantity ?? 0
+    let unit = product.str("unit")
+    let shown = model.one.format.quantity(quantity) + (unit.isEmpty ? "" : " \(unit)")
+    return (t("{quantity} in stock", ["quantity": shown]), quantity > 0)
+  }
+
+  /// Return after a scanner types a code in: the item whose code or barcode
+  /// it is, as the web's Enter picks the first suggestion (those come first).
+  private func pickScanned() {
+    let typed = SwText.trim(line.str("name")).lowercased()
+    guard !typed.isEmpty, let first = suggestions.first, DcItemSuggestions.isCode(first, typed) else { return }
+    productBinding.wrappedValue = first.rid
+  }
+
+  /// A unit typed over is the list's only when it names one of them
+  /// (`matchUnit`), so the document prints that unit's name in its language.
+  private var unitBinding: Binding<String> {
+    Binding<String>(
+      get: { line.str("unit") },
+      set: { unit in
+        var next = line
+        next.set("unit", .string(unit))
+        let company = model.one.company
+        let listed = company?["items"]?["units"]?.bool == true ? Units.matchUnit(unit, company) : nil
+        next.set("unitId", listed.map(JSONValue.string))
+        line = next
+        onChange()
+      })
+  }
 
   /// Typed over a product: the line is a plain one again (over a stock item
   /// on a bill: a plain expense, `accountId: defaultAccount`).
@@ -788,7 +875,7 @@ struct DcTotalsCard: View {
     let percent = doc.str("discountType") != "amount"
     let symbol = Format.currencySymbol(doc.text("currency") ?? "KWD", locale: model.one.format.locale)
     return HStack(spacing: 4) {
-      DcAmountField(value: $doc.dcDouble("discount"))
+      DcAmountField(value: $doc.dcDouble("discount"), allowNegative: false)
       Button {
         Haptics.play(.selection)
         doc.set("discountType", .string(percent ? "amount" : "percent"))
@@ -842,7 +929,7 @@ struct DcTotalsCard: View {
           Text(t("Retention")).font(.web(14)).foregroundStyle(palette.slate(600))
           Spacer(minLength: 8)
           HStack(spacing: 4) {
-            DcAmountField(value: retentionBinding).frame(width: 90)
+            DcAmountField(value: retentionBinding, allowNegative: false).frame(width: 90)
             Text("%").font(.web(14)).foregroundStyle(palette.slate(500))
           }
           Text(result.retention != 0 ? money(-result.retention) : "—")
@@ -940,7 +1027,7 @@ struct DcTotalsCard: View {
       isOn: depositBinding)
     if on {
       HStack(alignment: .top, spacing: 8) {
-        Field(t("Deposit amount")) { DcAmountField(value: $doc.dcDouble("deposit")) }
+        Field(t("Deposit amount")) { DcAmountField(value: $doc.dcDouble("deposit"), allowNegative: false) }
         Field(t("Deposit due")) { DateField(value: $doc.dcDate("depositDueDate")) }
       }
     }
@@ -972,7 +1059,7 @@ struct DcChargeRow: View {
     VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
         TextInput(text: $charge.dcString("label"), placeholder: t("e.g. Shipping"))
-        DcAmountField(value: $charge.dcDouble("amount")).frame(width: 110)
+        DcAmountField(value: $charge.dcDouble("amount"), minusKey: true).frame(width: 110)
         WebButton(icon: .trash2, label: t("Remove charge")) { onRemove() }
       }
       DcTaxPicker(taxes: $charge.dcTaxes, rates: rates)
@@ -1020,6 +1107,112 @@ struct DcPlaceholdersHeader: View {
     .padding(.vertical, 16)
     .overlay(alignment: .bottom) {
       Rectangle().fill(palette.slate(100)).frame(height: 1)
+    }
+  }
+}
+
+/// `ItemNameInput`'s matches: with nothing typed, the first 8 active
+/// products; else those whose name, Arabic name, code, barcode or
+/// description holds the text, not the one already named so, a product
+/// whose code or barcode it is first (a scanner's), 8 at most.
+enum DcItemSuggestions {
+  static func matches(_ products: [JSONValue], typed: String) -> [JSONValue] {
+    let q = SwText.trim(typed).lowercased()
+    let live = products.filter { !$0.flag("archived") }
+    if q.isEmpty { return Array(live.prefix(8)) }
+    let found = live.filter { p in
+      [p.str("name"), p.str("nameAr"), p.str("sku"), p.str("barcode"), p.str("description")]
+        .joined(separator: " ").lowercased().contains(q) && p.str("name").lowercased() != q
+    }
+    // A stable sort: the codes first, the rest in their order.
+    let codes = found.filter { isCode($0, q) }
+    let rest = found.filter { !isCode($0, q) }
+    return Array((codes + rest).prefix(8))
+  }
+
+  /// The text (in lower case) is the product's code or barcode.
+  static func isCode(_ product: JSONValue, _ q: String) -> Bool {
+    SwText.trim(product.str("sku")).lowercased() == q || SwText.trim(product.str("barcode")).lowercased() == q
+  }
+}
+
+/// One suggestion: the item's picture (with pictures on) or a box, its
+/// names, code and description, its stock, and its price per unit.
+private struct DcItemSuggestionRow: View {
+  let product: JSONValue
+  let price: String
+  let stock: (text: String, inStock: Bool)?
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let codeAndDescription = [product.str("sku"), product.str("description")].filter { !$0.isEmpty }
+    HStack(alignment: .center, spacing: 12) {
+      if model.one.company?["items"]?["images"]?.bool == true {
+        DcItemPicture(id: product["imageIds"]?.array?.first?.string)
+      } else {
+        IconView(.`package`, size: 16).foregroundStyle(palette.slate(400))
+      }
+      VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: 8) {
+          Text(product.str("name")).foregroundStyle(palette.slate(900))
+          if !product.str("nameAr").isEmpty {
+            Text(product.str("nameAr")).foregroundStyle(palette.slate(500))
+              .environment(\.layoutDirection, .rightToLeft)
+          }
+        }
+        .font(.web(14))
+        .lineLimit(1)
+        if !codeAndDescription.isEmpty {
+          Text(codeAndDescription.joined(separator: " · "))
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+            .lineLimit(1)
+        }
+        if let stock {
+          Text(stock.text)
+            .font(.web(12))
+            .foregroundStyle(stock.inStock ? palette[.emerald(700)] : palette[.amber(700)])
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      HStack(spacing: 0) {
+        Text(price).foregroundStyle(palette.slate(600))
+        if !product.str("unit").isEmpty {
+          Text(" / \(product.str("unit"))").foregroundStyle(palette.slate(500))
+        }
+      }
+      .font(.web(14, tabular: true))
+      .lineLimit(1)
+      .fixedSize()
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
+    .contentShape(Rectangle())
+  }
+}
+
+/// An item's main picture, small (`ItemPicture` size "xs").
+private struct DcItemPicture: View {
+  let id: String?
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var loaded: UIImage?
+
+  var body: some View {
+    let image = id.flatMap { AttachmentImages.local(model.one.record(.attachments, $0)) } ?? loaded
+    ZStack {
+      palette.slate(100)
+      if let image {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        IconView(.`package`, size: 14).foregroundStyle(palette.slate(400))
+      }
+    }
+    .frame(width: 24, height: 24)
+    .clipShape(RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
+    .task(id: id) {
+      if let id { loaded = await AttachmentImages.load(model, id: id) }
     }
   }
 }

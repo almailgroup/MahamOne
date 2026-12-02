@@ -116,16 +116,22 @@ enum DcWrite {
 
 /// A number typed in a field: Arabic-Indic digits too, left to right,
 /// aligned to the end (`NumberInput`). Shows the value again once it loses focus.
+/// `minusKey` brings a keyboard with a minus sign (the decimal pad has none),
+/// for the numbers that are below zero now and then, such as a line's price.
 struct DcAmountField: View {
   @Binding var value: Double
   var placeholder: String
+  var allowNegative: Bool
+  var minusKey: Bool
   @State private var text = ""
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
 
-  init(value: Binding<Double>, placeholder: String = "") {
+  init(value: Binding<Double>, placeholder: String = "", allowNegative: Bool = true, minusKey: Bool = false) {
     _value = value
     self.placeholder = placeholder
+    self.allowNegative = allowNegative
+    self.minusKey = minusKey && allowNegative
   }
 
   var body: some View {
@@ -134,7 +140,7 @@ struct DcAmountField: View {
         Text(placeholder).foregroundStyle(palette.slate(400)).allowsHitTesting(false)
       }
       TextField("", text: $text)
-        .keyboardType(.decimalPad)
+        .keyboardType(minusKey ? .numbersAndPunctuation : .decimalPad)
         .multilineTextAlignment(.trailing)
         .focused($focused)
         .accessibilityLabel(Text(placeholder))
@@ -145,7 +151,8 @@ struct DcAmountField: View {
     .environment(\.layoutDirection, .leftToRight)
     .onAppear { text = DcAmountField.shown(value) }
     .onChange(of: text) { _, typed in
-      if focused { value = Money.parseAmount(typed) }
+      // Text that isn't a number yet ("1.2.") leaves the value as it was.
+      if focused, let number = NumberInputText.parse(typed, allowNegative: allowNegative) { value = number }
     }
     .onChange(of: value) { _, now in
       if !focused { text = DcAmountField.shown(now) }

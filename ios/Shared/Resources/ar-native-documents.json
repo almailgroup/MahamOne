@@ -7,5 +7,6 @@
   "Send payment reminder": "إرسال تذكير بالدفع",
   "Send {document}": "إرسال {document}",
   "Share PDF": "مشاركة PDF",
-  "The PDF is attached to the email.": "ملف PDF مرفق بالبريد الإلكتروني."
+  "The PDF is attached to the email.": "ملف PDF مرفق بالبريد الإلكتروني.",
+  "{document} {number} saved, but its files were not. Attach them again on its page.": "تم حفظ {document} {number}، لكن لم تُحفظ ملفاتها. أرفقها مرة أخرى من صفحتها."
 }

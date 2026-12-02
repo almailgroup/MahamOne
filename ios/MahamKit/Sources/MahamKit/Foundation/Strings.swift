@@ -131,7 +131,7 @@ public enum I18n {
             index = end + 1
             // `(\.(?=\s|$))?` after the placeholder.
             let stop = index < scalars.count && scalars[index] == "."
-              && (index + 1 == scalars.count || isSpace(scalars[index + 1]))
+              && (index + 1 == scalars.count || JSText.isWhitespace(scalars[index + 1]))
             if stop, let last = value.unicodeScalars.last, last == "." || last == "…" { index += 1 }
             continue
           }
@@ -148,10 +148,6 @@ public enum I18n {
     ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar) || scalar == "_"
   }
 
-  /// `\s` in a JavaScript regular expression.
-  private static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
-    scalar == "\u{FEFF}" || (scalar.properties.isWhitespace && scalar != "\u{85}")
-  }
 
   /// `new Intl.PluralRules(language).select(count)`. The count is first
   /// rounded to 3 decimals, as Intl does; Arabic: 0 zero, 1 one, 2 two,

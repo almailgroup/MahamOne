@@ -157,9 +157,8 @@ struct IwNumberField: View {
       if shown != value { sync() }
     }
     .onChange(of: text) { _, typed in
-      let parsed = Money.parseAmount(typed)
-      var number = parsed.isFinite ? parsed : 0
-      if !allowNegative, number < 0 { number = -number }
+      // Text that isn't a number yet ("1.2.") leaves the value as it was.
+      guard let number = NumberInputText.parse(typed, allowNegative: allowNegative) else { return }
       shown = number
       if number != value { value = number }
     }

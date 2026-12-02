@@ -146,8 +146,8 @@ struct SwNumberField: View {
         if shown != value { sync() }
       }
       .onChange(of: text) { _, typed in
-        let parsed = Money.parseAmount(typed)
-        let number = parsed.isFinite ? parsed : 0
+        // Text that isn't a number yet ("1.2.") leaves the value as it was.
+        guard let number = NumberInputText.parse(typed) else { return }
         shown = number
         if number != value { value = number }
       }

@@ -102,13 +102,15 @@ struct TextInput: View {
   var contentType: UITextContentType?
   var submitLabel: SubmitLabel
   var onSubmit: (() -> Void)?
+  /// Told when the field is typed in, and when it no longer is.
+  var onFocusChange: ((Bool) -> Void)?
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
 
   init(
     text: Binding<String>, placeholder: String = "", leadingIcon: Icon? = nil, rounded: Bool = false,
     secure: Bool = false, keyboard: UIKeyboardType = .default, contentType: UITextContentType? = nil,
-    submitLabel: SubmitLabel = .done, onSubmit: (() -> Void)? = nil
+    submitLabel: SubmitLabel = .done, onSubmit: (() -> Void)? = nil, onFocusChange: ((Bool) -> Void)? = nil
   ) {
     _text = text
     self.placeholder = placeholder
@@ -119,6 +121,7 @@ struct TextInput: View {
     self.contentType = contentType
     self.submitLabel = submitLabel
     self.onSubmit = onSubmit
+    self.onFocusChange = onFocusChange
   }
 
   var body: some View {
@@ -147,6 +150,7 @@ struct TextInput: View {
     .modifier(InputChrome(focused: focused, rounded: rounded))
     .contentShape(Rectangle())
     .onTapGesture { focused = true }
+    .onChange(of: focused) { _, now in onFocusChange?(now) }
   }
 
   @ViewBuilder
