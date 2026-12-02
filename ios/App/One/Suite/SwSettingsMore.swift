@@ -310,7 +310,8 @@ private struct SwTaxRateRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       HStack(spacing: 8) {
-        TextInput(text: $name, placeholder: t("Tax name"))
+        // Saved on leaving the field (`onBlur`), as on the website; the check saves it at once.
+        TextInput(text: $name, placeholder: t("Tax name"), onFocusChange: { if !$0 && changed { commit() } })
         SwNumberField(value: $value, blankZero: false).frame(width: 100)
         Text(verbatim: "%").font(.web(14)).foregroundStyle(palette.slate(500))
       }
@@ -330,6 +331,11 @@ private struct SwTaxRateRow: View {
     }
     .padding(.vertical, 6)
     .disabled(!editable)
+    // Leaving the page keeps what was typed, as leaving a field does on the website.
+    .onDisappear {
+      // Not a rate just deleted: it would come back.
+      if editable && changed && model.one.record(.taxRates, rate.rid) != nil { commit() }
+    }
     .onChange(of: rate, initial: true) { _, latest in
       name = latest.str("name")
       value = latest.num("rate")
@@ -342,14 +348,26 @@ private struct SwTaxRateRow: View {
   }
 
   private var kindBinding: Binding<String> {
-    Binding(get: { SwTaxKinds.of(rate) }, set: { save(["kind": .string($0)]) })
+    // The name and rate typed so far go with the kind, never lost to it.
+    Binding(
+      get: { SwTaxKinds.of(rate) },
+      set: {
+        var patch = pending
+        patch["kind"] = .string($0)
+        save(patch)
+      })
   }
 
-  private func commit() {
+  /// The name and rate changed here, not saved yet.
+  private var pending: [String: JSONValue] {
     var patch: [String: JSONValue] = [:]
     if !SwText.trim(name).isEmpty && name != rate.str("name") { patch["name"] = .string(name) }
     if value != rate.num("rate") { patch["rate"] = .number(value) }
-    save(patch)
+    return patch
+  }
+
+  private func commit() {
+    save(pending)
   }
 
   /// `saveTaxRate({ ...rate, ...patch })`.

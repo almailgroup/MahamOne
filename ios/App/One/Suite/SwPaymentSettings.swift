@@ -12,7 +12,23 @@ enum SwPaymentChange {
   static func checked(_ draft: JSONValue) throws -> JSONValue {
     let account = SwPaymentDetails.accountOf(draft)
     if SwPaymentDetails.ibanProblem(account.str("iban")) != nil { throw WriteFailure("Check the IBAN before saving.") }
+    // `PhoneField` (kuwait): a Kuwaiti WAMD number written "+965 5555 1234", as on leaving the field.
+    let wamd = KuwaitRules.kuwaitProfile(draft).str("wamdPhone")
+    if !SwText.trim(wamd).isEmpty, let normalized = Kuwait.normalizeKuwaitPhone(Money.normalizeDigits(wamd)),
+      normalized != wamd
+    {
+      return SwPaymentDetails.withWamd(draft, normalized)
+    }
     return draft
+  }
+
+  /// The WAMD field's note: not a Kuwaiti number, or a landline.
+  static func wamdWarning(_ phone: String) -> String? {
+    guard !SwText.trim(phone).isEmpty else { return nil }
+    guard let normalized = Kuwait.normalizeKuwaitPhone(Money.normalizeDigits(phone)) else {
+      return t("Kuwaiti numbers have 8 digits, for example +965 2222 3333.")
+    }
+    return normalized.hasPrefix("+965 2") ? t("Enter a mobile number.") : nil
   }
 }
 
@@ -200,7 +216,9 @@ struct SwPaymentFields: View {
       TextInput(text: text("swift", upper: true), keyboard: .asciiCapable).environment(\.layoutDirection, .leftToRight)
     }
     Field(
-      t("WAMD mobile number"), hint: t("Customers can pay you instantly with WAMD using this number."), optional: true
+      t("WAMD mobile number"),
+      hint: SwPaymentChange.wamdWarning(KuwaitRules.kuwaitProfile(draft).str("wamdPhone"))
+        ?? t("Customers can pay you instantly with WAMD using this number."), optional: true
     ) {
       TextInput(
         text: Binding(

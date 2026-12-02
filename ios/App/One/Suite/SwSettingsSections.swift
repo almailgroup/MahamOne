@@ -96,12 +96,38 @@ struct SwCompanyEditor<Fields: View>: View {
       if !dirty || base == .null {
         base = latest
         draft = latest
+      } else {
+        // Saved elsewhere meanwhile (a template's Use, "Same as invoices", another device):
+        // the draft takes it, keeping only what was changed here, so Save never puts back
+        // what this copy still held.
+        draft = Self.rebase(draft, from: base, onto: latest)
+        base = latest
       }
     }
   }
 
   /// Changed from the company as it was opened (`JSON.stringify(draft) !== JSON.stringify(base)`).
   private var dirty: Bool { draft != base }
+
+  /// `latest` with what `draft` changed from `base`, key by key, down into objects.
+  nonisolated static func rebase(_ draft: JSONValue, from base: JSONValue, onto latest: JSONValue) -> JSONValue {
+    if draft == base { return latest }
+    guard case .object(let mine) = draft, case .object(let before) = base, case .object(let now) = latest else {
+      return draft
+    }
+    var out: [String: JSONValue] = [:]
+    for key in Set(mine.keys).union(before.keys).union(now.keys) {
+      let changed = mine[key], was = before[key], newest = now[key]
+      if changed == was {
+        if let newest { out[key] = newest }
+      } else if let changed, let was, let newest {
+        out[key] = rebase(changed, from: was, onto: newest)
+      } else if let changed {
+        out[key] = changed
+      }
+    }
+    return .object(out)
+  }
 
   private func save() {
     let edited = draft
@@ -189,6 +215,10 @@ enum SwProfileChange {
       let normalized = Kuwait.normalizeKuwaitPhone(Money.normalizeDigits(phone)), normalized != phone
     {
       company.set("phone", .string(normalized))
+    }
+    // The email field keeps no spaces (`value.trim()` as it is typed).
+    if let email = draft["email"]?.string, email != SwText.trim(email) {
+      company.set("email", .string(SwText.trim(email)))
     }
     // A new type named like a known one becomes that one: known from the
     // saved company and the built-in types, never the draft's own new type.
@@ -409,6 +439,11 @@ private struct SwDocumentsFields: View {
 
   var body: some View {
     SwSettingsCard(t("Currency and paper"), description: t("Date and number formats are in the company profile.")) {
+      Field(
+        t("Default currency"), hint: t("Clients can have their own. Change it only before you record transactions.")
+      ) {
+        Select(selection: swText($draft, "currency"), options: DcOptions.currencies())
+      }
       Field(t("Paper size")) {
         Select(
           selection: swText($draft, "defaults", "pageSize"),
@@ -589,6 +624,7 @@ func swPresent(_ value: JSONValue?) -> JSONValue? {
 private struct SwEmailFields: View {
   @Binding var draft: JSONValue
   @State private var kind = "invoice"
+  @Environment(\.palette) private var palette
 
   var body: some View {
     SwSettingsCard(
@@ -604,7 +640,44 @@ private struct SwEmailFields: View {
         ])
       Field(t("Subject")) { TextInput(text: swText($draft, "emailTemplates", kind, "subject")) }
       Field(t("Message")) { SwTextArea(text: swText($draft, "emailTemplates", kind, "body"), lines: 8) }
+      placeholders
+      // "Restore default": the English or the Arabic text of this kind.
+      Menu {
+        Button(t("English text")) { restore(MahamKit.Defaults.defaultEmailTemplates()) }
+        Button(t("Arabic text")) { restore(MahamKit.Defaults.defaultEmailTemplatesAr()) }
+      } label: {
+        HStack(spacing: 6) {
+          IconView(.rotateCcw, size: 16)
+          Text(t("Restore default"))
+          IconView(.chevronDown, size: 14)
+        }
+        .font(.web(14, .medium))
+        .foregroundStyle(palette.slate(700))
+        .frame(height: 36)
+      }
     }
+  }
+
+  /// "Placeholders:" and each of them, as they are typed in.
+  private var placeholders: some View {
+    FlowLayout(spacing: 6, lineSpacing: 6) {
+      Text(t("Placeholders:")).font(.web(14)).foregroundStyle(palette.slate(500))
+      ForEach(MahamKit.Defaults.emailPlaceholders, id: \.self) { token in
+        Text(verbatim: token)
+          .font(.system(size: 12, design: .monospaced))
+          .foregroundStyle(palette.slate(700))
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(palette.slate(100), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+          .environment(\.layoutDirection, .leftToRight)
+      }
+    }
+  }
+
+  private func restore(_ defaults: JSONValue) {
+    var templates = draft["emailTemplates"]?.object ?? [:]
+    templates[kind] = defaults[kind] ?? .null
+    draft.set("emailTemplates", .object(templates))
   }
 }
 
