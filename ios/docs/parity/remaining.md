@@ -23,8 +23,12 @@ Since 1 December 2026 Accounting settings also show the current financial year a
 each automatic posting uses, as the website's. On 2 December 2026 reviews compared every report's
 figures and Banking with the website: they agree, and what differed was closed that day (records
 read in the website's order, every cost offered as a category, the statement import's
-debit-or-credit layout, typed statement balances read as an import reads them). Nothing known
-missing.
+debit-or-credit layout, typed statement balances read as an import reads them). A review of the
+document editor the same day found its saving, totals, numbering and approvals the website's,
+and closed what differed: numbers typed as the website's NumberInput reads them (decimal commas,
+negative prices and quantities), item suggestions under a line's name (barcode and description
+too, a scanned code picks its item), a typed unit recorded as the company's unit, and the
+bill's Attachments card saved with the bill. Nothing known missing.
 
 ## Inventory
 
