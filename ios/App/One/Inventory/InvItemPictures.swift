@@ -291,3 +291,211 @@ private struct InvPictureThumb: View {
     .task(id: id) { loaded = await AttachmentImages.load(model, id: id) }
   }
 }
+
+/// A picture chosen for an item not saved yet (`pending` in
+/// `ProductImageEditor`): what is stored with the item, and a copy to show.
+struct InvPendingPicture: Identifiable {
+  let id = UUID()
+  var image: IwProductImages.NewImage
+  var preview: UIImage
+
+  init?(_ image: UIImage, name: String) {
+    guard let url = InvPictureFiles.jpeg(image), let preview = Self.preview(url) else { return nil }
+    self.image = IwProductImages.NewImage(name: name, dataUrl: url)
+    self.preview = preview
+  }
+
+  /// The stored copy, as a picture.
+  static func preview(_ dataURL: String) -> UIImage? {
+    CloudFiles.decode(dataURL: dataURL).flatMap { UIImage(data: $0.data) }
+  }
+}
+
+/// A new item's pictures (`ProductImageEditor` with `saved` false): kept
+/// with the form, made the main one, rotated, replaced or removed there,
+/// and saved once the item is (`IwItemSaving`).
+struct InvNewItemPictures: View {
+  @Binding var pictures: [InvPendingPicture]
+  /// While pictures are being read: the item waits for them.
+  @Binding var reading: Bool
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var adding: [PhotosPickerItem] = []
+  @State private var replacing: PhotosPickerItem?
+  @State private var replaceId: UUID?
+  @State private var picking = false
+  @State private var choosing = false
+  @State private var camera = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(t("Pictures")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+      if pictures.isEmpty {
+        Text(t("No pictures yet.")).font(.web(14)).foregroundStyle(palette.slate(500))
+      }
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: 8) {
+          ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
+            thumbnail(picture, main: index == 0)
+          }
+          if pictures.count < IwProductImages.maxImages {
+            addButton(remaining: IwProductImages.maxImages - pictures.count)
+              .photosPicker(
+                isPresented: $choosing, selection: $adding,
+                maxSelectionCount: IwProductImages.maxImages - pictures.count, matching: .images)
+          }
+        }
+      }
+    }
+    .photosPicker(isPresented: $picking, selection: $replacing, matching: .images)
+    .onChange(of: adding) { _, items in
+      guard !items.isEmpty else { return }
+      Task { await add(items) }
+    }
+    .onChange(of: replacing) { _, item in
+      guard let item, let id = replaceId else { return }
+      Task { await replace(id, item) }
+    }
+    .fullScreenCover(isPresented: $camera) {
+      CameraPicker { image in
+        camera = false
+        if let image { append([image]) }
+      }
+      .ignoresSafeArea()
+    }
+  }
+
+  private func thumbnail(_ picture: InvPendingPicture, main: Bool) -> some View {
+    ZStack(alignment: .bottomLeading) {
+      Image(uiImage: picture.preview).resizable().scaledToFill()
+      if main {
+        Text(t("Main"))
+          .font(.web(11, .medium))
+          .foregroundStyle(.white)
+          .padding(.horizontal, 6)
+          .padding(.vertical, 2)
+          .background(.black.opacity(0.55), in: Capsule())
+          .padding(4)
+      }
+    }
+    .frame(width: 88, height: 88)
+    .clipShape(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: WebRadius.md).stroke(palette.slate(200), lineWidth: 1))
+    .contentShape(Rectangle())
+    .overlay(alignment: .topTrailing) {
+      Menu {
+        Button(t("View full size"), systemImage: "arrow.up.left.and.arrow.down.right") { open(picture) }
+        if !main {
+          Button(t("Make main picture"), systemImage: "star") { makeMain(picture.id) }
+        }
+        Button(t("Rotate"), systemImage: "rotate.right") { rotate(picture.id) }
+        Button(t("Replace"), systemImage: "arrow.triangle.2.circlepath") {
+          replaceId = picture.id
+          replacing = nil
+          picking = true
+        }
+        Button(t("Remove"), systemImage: "trash", role: .destructive) {
+          pictures.removeAll { $0.id == picture.id }
+        }
+      } label: {
+        IconView(.moreHorizontal, size: 14)
+          .foregroundStyle(palette.slate(700))
+          .frame(width: 28, height: 28)
+          .background(palette.surface.opacity(0.9), in: Circle())
+      }
+      .padding(4)
+    }
+    .onTapGesture { open(picture) }
+  }
+
+  private func addButton(remaining: Int) -> some View {
+    Menu {
+      Button(remaining > 1 ? t("Choose pictures") : t("Choose a picture"), systemImage: "photo.on.rectangle") {
+        adding = []
+        choosing = true
+      }
+      if UIImagePickerController.isSourceTypeAvailable(.camera) {
+        Button(t("Take a photo"), systemImage: "camera") { camera = true }
+      }
+    } label: {
+      VStack(spacing: 4) {
+        if reading { ProgressView() } else { IconView(.plus, size: 18) }
+        Text(t("Add picture")).font(.web(12, .medium))
+      }
+      .foregroundStyle(palette.slate(600))
+      .frame(width: 88, height: 88)
+      .overlay(
+        RoundedRectangle(cornerRadius: WebRadius.md).stroke(
+          palette.slate(300), style: StrokeStyle(lineWidth: 1, dash: [4])))
+    }
+    .disabled(reading)
+  }
+
+  /// `openAttachment({ dataUrl, type })`: the picture full size.
+  private func open(_ picture: InvPendingPicture) {
+    model.openFile([
+      "id": .string(picture.id.uuidString), "name": .string(picture.image.name), "type": "image/jpeg",
+      "dataUrl": .string(picture.image.dataUrl),
+    ])
+  }
+
+  private func makeMain(_ id: UUID) {
+    guard let index = pictures.firstIndex(where: { $0.id == id }) else { return }
+    let picture = pictures.remove(at: index)
+    pictures.insert(picture, at: 0)
+  }
+
+  private func rotate(_ id: UUID) {
+    guard let index = pictures.firstIndex(where: { $0.id == id }),
+      let url = InvPictureFiles.rotated(pictures[index].preview), let preview = InvPendingPicture.preview(url)
+    else {
+      model.toast = Toast(kind: .error, message: t("Could not save the picture."))
+      return
+    }
+    pictures[index].image.dataUrl = url
+    pictures[index].preview = preview
+  }
+
+  private func read(_ items: [PhotosPickerItem]) async -> [UIImage] {
+    reading = true
+    defer { reading = false }
+    var images: [UIImage] = []
+    for item in items {
+      if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
+        images.append(image)
+      }
+    }
+    return images
+  }
+
+  private func add(_ items: [PhotosPickerItem]) async {
+    adding = []
+    let images = await read(items)
+    guard !images.isEmpty else {
+      model.toast = Toast(kind: .error, message: t("Could not read the file."))
+      return
+    }
+    append(images)
+  }
+
+  private func append(_ images: [UIImage]) {
+    let start = pictures.count
+    let added = images.enumerated().compactMap { index, image in
+      InvPendingPicture(image, name: "picture-\(ISODates.today())-\(start + index + 1).jpg")
+    }
+    pictures.append(contentsOf: added.prefix(max(0, IwProductImages.maxImages - pictures.count)))
+  }
+
+  private func replace(_ id: UUID, _ item: PhotosPickerItem) async {
+    replacing = nil
+    replaceId = nil
+    guard let image = await read([item]).first, let index = pictures.firstIndex(where: { $0.id == id }),
+      let picture = InvPendingPicture(image, name: pictures[index].image.name)
+    else {
+      model.toast = Toast(kind: .error, message: t("Could not read the file."))
+      return
+    }
+    pictures[index].image = picture.image
+    pictures[index].preview = picture.preview
+  }
+}

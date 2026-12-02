@@ -14,6 +14,10 @@ struct IwItemDraft {
   let isNew: Bool
   var opening: InventoryWrites.OpeningStock
   var error: String?
+  /// A new item's pictures, saved with it.
+  var pictures: [InvPendingPicture] = []
+  /// While pictures are being read: the item waits for them.
+  var readingPictures = false
 
   /// `createProduct(company.id, { taxRateIds: company.defaults.defaultTaxRateIds, kind })`.
   @MainActor
@@ -112,7 +116,19 @@ enum IwItemSaving {
     let saved = await IwSave.run(model, done: { (_: JSONValue) in t("{name} saved", ["name": name]) }) { ctx in
       try InventoryWrites.saveItem(ctx, input, opening: start, reserved: counter)
     }
-    return saved != nil
+    guard let saved else { return false }
+    let pictures = current.pictures.map(\.image)
+    if current.isNew && !pictures.isEmpty {
+      // The item is saved either way; its pictures can be added again.
+      let id = saved.rid
+      do {
+        _ = try await model.one.write { ctx in try IwProductImages.add(ctx, productId: id, images: pictures) }
+      } catch {
+        let message = (error as? WriteFailure).map { t($0.message, $0.vars) } ?? t("Could not save the picture.")
+        model.toast = Toast(kind: .error, message: message)
+      }
+    }
+    return true
   }
 }
 
@@ -140,6 +156,10 @@ struct IwItemFields: View {
       Field(t("Arabic description"), hint: t("Used instead of the description on Arabic documents."), optional: true) {
         IwTextArea(text: IwItemBind.text($draft, "descriptionAr"))
           .environment(\.layoutDirection, .rightToLeft)
+      }
+      // An item already saved has its pictures in its dialog (InvItemPictures).
+      if draft.isNew && one.company?["items"]?["images"]?.bool == true {
+        InvNewItemPictures(pictures: $draft.pictures, reading: $draft.readingPictures)
       }
       prices(one)
       if draft.kind == "stock" {
@@ -544,13 +564,13 @@ struct IwItemFormPage: View {
     .stickyActions {
       WebButton(t("Cancel"), variant: .outline) { router.back() }
       if IwGate.items && IwGate.edits(model) {
-        WebButton(t("Save"), loading: saving) { save() }
+        WebButton(t("Save"), loading: saving || draft?.readingPictures == true) { save() }
       }
     }
   }
 
   private func save() {
-    guard let current = draft else { return }
+    guard let current = draft, !current.readingPictures, !saving else { return }
     let binding = Binding(get: { draft ?? current }, set: { draft = $0 })
     saving = true
     Task {

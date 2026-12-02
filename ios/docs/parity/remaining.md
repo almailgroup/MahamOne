@@ -38,8 +38,7 @@ Contracts and papers; renewing attaches the new copy; Compliance settings edit t
 reminders.
 
 Still reduced: the note about a cheque waiting for a bill opens the cheque register, not the
-waiting cheques in it; and a new item's pictures are added from the item once it is saved (the
-website's form takes them before the first save).
+waiting cheques in it.
 
 ## Maham People
 
