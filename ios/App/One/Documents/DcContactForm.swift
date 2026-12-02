@@ -582,19 +582,42 @@ struct DcAddressFields: View {
       Field(t("City")) { TextInput(text: $address.dcString("city")) }
       Field(t("State / region"), optional: true) { TextInput(text: $address.dcString("state")) }
       Field(t("Postal code")) { DcTextField(text: $address.dcString("postalCode"), leftToRight: true) }
-      Field(t("Country")) { Select(selection: $address.dcString("country"), options: DcAddressFields.countries()) }
+      Field(t("Country")) { CountryField(country: $address.dcString("country")) }
     }
   }
+}
 
-  @MainActor private static var countryCache: [String: [SelectOption<String>]] = [:]
+/// `CountrySelect` (src/components/fields.tsx): Kuwait first, then the
+/// other GCC countries, then the rest; an Arabic name found by its code and
+/// English name too.
+@MainActor
+enum CountryChoices {
+  private static var cache: [String: [ComboOption]] = [:]
 
-  @MainActor
-  static func countries() -> [SelectOption<String>] {
+  static func options() -> [ComboOption] {
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    if let cached = countryCache[language] { return cached }
-    let options = [SelectOption("", "—")] + Geo.countryOptions(locale: language).map { SelectOption($0.value, $0.label) }
-    countryCache[language] = options
+    if let cached = cache[language] { return cached }
+    let first = ["KW", "SA", "AE", "BH", "QA", "OM"]
+    let english = Dictionary(
+      Geo.countryOptions(locale: "en").map { ($0.value, $0.label) }, uniquingKeysWith: { a, _ in a })
+    let all = Geo.countryOptions(locale: language).map { option in
+      ComboOption(value: option.value, label: option.label, keywords: "\(option.value) \(english[option.value] ?? "")")
+    }
+    let options = first.compactMap { code in all.first { $0.value == code } } + all.filter { !first.contains($0.value) }
+    cache[language] = options
     return options
+  }
+}
+
+/// A country picked from `CountryChoices`, searchable.
+struct CountryField: View {
+  @Binding var country: String
+
+  var body: some View {
+    Combobox(
+      selection: Binding(get: { country.isEmpty ? nil : country }, set: { country = $0 ?? "" }),
+      options: CountryChoices.options(), placeholder: t("Select a country"),
+      searchPlaceholder: t("Search countries…"))
   }
 }
 
@@ -639,11 +662,10 @@ struct DcKuwaitAddressFields: View {
           DcTextField(text: $address.dcString("postalCode"), keyboard: .numberPad, leftToRight: true)
         })
       Field(t("Country")) {
-        Select(
-          selection: Binding(
+        CountryField(
+          country: Binding(
             get: { address.str("country").isEmpty ? "KW" : address.str("country") },
-            set: { address.set("country", .string($0)) }),
-          options: DcAddressFields.countries())
+            set: { address.set("country", .string($0)) }))
       }
     }
   }

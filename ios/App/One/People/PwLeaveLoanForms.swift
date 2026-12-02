@@ -807,6 +807,8 @@ struct PwNewLoanButton: View {
         values = PwLoanValues.of(model.one, employeeId: employeeId, loanId: nil)
         open = true
       }
+      // Not without a current employee to lend to (`!employees.some(isCurrent)`).
+      .disabled(employeeId == nil && !model.one.peEmployees.contains { $0.isCurrent })
       .webDialog(
         isPresented: $open, title: t("New loan or advance"),
         description: t(

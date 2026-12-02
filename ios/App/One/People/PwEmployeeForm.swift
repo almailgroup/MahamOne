@@ -32,25 +32,65 @@ struct PwEmployeeFormPage: View {
   @State private var openedDepartment = ""
   @State private var errors: [String: String] = [:]
   @State private var saving = false
+  /// The form as opened: a change since asks before it is left (`useUnsavedGuard`).
+  @State private var opened: [String: JSONValue] = [:]
+  @State private var confirm: DcConfirm?
+  /// The personnel file's changes, saved with the employee (`useDraftAttachments`).
+  @State private var files = DcFileChanges()
 
   var body: some View {
     WebPage(spacing: 0) {
       if missing {
         PeNotFound(message: t("This employee could not be found."), back: t("Back to employees"))
       } else if loaded {
-        PageHeader(title, breadcrumb: t("Employees"), onBreadcrumb: { router.back() })
+        PageHeader(title, breadcrumb: t("Employees"), onBreadcrumb: { leave() })
         PwEmployeeSections(draft: $draft, errors: errors, saved: saved)
+        personnelFile
       } else {
         Card { DataLoadingRow() }
       }
     }
     .stickyActions {
       if loaded && !missing {
-        WebButton(t("Cancel"), variant: .ghost) { router.back() }
+        WebButton(t("Cancel"), variant: .ghost) { leave() }
         WebButton(t("Save employee"), loading: saving) { Task { await save() } }
       }
     }
     .onAppear(perform: load)
+    .dcConfirm($confirm)
+  }
+
+  /// "Personnel file": the employee's copies (not the photo, changed on their page) and those picked now.
+  private var personnelFile: some View {
+    let ownerId = draft.fields["id"]?.string ?? ""
+    let photo = draft.fields["photoId"]?.string
+    let stored = model.one.records(.attachments).filter { file in
+      file.str("ownerId") == ownerId && file.rid != photo && !files.removed.contains(file.rid)
+    }
+    return Card {
+      CardHeader(
+        t("Personnel file"),
+        description: t("Keep copies of the contract, work permit and Civil ID here (Labour Law art. 80)."))
+      CardBody {
+        DcDraftAttachmentList(
+          files: $files.added, emptyText: t("No files yet."),
+          editable: OneData.canWrite(.attachments) && PwKinds.can(PwKinds.employee), stored: stored,
+          onRemoveStored: { id in files.removed.append(id) })
+      }
+    }
+    .padding(.top, 16)
+  }
+
+  /// Back, asking first when something was changed.
+  private func leave() {
+    guard draft.fields != opened || files.dirty else {
+      router.back()
+      return
+    }
+    confirm = DcConfirm(
+      title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
+      confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
+    ) { router.back() }
   }
 
   private var title: String {
@@ -75,6 +115,7 @@ struct PwEmployeeFormPage: View {
       draft = PwDraft(PwEmployees.create(companyId: companyId, today: ISODates.today()))
     }
     openedDepartment = draft.text("department")
+    opened = draft.fields
     loaded = true
   }
 
@@ -147,7 +188,19 @@ struct PwEmployeeFormPage: View {
         try PwEmployees.save(ctx, input, expectedUpdatedAt: expected, link: link, text: text)
       })
     else { return }
-    model.confirm(t("{name} saved", ["name": localName(saved.str("name"), saved.text("nameAr"))]))
+    // Then the personnel file, as the web's `files.commit` saves it.
+    let changes = files
+    files = DcFileChanges()
+    let name = localName(saved.str("name"), saved.text("nameAr"))
+    if changes.dirty, !(await DcDraftFiles.commit(model, changes, ownerId: saved.rid)) {
+      model.toast = Toast(
+        kind: .error,
+        message: t(
+          "{document} {number} saved, but its files were not. Attach them again on its page.",
+          ["document": t("Employee"), "number": saved.str("number")]))
+    } else {
+      model.confirm(t("{name} saved", ["name": name]))
+    }
     PwNav.replaceTop(router, with: .employee(id: saved.rid))
   }
 }
@@ -217,10 +270,7 @@ private enum PwEmployeeOptions {
   static let articles = ["18", "17", "19", "20", "22", "24", "other"]
 
   @MainActor
-  static func countries() -> [ComboOption] {
-    let language = Localization.language == .ar ? "ar" : "en"
-    return Geo.countryOptions(locale: language).map { ComboOption(value: $0.value, label: $0.label) }
-  }
+  static func countries() -> [ComboOption] { CountryChoices.options() }
 
   /// `insuredWithPifss(category)`.
   static func insured(_ draft: PwDraft) -> Bool { ["kuwaiti", "gcc"].contains(draft.text("category")) }
@@ -247,7 +297,9 @@ private struct PwPersonalCard: View {
             TextInput(text: $draft.text("number"), placeholder: t("Automatic"))
           }
           Field(t("Nationality")) {
-            Combobox(selection: nationality, options: PwEmployeeOptions.countries())
+            Combobox(
+              selection: nationality, options: PwEmployeeOptions.countries(), placeholder: t("Select a country"),
+              searchPlaceholder: t("Search countries…"))
           }
           Field(t("Category"), hint: PwEmployeeOptions.categoryHint(category.wrappedValue)) {
             Select(

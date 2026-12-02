@@ -520,7 +520,7 @@ private struct PeOpeningsCard: View {
           ForEach(needing.prefix(12)) { e in
             Button {
               Haptics.play(.tap)
-              router.push(.employee(id: e.id))
+              router.push(path: Route.employee(id: e.id).path + "?tab=leave")
             } label: {
               Text(e.displayName)
                 .font(.web(14, .medium))
@@ -736,7 +736,7 @@ private struct PeLeaveView: View {
                     .font(.web(14, .medium, tabular: true))
                     .foregroundStyle(palette.slate(900))
                   if let opening = e.leaveOpening, !opening.confirmed { Badge(t("Not confirmed"), tone: .amber) }
-                }, action: { router.push(.employee(id: e.id)) })
+                }, action: { router.push(path: Route.employee(id: e.id).path + "?tab=leave") })
             }
           }
           ListCardFooter {
@@ -936,7 +936,7 @@ private struct PeLoansView: View {
               ) {
                 PeLoanBadge(loan: row.loan, balance: row.balance)
               } action: {
-                router.push(.employee(id: row.loan.employeeId))
+                router.push(path: Route.employee(id: row.loan.employeeId).path + "?tab=loans")
               }
             }
           }

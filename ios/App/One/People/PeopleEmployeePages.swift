@@ -450,6 +450,16 @@ private struct PeEmployeeView: View {
         PeNotFound(message: t("This employee could not be found."), back: t("Back to employees"))
       }
     }
+    // `?tab=`: opened on a tab (Leave, Loans and a pay run's names).
+    .onAppear { takeTab() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeTab() }
+  }
+
+  private func takeTab() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["tab"],
+      tabs.contains(where: { $0.value == wanted })
+    else { return }
+    tab = wanted
   }
 
   private var tabs: [SegmentOption<String>] {

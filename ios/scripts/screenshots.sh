@@ -72,6 +72,8 @@ CASES=(
   "pnl-light-en||Profit and loss|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "banking-light-en||Banking|$P -MahamRoute /banking -MahamScheme light -MahamLanguage en"
   "employees-light-en||Employees|$P -MahamRoute /employees -MahamScheme light -MahamLanguage en"
+  "employee-new-files-light-en||New employee form: the personnel file at its end, saved with the employee (scrolled)|$P -MahamRoute /employees/new -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "employee-new-light-ar||New employee form, Arabic: the nationality picker, Kuwait first|$P -MahamRoute /employees/new -MahamScheme light -MahamLanguage ar"
   "payroll-light-en||Payroll|$P -MahamRoute /payroll -MahamScheme light -MahamLanguage en"
   "people-light-ar||People overview, Arabic|$P -MahamRoute /people -MahamScheme light -MahamLanguage ar"
   "invoice-new-light-en||New invoice form|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
