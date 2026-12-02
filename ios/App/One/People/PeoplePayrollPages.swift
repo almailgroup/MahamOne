@@ -251,7 +251,8 @@ private struct PePayRunView: View {
         if editing {
           PwPayLineFields(run: run.raw, values: $lineValues)
         } else {
-          PePayLineDetail(line: line, rules: run.rules, format: format, precision: p)
+          PePayLineDetail(
+            line: line, rules: run.rules, rulesJSON: run.raw["rules"] ?? .object([:]), format: format, precision: p)
         }
       }
     } footer: {
@@ -568,6 +569,8 @@ private struct PeOpeningsCard: View {
 private struct PePayLineDetail: View {
   let line: PePayLine
   let rules: PePayRules
+  /// The run's rules as stored, for the daily rate (`dailyRate`).
+  let rulesJSON: JSONValue
   let format: CompanyFormat
   let precision: Int
   @Environment(\.palette) private var palette
@@ -581,16 +584,23 @@ private struct PePayLineDetail: View {
             "Paid for {days} of {total} days this month.",
             ["days": String(line.daysWorked), "total": String(line.daysInMonth)]), tone: .blue)
       }
-      if line.overtimeNormal + line.overtimeRestDay + line.overtimeHoliday > 0 {
-        VStack(alignment: .leading, spacing: 8) {
+      // As the website's line at every status: the rates, and the leave records' days.
+      let daily = PwPayRuns.dailyRate(line.raw, rules: rulesJSON)
+      VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
           Text(t("Overtime hours")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-          PeFigureLine(label: t("Working days (+25%)"), value: format.quantity(line.overtimeNormal))
-          PeFigureLine(label: t("Rest days (+50%)"), value: format.quantity(line.overtimeRestDay))
-          PeFigureLine(label: t("Public holidays (double)"), value: format.quantity(line.overtimeHoliday))
+          PeHint(t("Hourly rate {rate}: the daily rate over 8 hours.", ["rate": format.money(daily / 8)]))
         }
+        PeFigureLine(label: t("Working days (+25%)"), value: format.quantity(line.overtimeNormal))
+        PeFigureLine(label: t("Rest days (+50%)"), value: format.quantity(line.overtimeRestDay))
+        PeFigureLine(label: t("Public holidays (double)"), value: format.quantity(line.overtimeHoliday))
       }
-      if line.absentDays > 0 {
+      VStack(alignment: .leading, spacing: 4) {
         PeFigureLine(label: t("Unpaid absence (days)"), value: format.quantity(line.absentDays))
+        PeHint(t("Deducted at the daily rate of {rate}.", ["rate": format.money(daily)]))
+        ForEach(Array(PwPayLineTexts.leave(line.raw, format).enumerated()), id: \.offset) { item in
+          Text(item.element).font(.web(12)).foregroundStyle(palette.slate(600))
+        }
       }
       ForEach(0..<line.leaveDetail.count, id: \.self) { index in
         PeHint(PeLeaveDetailText.text(line.leaveDetail[index], format))

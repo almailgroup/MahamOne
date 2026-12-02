@@ -20,7 +20,11 @@ as the website leaves out one it doesn't have yet), and the log line of cheque l
 change from another device took away (a printed leaf to destroy).
 
 Since 1 December 2026 Accounting settings also show the current financial year and the account
-each automatic posting uses, as the website's. Nothing known missing.
+each automatic posting uses, as the website's. On 2 December 2026 reviews compared every report's
+figures and Banking with the website: they agree, and what differed was closed that day (records
+read in the website's order, every cost offered as a category, the statement import's
+debit-or-credit layout, typed statement balances read as an import reads them). Nothing known
+missing.
 
 ## Inventory
 
@@ -41,7 +45,9 @@ bill opens the register's waiting cheques. Nothing known missing.
 
 ## Maham People
 
-Nothing known missing.
+A review on 2 December 2026 compared pay, end-of-service, leave, loans and costing figures with
+the website's line by line: they agree. An approved pay line now also shows its rates and leave
+days. Nothing known missing.
 
 ## Settings and the suite
 

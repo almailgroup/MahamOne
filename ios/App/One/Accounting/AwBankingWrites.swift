@@ -182,14 +182,17 @@ private struct AwTypedLine: Identifiable {
   var moneyOut = 0.0
   var balance = ""
 
-  var amount: Double { Money.toNumber(Money.dec(moneyIn) - Money.dec(moneyOut)) }
+  /// In and out are taken as positive first, as the statement import takes them.
+  var amount: Double { Money.toNumber(Money.dec(abs(moneyIn)) - Money.dec(abs(moneyOut))) }
   var filled: Bool { ISODates.isISODate(date) && amount != 0 }
 
   var statementLine: AwStatementLine {
     let typed = balance.trimmingCharacters(in: .whitespaces)
     return AwStatementLine(
       date: date, description: description, reference: reference, amount: amount,
-      balance: typed.isEmpty ? nil : Money.parseAmount(typed))
+      // Read as the statement import reads a balance ("(1,200.000)", "250 DR");
+      // left out when it isn't an amount.
+      balance: typed.isEmpty ? nil : StatementAmount.parse(typed))
   }
 }
 

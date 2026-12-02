@@ -421,7 +421,7 @@ struct PwPayLineFields: View {
           Field(t("Unpaid absence (days)"), hint: t("Deducted at the daily rate of {rate}.", ["rate": format.money(daily)])) {
             PwNumberField(value: $values.absent)
           }
-          ForEach(Array(leaveTexts(line, format).enumerated()), id: \.offset) { item in
+          ForEach(Array(PwPayLineTexts.leave(line, format).enumerated()), id: \.offset) { item in
             Text(item.element).font(.web(12)).foregroundStyle(palette.slate(600))
           }
           let detail = PePayLine(line).leaveDetail
@@ -484,36 +484,6 @@ struct PwPayLineFields: View {
     }
     return t(
       "Loan of {amount} from {date}", ["amount": format.money(loan.num("amount")), "date": format.date(loan.str("date"))])
-  }
-
-  /// `lineLeave(line)`: leave without pay, or at part pay, from the leave records.
-  private func leaveTexts(_ line: JSONValue, _ format: CompanyFormat) -> [String] {
-    let calendarLeave = line.obj("calendarLeave")
-    let calendar = calendarLeave != nil || line.str("leaveBasis") == "calendar"
-    let unpaid = calendarLeave?.num("unpaidDays") ?? line.num("unpaidLeaveDays")
-    let reduced = calendarLeave?.list("reducedPay") ?? line.list("reducedPay")
-    // Days at reduced pay may be a company's reason paid in part, not only sick leave.
-    let partPaid =
-      calendar
-      && line.list("leaveDetail").contains { $0.num("percent") > 0 && $0.num("percent") < 100 }
-    var out: [String] = []
-    if unpaid > 0 {
-      out.append(
-        calendar
-          ? t("From leave records: {days} calendar days without pay.", ["days": format.quantity(unpaid)])
-          : t("From leave records: {days} working days without pay.", ["days": format.quantity(unpaid)]))
-    }
-    for r in reduced {
-      let vars = ["days": format.quantity(r.num("days")), "percent": format.percent(r.num("percent"))]
-      if partPaid {
-        out.append(t("From leave records: {days} calendar days at {percent} pay.", vars))
-      } else if calendar {
-        out.append(t("From leave records: {days} calendar days of sick leave at {percent} pay.", vars))
-      } else {
-        out.append(t("From leave records: {days} working days of sick leave at {percent} pay.", vars))
-      }
-    }
-    return out
   }
 
   private func rows(_ line: PePayLine, _ format: CompanyFormat) -> [PeAmount] {
@@ -799,4 +769,39 @@ struct PwDeductionAccountCard: View {
     let chosen: String? = value.isEmpty ? nil : value
     await PwSave.run(model, { ctx in try PwPayRuns.updateRun(ctx, id: id, deductionAccountId: .some(chosen)) })
   }
+}
+
+/// A pay line's notes from the leave records, in the draft editor and the read-only line alike.
+@MainActor
+enum PwPayLineTexts {
+  /// `lineLeave(line)`: leave without pay, or at part pay, from the leave records.
+  static func leave(_ line: JSONValue, _ format: CompanyFormat) -> [String] {
+    let calendarLeave = line.obj("calendarLeave")
+    let calendar = calendarLeave != nil || line.str("leaveBasis") == "calendar"
+    let unpaid = calendarLeave?.num("unpaidDays") ?? line.num("unpaidLeaveDays")
+    let reduced = calendarLeave?.list("reducedPay") ?? line.list("reducedPay")
+    // Days at reduced pay may be a company's reason paid in part, not only sick leave.
+    let partPaid =
+      calendar
+      && line.list("leaveDetail").contains { $0.num("percent") > 0 && $0.num("percent") < 100 }
+    var out: [String] = []
+    if unpaid > 0 {
+      out.append(
+        calendar
+          ? t("From leave records: {days} calendar days without pay.", ["days": format.quantity(unpaid)])
+          : t("From leave records: {days} working days without pay.", ["days": format.quantity(unpaid)]))
+    }
+    for r in reduced {
+      let vars = ["days": format.quantity(r.num("days")), "percent": format.percent(r.num("percent"))]
+      if partPaid {
+        out.append(t("From leave records: {days} calendar days at {percent} pay.", vars))
+      } else if calendar {
+        out.append(t("From leave records: {days} calendar days of sick leave at {percent} pay.", vars))
+      } else {
+        out.append(t("From leave records: {days} working days of sick leave at {percent} pay.", vars))
+      }
+    }
+    return out
+  }
+
 }
