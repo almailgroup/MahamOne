@@ -241,6 +241,9 @@ private struct SwDocumentFields: View {
   @Binding var draft: SwDocDraft
   let model: AppModel
   let register: SuRegister
+  /// `PurposeDialog`: a new purpose's English and Arabic names.
+  @State private var newPurpose: SwNewPurpose?
+  @State private var addingPurpose = false
 
   private var doc: JSONValue { draft.doc }
   private var extras: Bool { register.extras }
@@ -463,19 +466,53 @@ private struct SwDocumentFields: View {
         searchPlaceholder: t("Search purposes…"), emptyText: t("No matches"),
         createLabel: readOnly ? nil : t("Add purpose"), onCreate: readOnly ? nil : { addPurpose($0) })
     }
+    .webDialog(
+      isPresented: Binding(get: { newPurpose != nil }, set: { if !$0 { newPurpose = nil } }), title: t("Add purpose"),
+      description: t("What documents are for, such as a tender, a site or a bank facility.")
+    ) {
+      purposeDialogFields
+    } footer: {
+      WebButton(t("Cancel"), variant: .outline) { newPurpose = nil }
+      WebButton(t("Add purpose"), loading: addingPurpose) {
+        if let purpose = newPurpose { savePurpose(purpose) }
+      }
+    }
   }
 
-  /// A purpose typed in the box (`PurposeDialog` with what was typed): Arabic text is its Arabic name.
+  /// A purpose typed in the box opens `PurposeDialog` with what was typed:
+  /// Arabic text as its Arabic name, else as its English one.
   private func addPurpose(_ typed: String) {
     let arabic = typed.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
-    let name = arabic ? "" : typed
-    let nameAr = arabic ? typed : ""
+    newPurpose = SwNewPurpose(name: arabic ? "" : typed, nameAr: arabic ? typed : "")
+  }
+
+  private func savePurpose(_ purpose: SwNewPurpose) {
+    let name = purpose.name.trimmingCharacters(in: .whitespacesAndNewlines)
+    let nameAr = purpose.nameAr.trimmingCharacters(in: .whitespacesAndNewlines)
+    addingPurpose = true
     Task {
       var added: String?
-      _ = await SwSave.run(model) { ctx in
+      let ok = await SwSave.run(model) { ctx in
         added = try SwCompliance.addPurpose(ctx, name: name, nameAr: nameAr)["id"]?.string
       }
+      addingPurpose = false
       if let added { draft.doc = SwBind.set(draft.doc, ["purposeId"], .string(added)) }
+      if ok { newPurpose = nil }
+    }
+  }
+
+  /// The dialog's two names.
+  @ViewBuilder private var purposeDialogFields: some View {
+    if newPurpose != nil {
+      VStack(alignment: .leading, spacing: 12) {
+        Field(t("Name (English)")) {
+          TextInput(text: Binding(get: { newPurpose?.name ?? "" }, set: { newPurpose?.name = $0 }))
+        }
+        Field(t("Name (Arabic)"), optional: true) {
+          TextInput(text: Binding(get: { newPurpose?.nameAr ?? "" }, set: { newPurpose?.nameAr = $0 }))
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+      }
     }
   }
 
@@ -674,6 +711,12 @@ struct SwFileRows: View {
       }
     }
   }
+}
+
+/// A purpose being added (`PurposeDialog`'s draft).
+struct SwNewPurpose {
+  var name: String
+  var nameAr: String
 }
 
 /// A file added on a form, saved with it.
