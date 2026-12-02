@@ -47,7 +47,10 @@ Files, Vehicles, Manpower costing), which never showed; an approval given offlin
 the sync that sends it; a request to issue items shown with its items; an edit's Total row; and the
 "changed since this was asked" warning comparing the whole document. Files, Prospects, the register
 and People's directory find what is typed as the website's search does (Arabic letters in any form,
-numbers without their separators), and an expense's file opens the expense.
+numbers without their separators), and an expense's file opens the expense. A review of VAT
+returns and the year-end close found every return, journal, lock date and closing entry the
+website's; what differed was closed (a line from an expense opens the expense from any report, the
+untaxed-lines notice links its documents, and amounts the website reads as positive are read so).
 
 ## Inventory
 
