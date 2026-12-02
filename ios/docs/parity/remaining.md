@@ -79,9 +79,15 @@ on a document's form and saved with it; a new vehicle and a new purpose (named i
 Arabic) are added from that form; Done offers Undo; the vehicles page has the settings button,
 the cloud notice and the unlinked note as the website's; view-only members open papers'
 details; a link to one paper opens it; and reminder days too large for a whole number no longer
-stop the app.
+stop the app. A review of Settings the same day closed: a template's Use no longer undone by the
+design form's Save, the default currency, the WAMD number written the Kuwaiti way, tax rates saved
+on leaving their fields, and the email templates' placeholders and Restore default.
 
 Still not in the app:
+
+- Templates' preview shows the saved design, not changes not yet saved (the website previews
+  those too), and the company type list offers this company's own types only (the website also
+  offers types other companies on the device made).
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a
