@@ -35,10 +35,9 @@ inventory account; bills, vendor credits and orders show their taxes and rates, 
 charge, line categories, days late, exchange rate, a waiting cheque, what is billed, and the
 activity; a void document's balance shows 0; Products has Select all; a customer's page has
 Contracts and papers; renewing attaches the new copy; Compliance settings edit the expiry
-reminders.
-
-Still reduced: the note about a cheque waiting for a bill opens the cheque register, not the
-waiting cheques in it.
+reminders. Since 2 December 2026 an issue's page names who issued, confirmed and decided, a new
+item takes its pictures before it is first saved, and the note about a cheque waiting for a
+bill opens the register's waiting cheques. Nothing known missing.
 
 ## Maham People
 

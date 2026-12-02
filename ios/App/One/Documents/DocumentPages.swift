@@ -1062,10 +1062,11 @@ struct DocumentWaitingChequesNote: View {
                 "Cheque {number} of {amount} for this document is waiting for confirmation. It counts once an approver confirms it.",
                 ["number": record.raw.str("subjectNumber"), "amount": amount(record.raw)]))
           }
-          // The web opens the register's waiting cheques; the app's register opens on its first tab.
+          // The register's waiting cheques, on a bill's cheques issued or another document's received.
           Button {
             Haptics.play(.tap)
-            router.push(.cheques)
+            let tab = doc.str("type") == "bill" ? "issued" : "received"
+            router.push(path: "/cheques?tab=\(tab)&filter=pending")
           } label: {
             Text(t("Cheques waiting for confirmation")).font(.web(14, .medium)).underline()
           }
