@@ -88,6 +88,7 @@ CASES=(
   "journal-new-light-en||New journal|$P -MahamRoute /journals/new -MahamScheme light -MahamLanguage en"
   "adjust-new-light-en||Stock adjustment form|$P -MahamRoute /inventory/adjustments/new -MahamScheme light -MahamLanguage en"
   "payment-new-light-en||Recording a payment received|$P -MahamRoute /payments/new -MahamScheme light -MahamLanguage en"
+  "payment-new-files-light-en||Recording a payment received: its attachments and the invoices it pays (scrolled)|$P -MahamRoute /payments/new -MahamScheme light -MahamLanguage en -MahamScroll 0.8"
   "payment-view-light-en||A cheque payment made, with its actions|$P -MahamRoute /payments-made/p-pay-3 -MahamScheme light -MahamLanguage en"
   "recurring-new-light-en||New recurring invoice|$P -MahamRoute /recurring/new -MahamScheme light -MahamLanguage en"
   "expense-new-light-ar||Recording an expense, Arabic|$P -MahamRoute /expenses?new=1 -MahamScheme light -MahamLanguage ar"
