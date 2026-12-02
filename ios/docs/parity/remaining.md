@@ -32,7 +32,9 @@ bill's Attachments card saved with the bill. Reviews of payments, expenses, manu
 recurring invoices and a document's own actions followed: a party without its own currency now
 pays in the company's, payments and expenses keep their files and receipts with the form, a
 recurring invoice's changes are asked about before they are dropped, deleting opens the list, and
-an order's parts show what is done. Nothing known missing.
+an order's parts show what is done. A review of clients and vendors then closed the retention
+release's certificate and "Release all", the statement and payments tabs opened from links, and
+a vendor's expenses opening on the Expenses page. Nothing known missing.
 
 ## Inventory
 
@@ -55,7 +57,10 @@ bill opens the register's waiting cheques. Nothing known missing.
 
 A review on 2 December 2026 compared pay, end-of-service, leave, loans and costing figures with
 the website's line by line: they agree. An approved pay line now also shows its rates and leave
-days. Nothing known missing.
+days. A review of People's forms the same day found no way for staff or viewers to reach payroll
+or employee papers, and closed: the employee form's unsaved-changes question and Personnel file,
+countries Kuwait and the GCC first, links opening an employee's Leave or Loans tab, and "New
+loan" without a current employee. Nothing known missing.
 
 ## Settings and the suite
 
