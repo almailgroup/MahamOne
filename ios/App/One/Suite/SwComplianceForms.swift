@@ -243,6 +243,8 @@ private struct SwDocumentFields: View {
   let register: SuRegister
   /// `PurposeDialog`: a new purpose's English and Arabic names.
   @State private var newPurpose: SwNewPurpose?
+  /// A vehicle added from the form (`New vehicle`), linked once saved.
+  @State private var newVehicle: SwVehicleDraft?
   @State private var addingPurpose = false
 
   private var doc: JSONValue { draft.doc }
@@ -325,7 +327,15 @@ private struct SwDocumentFields: View {
         Field(t("Vehicle")) {
           Combobox(
             selection: vehicleBinding, options: [ComboOption(value: "", label: t("Not in the list"))] + vehicleOptions,
-            placeholder: t("Choose a vehicle…"), searchPlaceholder: t("Search vehicles…"), emptyText: t("No matches"))
+            placeholder: t("Choose a vehicle…"), searchPlaceholder: t("Search vehicles…"), emptyText: t("No matches"),
+            createLabel: addsVehicles ? t("New vehicle") : nil,
+            onCreate: addsVehicles ? { plate in addVehicle(plate) } : nil)
+        }
+        .swVehicleDialog($newVehicle, model: model) { vehicle in
+          var fields = draft.doc.object ?? [:]
+          fields["vehicleId"] = .string(vehicle.rid)
+          fields["ownerName"] = .string(vehicle.str("plate"))
+          draft.doc = .object(fields)
         }
         if doc.text("vehicleId") == nil { ownerInput(t("Plate number or model"), optional: false) }
       } else {
@@ -375,6 +385,14 @@ private struct SwDocumentFields: View {
         value: vehicle.rid, label: vehicle.str("plate"), detail: about.isEmpty ? nil : about,
         keywords: vehicle.str("chassisNumber"))
     }
+  }
+
+  /// `cloudReady && !readOnly`: vehicles can be added from here.
+  private var addsVehicles: Bool { !readOnly && SwVehicleActions.editable(model) }
+
+  private func addVehicle(_ plate: String) {
+    guard let companyId = register.company?.rid else { return }
+    newVehicle = SwVehicleDraft(SwVehicles.newVehicle(companyId: companyId, ["plate": .string(plate)]), isNew: true)
   }
 
   private var vehicleBinding: Binding<String?> {
@@ -1093,14 +1111,18 @@ struct SwVehicleDraft: Identifiable {
 
 extension View {
   /// The vehicle form, open while `draft` is set.
-  func swVehicleDialog(_ draft: Binding<SwVehicleDraft?>, model: AppModel) -> some View {
-    modifier(SwVehicleDialog(draft: draft, model: model))
+  /// `onSaved`: the vehicle as saved (the register's form links a new one).
+  func swVehicleDialog(
+    _ draft: Binding<SwVehicleDraft?>, model: AppModel, onSaved: ((JSONValue) -> Void)? = nil
+  ) -> some View {
+    modifier(SwVehicleDialog(draft: draft, model: model, onSaved: onSaved))
   }
 }
 
 private struct SwVehicleDialog: ViewModifier {
   @Binding var draft: SwVehicleDraft?
   let model: AppModel
+  var onSaved: ((JSONValue) -> Void)?
   @State private var saving = false
   @State private var deleting = false
 
@@ -1155,11 +1177,15 @@ private struct SwVehicleDialog: ViewModifier {
     let cloud = model.one.cloud
     saving = true
     Task {
+      var saved: JSONValue?
       let ok = await SwSave.run(model, done: current.isNew ? t("Vehicle added") : t("Vehicle saved")) { ctx in
-        try SwVehicles.save(ctx, input, cloud: cloud)
+        saved = try SwVehicles.save(ctx, input, cloud: cloud)
       }
       saving = false
-      if ok { draft = nil }
+      if ok {
+        draft = nil
+        if let saved { onSaved?(saved) }
+      }
     }
   }
 
