@@ -66,7 +66,12 @@ the website's line by line: they agree. An approved pay line now also shows its 
 days. A review of People's forms the same day found no way for staff or viewers to reach payroll
 or employee papers, and closed: the employee form's unsaved-changes question and Personnel file,
 countries Kuwait and the GCC first, links opening an employee's Leave or Loans tab, and "New
-loan" without a current employee. Nothing known missing.
+loan" without a current employee. A review of pay runs as actions found every amount and
+posting the website's, and closed: an approved line's loans and additions with their notes,
+Delete draft on every draft, landing on Payroll and "Paid from" in number order. Still
+different: with provisions on, a run whose provision account other kinds of records also use is
+refused on the iPhone (the website approves it), because the iPhone can't work out that
+account's balance exactly and won't post a different amount.
 
 ## Settings and the suite
 
