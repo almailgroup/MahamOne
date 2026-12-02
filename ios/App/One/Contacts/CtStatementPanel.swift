@@ -430,7 +430,7 @@ struct CtRetentionPanel: View {
         t("Held back"),
         description: held.isEmpty ? nil : t("Total held: {amount}", ["amount": totals(held)])
       ) {
-        if canEdit && !held.isEmpty {
+        if canEdit && held.count > 1 {
           WebButton(t("Release all"), size: .sm) { sheet = .release(held) }
         }
       } rows: {

@@ -526,7 +526,8 @@ struct AcReceivablesReport: View {
     func m(_ minor: Int) -> String {
       format.money(Money.toNumber(Money.fromMinor(Int64(minor), s.precision)), s.currency)
     }
-    return AcTapRow(action: { router.push(.contact(.customer, id: client.rid)) }) {
+    // `?tab=statement`: the customer's statement.
+    return AcTapRow(action: { router.push(path: Route.contact(.customer, id: client.rid).path + "?tab=statement") }) {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline) {
           VStack(alignment: .leading, spacing: 2) {
