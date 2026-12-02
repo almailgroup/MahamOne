@@ -77,7 +77,7 @@ CASES=(
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "item-new-light-en||New item form|$P -MahamRoute /products?new=1 -MahamScheme light -MahamLanguage en"
-  "item-new-pictures-light-en||New item form: its pictures, saved with the item (scrolled)|$P -MahamRoute /products?new=1 -MahamScheme light -MahamLanguage en -MahamScroll 0.3"
+  "item-new-pictures-light-en||New item form: its pictures, saved with the item (scrolled)|$P -MahamRoute /products?new=1 -MahamScheme light -MahamLanguage en -MahamScroll 0.5"
   "journal-new-light-en||New journal|$P -MahamRoute /journals/new -MahamScheme light -MahamLanguage en"
   "adjust-new-light-en||Stock adjustment form|$P -MahamRoute /inventory/adjustments/new -MahamScheme light -MahamLanguage en"
   "payment-new-light-en||Recording a payment received|$P -MahamRoute /payments/new -MahamScheme light -MahamLanguage en"
