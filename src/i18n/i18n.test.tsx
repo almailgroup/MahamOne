@@ -15,6 +15,19 @@ describe('t', () => {
     setDictionaryForTests('ar', { 'Invoice {number} sent': 'تم إرسال الفاتورة {number}' });
     expect(t('Invoice {number} sent', { number: 'INV-1' })).toBe('تم إرسال الفاتورة INV-1');
   });
+
+  it('ends a sentence in one full stop when the value already has one', () => {
+    expect(t('What your team changed in {company}.', { company: 'Sample Trading Co.' })).toBe(
+      'What your team changed in Sample Trading Co.',
+    );
+    expect(t('You joined {company}. Welcome.', { company: 'Gulf Co.' })).toBe(
+      'You joined Gulf Co. Welcome.',
+    );
+    expect(t('Saved as {name}.csv', { name: 'Gulf Co.' })).toBe('Saved as Gulf Co..csv');
+    expect(t('{a}.', { a: 'Wait…' })).toBe('Wait…');
+    expect(t('{a}.', { a: 'Done' })).toBe('Done.');
+    expect(t('{a}. {b}.', { b: 'x.' })).toBe('{a}. x.');
+  });
 });
 
 describe('tp', () => {

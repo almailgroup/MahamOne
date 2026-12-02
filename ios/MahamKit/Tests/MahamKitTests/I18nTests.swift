@@ -88,6 +88,20 @@ struct InterfaceTextTests {
     #expect(I18n.interpolate("{a}", [:]) == "{a}")
   }
 
+  @Test("a sentence ends in one full stop when the value already has one")
+  func oneFullStop() {
+    #expect(
+      I18n.interpolate("What your team changed in {company}.", ["company": "Sample Trading Co."])
+        == "What your team changed in Sample Trading Co.")
+    #expect(I18n.interpolate("ما غيّره فريقك في {company}.", ["company": "Gulf Co."]) == "ما غيّره فريقك في Gulf Co.")
+    #expect(I18n.interpolate("You joined {company}. Welcome.", ["company": "Gulf Co."]) == "You joined Gulf Co. Welcome.")
+    #expect(I18n.interpolate("Saved as {name}.csv", ["name": "Gulf Co."]) == "Saved as Gulf Co..csv")
+    #expect(I18n.interpolate("{a}.", ["a": "Wait…"]) == "Wait…")
+    #expect(I18n.interpolate("{a}.", ["a": "Done"]) == "Done.")
+    #expect(I18n.interpolate("{a}. {b}.", ["b": "x."]) == "{a}. x.")
+    #expect(I18n.interpolate("{a}.\u{00A0}b", ["a": "x."]) == "x.\u{00A0}b")
+  }
+
   @Test("a plural entry used by t gives its other form; missing text stays English")
   func pluralWithT() {
     let t = I18n.Translator(language: .ar, table: .init(invoices))

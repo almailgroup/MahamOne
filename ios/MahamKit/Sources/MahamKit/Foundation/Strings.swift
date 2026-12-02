@@ -111,7 +111,9 @@ public enum I18n {
   }
 
   /// `interpolate`: `{name}` (letters, digits and `_`) is replaced by
-  /// `vars[name]`; a placeholder without a variable is left as it is.
+  /// `vars[name]`; a placeholder without a variable is left as it is. A
+  /// full stop that ends a sentence right after a value already ending in
+  /// one ("Sample Trading Co.") is left out, so a sentence never ends in two.
   public static func interpolate(_ text: String, _ vars: [String: String]) -> String {
     if vars.isEmpty || !text.contains("{") { return text }
     let scalars = Array(text.unicodeScalars)
@@ -127,6 +129,10 @@ public enum I18n {
           if let value = vars[String(name)] {
             result.append(contentsOf: value.unicodeScalars)
             index = end + 1
+            // `(\.(?=\s|$))?` after the placeholder.
+            let stop = index < scalars.count && scalars[index] == "."
+              && (index + 1 == scalars.count || isSpace(scalars[index + 1]))
+            if stop, let last = value.unicodeScalars.last, last == "." || last == "…" { index += 1 }
             continue
           }
         }
@@ -140,6 +146,11 @@ public enum I18n {
   /// `\w` in a JavaScript regular expression.
   private static func isWordCharacter(_ scalar: Unicode.Scalar) -> Bool {
     ("a"..."z").contains(scalar) || ("A"..."Z").contains(scalar) || ("0"..."9").contains(scalar) || scalar == "_"
+  }
+
+  /// `\s` in a JavaScript regular expression.
+  private static func isSpace(_ scalar: Unicode.Scalar) -> Bool {
+    scalar == "\u{FEFF}" || (scalar.properties.isWhitespace && scalar != "\u{85}")
   }
 
   /// `new Intl.PluralRules(language).select(count)`. The count is first
