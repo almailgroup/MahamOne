@@ -41,9 +41,23 @@ struct InvInventoryPage: View {
     .onChange(of: tab) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
     .onChange(of: warehouseId) { _, _ in shown = 50 }
+    // `prepareInventory(company.id)`: a company with no warehouse yet gets
+    // its main store when Inventory opens, as on the website.
+    .task(id: "\(model.one.companyId ?? "")|\(model.one.phase == .ready)") { await prepare() }
   }
 
   // MARK: Header
+
+
+  /// `prepareInventory`: the main store, once, when there is no warehouse
+  /// and the person may change Inventory. A copy still downloading waits.
+  private func prepare() async {
+    let one = model.one
+    guard one.phase == .ready, one.companyId != nil, one.records(.warehouses).isEmpty, IwGate.warehouses,
+      IwGate.edits(model), one.writeLink.map({ Roles.canEdit($0.role) }) == true
+    else { return }
+    _ = try? await one.write { ctx in InventoryWrites.ensureDefaultWarehouse(ctx) }
+  }
 
   private func header(_ inventory: InvInventory) -> some View {
     let active = inventory.warehouses.filter { !$0.flag("archived") }.count

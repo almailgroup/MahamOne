@@ -514,10 +514,12 @@ struct IwItemFormPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var draft: IwItemDraft?
   @State private var saving = false
-  private let kind: String
+  /// The kind asked for ("New stock item"), taken once: kept across the
+  /// page being drawn again before its form is filled in.
+  @State private var kind: String
 
   init() {
-    kind = IwIntent.takeItemKind()
+    _kind = State(initialValue: IwIntent.takeItemKind())
   }
 
   var body: some View {

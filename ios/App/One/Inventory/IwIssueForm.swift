@@ -73,7 +73,9 @@ struct IwIssueFormPage: View {
     }
     .stickyActions {
       WebButton(t("Cancel"), variant: .outline) { router.back() }
-      if IwGate.issues && !sources.isEmpty {
+      // An approver the owner made Books view only for can't issue at once
+      // (the save would be refused); a keeper still sends for approval.
+      if IwGate.issues && !sources.isEmpty && (!approver || IwGate.edits(model)) {
         WebButton(approver ? t("Issue items") : t("Send for approval"), icon: approver ? Icon.shirt : Icon.send, loading: saving) {
           save(from: from, inventory: inventory, link: link, people: people.list)
         }

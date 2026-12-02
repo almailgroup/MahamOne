@@ -176,6 +176,8 @@ struct InvStockIssuePage: View {
   @Environment(SuiteState.self) private var suite: SuiteState?
   @Environment(\.palette) private var palette
   @State private var confirmingVoid = false
+  /// The team's names by account (`useMemberNames`), for who issued, confirmed and decided.
+  @State private var names: [String: String] = [:]
 
   init(id: String) {
     self.id = id
@@ -189,7 +191,8 @@ struct InvStockIssuePage: View {
     let row = rows.first { $0.id == id }
     let issue = row?.issue
     let number = issue?.str("number") ?? ""
-    let voids = row?.state == .posted && IwGate.issues && IwStockIssues.isApprover(IwSave.link(model))
+    let voids =
+      row?.state == .posted && IwGate.issues && IwGate.edits(model) && IwStockIssues.isApprover(IwSave.link(model))
     RecordDetailPage(
       record: issue, title: title(issue),
       subtitle: issue.map { InvIssues.recipientLabel($0.obj("recipient"), arabic: InvText.arabic) },
@@ -205,14 +208,16 @@ struct InvStockIssuePage: View {
         if let request = row.request, !row.state.isKept {
           InvIssueRequestCard(
             request: request, issue: issue, warehouse: InvText.name(inventory.warehouse(issue.text("warehouseId"))),
-            format: format)
+            format: format, names: names)
         } else {
-          InvIssueCard(row: row, inventory: inventory, format: format, seesPeople: OwnerLimits.opensPeople(model))
+          InvIssueCard(
+            row: row, inventory: inventory, format: format, seesPeople: OwnerLimits.opensPeople(model), names: names)
         }
         InvIssueLinesCard(issue: issue, format: format)
         stockLink(inventory.warehouse(issue.text("warehouseId")))
       }
     }
+    .task(id: model.one.companyId) { names = await SuMemberNames.names(model) }
     .webDialog(
       isPresented: $confirmingVoid, title: t("Void {number}?", ["number": number]),
       description: t(
@@ -271,6 +276,7 @@ struct InvIssueCard: View {
   let inventory: InvInventory
   let format: CompanyFormat
   let seesPeople: Bool
+  var names: [String: String] = [:]
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
@@ -317,9 +323,10 @@ struct InvIssueCard: View {
     list.append(InvFact(t("Employee number"), recipient?.str("number") ?? "", tabular: true))
     list.append(InvFact(t("Date"), format.date(issue.text("date"))))
     list.append(InvFact(t("From warehouse"), warehouse))
-    list.append(InvFact(t("Issued by"), InvIssueNames.name(issue.text("issuedByName"))))
+    list.append(
+      InvFact(t("Issued by"), InvIssueNames.name(issue.text("issuedByName"), id: issue.text("issuedBy"), names: names)))
     if let approvedAt = issue.text("approvedAt") {
-      let approver = InvIssueNames.name(issue.text("approvedByName"))
+      let approver = InvIssueNames.name(issue.text("approvedByName"), id: issue.text("approvedBy"), names: names)
       let confirmed = t("{name} · {date}", ["name": approver, "date": format.dateTime(approvedAt)])
       list.append(InvFact(t("Confirmed by"), confirmed))
     }
@@ -330,8 +337,12 @@ struct InvIssueCard: View {
 /// The names an issue and its request keep (the team's names aren't on this
 /// iPhone): the kept name, or "A team member".
 enum InvIssueNames {
-  static func name(_ kept: String?) -> String {
-    kept ?? t("A team member")
+  /// `nameOf(userId, kept)`: the name kept with the record, else the
+  /// team's name for the account, else "A team member".
+  static func name(_ kept: String?, id: String? = nil, names: [String: String] = [:]) -> String {
+    if let kept, !kept.isEmpty { return kept }
+    if let id, let known = names[id], !known.isEmpty { return known }
+    return t("A team member")
   }
 }
 
@@ -345,6 +356,7 @@ struct InvIssueRequestCard: View {
   let issue: JSONValue
   let warehouse: String
   let format: CompanyFormat
+  var names: [String: String] = [:]
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -377,14 +389,14 @@ struct InvIssueRequestCard: View {
 
   /// "{issuer} issued to {name}:".
   private func issuedLine(arabic: Bool) -> String {
-    let issuer = InvIssueNames.name(request.text("requestedByName"))
+    let issuer = InvIssueNames.name(request.text("requestedByName"), id: request.text("requestedBy"), names: names)
     let name = InvIssues.recipientLabel(issue.obj("recipient"), arabic: arabic)
     return t("{issuer} issued to {name}:", ["issuer": issuer, "name": name])
   }
 
   /// "Asked by {name} · {date}".
   private var askedLine: String {
-    let name = InvIssueNames.name(request.text("requestedByName"))
+    let name = InvIssueNames.name(request.text("requestedByName"), id: request.text("requestedBy"), names: names)
     let date = format.dateTime(request.text("requestedAt"))
     return t("Asked by {name} · {date}", ["name": name, "date": date])
   }
@@ -459,7 +471,10 @@ struct InvIssueRequestCard: View {
   private func decidedLine(_ meta: StatusMeta, at decided: String) -> String {
     let line = t(
       "{status} by {name} · {date}",
-      ["status": t(meta.label), "name": InvIssueNames.name(nil), "date": format.dateTime(decided)])
+      [
+        "status": t(meta.label), "name": InvIssueNames.name(nil, id: request.text("decidedBy"), names: names),
+        "date": format.dateTime(decided),
+      ])
     guard let note = request.text("decisionNote") else { return line }
     return "\(line) · \(note)"
   }
