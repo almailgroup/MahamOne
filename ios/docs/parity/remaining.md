@@ -122,7 +122,11 @@ picked template starting the form again, no repeat saved with an interval of 1, 
 at any hour, 255-character link names, and archived projects taking new tasks. A review of
 projects, the team, settings and the profile then closed: withdrawing an invite waits for two-step
 sign-in, the forms name their problems in Arabic too, label and template edits stay open when
-refused, new labels start blue, and an archived project's board moves its cards. Still
+refused, new labels start blue, and an archived project's board moves its cards. A review of
+Today, Home, the Calendar and Reports found what each shows, and to whom, the website's; it closed
+Reports keeping another period's figures after a failed load, Home's "No projects yet" and its
+rows opening the project's board, an archived project's tasks labelled "Project", and the
+Calendar's steps and "Waiting" on each day's tasks. Still
 different: the profile offers every reminder channel even when the server has no way to send
 one (the website asks the server, which the app can't without holding its secrets).
 
