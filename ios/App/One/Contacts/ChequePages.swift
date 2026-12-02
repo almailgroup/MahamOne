@@ -55,10 +55,8 @@ struct CtChequesPage: View {
         register(tab == "issued" ? issued : received, outgoing: tab == "issued")
       }
     }
-    .onChange(of: tab) { _, _ in
-      shown = 50
-      pending = false
-    }
+    // The waiting view stays as the tab changes, as the website keeps `filter=pending`.
+    .onChange(of: tab) { _, _ in shown = 50 }
     .onChange(of: filter) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
     // `?tab=issued&filter=week` (search's shortcuts, the dashboards' links).
@@ -136,7 +134,8 @@ struct CtChequesPage: View {
         hint: tp(strip[3].count, "{count} cheque", "{count} cheques"))
     }
     .padding(.bottom, 20)
-    if list.isEmpty {
+    // The empty state, unless the waiting requests were asked for (`!pendingView`).
+    if list.isEmpty && !pending {
       Card {
         if !model.one.hasData {
           DataLoadingRow()
@@ -173,14 +172,25 @@ struct CtChequesPage: View {
             ListShowMore(remaining: rows.count - shown) { shown += 50 }
           }
         }
-        ListCardFooter {
-          Text(tp(rows.count, "{count} cheque", "{count} cheques"))
-          HStack(spacing: 4) {
-            Text(t("Total"))
-            Text(companyMoney(total(rows)))
-              .foregroundStyle(palette.slate(900))
-              .fontWeight(.semibold)
-              .environment(\.layoutDirection, .leftToRight)
+        if pending {
+          // Requests aren't cheques yet: no count or total of them.
+          Text(t("Not in the books, the invoices and bills or the totals above until confirmed."))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        } else {
+          ListCardFooter {
+            Text(tp(rows.count, "{count} cheque", "{count} cheques"))
+            HStack(spacing: 4) {
+              Text(t("Total"))
+              Text(companyMoney(total(rows)))
+                .foregroundStyle(palette.slate(900))
+                .fontWeight(.semibold)
+                .environment(\.layoutDirection, .leftToRight)
+            }
           }
         }
       }
@@ -367,7 +377,7 @@ struct CtChequesPage: View {
       .padding(16)
     }
     .padding(.bottom, 20)
-    if security.isEmpty {
+    if security.isEmpty && !pending {
       Card {
         if !model.one.hasData {
           DataLoadingRow()

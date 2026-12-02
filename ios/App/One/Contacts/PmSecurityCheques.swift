@@ -198,7 +198,8 @@ struct PmSecurityDialogs: ViewModifier {
             "Security cheque {number} cashed as payment {payment}",
             ["number": cheque.str("number"), "payment": payment.str("number")]))
         state.cashing = nil
-        router.push(.payment(direction, id: payment.rid))
+        // `onCashed`: the register, on the cheques received (or issued) the payment joined.
+        ListChipRequest.shared.ask(Route.cheques.path + "?tab=\(direction == .made ? "issued" : "received")")
       } catch let wait as PmChequeConfirmationRequired {
         let done = t("Sent for confirmation. It is recorded once an approver confirms it.")
         if await sendForConfirmation(wait.ask, done: done) { state.cashing = nil }
