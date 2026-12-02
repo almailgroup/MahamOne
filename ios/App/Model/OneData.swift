@@ -106,11 +106,15 @@ final class OneData {
 
   // MARK: Reading
 
-  /// The records of a kind (none until the company is here).
+  /// The records of a kind (none until the company is here), in the order
+  /// of their ids: the order the website's database gives them (a company's
+  /// records by its index, then by id), so "the first account that matches"
+  /// and rows that tie come out as they do there, and as the writes read them.
   func records(_ kind: RecordKind) -> [JSONValue] {
     _ = revision
     if let found = cache[kind.rawValue] { return found }
-    let list = mirror?.records(kind.rawValue) ?? []
+    let byId = mirror?.recordsById(kind.rawValue) ?? [:]
+    let list = byId.keys.sorted().compactMap { byId[$0] }
     cache[kind.rawValue] = list
     return list
   }
