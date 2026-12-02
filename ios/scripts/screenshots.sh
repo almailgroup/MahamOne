@@ -64,6 +64,7 @@ CASES=(
   "products-low-light-en||Items: search's 'Low stock' (the filter from the address)|$P -MahamRoute /products?filter=low -MahamScheme light -MahamLanguage en"
   "pipeline-light-en||CRM pipeline|$P -MahamRoute /crm -MahamScheme light -MahamLanguage en"
   "compliance-light-en||Compliance documents|$P -MahamRoute /compliance/documents -MahamScheme light -MahamLanguage en"
+  "compliance-vehicles-light-en||Compliance: vehicles|$P -MahamRoute /compliance/vehicles -MahamScheme light -MahamLanguage en"
   "updates-light-en||Updates|$P -MahamRoute /notifications -MahamScheme light -MahamLanguage en"
   "settings-light-en||Settings|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "books-light-en||Books dashboard|$P -MahamRoute /books -MahamScheme light -MahamLanguage en"

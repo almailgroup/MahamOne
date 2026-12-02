@@ -415,11 +415,25 @@ struct SuDocumentRow: Identifiable {
   var id: String { entry.key }
 }
 
+extension SuRegister {
+  /// A stored paper (an archived one, a vehicle's) as a line of the register,
+  /// for its details.
+  func storedRow(_ doc: JSONValue, clients: [String: JSONValue] = [:]) -> SuDocumentRow {
+    let entry = SuCompliance.recordEntry(doc, days: reminderDays, byType: reminderDaysByType)
+    return SuDocumentRow(
+      entry: entry, info: SuCompliance.expiry(entry.expiryDate, entry.reminderDays, on: DocRules.today),
+      owner: owner(entry, clients: clients), title: SuCompliance.title(entry),
+      purpose: purpose(entry.purposeId), files: entry.recordId.map { files[$0] ?? 0 },
+      newCopy: nil)
+  }
+}
+
 /// `/compliance/documents`: every tracked paper with its expiry, by status,
 /// whom it belongs to and a search; archived papers and drivers without a
 /// valid licence apart.
 struct SuComplianceDocumentsPage: View {
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @State private var status = "all"
   @State private var owner = ""
   @State private var customer = ""
@@ -465,7 +479,28 @@ struct SuComplianceDocumentsPage: View {
           checksDrivers: register.drivingLicences && papers.people, status: $status, owner: $owner,
           customer: $customer, query: $query,
           onRenew: { row in renewing = SwRenewing(entry: row.entry, owner: row.owner) },
-          onArchived: { doc in open(doc) }
+          onArchived: { doc in
+            if canEdit {
+              open(doc)
+            } else {
+              // View only: the paper's details, as the website opens its form locked.
+              detail = register.storedRow(doc, clients: clients)
+              detailOpen = true
+            }
+          },
+          onDriver: { action in
+            switch action {
+            case .add(let employeeId):
+              guard let companyId = register.company?.rid else { return }
+              editing = SwDocDraft.new(
+                companyId: companyId,
+                ["ownerType": "employee", "employeeId": .string(employeeId), "type": "driving_licence"])
+            case .renew(let entry, let owner):
+              renewing = SwRenewing(entry: entry, owner: owner)
+            case .edit(let doc):
+              editing = SwDocDraft(doc, isNew: false)
+            }
+          }
         ) { row in
           if let doc = register.documents.first(where: { $0.rid == row.entry.recordId }), canEdit {
             open(doc)
@@ -483,6 +518,34 @@ struct SuComplianceDocumentsPage: View {
     }
     .swDocumentDialog($editing, model: model)
     .swRenewDialog($renewing, model: model)
+    // `?doc=`: a link to one paper (search, Files, a customer, Updates) opens it.
+    .onAppear { takeQuery() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
+    .onChange(of: model.one.revision) { _, _ in openLinked() }
+  }
+
+  /// The paper a link asked for, kept until the company's records are here.
+  @State private var linked: String?
+
+  private func takeQuery() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let id = asked["doc"] else { return }
+    linked = id
+    openLinked()
+  }
+
+  /// Opens the linked paper once it is on this iPhone: editors in the form,
+  /// the rest its details.
+  private func openLinked() {
+    guard let id = linked else { return }
+    let register = SuRegister(model.one)
+    guard let doc = register.documents.first(where: { $0.rid == id }) else { return }
+    linked = nil
+    if canEdit {
+      open(doc)
+    } else {
+      detail = register.storedRow(doc, clients: clientsById(register))
+      detailOpen = true
+    }
   }
 
   /// Editors change stored documents in the form; the rest see their details.
@@ -540,6 +603,7 @@ private struct SuRegisterList: View {
   @Binding var query: String
   let onRenew: (SuDocumentRow) -> Void
   let onArchived: (JSONValue) -> Void
+  let onDriver: (SuDriverAction) -> Void
   let onOpen: (SuDocumentRow) -> Void
 
   var body: some View {
@@ -675,6 +739,7 @@ private struct SuRegisterList: View {
     } else {
       ForEach(shown) { missing in
         SuDriverRow(missing: missing, register: register)
+        SuDriverActionRow(missing: missing, register: register, onAction: onDriver)
       }
     }
   }
@@ -824,6 +889,57 @@ private struct SuDriverRow: View {
   }
 }
 
+/// What a driver's line offers.
+enum SuDriverAction {
+  /// `addLicence`: a new driving licence for the employee.
+  case add(employeeId: String)
+  /// The expired licence renewed.
+  case renew(SuEntry, owner: String)
+  /// The licence without an expiry date, opened to enter its dates.
+  case edit(JSONValue)
+}
+
+/// Under a driver's line, for those who change papers (as the website's):
+/// Edit a licence without an expiry date, Renew an expired one, or Add licence.
+private struct SuDriverActionRow: View {
+  let missing: SuMissingLicence
+  let register: SuRegister
+  let onAction: (SuDriverAction) -> Void
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
+      let employee = register.employee(missing.employeeId)
+      let name = employee.map { localName($0) } ?? ""
+      HStack {
+        button(name)
+      }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 12)
+      .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+  }
+
+  @ViewBuilder
+  private func button(_ name: String) -> some View {
+    if missing.reason == .undated, let doc = missing.document {
+      WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) { onAction(.edit(doc)) }
+        .accessibilityLabel(Text(t("Edit {document}", ["document": SuCompliance.title(doc)])))
+    } else if missing.reason == .expired, let doc = missing.document {
+      let entry = SuCompliance.recordEntry(doc, days: register.reminderDays, byType: register.reminderDaysByType)
+      WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .sm) {
+        onAction(.renew(entry, owner: register.owner(entry)))
+      }
+      .accessibilityLabel(Text(t("Renew {document}", ["document": SuCompliance.title(doc)])))
+    } else {
+      WebButton(t("Add licence"), icon: .plus, variant: .outline, size: .sm) {
+        onAction(.add(employeeId: missing.employeeId))
+      }
+      .accessibilityLabel(Text(t("Add a driving licence for {name}", ["name": name])))
+    }
+  }
+}
+
 /// A stored paper's details, read only: what the edit dialog of the web
 /// shows, its files opening in the iPhone's viewer.
 struct SuDocumentDetail: View {
@@ -891,6 +1007,8 @@ struct SuVehiclesPage: View {
   @State private var paper: SwDocDraft?
   @State private var renewing: SwRenewing?
   @State private var linking = false
+  @State private var detail: SuDocumentRow?
+  @State private var detailOpen = false
 
   var body: some View {
     let register = SuRegister(model.one)
@@ -908,27 +1026,75 @@ struct SuVehiclesPage: View {
             icon: .car, title: t("Vehicles are switched off"),
             description: t(
               "Switch on contracts, customers and vehicles in the compliance settings to keep each vehicle with its papers and its driver."
-            ))
-        }
-      } else if register.vehicles.isEmpty {
-        Card {
-          WebEmptyState(
-            icon: .car, title: t("No vehicles yet"),
-            description: t(
-              "Add the company’s vehicles to keep their registration, insurance and other papers together."))
+            )
+          ) {
+            if SwAccess(model, app: .compliance).edits {
+              WebButton(t("Compliance settings"), icon: .settings2, variant: .outline) {
+                router.push(.settings(section: "compliance"))
+              }
+            }
+          }
         }
       } else {
-        SuVehicleList(
-          register: register, list: $list, onEdit: { editing = SwVehicleDraft($0, isNew: false) },
-          onAddPaper: { addPaper($0, register: register) },
-          onPaper: { doc in paper = SwDocDraft(doc, isNew: false) },
-          onRenew: { entry, owner in renewing = SwRenewing(entry: entry, owner: owner) })
-        unlinkedNote(register)
+        cloudNotice
+        vehicles(register)
       }
     }
     .swVehicleDialog($editing, model: model)
     .swDocumentDialog($paper, model: model)
     .swRenewDialog($renewing, model: model)
+    .webDialog(isPresented: $detailOpen, title: detail?.title ?? "") {
+      if let detail {
+        SuDocumentDetail(row: detail, format: model.one.format)
+      }
+    }
+  }
+
+  /// While the company's database has no vehicles yet (version 16), as the website says.
+  @ViewBuilder private var cloudNotice: some View {
+    if let cloud = model.one.cloud, !cloud.has("tables_v16") {
+      let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+      HStack(alignment: .top, spacing: 12) {
+        IconView(.circleAlert, size: 20).foregroundStyle(palette[.amber(600)])
+        Text(
+          t(
+            "The cloud keeps vehicles once the owner of the company runs the latest database script. Until then they can’t be added or changed."
+          )
+        )
+        .font(.web(14))
+        .foregroundStyle(palette.slate(700))
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(16)
+      .background(palette[.amber(50)].opacity(0.6), in: shape)
+      .overlay { shape.strokeBorder(palette[.amber(200)], lineWidth: 1) }
+    }
+  }
+
+  @ViewBuilder
+  private func vehicles(_ register: SuRegister) -> some View {
+    if register.vehicles.isEmpty {
+      Card {
+        WebEmptyState(
+          icon: .car, title: t("No vehicles yet"),
+          description: t(
+            "Add the company’s vehicles to keep their registration, insurance and other papers together."))
+      }
+    } else {
+      SuVehicleList(
+        register: register, list: $list, onEdit: { editing = SwVehicleDraft($0, isNew: false) },
+        onAddPaper: { addPaper($0, register: register) },
+        onPaper: { doc in
+          if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
+            paper = SwDocDraft(doc, isNew: false)
+          } else {
+            detail = register.storedRow(doc)
+            detailOpen = true
+          }
+        },
+        onRenew: { entry, owner in renewing = SwRenewing(entry: entry, owner: owner) })
+    }
+    unlinkedNote(register)
   }
 
   /// A paper for a vehicle: its registration to start with.
@@ -942,14 +1108,13 @@ struct SuVehiclesPage: View {
       ])
   }
 
-  /// Vehicle papers that only name a vehicle by its plate.
+  /// For those who can't link them (`!canChange`): the papers naming a
+  /// vehicle by its plate only. Those who can have Link vehicles.
   @ViewBuilder
   private func unlinkedNote(_ register: SuRegister) -> some View {
-    let unlinked = register.documents.filter { doc in
-      doc.str("ownerType") == "vehicle" && doc.text("vehicleId") == nil
-        && !doc.str("ownerName").trimmingCharacters(in: .whitespaces).isEmpty
-    }.count
-    if unlinked > 0 {
+    let groups = SwVehicles.unlinked(documents: register.documents, vehicles: register.vehicles)
+    let unlinked = groups.reduce(0) { $0 + $1.documents.count }
+    if unlinked > 0 && !SwVehicleActions.editable(model) {
       VStack(alignment: .leading, spacing: 0) {
         Text(
           tp(
@@ -1114,6 +1279,10 @@ private struct SuVehicleRow: View {
           if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
             WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .xs) { onPaper(doc) }
               .accessibilityLabel(Text(t("Edit {document}", ["document": SuCompliance.title(entry)])))
+          } else {
+            // View only: its details, as the website opens its form locked.
+            WebButton(t("View"), icon: .eye, variant: .ghost, size: .xs) { onPaper(doc) }
+              .accessibilityLabel(Text(SuCompliance.title(entry)))
           }
         }
       }

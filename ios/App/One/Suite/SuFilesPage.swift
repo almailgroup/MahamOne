@@ -56,6 +56,8 @@ struct SuFileEntry: Identifiable {
   /// The vendor, "Personnel file", whom a paper belongs to.
   let detail: String
   let route: Route?
+  /// The address to open instead of `route`, with its query (`?doc=`).
+  var path: String?
   /// The date of what it is kept with (newest first), else when the file was added.
   let date: String?
   /// Its content is in the cloud, not on this iPhone.
@@ -71,6 +73,8 @@ private struct SuOwnerInfo {
   var route: Route?
   var date: String?
   var terms: [String] = []
+  /// The address to open instead of `route`, with its query (`?doc=`).
+  var path: String?
 }
 
 /// The company's files, newest record first (`loadFileIndex`).
@@ -109,7 +113,8 @@ struct SuFileIndex {
     return SuFileEntry(
       id: file.rid, name: name, size: file.num("size"), format: SuFileFormat(name: name), kind: info.kind,
       owner: info.owner, detail: info.detail, route: info.route,
-      date: info.date ?? SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms)
+      date: info.date ?? SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms,
+      path: info.path)
   }
 
   static func order(_ a: SuFileEntry, _ b: SuFileEntry) -> Bool {
@@ -199,7 +204,9 @@ struct SuFileIndex {
       kind: .paper, owner: SuCompliance.title(paper), detail: paperOwner(entry), route: route,
       date: paper.text("expiryDate") ?? paper.text("issueDate"),
       terms: words([paper.str("title"), t(SuDocTypes.label(paper.str("type"))), paper.str("ownerName"),
-        paper.str("issuer"), employee?.str("name"), employee?.str("nameAr"), paper.str("number")]))
+        paper.str("issuer"), employee?.str("name"), employee?.str("nameAr"), paper.str("number")]),
+      // `file-index.ts`: the register opens the paper itself.
+      path: employeeId == nil ? "/compliance/documents?doc=\(paper.rid)" : nil)
   }
 
   private func paperOwner(_ entry: SuEntry) -> String {
@@ -422,7 +429,7 @@ private struct SuFileRow: View {
       if let route = file.route {
         Button {
           Haptics.play(.tap)
-          router.push(route)
+          if let path = file.path { router.push(path: path) } else { router.push(route) }
         } label: {
           IconView(.arrowUpRight, size: 16)
             .foregroundStyle(palette.slate(500))
