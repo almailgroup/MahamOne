@@ -493,7 +493,7 @@ struct SuSettingsValues {
   /// A number of days, as the company writes numbers.
   private func days(_ defaults: JSONValue?, _ key: String) -> String {
     guard let value = defaults?.number(key), value.isFinite else { return "" }
-    return format.count(Int(value.rounded()))
+    return format.count(value.rounded().wholeCount)
   }
 
   /// The next number a kind gets (`previewNumber`).

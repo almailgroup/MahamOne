@@ -546,7 +546,8 @@ private struct SuRegisterList: View {
     let current = shownStatus
     let customers = customerOptions
     ListCard {
-      Segmented(selection: $status, options: chips)
+      // The chip of the filter in force (`status`, not the one chosen, as the website's).
+      Segmented(selection: Binding(get: { shownStatus }, set: { status = $0 }), options: chips)
       if current != "drivers" {
         if customers.count > 1 {
           Select(selection: $customer, options: customers)
@@ -621,7 +622,7 @@ private struct SuRegisterList: View {
     return (parts + names.compactMap { $0 }).joined(separator: " ")
   }
 
-  private func matches(_ row: SuDocumentRow, _ status: String) -> Bool {
+  private func matches(_ row: SuDocumentRow, _ status: String, customer shownCustomer: String) -> Bool {
     let byStatus: Bool
     switch status {
     case "all": byStatus = true
@@ -629,7 +630,6 @@ private struct SuRegisterList: View {
     case "newcopy": byStatus = row.newCopy != nil
     default: byStatus = row.info.status.rawValue == status
     }
-    let shownCustomer = customerOptions.contains(where: { $0.value == customer }) ? customer : ""
     return byStatus && (owner.isEmpty || row.entry.ownerType == owner)
       && (shownCustomer.isEmpty || row.entry.clientId == shownCustomer) && searchText(row).matches(query)
   }
@@ -638,7 +638,9 @@ private struct SuRegisterList: View {
 
   @ViewBuilder
   private func documentRows(_ status: String) -> some View {
-    let filtered = rows.filter { matches($0, status) }
+    // A customer no longer listed filters nothing (worked out once, not per line).
+    let shownCustomer = customerOptions.contains(where: { $0.value == customer }) ? customer : ""
+    let filtered = rows.filter { matches($0, status, customer: shownCustomer) }
     if filtered.isEmpty {
       SuNoMatch(t("No documents match."))
     } else {

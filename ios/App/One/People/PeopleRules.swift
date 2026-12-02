@@ -842,7 +842,7 @@ enum PeCompliance {
     for item in list {
       let number = item.double ?? item.string.flatMap { Double($0) }
       guard let number, number.isFinite else { continue }
-      let whole = Int(number.rounded(.towardZero))
+      let whole = number.wholeCount
       if whole > 0, seen.insert(whole).inserted { out.append(whole) }
     }
     return out.sorted(by: >)

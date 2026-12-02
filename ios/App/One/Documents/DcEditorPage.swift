@@ -245,7 +245,7 @@ struct DcEditorPage: View {
       }
       if id == nil, type == .invoice || type == .bill {
         let days = picked.number("paymentTermsDays") ?? company?.obj("defaults")?.number("paymentTermsDays") ?? 0
-        next.set("dueDate", .string(ISODates.addDays(next.str("issueDate"), Int(days.rounded(.towardZero)))))
+        next.set("dueDate", .string(ISODates.addDays(next.str("issueDate"), days.wholeCount)))
         next = DcDocuments.applying(
           next, DcRules.retentionDefaults(picked, type: type.rawValue, issueDate: next.str("issueDate")))
       }

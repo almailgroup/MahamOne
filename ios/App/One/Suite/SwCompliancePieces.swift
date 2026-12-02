@@ -41,13 +41,20 @@ struct SwCalendarAction: View {
     }
   }
 
+  /// `markDone`: confirmed with Undo on the toast, as the website's (an
+  /// overdue deadline marked done leaves the calendar, so Undo is the way back).
   private func done() {
     let key = item.key
     let label = title
+    let model = model
     Task {
-      await SwSave.run(model, done: t("Marked as done")) { ctx in
-        SwCompliance.markDone(ctx, key: key, label: label)
-      }
+      let saved = await SwSave.run(model) { ctx in SwCompliance.markDone(ctx, key: key, label: label) }
+      guard saved else { return }
+      model.confirm(
+        t("Marked as done"),
+        action: ToastAction(label: t("Undo")) {
+          Task { await SwSave.run(model) { ctx in SwCompliance.clearMark(ctx, key: key, label: label) } }
+        })
     }
   }
 

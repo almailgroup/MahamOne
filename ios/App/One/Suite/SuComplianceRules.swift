@@ -196,6 +196,12 @@ enum SuCompliance {
   static let defaultReminderDays = [60, 30, 7]
   static let maxReminders = 5
 
+  /// `Math.trunc(number)` as a count this iPhone can work with: anything past
+  /// 100,000 (about 270 years of days) counts as 100,000, as far beyond
+  /// every date as the website's larger figure. A stored figure too large
+  /// for a whole number would otherwise stop the app.
+  static func whole(_ number: Double) -> Int { number.wholeCount }
+
   /// Reminder days cleaned up (whole, positive, no repeats, largest first); none: 60, 30 and 7.
   static func normalizeReminderDays(_ value: JSONValue?) -> [Int] {
     let clean = cleanReminderDays(value)
@@ -209,7 +215,7 @@ enum SuCompliance {
     for item in list {
       let number = item.double ?? Double(item.string ?? "")
       guard let number, number.isFinite else { continue }
-      let days = Int(number.rounded(.towardZero))
+      let days = whole(number)
       if days > 0 { seen.insert(days) }
     }
     return seen.sorted(by: >)
@@ -386,7 +392,7 @@ enum SuCompliance {
   /// Whole days between 1 and `max`, or 0.
   static func wholeDays(_ value: JSONValue?, max: Int) -> Int {
     guard let number = value?.double, number.isFinite else { return 0 }
-    let days = Int(number.rounded(.towardZero))
+    let days = whole(number)
     return days >= 1 && days <= max ? days : 0
   }
 
@@ -619,7 +625,7 @@ enum SuDeadlines {
       out.append(deadline(rule, key: key ?? rule, period: end, monthly: false, due: due, vars: vars))
     }
     if filesAuditedStatements(ctx.legalForm) {
-      let months = Int(ctx.auditFilingMonths.rounded(.towardZero))
+      let months = ctx.auditFilingMonths.isFinite ? whole(ctx.auditFilingMonths) : 0
       add("audited_statements", monthsAfter(end, max(1, months == 0 ? 3 : months)))
     }
     let fourth = dayOfMonthAfter(end, 4, 15)
@@ -641,8 +647,8 @@ enum SuDeadlines {
 
   /// The PIFSS payment for the contributions of `month` ("2026-10").
   static func pifssDeadline(_ month: String, _ ctx: Context) -> SuDeadline {
-    let whole = Int(ctx.pifssDueDay.rounded(.towardZero))
-    let day = min(28, max(1, whole == 0 ? 15 : whole))
+    let given = ctx.pifssDueDay.isFinite ? whole(ctx.pifssDueDay) : 0
+    let day = min(28, max(1, given == 0 ? 15 : given))
     return deadline(
       "pifss", key: "pifss", period: month, monthly: true, due: dayOfMonthAfter("\(month)-01", 1, day))
   }
