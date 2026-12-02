@@ -231,7 +231,7 @@ final class SuiteState {
     for app in order where access(app.id).canEdit {
       for group in app.create {
         let actions = group.actions.filter {
-          !seen.contains($0.id) && (flags.costing || !$0.costingOnly) && Self.hasNativeForm($0)
+          !seen.contains($0.id) && (flags.costingOn || !$0.costingOnly) && Self.hasNativeForm($0)
         }
         actions.forEach { seen.insert($0.id) }
         if actions.isEmpty { continue }

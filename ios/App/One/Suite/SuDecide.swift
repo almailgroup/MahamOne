@@ -45,6 +45,9 @@ enum SuDecide {
     let state = one.decisionUnsent(id)
     if state.unsent {
       if state.refused { throw WriteFailure("The cloud did not take this decision. See Settings → Cloud and sync.") }
+      // Carried out after the sync that sends it (`settleWaiting`), as the
+      // web notes every decision this device sends (`noteDecision`).
+      Waiting.add(model, id)
       return .waiting
     }
     // What the cloud keeps decides, not this iPhone's copy.
@@ -143,7 +146,10 @@ enum SuDecide {
   }
 
   /// The decisions this iPhone made that hadn't reached the cloud when they
-  /// were made, tidied once a sync has sent them (`settleDecisions`). Run
+  /// were made, settled once a sync has sent them (`settleDecisions`): an
+  /// approval carried out, only while the cloud still has it as approved (a
+  /// request taken back or decided on another device first stays as the
+  /// cloud keeps it); a new cheque turned down or taken back tidied. Run
   /// after every sync of the company open.
   static func settleWaiting(_ model: AppModel) async {
     // Only once the company's copy is open: before that every decision
@@ -151,7 +157,12 @@ enum SuDecide {
     guard model.one.link != nil else { return }
     for id in Waiting.ids(model) where !model.one.decisionUnsent(id).unsent {
       Waiting.remove(model, id)
-      await tidy(model, id)
+      if model.one.record(.approvals, id)?.str("status") == "approved" {
+        // `carryOutDecided`: what fails stays approved, with Carry it out again on the request.
+        _ = try? await carryOut(model, id)
+      } else {
+        await tidy(model, id)
+      }
     }
   }
 
@@ -390,7 +401,9 @@ struct SuRequestActions: View {
   @ViewBuilder
   private func payrollButtons(approver: Bool, pending: Bool, mine: Bool, owner: Bool) -> some View {
     if pending {
-      let current = model.one.record(.payRuns, request.str("subjectId")).map { PwApprovals.askedForRun(request, $0) } ?? false
+      // A pay run not on this iPhone yet counts as current, as on the web:
+      // giving approval then says to let it sync first.
+      let current = model.one.record(.payRuns, request.str("subjectId")).map { PwApprovals.askedForRun(request, $0) } ?? true
       // A member allowed to approve never approves what they sent; the owner may.
       let mayApprove = approver && (!mine || owner) && current
       let month = PePayroll.formatPeriod(request.str("subjectNumber"), model.one.format)

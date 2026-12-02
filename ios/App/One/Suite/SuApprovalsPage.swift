@@ -183,7 +183,12 @@ struct SuApprovalsPage: View {
           } else {
             ForEach(shown.map(Rec.init)) { record in
               SuRow {
-                SuRequestCard(request: record.raw)
+                if InvIssues.isRequest(record.raw) {
+                  // `IssueRequestCard`: who is given what, from where and when.
+                  SuIssueRequestRow(request: record.raw)
+                } else {
+                  SuRequestCard(request: record.raw)
+                }
               }
             }
           }
@@ -203,6 +208,31 @@ struct SuApprovalsPage: View {
     let one = model.one
     let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
     return "\(one.companyId ?? "")|\(approver)|\(one.engineStatus?.error == nil)"
+  }
+}
+
+/// A request to issue items in the list, as the web's inbox shows it
+/// (`IssueRequestCard` with `showSubject`); without the items it was sent
+/// with, only what it is and where it stands.
+private struct SuIssueRequestRow: View {
+  let request: JSONValue
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var names: [String: String] = [:]
+
+  var body: some View {
+    let format = model.one.format
+    if let issue = InvIssues.requestedIssue(request) {
+      InvIssueRequestCard(
+        request: request, issue: issue, warehouse: InvText.name(model.one.record(.warehouses, issue.str("warehouseId"))),
+        format: format, names: names, inList: true
+      )
+      .task(id: model.one.companyId) { names = await SuMemberNames.names(model) }
+    } else {
+      Text(suJoin([t(SuApprovals.kindLabel(request.str("kind"))), t(InvIssues.requestMeta(request.str("status")).label)]))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(600))
+    }
   }
 }
 
@@ -250,7 +280,8 @@ struct SuRequestCard: View {
           .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
       }
       if !changes.isEmpty {
-        SuChangesTable(changes: changes, chequeCurrency: cheque ? (summary?.currency ?? "") : nil)
+        SuChangesTable(
+          changes: changes, chequeCurrency: cheque ? (summary?.currency ?? "") : nil, totals: cheque ? nil : totals)
       }
       if request.str("kind") == "cheque_delete" {
         Text(t("Asks to delete this cheque."))
@@ -431,20 +462,43 @@ struct SuRequestCard: View {
     return suJoin([line, request.text("decisionNote")])
   }
 
-  /// The document changed in what the request is about since it was asked.
-  private func changedSinceAsked(_ doc: JSONValue) -> Bool {
-    guard request.str("kind") == "invoice_edit", let before = request["before"] else { return false }
-    return Roles.invoiceContentFields.contains { field in
-      before[field] != nil && !Roles.sameData(before[field], doc[field])
+  /// `totalsOfRequest(request, doc, client)`: an edit's total before and as
+  /// it would make it, worked out on the document as it is now (payments
+  /// made since included); shown when it changes.
+  private var totals: SuRequestTotals? {
+    guard request.str("kind") == "invoice_edit", let doc else { return nil }
+    let client = model.one.record(.clients, doc.str("clientId"))
+    // `request.before ?? {}`.
+    let before = request["before"].flatMap { $0.isNull ? nil : $0 } ?? .object([:])
+    let after = request["after"].flatMap { $0.isNull ? nil : $0 } ?? .object([:])
+    func total(_ merged: JSONValue) -> Double {
+      DcCalc.computeDocument(merged, taxExempt: DcCalc.documentTaxExempt(merged, contact: client)).total
     }
+    let was = total(PmApprovals.mergeProposal(doc, after, before))
+    let would = total(PmApprovals.mergeProposal(doc, before, after))
+    return was == would ? nil : SuRequestTotals(before: was, after: would, currency: doc.text("currency"))
+  }
+
+  /// `changedSinceAsked(request, doc)`: the document changed, in what it
+  /// says, since the request was made (all of it, as the web compares it).
+  private func changedSinceAsked(_ doc: JSONValue) -> Bool {
+    PmApprovals.changedSinceAsked(request, doc)
   }
 }
 
-/// "Field / Now / Asked for".
+/// An edit's total before and as it would make it, in the document's currency.
+struct SuRequestTotals {
+  let before: Double
+  let after: Double
+  let currency: String?
+}
+
+/// "Field / Now / Asked for", and the total when it changes.
 private struct SuChangesTable: View {
   let changes: [SuFieldChange]
   /// A cheque's changes, written in its currency (the cheque card's `Value`); nil: a document's.
   var chequeCurrency: String?
+  var totals: SuRequestTotals?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -464,6 +518,19 @@ private struct SuChangesTable: View {
           Text(written(change.before, field: change.field)).font(.web(14)).foregroundStyle(palette.slate(500))
           Text(written(change.after, field: change.field))
             .font(.web(14, .medium))
+            .foregroundStyle(palette.slate(900))
+        }
+      }
+      if let totals {
+        let format = model.one.format
+        Rectangle().fill(palette.slate(100)).frame(height: 1).gridCellUnsizedAxes(.horizontal)
+        GridRow {
+          Text(t("Total")).font(.web(14)).foregroundStyle(palette.slate(600))
+          Text(format.money(totals.before, totals.currency))
+            .font(.web(14, tabular: true))
+            .foregroundStyle(palette.slate(500))
+          Text(format.money(totals.after, totals.currency))
+            .font(.web(14, .medium, tabular: true))
             .foregroundStyle(palette.slate(900))
         }
       }
