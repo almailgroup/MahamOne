@@ -112,9 +112,8 @@ struct SuFileIndex {
     let missing = file["contentMissing"]?.double == 1 || file.str("dataUrl").isEmpty
     return SuFileEntry(
       id: file.rid, name: name, size: file.num("size"), format: SuFileFormat(name: name), kind: info.kind,
-      owner: info.owner, detail: info.detail, route: info.route,
-      date: info.date ?? SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms,
-      path: info.path)
+      owner: info.owner, detail: info.detail, route: info.route, path: info.path,
+      date: info.date ?? SuDates.localDay(file.text("createdAt")), inCloud: missing, terms: info.terms)
   }
 
   static func order(_ a: SuFileEntry, _ b: SuFileEntry) -> Bool {

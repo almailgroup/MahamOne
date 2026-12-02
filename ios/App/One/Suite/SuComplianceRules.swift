@@ -625,7 +625,7 @@ enum SuDeadlines {
       out.append(deadline(rule, key: key ?? rule, period: end, monthly: false, due: due, vars: vars))
     }
     if filesAuditedStatements(ctx.legalForm) {
-      let months = ctx.auditFilingMonths.isFinite ? whole(ctx.auditFilingMonths) : 0
+      let months = ctx.auditFilingMonths.wholeCount
       add("audited_statements", monthsAfter(end, max(1, months == 0 ? 3 : months)))
     }
     let fourth = dayOfMonthAfter(end, 4, 15)
@@ -647,7 +647,7 @@ enum SuDeadlines {
 
   /// The PIFSS payment for the contributions of `month` ("2026-10").
   static func pifssDeadline(_ month: String, _ ctx: Context) -> SuDeadline {
-    let given = ctx.pifssDueDay.isFinite ? whole(ctx.pifssDueDay) : 0
+    let given = ctx.pifssDueDay.wholeCount
     let day = min(28, max(1, given == 0 ? 15 : given))
     return deadline(
       "pifss", key: "pifss", period: month, monthly: true, due: dayOfMonthAfter("\(month)-01", 1, day))
