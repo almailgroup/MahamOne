@@ -378,7 +378,7 @@ struct AcAssetDetails: View {
       InfoRow(t("Purchase date"), format.date(asset.text("purchaseDate"))),
       boughtRow(books),
       InfoRow(t("Depreciation method"), method),
-      InfoRow(t("Useful life"), AcAssets.lifeText(Int(asset.num("usefulLifeMonths")))),
+      InfoRow(t("Useful life"), AcAssets.lifeText(asset.num("usefulLifeMonths").wholeCount)),
       InfoRow(t("Depreciation starts"), format.date(asset.text("depreciationStart"))),
       InfoRow(t("Accumulated depreciation account"), label(books, asset.text("accumulatedAccountId"))),
       InfoRow(t("Depreciation expense account"), label(books, asset.text("expenseAccountId"))),
