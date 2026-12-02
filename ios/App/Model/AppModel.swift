@@ -379,22 +379,21 @@ final class AppModel {
   // MARK: Messages
 
   func show(_ error: Error) {
-    // A load a newer one replaced, or a page that closed: nothing to say.
-    if error is CancellationError { return }
-    if let refusal = error as? TasksActionError {
-      toast = Toast(kind: .error, message: tt(refusal.key))
-      return
-    }
-    // Maham Tasks' database says some things itself: in the person's language.
-    if let key = TasksRaised.key(for: error) {
-      toast = Toast(kind: .error, message: tt(key))
-      return
-    }
-    let message = (error as? MahamError)?.message ?? error.localizedDescription
+    guard let message = message(for: error) else { return }
     if (error as? MahamError) == .sessionExpired {
       Task { await signOut() }
     }
     toast = Toast(kind: .error, message: message)
+  }
+
+  /// What an error says to the person, in their language; nil for one
+  /// that needs no word (a load a newer one replaced, a page that closed).
+  func message(for error: Error) -> String? {
+    if error is CancellationError { return nil }
+    if let refusal = error as? TasksActionError { return tt(refusal.key) }
+    // Maham Tasks' database says some things itself: in the person's language.
+    if let key = TasksRaised.key(for: error) { return tt(key) }
+    return (error as? MahamError)?.message ?? error.localizedDescription
   }
 
   func confirm(_ message: String, action: ToastAction? = nil) {

@@ -136,7 +136,7 @@ extension TasksRepository {
   /// `updateProfile`: the person's own name (2–120 characters).
   public func setMyName(_ name: String, userId: String) async throws {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (2...120).contains(trimmed.count) else { throw TasksActionError("action.checkFields") }
+    try TasksValidation.checkName(trimmed, short: "validation.enterFullName")
     struct Row: Decodable { let id: String }
     let _: [Row] = try await db.update(
       "profiles", schema: .tasks, ["full_name": trimmed], where: [.eq("id", userId)], returning: "id")

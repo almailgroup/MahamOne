@@ -241,6 +241,11 @@ struct TasksTeamPage: View {
 
   private func withdraw(_ invite: TasksInvite) async {
     guard let repo = model.tasks.repository else { return }
+    // `requireAdmin`: managing the team waits for two-step sign-in, as on the website.
+    guard twoStep else {
+      model.show(TasksActionError("action.needsTwoStep"))
+      return
+    }
     do {
       try await repo.withdrawInvite(email: invite.email)
       invites.removeAll { $0.email == invite.email }

@@ -150,9 +150,11 @@ extension TasksRepository {
 
   static func checkedProject(_ name: String, _ description: String) throws -> (String, String?) {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard (1...120).contains(trimmed.utf16.count) else { throw TasksActionError("action.checkFields") }
+    // `projectSchema`'s messages.
+    if trimmed.isEmpty { throw TasksActionError("validation.projectNameRequired") }
+    if trimmed.utf16.count > 120 { throw TasksActionError("validation.nameMax") }
     let words = description.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard words.utf16.count <= 2000 else { throw TasksActionError("action.checkFields") }
+    guard words.utf16.count <= 2000 else { throw TasksActionError("validation.descriptionMax2000") }
     return (trimmed, words.isEmpty ? nil : words)
   }
 }
