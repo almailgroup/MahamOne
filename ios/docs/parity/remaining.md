@@ -40,8 +40,7 @@ stopped at three years), links opening the depreciation runs, voiding landing on
 and the asset form's files. A review of the cheque register found every action's postings the
 website's, and closed the waiting requests' view (reachable on an empty tab, kept across tabs,
 its own foot), Approvals' links to the register and staying on the register after cashing a
-security cheque. Still different: the register's rows have no actions menu; Deposit, Clear,
-Return, Replace and Cancel are on the payment's page.
+security cheque, and each cheque's actions menu on a long press in the register.
 
 ## Inventory
 
