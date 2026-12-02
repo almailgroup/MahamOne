@@ -267,9 +267,9 @@ struct CtRecurringRow: View {
     let client = one.contactName(profile.text("clientId"))
     var parts = [client.isEmpty ? t("No client") : client, CtRecurring.frequencyLabel(profile.str("frequency"))]
     if let left = profile.number("remainingCycles") {
-      parts.append(tp(Int(left), "{count} left", "{count} left"))
+      parts.append(tp(left.wholeCount, "{count} left", "{count} left"))
     }
-    parts.append(tp(Int(profile.num("issuedCount")), "{count} issued", "{count} issued"))
+    parts.append(tp(profile.num("issuedCount").wholeCount, "{count} issued", "{count} issued"))
     return parts.joined(separator: " · ")
   }
 }
@@ -352,11 +352,11 @@ struct CtRecurringPage: View {
     rows.append(CtRow(t("Frequency"), CtRecurring.frequencyLabel(profile.str("frequency"))))
     rows.append(CtRow(t("First invoice date"), format.date(profile.text("startDate"))))
     if let left = profile.number("remainingCycles") {
-      rows.append(CtRow(t("Ends"), "\(t("After")) \(format.count(Int(left))) \(t("more invoices"))"))
+      rows.append(CtRow(t("Ends"), "\(t("After")) \(format.count(left.wholeCount)) \(t("more invoices"))"))
     } else {
       rows.append(CtRow(t("Ends"), t("Never")))
     }
-    let days = Int(profile.num("dueDays"))
+    let days = profile.num("dueDays").wholeCount
     rows.append(CtRow(t("Payment due (days after issue)"), tp(days, "{count} day", "{count} days")))
     let template = profile.obj("template")
     let currency = template?.text("currency") ?? format.currency
@@ -365,7 +365,7 @@ struct CtRecurringPage: View {
       rows.append(CtRow(t("Exchange rate"), format.quantity(rate), tabular: true))
     }
     rows.append(CtRow(t("Mark new invoices as sent"), profile.flag("markSent") ? t("Yes") : t("No")))
-    rows.append(CtRow(t("Invoices"), tp(Int(profile.num("issuedCount")), "{count} issued", "{count} issued")))
+    rows.append(CtRow(t("Invoices"), tp(profile.num("issuedCount").wholeCount, "{count} issued", "{count} issued")))
     rows.append(CtRow(t("Last issued"), format.dateTime(profile.text("lastIssuedAt"))))
     return rows
   }

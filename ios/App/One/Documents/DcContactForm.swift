@@ -355,7 +355,7 @@ struct DcContactFields: View {
   @ViewBuilder
   private func more(company: JSONValue?, customer: Bool, vendor: Bool) -> some View {
     let companyCurrency = company?.str("currency") ?? "KWD"
-    let termsDefault = Int(company?.obj("defaults")?.num("paymentTermsDays") ?? 30)
+    let termsDefault = (company?.obj("defaults")?.num("paymentTermsDays") ?? 30).wholeCount
     Field(t("Website"), optional: true) {
       DcTextField(text: $contact.dcString("website"), keyboard: .URL, leftToRight: true)
     }

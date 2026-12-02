@@ -908,7 +908,8 @@ private struct SuDriverActionRow: View {
   @Environment(AppModel.self) private var model
 
   var body: some View {
-    if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
+    // An employee's paper is saved under Maham People's rights (`SwDocDraft.app`).
+    if SwAccess(model, app: .compliance).edits && SwAccess(model, app: .people).edits && SwComplianceGate.documents {
       let employee = register.employee(missing.employeeId)
       let name = employee.map { localName($0) } ?? ""
       HStack {

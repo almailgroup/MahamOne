@@ -326,6 +326,8 @@ struct InvNewItemPictures: View {
   @State private var picking = false
   @State private var choosing = false
   @State private var camera = false
+  /// Reads of chosen pictures not ended yet.
+  @State private var reads = 0
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -457,8 +459,13 @@ struct InvNewItemPictures: View {
   }
 
   private func read(_ items: [PhotosPickerItem]) async -> [UIImage] {
+    // Adding and replacing can overlap: Save waits for every read.
+    reads += 1
     reading = true
-    defer { reading = false }
+    defer {
+      reads -= 1
+      reading = reads > 0
+    }
     var images: [UIImage] = []
     for item in items {
       if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) {
