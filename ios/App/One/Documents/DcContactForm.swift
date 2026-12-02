@@ -538,7 +538,9 @@ struct DcPersonRow: View {
   }
 }
 
-/// `AddressFields`: two lines, city, state, postal code and country.
+/// `AddressFields`: in Kuwait (the country, or none yet) the Kuwaiti
+/// address (`KuwaitAddressFields`); elsewhere two lines, city, state, postal
+/// code and country.
 struct DcAddressFields: View {
   let title: String?
   @Binding var address: JSONValue
@@ -549,6 +551,16 @@ struct DcAddressFields: View {
       if let title {
         Text(title).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
       }
+      if address.str("country").isEmpty || address.str("country").uppercased() == "KW" {
+        DcKuwaitAddressFields(address: $address)
+      } else {
+        otherFields
+      }
+    }
+  }
+
+  @ViewBuilder private var otherFields: some View {
+    VStack(alignment: .leading, spacing: 12) {
       Field(t("Address line 1")) { TextInput(text: $address.dcString("line1")) }
       Field(t("Address line 2"), optional: true) { TextInput(text: $address.dcString("line2")) }
       Field(t("City")) { TextInput(text: $address.dcString("city")) }
@@ -567,6 +579,122 @@ struct DcAddressFields: View {
     let options = [SelectOption("", "—")] + Geo.countryOptions(locale: language).map { SelectOption($0.value, $0.label) }
     countryCache[language] = options
     return options
+  }
+}
+
+/// `KuwaitAddressFields` (src/components/fields.tsx): governorate, area,
+/// block, street, avenue, building, floor, office or flat, a landmark, the
+/// PACI number, P.O. Box, postal code and country. The governorate is kept
+/// in `state` by its English name, the area in `city` (a known area by its
+/// English name, whichever language it was typed in), the landmark in
+/// `line1` and the P.O. Box in `line2`.
+struct DcKuwaitAddressFields: View {
+  @Binding var address: JSONValue
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let language: Bilingual.Language = LanguageStore.shared.isArabic ? .ar : .en
+    let state = address.str("state")
+    let governorate = Kuwait.findGovernorate(state)
+    VStack(alignment: .leading, spacing: 12) {
+      Field(t("Governorate")) {
+        Select(
+          selection: Binding(
+            get: { governorate?.name.en ?? state },
+            set: { address.set("state", .string($0)) }),
+          options: governorates(state: state, known: governorate != nil, language: language))
+      }
+      Field(t("Area")) {
+        VStack(alignment: .leading, spacing: 6) {
+          TextInput(text: area)
+          suggestions(governorate, language: language)
+        }
+      }
+      pair(short("block", t("Block")), short("street", t("Street")))
+      pair(short("avenue", t("Avenue"), optional: true), short("building", t("Building")))
+      pair(short("floor", t("Floor"), optional: true), short("unit", t("Office / flat"), optional: true))
+      Field(t("Building name or landmark"), optional: true) { TextInput(text: $address.dcString("line1")) }
+      Field(t("PACI number"), hint: t("On the Civil ID address sticker"), optional: true) {
+        DcTextField(text: $address.dcString("paci"), keyboard: .numberPad, leftToRight: true)
+      }
+      pair(
+        Field(t("P.O. Box"), optional: true) { TextInput(text: $address.dcString("line2")) },
+        Field(t("Postal code"), optional: true) {
+          DcTextField(text: $address.dcString("postalCode"), keyboard: .numberPad, leftToRight: true)
+        })
+      Field(t("Country")) {
+        Select(
+          selection: Binding(
+            get: { address.str("country").isEmpty ? "KW" : address.str("country") },
+            set: { address.set("country", .string($0)) }),
+          options: DcAddressFields.countries())
+      }
+    }
+  }
+
+  /// "Select…", the one kept when it isn't a governorate, then the six.
+  private func governorates(state: String, known: Bool, language: Bilingual.Language) -> [SelectOption<String>] {
+    var options = [SelectOption("", t("Select…"))]
+    if !known && !state.isEmpty { options.append(SelectOption(state, state)) }
+    options += Kuwait.governorates.map { SelectOption($0.name.en, $0.name[language]) }
+    return options
+  }
+
+  /// The area as typed; a known one is kept by its English name.
+  private var area: Binding<String> {
+    Binding(
+      get: { address.str("city") },
+      set: { typed in
+        let known = Self.areas(Kuwait.findGovernorate(address.str("state"))).first { $0.ar == typed || $0.en == typed }
+        address.set("city", .string(known?.en ?? typed))
+      })
+  }
+
+  private static func areas(_ governorate: Kuwait.Governorate?) -> [Bilingual] {
+    governorate?.areas ?? Kuwait.governorates.flatMap(\.areas)
+  }
+
+  /// The web's list of areas under the field: up to five matching what is
+  /// typed (in the governorate chosen), gone once a known area is in.
+  @ViewBuilder
+  private func suggestions(_ governorate: Kuwait.Governorate?, language: Bilingual.Language) -> some View {
+    let typed = address.str("city").trimmingCharacters(in: .whitespaces)
+    let areas = Self.areas(governorate)
+    let known = areas.contains { $0.en == typed || $0.ar == typed }
+    let matches =
+      typed.isEmpty || known
+      ? []
+      : Array(areas.filter { $0.en.localizedCaseInsensitiveContains(typed) || $0.ar.contains(typed) }.prefix(5))
+    if !matches.isEmpty {
+      FlowLayout(spacing: 6, lineSpacing: 6) {
+        ForEach(matches, id: \.en) { match in
+          Button {
+            Haptics.play(.tap)
+            address.set("city", .string(match.en))
+          } label: {
+            Text(match[language])
+              .font(.web(13, .medium))
+              .foregroundStyle(palette.slate(700))
+              .padding(.horizontal, 10)
+              .padding(.vertical, 5)
+              .background(palette.slate(100), in: Capsule())
+          }
+          .buttonStyle(.plain)
+        }
+      }
+    }
+  }
+
+  private func short(_ key: String, _ label: String, optional: Bool = false) -> some View {
+    Field(label, optional: optional) { TextInput(text: $address.dcString(key)) }
+  }
+
+  /// Two short fields side by side.
+  private func pair(_ first: some View, _ second: some View) -> some View {
+    HStack(alignment: .top, spacing: 12) {
+      first.frame(maxWidth: .infinity, alignment: .leading)
+      second.frame(maxWidth: .infinity, alignment: .leading)
+    }
   }
 }
 
