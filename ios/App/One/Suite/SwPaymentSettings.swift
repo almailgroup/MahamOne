@@ -145,7 +145,15 @@ struct SwPaymentFields: View {
       get: { account.str(key) },
       set: { value in
         let typed = upper ? value.uppercased() : value
-        change([key: .string(maxLength.map { String(typed.prefix($0)) } ?? typed)])
+        guard let maxLength, typed.count > maxLength else {
+          change([key: .string(typed)])
+          return
+        }
+        // Too long: taken as typed, then cut on the next turn, so the field shows the cut too
+        // (a value that doesn't change leaves a text field showing what was typed).
+        change([key: .string(typed)])
+        let cut = String(typed.prefix(maxLength))
+        Task { @MainActor in change([key: .string(cut)]) }
       })
   }
 

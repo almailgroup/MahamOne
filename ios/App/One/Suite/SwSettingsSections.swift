@@ -102,6 +102,9 @@ struct SwCompanyEditor<Fields: View>: View {
       }
     }
     .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.dirty = editable && now }
+    // A page pushed over Settings (Cheque layouts, Numbering, the chart) hides it without dropping
+    // the draft: back again, the changes still count.
+    .onAppear { SwUnsaved.shared.dirty = editable && dirty }
     .onDisappear { SwUnsaved.shared.dirty = false }
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == .null {
