@@ -51,6 +51,13 @@ numbers without their separators), and an expense's file opens the expense. A re
 returns and the year-end close found every return, journal, lock date and closing entry the
 website's; what differed was closed (a line from an expense opens the expense from any report, the
 untaxed-lines notice links its documents, and amounts the website reads as positive are read so).
+A review of the document lists on 7 December 2026 found each tab's documents, the order, the foot's
+totals and the CSV the website's, and closed: every tab counted (All too), Outstanding on invoices
+only, "Not delivered" on sales orders past draft, Export whenever the list has documents, the
+website's empty states, Books' lists searching the whole query as typed (documents, expenses,
+clients, payments, cheques), the CSV's "Due" and an expense's paperclip. Different on purpose:
+New is hidden for view-only members (the website shows it and disables saving), and the expenses
+list shows 50 at a time.
 
 ## Inventory
 
@@ -86,6 +93,11 @@ Delete draft on every draft, landing on Payroll and "Paid from" in number order.
 different: with provisions on, a run whose provision account other kinds of records also use is
 refused on the iPhone (the website approves it), because the iPhone can't work out that
 account's balance exactly and won't post a different amount.
+
+A review of the employees list, leave and loans on 7 December 2026 found who may see and do what,
+and what each leave, opening, leave reason and loan saves or refuses, the website's. It closed:
+"Left" and "On leave" on the employees list, the drivers-without-a-licence filter letting go when
+licence checks are off, and "Other…" for a typed name in the bulk Department.
 
 A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
 to see salaries, costings or a letter's private fields, and costing figures, quotes and letter

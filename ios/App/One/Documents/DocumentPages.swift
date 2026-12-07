@@ -482,8 +482,9 @@ struct DocumentPage: View {
       breadcrumb: t(type.plural)
     ) {
       statusBadge(status)
-      if type == .salesOrder, let delivery = doc?.text("deliveryStatus") {
-        Badge(status: StatusMeta.delivery(delivery))
+      // `DeliveryBadge`: past draft and not cancelled, "Not delivered" when nothing says otherwise.
+      if type == .salesOrder, let doc, !["draft", "cancelled"].contains(doc.str("status")) {
+        Badge(status: StatusMeta.delivery(doc.text("deliveryStatus")))
       }
     } actions: {
       if let doc {
@@ -578,21 +579,45 @@ extension DocumentPage {
     let money = { (value: Double) in format.money(value, currency) }
     let optional = { (value: Double) in value == 0 ? "" : money(value) }
     // `overdueDays`: an overdue invoice or bill says how many days late it is, in red.
-    let due = type.secondDate(doc)
+    let due = doc.text("dueDate")
     let late = status == "overdue" ? (due.flatMap { ISODates.daysBetween($0, DocRules.today) } ?? 0) : 0
-    var rows = [
-      InfoRow(t("Issue date"), format.date(doc.text("issueDate"))),
+    let dueRow = { (label: String) in
       InfoRow(
-        t(type.secondDateLabel),
+        label,
         late > 0 ? "\(format.date(due)) · \(tp(late, "{count} day late", "{count} days late"))" : format.date(due),
-        tone: late > 0 ? .red(600) : nil),
-      InfoRow(
-        type.isPurchase ? t("Vendor reference") : t("PO number"),
-        doc.str(type.isPurchase ? "vendorReference" : "poNumber")),
-      InfoRow(t("Delivery place"), doc.str("deliveryPlace")),
-      InfoRow(t("Received by"), doc.str("receiverName")),
-      InfoRow(t("Currency"), currency == format.currency ? "" : currency),
-    ]
+        tone: late > 0 ? .red(600) : nil)
+    }
+    var rows: [InfoRow] = []
+    if type.isPurchase {
+      // bill-view.tsx: the bill's or order's own dates, the vendor's references, an order's delivery.
+      let order = type == .purchaseOrder
+      rows.append(
+        InfoRow(
+          type == .bill ? t("Bill date") : order ? t("Order date") : t("Date"), format.date(doc.text("issueDate"))))
+      if type == .bill { rows.append(dueRow(t("Due date"))) }
+      rows.append(InfoRow(order ? t("Vendor's quote number") : t("Vendor reference"), doc.str("vendorReference")))
+      if order {
+        rows.append(InfoRow(t("Delivery date"), format.date(doc.text("deliveryDate"))))
+        rows.append(InfoRow(t("Deliver to"), doc.str("deliveryPlace")))
+      } else {
+        rows.append(InfoRow(t("PO / reference"), doc.str("poNumber")))
+      }
+    } else {
+      // view.tsx: due (or valid until) and the delivery date whenever the document has them.
+      rows.append(InfoRow(t("Issue date"), format.date(doc.text("issueDate"))))
+      rows.append(dueRow(type == .quote || type == .proforma ? t("Valid until") : t("Due")))
+      rows.append(InfoRow(t("Delivery date"), format.date(doc.text("deliveryDate"))))
+      rows.append(InfoRow(t("PO number"), doc.str("poNumber")))
+      if type == .deliveryNote {
+        rows.append(InfoRow(t("Deliver to"), doc.str("deliveryPlace")))
+        // Who received it, only while it is delivered ("Mark as not delivered" keeps the name).
+        if doc.str("status") == "delivered", let receiver = doc.text("receiverName") {
+          let civilId = doc.text("receiverCivilId")
+          rows.append(InfoRow(t("Received by"), civilId.map { "\(receiver) · \($0)" } ?? receiver))
+        }
+      }
+    }
+    rows.append(InfoRow(t("Currency"), currency == format.currency ? "" : currency))
     // A bill or vendor credit in another currency: the rate its books use.
     if type == .bill || type == .vendorCredit, currency != format.currency {
       let rate = doc.num("exchangeRate")
@@ -615,19 +640,39 @@ extension DocumentPage {
       }
       rows.append(InfoRow(t("Total"), money(totals?.num("total") ?? 0), strong: true, tabular: true))
       rows += taxes?.afterTotal ?? []
-      rows.append(InfoRow(t("Deposit"), optional(doc.num("deposit")), tabular: true))
-      // A credit is applied, not paid, and what is left of it remains (view.tsx, bill-view.tsx).
+      if type == .proforma || type == .invoice {
+        rows.append(InfoRow(t("Deposit requested"), optional(doc.num("deposit")), tabular: true))
+      }
+      // A credit is applied, not paid, and what is left of it remains (view.tsx, bill-view.tsx); shown at
+      // zero too, on what posts to the books.
       let credit = type == .credit || type == .vendorCredit
-      rows.append(InfoRow(credit ? t("Applied") : t("Paid"), optional(totals?.num("paid") ?? 0), tabular: true))
+      rows.append(
+        InfoRow(
+          credit ? t("Applied") : t("Paid"), owes.contains(type) ? money(totals?.num("paid") ?? 0) : "",
+          tabular: true))
       rows.append(
         InfoRow(
           credit ? t("Remaining") : type == .bill ? t("Balance due") : t("Balance"),
           owes.contains(type) ? money(balance) : "", strong: true, tabular: true,
           tone: balance > 0 && status == "overdue" ? .red(600) : nil))
     }
-    rows.append(InfoRow(t("Sent"), format.dateTime(doc.text("sentAt"))))
-    rows.append(InfoRow(t("Voided"), format.dateTime(doc.text("voidedAt"))))
-    rows.append(InfoRow(t("Reason"), doc.str("voidReason")))
+    // A sales order is confirmed, not sent; delivery notes and the vendor's documents have no such row.
+    if !type.isPurchase && type != .deliveryNote {
+      rows.append(InfoRow(type == .salesOrder ? t("Confirmed") : t("Sent"), format.dateTime(doc.text("sentAt"))))
+    }
+    // Voided, and why, only while it is void (restoring it keeps the date).
+    if doc.str("status") == "void" {
+      rows.append(InfoRow(t("Voided"), format.dateTime(doc.text("voidedAt"))))
+      rows.append(InfoRow(t("Reason"), doc.str("voidReason")))
+    }
+    // `replacesId` / `replacedById`: the void document this one reissues, and the one reissuing it.
+    if let replaces = doc.text("replacesId") {
+      let number = doc.text("replacesNumber") ?? model.one.record(.documents, replaces)?.text("number")
+      rows.append(InfoRow(t("Replaces"), number ?? t("Void document")) { router.push(type.route(replaces)) })
+    }
+    if let id = doc.text("replacedById"), let replacement = model.one.record(.documents, id) {
+      rows.append(InfoRow(t("Replaced by"), replacement.text("number") ?? t("Draft")) { router.push(type.route(id)) })
+    }
     return rows
   }
 
@@ -1015,11 +1060,22 @@ struct DocumentLinksCard: View {
   @Environment(ShellRouter.self) private var router
 
   var body: some View {
+    let source = doc.text("sourceId")
+    let converted = doc.text("convertedToId")
     RelatedCard(t("Related documents"), records: linked.map(Rec.init)) { record in
       let other = record.raw
       let type = DocType(rawValue: other.str("type")) ?? .invoice
+      let number = other.text("number") ?? t("Draft")
+      // `RelatedDocuments`: how each is related, "Created from quote QT-1", "Converted to invoice INV-2".
+      let noun = t(type.singular).lowercased()
+      let title =
+        record.id == source
+        ? t("Created from {document} {number}", ["document": noun, "number": number])
+        : record.id == converted
+          ? t("Converted to {document} {number}", ["document": noun, "number": number])
+          : "\(t(type.singular)) \(number)"
       ListRow(
-        title: "\(t(type.singular)) \(other.text("number") ?? t("Draft"))",
+        title: title,
         subtitle: format.date(other.text("issueDate")),
         amount: type.priced ? format.money(other.obj("totals")?.num("total") ?? 0, other.text("currency")) : nil
       ) {
@@ -1034,12 +1090,22 @@ struct DocumentLinksCard: View {
     let one = model.one
     let id = doc.rid
     var found: [JSONValue] = []
-    for key in ["sourceId", "convertedToId", "replacesId", "replacedById"] {
+    // What it was created from and converted into ("Replaces" and "Replaced by" are in the summary).
+    for key in ["sourceId", "convertedToId"] {
       if let other = doc.text(key), let record = one.record(.documents, other) { found.append(record) }
     }
-    // Documents made from this one (invoices from an order, notes from an invoice).
+    // Documents made from this one (invoices from an order, notes from an invoice), by type in the
+    // web's order, then by number.
     let ids = Set(found.map(\.rid))
-    found += one.records(.documents).filter { $0.str("sourceId") == id && !ids.contains($0.rid) }
+    let order = ["proforma", "sales_order", "invoice", "delivery_note", "credit", "bill", "vendor_credit"]
+    let rank = { (doc: JSONValue) in order.firstIndex(of: doc.str("type")) ?? order.count }
+    found += one.records(.documents)
+      .filter { $0.str("sourceId") == id && !ids.contains($0.rid) && $0.str("companyId") == doc.str("companyId") }
+      .sorted {
+        rank($0) != rank($1)
+          ? rank($0) < rank($1)
+          : $0.str("number").compare($1.str("number"), options: .numeric) == .orderedAscending
+      }
     return found
   }
 }
