@@ -125,6 +125,8 @@ extension TasksRepository {
   public func attachLink(taskId: String, name: String, url: String, by me: String) async throws {
     let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
     let address = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    // `linkSchema`'s URL: at most 2,048 characters, as the website refuses longer.
+    if address.utf16.count > 2048 { throw TasksActionError("validation.urlTooLong") }
     guard !label.isEmpty, label.utf16.count <= 255,
       let parsed = URL(string: address), ["http", "https"].contains(parsed.scheme?.lowercased() ?? "")
     else { throw TasksActionError("action.checkFields") }
@@ -136,7 +138,11 @@ extension TasksRepository {
   /// `deleteAttachment`: the row, then the file.
   public func deleteAttachment(_ attachment: TasksAttachment) async throws {
     let gone = try await db.deleteCounting("task_attachments", schema: .tasks, where: [.eq("id", attachment.id)])
-    if gone == 0 { throw TasksActionError("action.attachmentGone") }
+    if gone == 0 {
+      // Still there, and not removed: the database said no (`action.noPermissionRemove`).
+      let left = (try? await db.count("task_attachments", schema: .tasks, [.eq("id", attachment.id)])) ?? 0
+      throw TasksActionError(left > 0 ? "action.noPermissionRemove" : "action.attachmentGone")
+    }
     if let path = attachment.storagePath {
       _ = try? await db.storage(
         method: "DELETE", path: "object/\(TasksAttachments.bucket)",

@@ -41,12 +41,15 @@ public enum TasksMentions {
     content.index(content.startIndex, offsetBy: segments.reduce(0) { $0 + $1.text.count })
   }
 
-  /// The teammates whose names start with what follows the last "@" being typed.
-  public static func suggestions(for draft: String, team: [TasksProfile], limit: Int = 5) -> [TasksProfile] {
+  /// The teammates whose names hold what follows the last "@" being typed,
+  /// anywhere in them, six at most (`mention-textarea.tsx`: `includes`,
+  /// `slice(0, 6)`; nothing once it spans lines or passes 40 characters).
+  public static func suggestions(for draft: String, team: [TasksProfile], limit: Int = 6) -> [TasksProfile] {
     guard let at = draft.lastIndex(of: "@") else { return [] }
-    let typed = draft[draft.index(after: at)...].lowercased()
-    if typed.contains("\n") || typed.count > 40 { return [] }
-    return Array(team.filter { name($0).lowercased().hasPrefix(typed) }.prefix(limit))
+    let fragment = draft[draft.index(after: at)...]
+    if fragment.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\r\n" }) || fragment.utf16.count > 40 { return [] }
+    let typed = fragment.lowercased()
+    return Array(team.filter { name($0).lowercased().contains(typed) }.prefix(limit))
   }
 
   /// The draft with the "@…" being typed replaced by the chosen teammate's name.

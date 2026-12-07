@@ -111,7 +111,8 @@ struct TasksTests {
   @Test("a status the rules refuse says so")
   func refused() async throws {
     let fake = FakeTransport { _ in .init(status: 200, body: "[]") }
-    await #expect(throws: MahamError.self) {
+    // The website's words for it (`action.noPermissionUpdateTask`), in the language on screen.
+    await #expect(throws: TasksActionError("action.noPermissionUpdateTask")) {
       try await TasksRepository(db: database(fake)).setStatus("t1", to: .done)
     }
   }

@@ -1574,13 +1574,8 @@ private struct PeEmployeeLettersTab: View {
         }
       }
     } else {
-      if PwKinds.can(PwKinds.letters) {
-        WebButton(t("New letter"), icon: .filePlus2, size: .sm) {
-          NewIntent.start(employee: employee.id)
-          router.push(.newLetter)
-        }
-      }
-      PeLetterList(letters: letters, showEmployee: false, title: t("Letters"))
+      // One New letter, in the card's header, for this employee (`letters-tab.tsx`).
+      PeLetterList(letters: letters, showEmployee: false, title: t("Letters"), employeeId: employee.id)
     }
   }
 }

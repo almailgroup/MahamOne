@@ -278,7 +278,7 @@ public struct TasksRepository: Sendable {
         repeat_interval: draft.repeatEvery == nil ? 1 : draft.repeatInterval, milestone: draft.milestone),
       where: [.eq("id", id)], returning: Self.taskColumns)
     guard var task = rows.first else {
-      throw MahamError.permission("You can't edit this task.")
+      throw TasksActionError("action.noPermissionEditTask")
     }
     try await syncAssignees(task: id, current: task.assigneeIds, wanted: draft.assigneeIds)
     task.assigneeIds = draft.assigneeIds
@@ -326,7 +326,7 @@ public struct TasksRepository: Sendable {
   /// someone else's to review: the database refuses, and this says so.
   @discardableResult
   public func setStatus(_ id: String, to status: TaskStatus) async throws -> TaskItem {
-    try await change(id, ["status": status.rawValue], refusal: "You can't change this task's status.")
+    try await change(id, ["status": status.rawValue], refusal: "action.noPermissionUpdateTask")
   }
 
   /// A drop on the board: the column and the place in it.
@@ -339,7 +339,7 @@ public struct TasksRepository: Sendable {
     let rows: [TaskItem] = try await db.update(
       "tasks", schema: schema, Move(status: status, position: position), where: [.eq("id", id)],
       returning: Self.taskColumns)
-    guard let task = rows.first else { throw MahamError.permission("You can't move this task.") }
+    guard let task = rows.first else { throw TasksActionError("action.noPermissionMoveTask") }
     return task
   }
 
@@ -356,26 +356,27 @@ public struct TasksRepository: Sendable {
     let rows: [TaskItem] = try await db.update(
       "tasks", schema: schema, Due(due_at: dueAt), where: [.eq("id", id)],
       returning: Self.taskColumns)
-    guard let task = rows.first else { throw MahamError.permission("You can't reschedule this task.") }
+    guard let task = rows.first else { throw TasksActionError("action.noPermissionReschedule") }
     return task
   }
 
+  /// `refusal`: the website's key for the database refusing it (translated where it is shown).
   private func change(_ id: String, _ values: [String: String], refusal: String) async throws -> TaskItem {
     let rows: [TaskItem] = try await db.update(
       "tasks", schema: schema, values, where: [.eq("id", id)], returning: Self.taskColumns)
-    guard let task = rows.first else { throw MahamError.permission(refusal) }
+    guard let task = rows.first else { throw TasksActionError(refusal) }
     return task
   }
 
   /// To the bin for thirty days, as on the website (`tasks.trash_task`).
   public func trash(_ id: String) async throws {
     let done: Bool = try await db.rpc("trash_task", schema: schema, ["task": id])
-    if !done { throw MahamError.permission("You can't delete this task.") }
+    if !done { throw TasksActionError("action.noPermissionDeleteTask") }
   }
 
   public func restore(_ id: String) async throws {
     let done: Bool = try await db.rpc("restore_task", schema: schema, ["task": id])
-    if !done { throw MahamError.permission("This task can't be restored.") }
+    if !done { throw TasksActionError("action.restoreFailed") }
   }
 
   // MARK: Comments
@@ -391,8 +392,8 @@ public struct TasksRepository: Sendable {
     -> TaskComment
   {
     let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { throw MahamError.permission("Write something first.") }
-    guard text.utf16.count <= 5000 else { throw MahamError.permission("Keep a comment to 5000 characters.") }
+    guard !text.isEmpty else { throw TasksActionError("validation.commentRequired") }
+    guard text.utf16.count <= 5000 else { throw TasksActionError("validation.commentMax") }
     let rows: [TaskComment] = try await db.insert(
       "comments", schema: schema, [["task_id": taskId, "user_id": userId, "content": text]],
       returning: "id,task_id,user_id,content,created_at")
@@ -413,9 +414,9 @@ public struct TasksRepository: Sendable {
     -> ChecklistItem
   {
     let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty, text.count <= 500 else {
-      throw MahamError.permission("A step is 1 to 500 characters.")
-    }
+    // `checklist.empty`, `checklist.tooLong`: the website's words, in the language on screen.
+    guard !text.isEmpty else { throw TasksActionError("checklist.empty") }
+    guard text.count <= 500 else { throw TasksActionError("checklist.tooLong") }
     struct Last: Decodable { let position: Double }
     let last: [Last] = try await db.select(
       "task_checklist_items", schema: schema,
