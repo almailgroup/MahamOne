@@ -219,10 +219,11 @@ enum TasksExport {
   static func share(_ rows: [TaskItem], title: String, model: AppModel) {
     let header = ["title", "project", "status", "priority", "due", "assignees", "created", "description"]
       .reduce(into: [String: String]()) { $0[$1] = tt("csv.\($1)") }
+    // A project's or General's own export: no Project column, as the
+    // website's (`project-workspace.tsx`, `general-tasks.tsx` pass no name).
     let csv = TasksCsv.tasks(
       rows, header: header, status: { tt("status.\($0.rawValue)") }, priority: { tt("priority.\($0.rawValue)") },
-      assignees: { model.tasks.assignees(of: $0).map(\.displayName) },
-      projectName: { model.tasks.project($0)?.name ?? tt("common.general") })
+      assignees: { model.tasks.assignees(of: $0).map(\.displayName) }, projectName: nil)
     do {
       let url = try AppFiles.write(
         Data(csv.utf8), name: TasksCsv.filename(title), type: "text/csv", key: "export-\(UUID().uuidString)")

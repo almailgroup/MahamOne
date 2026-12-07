@@ -180,7 +180,8 @@ struct InvItemDialog: ViewModifier {
   @ViewBuilder
   private var footer: some View {
     if editor != nil {
-      WebButton(t("Cancel"), variant: .outline) { editor = nil }
+      // The website's item dialog closes on Cancel (`onClose`).
+      WebButton(t("Cancel"), variant: .outline) { isPresented = false }
       WebButton(t("Save"), loading: saving) { save() }
     } else {
       WebButton(t("Close"), variant: .outline) { isPresented = false }
@@ -206,7 +207,8 @@ struct InvItemDialog: ViewModifier {
     Task {
       let ok = await IwItemSaving.save(binding, model: model)
       saving = false
-      if ok { editor = nil }
+      // Saved: the dialog closes, as the website's does after "{name} saved".
+      if ok { isPresented = false }
     }
   }
 
