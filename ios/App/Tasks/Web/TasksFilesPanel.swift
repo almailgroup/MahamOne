@@ -188,8 +188,9 @@ struct TasksFilesPanel: View {
       defer {
         if let picked { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
       }
-      guard let data = picked.flatMap({ try? Data(contentsOf: $0.url) }) ?? (try? await item.loadTransferable(type: Data.self))
-      else {
+      var read = picked.flatMap { try? Data(contentsOf: $0.url) }
+      if read == nil { read = try? await item.loadTransferable(type: Data.self) }
+      guard let data = read else {
         model.show(TasksActionError("attach.uploadFailed"))
         continue
       }
