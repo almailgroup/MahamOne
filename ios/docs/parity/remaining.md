@@ -83,6 +83,14 @@ different: with provisions on, a run whose provision account other kinds of reco
 refused on the iPhone (the website approves it), because the iPhone can't work out that
 account's balance exactly and won't post a different amount.
 
+A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
+to see salaries, costings or a letter's private fields, and costing figures, quotes and letter
+numbers the website's. It closed: a costing for a supplier-only contact, a built-in template's kind
+changed, New letter while letters are off, the employee of a letter from their page, drafts shown
+with placeholders, letters waiting for approval (marked, with Take back, shown filled in Approvals),
+issuing staying on the letter with Print, the cost sheet for view-only members, and the list's
+headcount, quote and date.
+
 ## Settings and the suite
 
 A third audit on 30 November 2026 closed: the printed wording of documents, the language kept
@@ -126,7 +134,11 @@ refused, new labels start blue, and an archived project's board moves its cards.
 Today, Home, the Calendar and Reports found what each shows, and to whom, the website's; it closed
 Reports keeping another period's figures after a failed load, Home's "No projects yet" and its
 rows opening the project's board, an archived project's tasks labelled "Project", and the
-Calendar's steps and "Waiting" on each day's tasks. Still
+Calendar's steps and "Waiting" on each day's tasks. A review of a task's page, Team chat and Messages on 7
+December 2026 found who may change or remove what the website's, and closed: a member's status
+change kept offline, links over 2,048 characters, a picked photo's own name, a follow-up with no
+date, @mentions found anywhere in a name, chat and messages that can't be read (and a conversation
+the person isn't in), Activity updating live, and refusals in the language on screen. Still
 different: the profile offers every reminder channel even when the server has no way to send
 one (the website asks the server, which the app can't without holding its secrets).
 
