@@ -67,7 +67,11 @@ activity; a void document's balance shows 0; Products has Select all; a customer
 Contracts and papers; renewing attaches the new copy; Compliance settings edit the expiry
 reminders. Since 2 December 2026 an issue's page names who issued, confirmed and decided, a new
 item takes its pictures before it is first saved, and the note about a cheque waiting for a
-bill opens the register's waiting cheques. Nothing known missing.
+bill opens the register's waiting cheques. Nothing known missing. A review of items, stock entries, counts,
+transfers, landed costs and warehouses on 7 December 2026 found what each saves and refuses the
+website's; it closed the barcode field taking any text, units found by their other spellings and
+the item closing once saved. Different on purpose: Send stock to a sub-warehouse archived meanwhile
+is refused, where the website quietly sends it to another warehouse.
 
 ## Maham People
 
@@ -138,7 +142,14 @@ Calendar's steps and "Waiting" on each day's tasks. A review of a task's page, T
 December 2026 found who may change or remove what the website's, and closed: a member's status
 change kept offline, links over 2,048 characters, a picked photo's own name, a follow-up with no
 date, @mentions found anywhere in a name, chat and messages that can't be read (and a conversation
-the person isn't in), Activity updating live, and refusals in the language on screen. Still
+the person isn't in), Activity updating live, and refusals in the language on screen. A review of
+the lists and boards the same day closed: a card's place measured among the cards on screen,
+exports without a Project column on a project or General, an archived project's tasks named
+"Project", bulk moves and exports in the list's own order, the List view's order and empty state,
+search by a person's job title or email and a project's description, and removing someone already
+off a shared list. Different on purpose: a card let go where it was stays (the website's goes to
+the foot), and opening a note from search, or a new note, opens the note (the website's phone
+layout shows My List). Still
 different: the profile offers every reminder channel even when the server has no way to send
 one (the website asks the server, which the app can't without holding its secrets).
 
