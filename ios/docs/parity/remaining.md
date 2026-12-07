@@ -112,6 +112,13 @@ A review of the employees list, leave and loans on 7 December 2026 found who may
 and what each leave, opening, leave reason and loan saves or refuses, the website's. It closed:
 "Left" and "On leave" on the employees list, the drivers-without-a-licence filter letting go when
 licence checks are off, and "Other…" for a typed name in the bulk Department.
+A review of the Overview, the directory and all companies found no pay or papers shown to
+anyone the website hides them from, and every figure counted the same; it closed a department row
+opening the directory on that department, the Letters shortcut only when the server has letters,
+a company whose server has no owner's limits judged by the role (as the website), all companies'
+Company and Company type filters, each row's company type and ties sorted by company, and the
+Kuwaiti staff card's settings button. Still different: all companies doesn't remember its filters
+between visits.
 
 A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
 to see salaries, costings or a letter's private fields, and costing figures, quotes and letter

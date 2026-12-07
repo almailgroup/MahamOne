@@ -39,8 +39,9 @@ enum PeGroupSearch {
       do {
         // `seesPeopleIn`: not where the owner turned People off for them (the server
         // lets their role read the records, so this is the only lock). A server
-        // without the owner's limits leaves the company out, as before.
-        guard let limits = try await api.myPermissions(company: company.id), limits.apps["people"] != "none" else {
+        // without the owner's limits (no `my_permissions`) can't hold any: the role
+        // decides, as the website's `appLimit` with no permissions.
+        if let limits = try await api.myPermissions(company: company.id), limits.apps["people"] == "none" {
           continue
         }
         let settings = try await api.records(company: company.id, table: "peopleSettings")

@@ -54,9 +54,10 @@ private struct PeOverviewData {
     data.joiners = PeDirectory.newJoiners(employees, today: today).count
     data.papers = papers
     data.reasons = one.pePayrollSettings.leaveReasons
-    data.lettersOn = people.letters
+    // Letters count as on only when the server has them too (`letters.on`), as everywhere.
+    data.lettersOn = PwLetterAccess.on(one)
     data.toPrint =
-      people.letters
+      data.lettersOn
       ? one.records(.employeeLetters).filter { $0.str("status") == "issued" && $0.text("printedAt") == nil }.count : 0
     return data
   }
@@ -178,7 +179,9 @@ private struct PeOverviewView: View {
               name: group.displayName.isEmpty ? t("No department") : group.displayName,
               count: format.count(group.count), share: Double(group.count) / Double(max(1, biggest))
             ) {
-              router.push(.directory)
+              // `/people/directory?department=<name>`: the directory opens on that department.
+              let name = group.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? group.name
+              router.push(path: "/people/directory?department=\(name)")
             }
           }
         }
@@ -347,6 +350,15 @@ private struct PeDirectoryView: View {
         }
       }
     }
+    // `?department=`: opened on a department (the Overview's rows).
+    .onAppear { takeDepartment() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeDepartment() }
+  }
+
+  private func takeDepartment() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["department"]
+    else { return }
+    department = wanted
   }
 
   private func departmentOptions(_ groups: [PeDepartmentCount]) -> [SelectOption<String>] {
@@ -494,6 +506,9 @@ private struct PeAllCompaniesView: View {
   @State private var query = ""
   @State private var category = ""
   @State private var department = ""
+  /// The company and the company type chosen ("" for all), as the web's filters.
+  @State private var companyId = ""
+  @State private var typeId = ""
   @State private var shownCount = 50
   /// The other companies where the person sees employees, as the cloud has them.
   @State private var others: [PeGroupCompany] = []
@@ -568,6 +583,12 @@ private struct PeAllCompaniesView: View {
             ])
           TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
           Select(selection: $category, options: categoryOptions)
+          // `companies` and `companyTypes`: narrowed to one company, or one type of company.
+          Select(selection: $companyId, options: companyOptions(companies))
+          let types = typeOptions(companies)
+          if types.count > 1 {
+            Select(selection: $typeId, options: types)
+          }
           if !departments.isEmpty {
             Select(selection: $department, options: departmentOptions(departments))
           }
@@ -586,6 +607,11 @@ private struct PeAllCompaniesView: View {
                   .font(.web(14))
                   .foregroundStyle(palette.slate(600))
                   .lineLimit(1)
+                // The company's type under its name, as the web's row.
+                let type = PeGroupSearch.typeName(item.company.record)
+                if !type.isEmpty {
+                  Text(type).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+                }
                 if e.status != "active" {
                   Badge(PePeople.statusLabel(e.status), tone: e.status == "left" ? .slate : .blue)
                 }
@@ -701,6 +727,26 @@ private struct PeAllCompaniesView: View {
     return options
   }
 
+  private func companyOptions(_ companies: [PeGroupCompany]) -> [SelectOption<String>] {
+    [SelectOption("", t("All companies"))] + companies.map { SelectOption($0.id, localName($0.record)) }
+  }
+
+  /// `companyTypes`: the types the companies have, once each.
+  private func typeOptions(_ companies: [PeGroupCompany]) -> [SelectOption<String>] {
+    var options = [SelectOption("", t("All types"))]
+    var seen: Set<String> = []
+    for company in companies {
+      guard let id = Self.typeId(company), !seen.contains(id) else { continue }
+      seen.insert(id)
+      options.append(SelectOption(id, PeGroupSearch.typeName(company.record)))
+    }
+    return options
+  }
+
+  private static func typeId(_ company: PeGroupCompany) -> String? {
+    SwCompany.normalizeType(company.record["companyType"])?["id"]?.string
+  }
+
   /// `findEmployees`: the view, category and department chosen, and every word typed.
   private func filtered(_ employees: [(company: PeGroupCompany, employee: PeEmployee)]) -> [(
     company: PeGroupCompany, employee: PeEmployee
@@ -709,6 +755,8 @@ private struct PeAllCompaniesView: View {
     let words = SearchNormalize.normalize(query).split(separator: " ").map(String.init)
     return employees.filter { item in
       let e = item.employee
+      if !companyId.isEmpty && item.company.id != companyId { return false }
+      if !typeId.isEmpty && Self.typeId(item.company) != typeId { return false }
       if !department.isEmpty && e.department != department { return false }
       if !category.isEmpty && !PePeople.inCategory(e, category) { return false }
       if view == "current" && !e.isCurrent { return false }
@@ -724,7 +772,12 @@ private struct PeAllCompaniesView: View {
         return !typed.isEmpty && numbers.contains { $0.contains(typed) }
       }
     }
-    .sorted { $0.employee.displayName.localizedCompare($1.employee.displayName) == .orderedAscending }
+    // By name, then by company name, as the web's.
+    .sorted { a, b in
+      let byName = a.employee.displayName.localizedCompare(b.employee.displayName)
+      if byName != .orderedSame { return byName == .orderedAscending }
+      return localName(a.company.record).localizedCompare(localName(b.company.record)) == .orderedAscending
+    }
   }
 }
 
