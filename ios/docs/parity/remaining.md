@@ -136,7 +136,18 @@ the cloud notice and the unlinked note as the website's; view-only members open 
 details; a link to one paper opens it; and reminder days too large for a whole number no longer
 stop the app. A review of Settings the same day closed: a template's Use no longer undone by the
 design form's Save, the default currency, the WAMD number written the Kuwaiti way, tax rates saved
-on leaving their fields, and the email templates' placeholders and Restore default.
+on leaving their fields, and the email templates' placeholders and Restore default. A review on 7
+December 2026 of Team, the owner's limits, Approvals, Numbering, Payments, Items, Links, Alerts and
+the account found who may change what, and every save, the website's; it closed "Discard unsaved
+changes?" before another section opens, landing home after leaving or deleting a company, a new
+full name used at once, the offline message of "Send me the email now", and the SWIFT code's 11
+characters. Still different: opening Team doesn't refresh this iPhone's copy of the person's own
+limits (the next sync does). A review of the spreadsheet imports the same day found every
+file read, matched and written as the website's; it closed the open documents' preview naming the
+month (so a day and month read the wrong way round show), the employees' preview listing every row
+with notes and each row's nationality, job and masked Civil ID, and a products import leaving the
+warehouses alone unless stock needs one. Still different: employees are saved in one go (the
+website saves 25 at a time, so a refusal part-way keeps the first batches).
 
 Still not in the app:
 
