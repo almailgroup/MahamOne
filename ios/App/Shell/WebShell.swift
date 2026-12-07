@@ -150,6 +150,10 @@ private struct NavFlagsWatcher: View {
     Color.clear
       .accessibilityHidden(true)
       .onChange(of: model.one.navFlags, initial: true) { _, flags in suite.flags = flags }
+      // `appsFor(company)`: Sales, Books and Inventory once the company split Books (Settings → Team).
+      .onChange(of: model.one.company?["appLayout"]?.string == "split", initial: true) { _, split in
+        suite.layout = split ? .split : .classic
+      }
   }
 }
 

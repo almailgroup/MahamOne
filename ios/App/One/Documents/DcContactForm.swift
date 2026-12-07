@@ -87,6 +87,8 @@ struct DcContactFormPage: View {
     let copy = DcContactCopy(kind: kind)
     content(copy)
       .task(id: model.one.revision) { await load() }
+      // Changes not saved yet: the language or company switch asks first.
+      .unsavedChanges(contact != original)
       .dcConfirm($confirm)
   }
 

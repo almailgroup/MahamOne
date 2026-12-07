@@ -95,6 +95,7 @@ struct SecondStepView: View {
 struct LockView: View {
   @Environment(AppModel.self) private var model
   @State private var tried = false
+  @State private var signingOut = false
 
   var body: some View {
     VStack(spacing: 22) {
@@ -112,14 +113,14 @@ struct LockView: View {
       }
       .buttonStyle(.capsuleGlass(prominent: true))
       Spacer()
-      Button("Sign Out") {
-        Task { await model.signOut() }
-      }
-      .font(.footnote.weight(.medium))
-      .padding(.bottom, 24)
+      // "Sign out?" with the changes not sent yet pointed out (`SignOutDialog`).
+      Button("Sign Out") { signingOut = true }
+        .font(.footnote.weight(.medium))
+        .padding(.bottom, 24)
     }
     .frame(maxWidth: .infinity)
     .background { MahamBackground() }
+    .signOutDialog(isPresented: $signingOut)
     .task {
       guard !tried else { return }
       tried = true

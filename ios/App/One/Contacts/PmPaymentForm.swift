@@ -92,6 +92,8 @@ struct PmPaymentFormPage: View {
   var body: some View {
     content
       .task(id: model.one.revision) { await load() }
+      // Changes not saved yet: the language or company switch asks first.
+      .unsavedChanges(dirty)
       .dcConfirm($confirm)
       .webDialog(
         isPresented: askingShown, title: t("Send for confirmation"),

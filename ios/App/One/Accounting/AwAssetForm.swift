@@ -173,6 +173,8 @@ struct AwAssetForm: View {
       WebButton(t("Cancel"), variant: .outline) { leave() }
       WebButton(t("Save asset"), loading: saving) { save() }
     }
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(asset != initial || files.dirty)
     .awConfirm($confirm)
   }
 

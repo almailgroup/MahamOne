@@ -12,6 +12,8 @@ struct CompanySwitcher: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var open = false
+  /// "Discard unsaved changes?" before another company opens over a form with changes.
+  @State private var confirm: AwConfirm?
 
   var body: some View {
     let business = model.business
@@ -48,9 +50,19 @@ struct CompanySwitcher: View {
           ShellCompany.displayName(of: company, profile: nil),
           icon: company.id == business.company?.id ? .check : nil, reservesIcon: true
         ) {
-          business.select(company)
-          onNavigate()
-          router.go(.home)
+          let open = {
+            business.select(company)
+            onNavigate()
+            router.go(.home)
+          }
+          if UnsavedChanges.shared.any && company.id != business.company?.id {
+            confirm = AwUnsaved.confirm {
+              UnsavedChanges.shared.discardAll()
+              open()
+            }
+          } else {
+            open()
+          }
         }
       }
       DropdownSeparator()
@@ -59,6 +71,7 @@ struct CompanySwitcher: View {
         router.go(.setup)
       }
     }
+    .awConfirm($confirm)
   }
 }
 

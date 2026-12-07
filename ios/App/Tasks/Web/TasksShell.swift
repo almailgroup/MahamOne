@@ -733,12 +733,8 @@ struct TasksDrawer: View {
       .accessibilityLabel(Text(tt("shell.profile")))
       WebButton(icon: .logOut, label: tt("shell.signOut"), variant: .ghost) { signingOut = true }
     }
-    .confirmationDialog(tt("shell.signOut"), isPresented: $signingOut, titleVisibility: .visible) {
-      Button(tt("shell.signOut"), role: .destructive) {
-        Task { await model.signOut() }
-      }
-      Button(t("Cancel"), role: .cancel) {}
-    }
+    // "Sign out?" with the changes not sent yet pointed out (`SignOutDialog`), as everywhere.
+    .signOutDialog(isPresented: $signingOut)
   }
 
   private func go(_ page: TasksPage) {

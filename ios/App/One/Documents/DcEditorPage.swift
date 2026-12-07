@@ -75,6 +75,8 @@ struct DcEditorPage: View {
     content
       .task(id: model.one.revision) { await load() }
       .task(id: hintKey) { await suggest() }
+      // Changes not saved yet: the language or company switch asks first.
+      .unsavedChanges(dirty)
       .dcConfirm($confirm)
       .sheet(item: $newContact) { request in
         DcContactSheet(kind: request.kind, name: request.name) { saved in

@@ -122,6 +122,8 @@ struct PmLayoutEditor: View {
       guard !Task.isCancelled else { return }
       await render()
     }
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(dirty)
     .awConfirm($confirm)
   }
 

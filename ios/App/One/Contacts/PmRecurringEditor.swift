@@ -121,6 +121,8 @@ struct PmRecurringEditorPage: View {
   var body: some View {
     content
       .task { await load() }
+      // Changes not saved yet: the language or company switch asks first.
+      .unsavedChanges(profile != original)
       .dcConfirm($confirm)
   }
 
@@ -223,6 +225,8 @@ struct PmRecurringSheet: View {
     }
     // Changes aren't swiped away: Cancel asks first, as the web's unsaved-changes guard.
     .interactiveDismissDisabled(profile != original)
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(profile != original)
     .dcConfirm($confirm)
     .task { await loadTaxes() }
   }

@@ -96,12 +96,23 @@ struct TopBar: View {
 /// buttons (a phone's touch size).
 struct LanguageSwitch: View {
   @Environment(\.palette) private var palette
+  /// `useSwitchLanguage`: "Discard your changes?" first while a form holds changes, since the
+  /// whole app is drawn again in the other language.
+  @State private var confirm: AwConfirm?
 
   var body: some View {
     let arabic = LanguageStore.shared.isArabic
     Button {
       Haptics.play(.change)
-      LanguageStore.shared.language = arabic ? .en : .ar
+      let other: Language = arabic ? .en : .ar
+      if UnsavedChanges.shared.any {
+        confirm = AwUnsaved.language {
+          UnsavedChanges.shared.discardAll()
+          LanguageStore.shared.language = other
+        }
+      } else {
+        LanguageStore.shared.language = other
+      }
     } label: {
       HStack(spacing: 4) {
         IconView(.languages, size: 16)
@@ -116,6 +127,7 @@ struct LanguageSwitch: View {
     }
     .buttonStyle(.webGlass(.rounded(WebRadius.md)))
     .accessibilityLabel(Text(verbatim: arabic ? "English" : "العربية"))
+    .awConfirm($confirm)
   }
 }
 

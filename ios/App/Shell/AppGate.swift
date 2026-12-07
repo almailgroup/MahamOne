@@ -193,7 +193,13 @@ struct AppGateView<Content: View>: View {
     } else if let gate, case .off(let byOwner) = gate.notice {
       AppOffPage(name: gate.name, byOwner: byOwner)
     } else {
-      content().environment(\.appViewOnly, gate.flatMap { banner($0) })
+      // `ViewOnlyBanner`: a viewer is told above every page; the others, above an app's pages
+      // they may only look at.
+      content().environment(
+        \.appViewOnly,
+        suite?.role == .viewer
+          ? t("You can view this company but not change it. Ask an owner or admin for more access.")
+          : gate.flatMap { banner($0) })
     }
   }
 
