@@ -66,7 +66,7 @@ CASES=(
   "compliance-light-en||Compliance documents|$P -MahamRoute /compliance/documents -MahamScheme light -MahamLanguage en"
   "files-light-en||Files: every file kept with the company's records|$P -MahamRoute /files -MahamScheme light -MahamLanguage en"
   "letters-light-en||Letters: issued and draft, to print|$P -MahamRoute /people/letters -MahamScheme light -MahamLanguage en"
-  "letter-draft-light-en|Draft|A draft letter opened: its text filled from the employee's record|$P -MahamRoute /people/letters -MahamScheme light -MahamLanguage en"
+  "letter-draft-light-en|Drafts~2>Draft~3|A draft letter opened: its text filled from the employee's record|$P -MahamRoute /people/letters -MahamScheme light -MahamLanguage en"
   "prospects-light-ar||CRM prospects, Arabic|$P -MahamRoute /crm/prospects -MahamScheme light -MahamLanguage ar"
   "directory-light-ar||People directory, Arabic|$P -MahamRoute /people/directory -MahamScheme light -MahamLanguage ar"
   "compliance-vehicles-light-en||Compliance: vehicles|$P -MahamRoute /compliance/vehicles -MahamScheme light -MahamLanguage en"
