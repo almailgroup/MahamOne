@@ -18,11 +18,25 @@ enum PeopleWriteArea {
     case .editEmployee(let id):
       PwKinds.can(PwKinds.employee) ? AnyView(PeGate { PwEmployeeFormPage(id: id) }) : nil
     case .newLetter:
-      PwKinds.can(PwKinds.letters) ? AnyView(PeGate { PwLetterFormPage() }) : nil
+      PwKinds.can(PwKinds.letters) ? AnyView(PeGate { PwLetterFormGate() }) : nil
     case .newCosting:
       PwKinds.can(PwKinds.costings) ? AnyView(PeGate { PwCostingEditorPage(id: nil) }) : nil
     default:
       nil
+    }
+  }
+}
+
+/// `open && view.on`: the letter form only while employee letters are on;
+/// otherwise the Letters page, which says they are off and offers the switch.
+private struct PwLetterFormGate: View {
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    if PwLetterAccess.on(model.one) {
+      PwLetterFormPage()
+    } else {
+      PeLettersPage()
     }
   }
 }

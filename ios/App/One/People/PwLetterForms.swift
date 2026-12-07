@@ -61,6 +61,8 @@ struct PwLetterFormPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var draft: PwDraft?
   @State private var started = false
+  /// Opened from an employee's Letters: the employee stays theirs.
+  @State private var fromEmployee = false
   @State private var savedId: String?
   @State private var changed = false
   @State private var busy: String?
@@ -70,13 +72,26 @@ struct PwLetterFormPage: View {
   @State private var asking = false
   @State private var askNote = ""
   @State private var preview: [String: String] = [:]
+  /// Issued, or sent for approval: the page then shows the letter as it
+  /// stands, as the website's dialog stays open on it.
+  @State private var doneId: String?
 
   var body: some View {
     WebPage {
       PageHeader(title, description: subtitle, breadcrumb: t("Letters"), onBreadcrumb: { router.back() })
-      if draft != nil {
+      if let doneId, let letter = model.one.record(.employeeLetters, doneId) {
+        FlowLayout(spacing: 8, lineSpacing: 6) {
+          if PwLetterAccess.pending(model.one, doneId) != nil {
+            Badge(t("Waiting for approval"), tone: .amber)
+          } else {
+            Badge(status: PeLetters.statusMeta(letter.str("status")))
+          }
+          if let number = letter.text("number") { Text(verbatim: number).font(.web(14, .medium)) }
+        }
+        PeLetterPreview(letter: letter)
+      } else if draft != nil {
         PwLetterDraftFields(
-          draft: editable, purposeError: purposeChecked ? missingPurpose : nil, locked: savedId != nil)
+          draft: editable, purposeError: purposeChecked ? missingPurpose : nil, locked: savedId != nil || fromEmployee)
         PwLetterPreview(texts: preview, language: draft?.text("language") ?? "ar", title: t("Preview"))
       } else if started {
         Card {
@@ -118,7 +133,19 @@ struct PwLetterFormPage: View {
   @ViewBuilder
   private var actions: some View {
     let one = model.one
-    if draft != nil && PwLetterAccess.canDraft(one) {
+    if let doneId {
+      WebButton(t("Close"), variant: .outline) { router.back() }
+      if let letter = one.record(.employeeLetters, doneId), letter.str("status") == "issued" {
+        PrintPageButton(
+          title: t("Print"), variant: .primary, size: .md, page: .letters, path: "/people/letters/\(doneId)/print",
+          name: "Letter \(letter.str("number"))"
+        ) {
+          // Printing an issued letter takes it off Letters to print (`markLettersPrinted`).
+          guard letter.text("printedAt") == nil else { return }
+          _ = try? await model.one.write { ctx in PwLetters.markPrinted(ctx, ids: [doneId]) }
+        }
+      }
+    } else if draft != nil && PwLetterAccess.canDraft(one) {
       if savedId != nil {
         WebButton(t("Delete draft"), icon: .trash2, variant: .ghost) { confirmingDelete = true }
       }
@@ -177,6 +204,8 @@ struct PwLetterFormPage: View {
     }
     // `?employee=`: opened from an employee's Letters, with them filled in.
     let employee = NewIntent.takeEmployee().flatMap { model.one.record(.employees, $0) != nil ? $0 : nil } ?? ""
+    // Opened from an employee's page: the letter is theirs (`disabled={Boolean(employeeId)}`).
+    fromEmployee = !employee.isEmpty
     let kind = NewIntent.takeLetterKind()
     let usable = PwLetterAccess.templates(model.one).filter { !$0.flag("archived") }
     guard let first = usable.first(where: { kind != nil && $0.str("kind") == kind }) ?? usable.first else { return }
@@ -231,7 +260,7 @@ struct PwLetterFormPage: View {
     busy = "issue"
     defer { busy = nil }
     guard let saved = await persist(), await PwLetterIssue.run(model, id: saved.rid) != nil else { return }
-    router.back()
+    doneId = saved.rid
   }
 
   private func ask() async {
@@ -248,7 +277,7 @@ struct PwLetterFormPage: View {
         { ctx in try PwLetters.requestIssue(ctx, id: id, note: note, byName: name, link: link) }) != nil
     else { return }
     asking = false
-    router.back()
+    doneId = id
   }
 
   private func remove() async {
@@ -637,8 +666,8 @@ struct PwLetterFooter: View {
 
   private func issue() async {
     guard await PwLetterIssue.run(model, id: letter.rid) != nil else { return }
+    // The dialog stays, now on the issued letter with Print (`letter-dialog.tsx`).
     stage = .view
-    onClose()
   }
 
   private func ask() async {
@@ -651,8 +680,8 @@ struct PwLetterFooter: View {
         model, success: t("Sent for approval"),
         { ctx in try PwLetters.requestIssue(ctx, id: id, note: typed, byName: name, link: link) }) != nil
     else { return }
+    // The dialog stays, now showing the request waiting (with Take back).
     stage = .view
-    onClose()
   }
 
   private func voidIt() async {
@@ -916,6 +945,9 @@ private struct PwTemplateMain: View {
             get: { value.text("kind") },
             set: { kind in value = PwDraft(PwLetters.choosingKind(value.json, kind: kind, creating: creating)) }),
           options: PeLetters.kinds.map { SelectOption($0, PeLetters.kindLabel($0)) })
+        // One of the app's own templates keeps its kind (`defaultKind`).
+        .disabled(PwLetters.defaultTemplateKind(value.text("id")) != nil)
+        .opacity(PwLetters.defaultTemplateKind(value.text("id")) != nil ? 0.6 : 1)
       }
       Field(t("Printed in"), hint: t("Arabic unless you choose otherwise. Each letter can still be changed.")) {
         Select(

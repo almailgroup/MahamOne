@@ -25,6 +25,8 @@ import Testing
   @Test func suggestionsAndCompletion() {
     #expect(TasksMentions.suggestions(for: "Thanks @no", team: team).map(\.id) == ["1", "2"])
     #expect(TasksMentions.suggestions(for: "no at sign", team: team).isEmpty)
+    // Anywhere in the name, as the website's suggestions match.
+    #expect(TasksMentions.suggestions(for: "Ask @ali", team: team).map(\.id).contains("1"))
     #expect(TasksMentions.complete("Thanks @no", with: team[0]) == "Thanks @Noor Ali ")
   }
 

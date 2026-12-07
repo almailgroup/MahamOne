@@ -57,7 +57,12 @@ struct PeLetterRows: View {
           title: letter.text("number") ?? t("Draft"), detail: detail(letter, one: one),
           detail2: format.date(letter.text("issuedOn") ?? String(letter.str("createdAt").prefix(10))),
           trailing: {
-            Badge(status: PeLetters.statusMeta(status))
+            // A draft sent for approval waits (`letters-table.tsx`).
+            if PwLetterAccess.pending(one, letter.rid) != nil {
+              Badge(t("Waiting for approval"), tone: .amber)
+            } else {
+              Badge(status: PeLetters.statusMeta(status))
+            }
             if status == "issued" && letter.text("printedAt") == nil { Badge(t("To print"), tone: .violet) }
           },
           action: {
@@ -71,6 +76,11 @@ struct PeLetterRows: View {
     .webDialog(isPresented: $showing, title: dialogTitle, description: dialogDescription(one)) {
       if let letter = current(one) {
         PeLetterDetail(letter: letter, format: format)
+        // The request waiting to issue it: who asked and why, and what the
+        // person may do with it (decide, or take it back).
+        if let pending = PwLetterAccess.pending(one, letter.rid) {
+          PeLetterRequestPanel(request: pending, format: format)
+        }
         // `addSignedCopy`: a scan of the signed letter, kept in the employee's personnel file.
         if letter.str("status") == "issued" {
           VStack(alignment: .leading, spacing: 4) {
@@ -139,6 +149,8 @@ struct PeLetterList: View {
   let letters: [JSONValue]
   var showEmployee = true
   let title: String
+  /// An employee's own Letters: New letter is for them (`?employee=`).
+  var employeeId: String?
   @Environment(ShellRouter.self) private var router
 
   static func sorted(_ letters: [JSONValue]) -> [JSONValue] { PeLetterRows.sorted(letters) }
@@ -147,7 +159,10 @@ struct PeLetterList: View {
     Card {
       CardHeader(title) {
         if PwKinds.can(PwKinds.letters) {
-          WebButton(t("New letter"), icon: .filePlus2, size: .sm) { router.push(.newLetter) }
+          WebButton(t("New letter"), icon: .filePlus2, size: .sm) {
+            if let employeeId { NewIntent.start(employee: employeeId) }
+            router.push(.newLetter)
+          }
         }
       }
       PeRows {
@@ -161,11 +176,15 @@ struct PeLetterList: View {
 private struct PeLetterDetail: View {
   let letter: JSONValue
   let format: CompanyFormat
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
     let language = letter.text("language") ?? "ar"
     let status = letter.str("status")
+    // A draft as it would print now, filled from the employee's record
+    // (`useLetterTexts`); an issued letter as it was issued.
+    let texts = PeLetterPreview.texts(letter, model: model)
     VStack(alignment: .leading, spacing: 12) {
       FlowLayout(spacing: 8, lineSpacing: 6) {
         Badge(status: PeLetters.statusMeta(status))
@@ -194,9 +213,9 @@ private struct PeLetterDetail: View {
       if let purpose = letter.text("purpose") {
         PeFigureLine(label: purposeLabel(letter.str("kind")), value: purpose)
       }
-      PeLetterText(subject: letter.str("subject"), text: letter.str("body"), arabic: language != "en")
+      PeLetterText(subject: texts["subject"] ?? "", text: texts["body"] ?? "", arabic: language != "en")
       if language == "ar-en" {
-        PeLetterText(subject: letter.str("subjectEn"), text: letter.str("bodyEn"), arabic: false)
+        PeLetterText(subject: texts["subjectEn"] ?? "", text: texts["bodyEn"] ?? "", arabic: false)
       }
     }
   }
@@ -208,6 +227,67 @@ private struct PeLetterDetail: View {
     case "noc": t("What the company has no objection to")
     default: t("Purpose")
     }
+  }
+}
+
+/// A letter as it would print (`LetterPreview`): a draft filled from the
+/// employee's record now, an issued one as it was issued. Private fields
+/// only for those who may issue letters (`previewDraft`'s rule).
+struct PeLetterPreview: View {
+  let letter: JSONValue
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    let language = letter.text("language") ?? "ar"
+    let texts = Self.texts(letter, model: model)
+    VStack(alignment: .leading, spacing: 8) {
+      PeLetterText(subject: texts["subject"] ?? "", text: texts["body"] ?? "", arabic: language != "en")
+      if language == "ar-en" {
+        PeLetterText(subject: texts["subjectEn"] ?? "", text: texts["bodyEn"] ?? "", arabic: false)
+      }
+    }
+  }
+
+  @MainActor
+  static func texts(_ letter: JSONValue, model: AppModel) -> [String: String] {
+    let stored = [
+      "subject": letter.str("subject"), "body": letter.str("body"), "subjectEn": letter.str("subjectEn"),
+      "bodyEn": letter.str("bodyEn"),
+    ]
+    guard letter.str("status") == "draft" else { return stored }
+    let link = model.one.pwLink
+    return model.one.peek { ctx in PwLetters.previewDraft(ctx, letter, link: link) } ?? stored
+  }
+}
+
+/// A letter's request to be issued, in the letter's own dialog: who asked
+/// and why, and the decisions or Take back (`RequestNote`, `LetterRequestActions`).
+private struct PeLetterRequestPanel: View {
+  let request: JSONValue
+  let format: CompanyFormat
+  @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
+  @State private var names: [String: String] = [:]
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    let asker = SuMemberNames.nameOf(
+      request.text("requestedBy"), names, kept: request.text("requestedByName"), model: model)
+    VStack(alignment: .leading, spacing: 8) {
+      Text(t("Asked by {name} · {date}", ["name": asker, "date": format.dateTime(request.text("requestedAt"))]))
+        .font(.web(12))
+        .foregroundStyle(palette.slate(600))
+      if let reason = request.text("reason") {
+        Text(reason).font(.web(14)).foregroundStyle(palette.slate(700))
+      }
+      SuRequestActions(request: request)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .background(palette[.amber(50)].opacity(0.5), in: shape)
+    .overlay(shape.strokeBorder(palette[.amber(200)], lineWidth: 1))
+    .task(id: model.one.companyId) { names = await SuMemberNames.names(model) }
   }
 }
 
@@ -753,14 +833,26 @@ private struct PeCostingsView: View {
             ListCard {
               ForEach(costings.map(Rec.init)) { record in
                 let costing = record.raw
-                ListRow(
-                  title: costing.str("name"), subtitle: customer(costing, one: one),
-                  amount: format.money(PeCosting.monthly(costing))
-                ) {
-                  Badge(status: PeCosting.statusMeta(costing.str("status")))
-                } action: {
-                  router.push(.costing(id: costing.rid))
-                }
+                // The website's columns: the customer, the headcount, the
+                // quote it made, when it last changed, the sell price and status.
+                let headcount = costing.list("posts").reduce(0) { $0 + Int($1.num("headcount")) }
+                let quote = costing.text("quoteId").flatMap { one.record(.documents, $0) }
+                PeLineRow(
+                  title: costing.str("name"),
+                  detail: suJoin([
+                    customer(costing, one: one), "\(t("Headcount")): \(format.count(headcount))",
+                    quote.map { t("Quote {number}", ["number": $0.text("number") ?? t("Draft")]) },
+                  ]),
+                  detail2: format.date(String(costing.str("updatedAt").prefix(10))),
+                  trailing: {
+                    VStack(alignment: .trailing, spacing: 4) {
+                      Text(format.money(PeCosting.monthly(costing)))
+                        .font(.web(14, .semibold, tabular: true))
+                        .environment(\.layoutDirection, .leftToRight)
+                      Badge(status: PeCosting.statusMeta(costing.str("status")))
+                    }
+                  },
+                  action: { router.push(.costing(id: costing.rid)) })
               }
             }
           }
@@ -935,6 +1027,26 @@ private struct PeCostingDetail: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  @State private var makingSheet = false
+
+  /// `costSheet`: every cost, the overhead and the margin of the costing,
+  /// priced with today's settings; for the company only.
+  private func costSheet() async {
+    makingSheet = true
+    defer { makingSheet = false }
+    let one = model.one
+    guard let company = one.company, let basis = one.peek({ PwCosting.basisJSON($0) }) else { return }
+    let customer = costing.text("clientId").flatMap { one.record(.clients, $0) }.map { localName($0) } ?? ""
+    do {
+      let made = try await PDFRenderer.shared.costSheet(
+        costing: costing, basis: basis, company: company, customer: customer,
+        printedOn: one.format.date(ISODates.today()), language: LanguageStore.shared.isArabic ? "ar" : "en")
+      FileViewer.show(
+        try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "cost-sheet-\(costing.rid)"))
+    } catch {
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
+    }
+  }
 
   var body: some View {
     let one = model.one
@@ -945,6 +1057,10 @@ private struct PeCostingDetail: View {
     PageHeader(
       costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { router.back() }
     ) {
+      // For anyone who may open the costing, as the website's header offers it.
+      WebButton(t("Cost sheet"), icon: .fileDown, variant: .outline, loading: makingSheet) {
+        Task { await costSheet() }
+      }
       if let quote {
         WebButton(
           t("Quote {number}", ["number": quote.text("number") ?? t("Draft")]), icon: .scrollText, variant: .outline

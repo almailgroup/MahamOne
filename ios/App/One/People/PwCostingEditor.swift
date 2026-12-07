@@ -255,11 +255,13 @@ private struct PwCostingMain: View {
       set: { value.fields["clientId"] = $0.map(JSONValue.string) ?? .null })
   }
 
-  /// The customers to choose from: those not archived, and the one chosen.
+  /// The customers to choose from (`customerChoices`): those not archived
+  /// that buy from the company (`isCustomer`: not a supplier-only contact),
+  /// and the one chosen whatever has happened to it since.
   private var customers: [ComboOption] {
     let chosen = value.fields["clientId"]?.string
     return model.one.records(.clients)
-      .filter { !$0.flag("archived") || $0.rid == chosen }
+      .filter { (!$0.flag("archived") && $0["isCustomer"]?.bool != false) || $0.rid == chosen }
       .sorted { localName($0).localizedCompare(localName($1)) == .orderedAscending }
       .map { client in
         ComboOption(

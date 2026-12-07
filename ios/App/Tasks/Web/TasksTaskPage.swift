@@ -28,7 +28,8 @@ struct TasksTaskPage: View {
   @State private var commentText = ""
   @State private var sendingComment = false
   @State private var followEditing = false
-  @State private var followAt = Date()
+  /// Empty until a day is picked (`useState(toLocalInput(task.follow_up_at))`).
+  @State private var followAt: Date?
   @State private var followNote = ""
   @State private var assigning = false
   @State private var templates: [TasksTemplate] = []
@@ -103,9 +104,16 @@ struct TasksTaskPage: View {
         tables: [
           RealtimeTable("comments", event: "INSERT", filter: filter),
           RealtimeTable("comments", event: "DELETE", filter: filter),
+          // The history, live as each line is written (task-activity-feed.tsx):
+          // a status or follow-up changed here or elsewhere shows at once.
+          RealtimeTable("task_activity", event: "INSERT", filter: filter),
         ])
       for await event in events {
         guard case .change(let change) = event else { continue }
+        if change.table == "task_activity" {
+          activity = nil
+          continue
+        }
         if change.type == "DELETE", let gone = change.id {
           comments.removeAll { $0.id == gone }
         } else if let fresh = try? await repo.comments(taskId: taskId) {
@@ -576,8 +584,17 @@ struct TasksTaskPage: View {
           VStack(alignment: .leading, spacing: 10) {
             Field(tt("follow.onLabel")) {
               VStack(alignment: .leading, spacing: 8) {
-                DatePicker(tt("follow.onLabel"), selection: $followAt, displayedComponents: [.date, .hourAndMinute])
+                if let chosen = followAt {
+                  DatePicker(
+                    tt("follow.onLabel"), selection: Binding(get: { chosen }, set: { followAt = $0 }),
+                    displayedComponents: [.date, .hourAndMinute]
+                  )
                   .labelsHidden()
+                } else {
+                  WebButton(tt("resched.pick"), icon: .calendarClock, variant: .outline, size: .sm) {
+                    followAt = TasksQuickDate.nextWorkingDay.value(holidays: model.tasks.holidayDays, hour: 9)
+                  }
+                }
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                   ForEach(TasksQuickDate.options(includeToday: false), id: \.self) { choice in
                     chip(tt(choice.key)) { followAt = choice.value(holidays: model.tasks.holidayDays, hour: 9) }
@@ -591,13 +608,20 @@ struct TasksTaskPage: View {
             HStack(spacing: 8) {
               Spacer(minLength: 0)
               WebButton(tt("common.cancel"), variant: .outline, size: .sm) { followEditing = false }
-              WebButton(tt("follow.save"), size: .sm) { Task { await setFollowUp(task, at: followAt) } }
+              WebButton(tt("follow.save"), size: .sm) {
+                // No day picked: said, not saved (`follow.pickDate`).
+                guard let followAt else {
+                  model.show(TasksActionError("follow.pickDate"))
+                  return
+                }
+                Task { await setFollowUp(task, at: followAt) }
+              }
             }
           }
         } else {
           HStack(spacing: 8) {
             WebButton(task.followUpAt == nil ? tt("follow.setButton") : tt("follow.change"), variant: .outline, size: .sm) {
-              followAt = task.followUpAt ?? TasksQuickDate.nextWorkingDay.value(holidays: model.tasks.holidayDays, hour: 9)
+              followAt = task.followUpAt
               followNote = task.followUpNote ?? ""
               followEditing = true
             }
@@ -1015,13 +1039,21 @@ struct TasksTaskPage: View {
     }
   }
 
+  /// A member's status change (`TaskDetailReadonly`): saved, or kept to
+  /// send when back online (the store says "outbox.kept" then, and nothing
+  /// more is said); either way the task closes, as the website's dialog does.
   private func changeStatus(_ task: TaskItem, to status: TaskStatus) async {
     guard status != task.status else { return }
+    let waiting = Set(model.tasks.outbox.map(\.id))
     do {
       current = try await model.tasks.setStatus(task, to: status)
       Haptics.play(.change)
-      model.confirm(tt("readonly.statusUpdated"))
-      router.reload()
+      let kept = model.tasks.outbox.contains { !waiting.contains($0.id) }
+      if !kept {
+        model.confirm(tt("readonly.statusUpdated"))
+        router.reload()
+      }
+      dismiss()
     } catch {
       model.show(error)
     }

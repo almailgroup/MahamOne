@@ -182,12 +182,21 @@ struct TasksFilesPanel: View {
   /// JPEG (HEIC, which the website's pages can't show).
   private func upload(_ items: [PhotosPickerItem]) async {
     for (index, item) in items.enumerated() {
-      guard let data = try? await item.loadTransferable(type: Data.self) else {
+      // The photo's own file, for its name (`IMG_4127`), as the website keeps
+      // a picked file's name; its bytes when Photos gives no file.
+      let picked = try? await item.loadTransferable(type: TasksPickedPhoto.self)
+      defer {
+        if let picked { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
+      }
+      guard let data = picked.flatMap({ try? Data(contentsOf: $0.url) }) ?? (try? await item.loadTransferable(type: Data.self))
+      else {
         model.show(TasksActionError("attach.uploadFailed"))
         continue
       }
       let kind = item.supportedContentTypes.first
-      let stamp = "\(tt("attach.screenshot")) \(TasksWorkWeek.isoDay(Date()))-\(index + 1)"
+      let original = picked.map { $0.url.deletingPathExtension().lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 }
+      // Only a picture without a name of its own is named for when it came (`named`).
+      let stamp = original ?? "\(tt("attach.screenshot")) \(TasksWorkWeek.isoDay(Date()))-\(index + 1)"
       if kind?.conforms(to: .png) == true {
         await send(name: stamp + ".png", data: data, type: "image/png")
       } else if kind?.conforms(to: .jpeg) == true {
@@ -322,5 +331,21 @@ private struct TasksFileThumb: View {
     guard let thumb = await full.byPreparingThumbnail(ofSize: CGSize(width: 120, height: 120)) else { return }
     Self.kept.setObject(thumb, forKey: file.id as NSString)
     image = thumb
+  }
+}
+
+/// A photo picked from Photos as the file Photos hands over, kept just long
+/// enough to read it: its name is the photo's own.
+struct TasksPickedPhoto: Transferable {
+  let url: URL
+
+  static var transferRepresentation: some TransferRepresentation {
+    FileRepresentation(importedContentType: .image) { received in
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      let copy = folder.appendingPathComponent(received.file.lastPathComponent)
+      try FileManager.default.copyItem(at: received.file, to: copy)
+      return TasksPickedPhoto(url: copy)
+    }
   }
 }

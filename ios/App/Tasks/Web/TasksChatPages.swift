@@ -150,6 +150,12 @@ private struct TasksChatScaffold<Header: View>: View {
   /// "Sample is typing…", over the box (team-chat.tsx); its line is kept
   /// either way, so the box doesn't jump as people start and stop.
   var typing: String?
+  /// The messages could not be read: the website's error page, with Try
+  /// again, rather than an empty transcript.
+  var failed = false
+  /// A conversation the person isn't in: the website's "Not found", with no box to write in.
+  var notFound = false
+  var onRetry: () -> Void = {}
   @ViewBuilder let header: () -> Header
   @Environment(\.palette) private var palette
   @State private var bottom: String?
@@ -160,6 +166,14 @@ private struct TasksChatScaffold<Header: View>: View {
         header()
         if !loaded {
           Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+        } else if notFound {
+          WebEmptyState(icon: .fileQuestion, title: tt("notFound.title"), description: tt("notFound.body"))
+            .padding(.vertical, 24)
+        } else if failed && messages.isEmpty {
+          WebEmptyState(icon: .triangleAlert, title: tt("error.title"), description: tt("error.body")) {
+            WebButton(tt("error.retry"), variant: .outline, action: onRetry)
+          }
+          .padding(.vertical, 24)
         } else if messages.isEmpty {
           Text(empty)
             .font(.web(14))
@@ -187,6 +201,7 @@ private struct TasksChatScaffold<Header: View>: View {
     .background(palette.page.ignoresSafeArea())
     .toolbar(.hidden, for: .navigationBar)
     .safeAreaInset(edge: .bottom, spacing: 0) {
+      if !notFound {
       VStack(alignment: .leading, spacing: 0) {
         if let typing {
           Text(typing)
@@ -202,6 +217,7 @@ private struct TasksChatScaffold<Header: View>: View {
         TasksComposer(placeholder: placeholder, text: $draft, sending: sending, onSend: onSend)
       }
       .animation(WebMotion.fade, value: typing)
+      }
     }
     .onChange(of: messages.last?.id) { _, last in
       if let last { withAnimation(WebMotion.fade) { bottom = last } }
@@ -283,6 +299,7 @@ struct TasksChatPage: View {
   @Environment(\.palette) private var palette
   @State private var messages: [TasksChatMessage] = []
   @State private var loaded = false
+  @State private var failed = false
   @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
@@ -305,7 +322,7 @@ struct TasksChatPage: View {
       onDelete: { message in Task { await delete(message) } },
       placeholder: tt("chat.placeholder"), draft: $draft, sending: sending,
       onSend: { Task { await send() } },
-      typing: typingLine(me: me)
+      typing: typingLine(me: me), failed: failed, onRetry: { Task { await load() } }
     ) {
       VStack(alignment: .leading, spacing: 0) {
         TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
@@ -414,6 +431,7 @@ struct TasksChatPage: View {
       let next = try await repo.teamMessages()
       if next != messages { messages = next }
       offline = false
+      failed = false
       loaded = true
     } catch MahamError.offline {
       offline = true
@@ -421,7 +439,8 @@ struct TasksChatPage: View {
     } catch is CancellationError {
       // A newer load took over.
     } catch {
-      if !loaded { model.show(error) }
+      // The website's error page when the chat can't be read, not an empty chat.
+      failed = true
       loaded = true
     }
   }
@@ -674,6 +693,7 @@ struct TasksThreadPage: View {
   @State private var partner: TasksConversation?
   @State private var loaded = false
   @State private var missing = false
+  @State private var failed = false
   @State private var offline = false
   @State private var draft = ""
   @State private var sending = false
@@ -686,13 +706,14 @@ struct TasksThreadPage: View {
     let me = model.tasks.me?.id ?? ""
     let name = partner?.otherDisplayName ?? ""
     TasksChatScaffold(
-      messages: messages, loaded: loaded, empty: missing ? tt("dm.couldNotOpen") : tt("dm.draft"), me: me,
+      messages: messages, loaded: loaded, empty: tt("dm.draft"), me: me,
       canDelete: { $0.authorId == me },
       onDelete: { message in Task { await delete(message) } },
       placeholder: tt("dm.placeholder", ["name": name]), draft: $draft, sending: sending,
       onSend: { Task { await send() } },
       typing: partnerTyping && !name.isEmpty
-        ? tt("chat.isTyping", ["name": name.split(separator: " ").first.map(String.init) ?? name]) : nil
+        ? tt("chat.isTyping", ["name": name.split(separator: " ").first.map(String.init) ?? name]) : nil,
+      failed: failed, notFound: missing, onRetry: { Task { await load() } }
     ) {
       VStack(alignment: .leading, spacing: 8) {
         Button {
@@ -797,6 +818,7 @@ struct TasksThreadPage: View {
       let arrived = next.last?.id != messages.last?.id
       if next != messages { messages = next }
       offline = false
+      failed = false
       loaded = true
       if arrived { try? await repo.markConversationRead(id, userId: me.id) }
     } catch MahamError.offline {
@@ -805,7 +827,7 @@ struct TasksThreadPage: View {
     } catch is CancellationError {
       // A newer load took over.
     } catch {
-      if !loaded { model.show(error) }
+      failed = true
       loaded = true
     }
   }

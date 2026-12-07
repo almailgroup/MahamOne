@@ -279,6 +279,16 @@ struct SuRequestCard: View {
           .padding(.vertical, 8)
           .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
       }
+      // A letter waiting to be issued, as it would print (`LetterRequestCard`).
+      if Roles.isLetterApproval(request), request.str("status") == "pending" {
+        if let letter = model.one.record(.employeeLetters, request.str("subjectId")) {
+          PeLetterPreview(letter: letter)
+        } else {
+          Text(t("This letter isn’t on this device yet. Let it sync, then decide."))
+            .font(.web(12))
+            .foregroundStyle(palette[.amber(700)])
+        }
+      }
       if !changes.isEmpty {
         SuChangesTable(
           changes: changes, chequeCurrency: cheque ? (summary?.currency ?? "") : nil, totals: cheque ? nil : totals)
