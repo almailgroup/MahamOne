@@ -565,8 +565,8 @@ private struct PwJobCard: View {
 
 /// `DepartmentSelect` with the company's list of departments (its English
 /// name is kept, or a name typed with "Other…"); without a list, a name typed
-/// with the departments in use offered.
-private struct PwDepartmentField: View {
+/// with the departments in use offered. Also the bulk Department sheet's.
+struct PwDepartmentField: View {
   @Binding var department: String
   @Environment(AppModel.self) private var model
   /// "Other…" chosen: a name typed instead.

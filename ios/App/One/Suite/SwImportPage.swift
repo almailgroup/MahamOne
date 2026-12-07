@@ -656,8 +656,11 @@ struct SwImportPage: View {
       let reserved = first
       let link = one.pwLink
       let done = try await one.write { ctx in
-        // Stock goes to the main store unless the file or the choice says otherwise.
-        if kind == .products { _ = InventoryWrites.ensureDefaultWarehouse(ctx) }
+        // `prepareInventory`: a company with no warehouse at all gets its main store; otherwise the
+        // import marks or adds one only when stock items or quantities need it (as the web's).
+        if kind == .products, ctx.all("warehouses", where: { $0["companyId"]?.string == ctx.companyId }).isEmpty {
+          _ = InventoryWrites.ensureDefaultWarehouse(ctx)
+        }
         return try ImportWrites.commit(
           ctx, kind: kind, rows: file.rows, mapping: used, options: options, reserved: reserved, link: link)
       }
@@ -877,9 +880,12 @@ private struct SwImportRow: View {
     case .documents:
       if case .documents(let record) = row.record {
         let doc = record.doc
-        let due = doc.text("dueDate").map { "→ " + format.date($0) } ?? ""
+        // `d MMM yyyy`, whatever the company's format: a day and month read the wrong way round
+        // show before anything is imported ("3 May 2026", not "03/05/2026").
+        let date = { (value: String?) in Format.date(value, format: .dayMonthNameYear, locale: format.locale) }
+        let due = doc.text("dueDate").map { "→ " + date($0) } ?? ""
         let price = doc["items"]?.array?.first?["unitPrice"]?.double ?? 0
-        return (cell("number"), [cell("contact"), format.date(doc.str("issueDate")), due], format.money(price))
+        return (cell("number"), [cell("contact"), date(doc.str("issueDate")), due], format.money(price))
       }
       return (
         cell("number"), [cell("contact"), cell("date"), cell("dueDate").isEmpty ? "" : "→ " + cell("dueDate")],
@@ -968,7 +974,24 @@ private struct SwEmployeeImportPreview: View {
             }
           }
         }
-        VStack(spacing: 8) {
+        // Notes: every row with any, wherever it is in the file (up to 300), as the web's.
+        let withNotes = plan.rows.filter { !$0.issues.isEmpty }
+        if !withNotes.isEmpty {
+          VStack(alignment: .leading, spacing: 8) {
+            Text(t("Notes")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            ForEach(Array(withNotes.prefix(300).enumerated()), id: \.offset) { _, row in
+              employeeNotes(row)
+            }
+            if withNotes.count > 300 {
+              Text(t("Showing the first {shown} of {total} rows.", ["shown": "300", "total": String(withNotes.count)]))
+                .font(.web(12))
+                .foregroundStyle(palette.slate(500))
+            }
+          }
+        }
+        // Rows: the first 50, with what was read for each.
+        VStack(alignment: .leading, spacing: 8) {
+          Text(t("Rows")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
           ForEach(Array(plan.rows.prefix(50).enumerated()), id: \.offset) { _, row in
             employeeRow(row)
           }
@@ -1048,34 +1071,101 @@ private struct SwEmployeeImportPreview: View {
     return points
   }
 
-  private func employeeRow(_ row: PlannedRow) -> some View {
-    var name = row.cells["name"] ?? ""
-    var number = row.cells["number"] ?? ""
-    var state = "skipped"
-    if case .employees(let record) = row.record {
-      name = record.employee.str("name").isEmpty ? name : localName(record.employee)
-      number = record.employee.str("number").isEmpty ? number : record.employee.str("number")
-      state = record.existing != nil ? "update" : "new"
+  /// What a row reads as (`viewOf`): the employee planned, or the cells when it is left out.
+  private func employeeView(_ row: PlannedRow) -> (
+    number: String, name: String, nameAr: String, nationality: String, job: String, civilId: String, state: String
+  ) {
+    let cells = row.cells
+    let fallbackName =
+      (cells["name"] ?? "").isEmpty
+      ? [cells["firstName"], cells["middleName"], cells["lastName"]].compactMap { $0 }.filter { !$0.isEmpty }
+        .joined(separator: " ")
+      : cells["name"] ?? ""
+    guard case .employees(let record) = row.record else {
+      return (
+        cells["number"] ?? "", fallbackName, cells["nameAr"] ?? "", cells["nationality"] ?? "", cells["jobTitle"] ?? "",
+        cells["civilId"] ?? "", "skipped"
+      )
     }
-    return VStack(alignment: .leading, spacing: 4) {
-      HStack(spacing: 8) {
-        Text(verbatim: String(row.line)).font(.web(12, tabular: true)).foregroundStyle(palette.slate(400))
-        Text([number, name].filter { !$0.isEmpty }.joined(separator: " · "))
+    let e = record.employee
+    let nationality =
+      SuCompliance.isStateless(e)
+      ? t("Stateless (Bedoon)")
+      : Geo.countryName(e.str("nationality"), locale: LanguageStore.shared.isArabic ? "ar" : "en")
+    return (
+      e.str("number").isEmpty ? cells["number"] ?? "" : e.str("number"), e.str("name"), e.str("nameAr"), nationality,
+      localName(e, key: "jobTitle"), e.str("civilId"), record.existing != nil ? "update" : "new"
+    )
+  }
+
+  /// A row of the Rows list: the name, "number · Arabic name · nationality · job", the Civil ID
+  /// masked and whether it is added, updated or left out.
+  private func employeeRow(_ row: PlannedRow) -> some View {
+    let v = employeeView(row)
+    let title = v.name.isEmpty ? (v.nameAr.isEmpty ? "—" : v.nameAr) : v.name
+    let subtitle = [v.number, !v.nameAr.isEmpty && !v.name.isEmpty ? v.nameAr : "", v.nationality, v.job]
+      .filter { !$0.isEmpty }.joined(separator: " · ")
+    return HStack(alignment: .top, spacing: 8) {
+      Text(verbatim: String(row.line)).font(.web(12, tabular: true)).foregroundStyle(palette.slate(400))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
           .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(900))
+          .foregroundStyle(v.state == "skipped" ? palette.slate(500) : palette.slate(900))
           .lineLimit(1)
-        Spacer(minLength: 4)
-        switch state {
+        if !subtitle.isEmpty {
+          Text(subtitle).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(2)
+        }
+      }
+      Spacer(minLength: 4)
+      VStack(alignment: .trailing, spacing: 4) {
+        switch v.state {
         case "update": Badge(t("Update"), tone: .blue)
         case "new": Badge(t("New"), tone: .green)
         default: Badge(t("Skipped"), tone: .gray)
         }
-      }
-      ForEach(Array(row.issues.enumerated()), id: \.offset) { _, issue in
-        Text(issue.text).font(.web(12)).foregroundStyle(palette.slate(600))
+        if !v.civilId.isEmpty {
+          Text(Format.maskNumber(v.civilId))
+            .font(.web(12, tabular: true))
+            .foregroundStyle(palette.slate(500))
+            .environment(\.layoutDirection, .leftToRight)
+        }
       }
     }
     .padding(10)
     .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.slate(200), lineWidth: 1))
+  }
+
+  /// A row of the Notes list: its line, "number · name" and each note in its level's colour.
+  private func employeeNotes(_ row: PlannedRow) -> some View {
+    let v = employeeView(row)
+    let heading = [v.number, v.name].filter { !$0.isEmpty }.joined(separator: " · ")
+    return HStack(alignment: .top, spacing: 8) {
+      Text(verbatim: String(row.line)).font(.web(12, tabular: true)).foregroundStyle(palette.slate(500))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(heading.isEmpty ? "—" : heading)
+          .font(.web(14, .medium))
+          .foregroundStyle(palette.slate(900))
+          .lineLimit(1)
+        ForEach(Array(row.issues.enumerated()), id: \.offset) { _, issue in
+          Text(issue.text)
+            .font(.web(12))
+            .foregroundStyle(issueColor(issue.level))
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
+      Spacer(minLength: 0)
+    }
+    .padding(10)
+    .overlay(RoundedRectangle(cornerRadius: 10).stroke(palette.slate(200), lineWidth: 1))
+  }
+
+  /// `ISSUE_TONE`: errors red, left out slate, warnings amber.
+  private func issueColor(_ level: RowIssue.Level) -> Color {
+    switch level {
+    case .error: palette[.red(700)]
+    case .skip: palette.slate(500)
+    case .warning: palette[.amber(700)]
+    case .info: palette.slate(600)
+    }
   }
 }

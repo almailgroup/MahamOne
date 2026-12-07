@@ -448,8 +448,6 @@ struct PwAssignDepartmentSheet: View {
   @State private var out = false
   @State private var saving = false
 
-  private var active: [PeDepartment] { list.filter { !$0.archived } }
-
   var body: some View {
     NavigationStack {
       ScrollView {
@@ -458,16 +456,14 @@ struct PwAssignDepartmentSheet: View {
             .font(.web(14))
             .foregroundStyle(palette.slate(500))
           Field(t("Department")) {
-            if !active.isEmpty {
-              Select(
-                selection: Binding(get: { department }, set: { choose($0) }),
-                options: [SelectOption("", t("No department"))]
-                  + active.map { SelectOption($0.name, $0.displayName) })
+            // `hasDepartmentList`: the list's departments and "Other…" for a name typed, as the employee form's.
+            if !list.isEmpty {
+              PwDepartmentField(department: Binding(get: { department }, set: { choose($0) }))
             } else {
               TextInput(text: Binding(get: { department }, set: { choose($0) }), placeholder: t("No department"))
             }
           }
-          if active.isEmpty && !inUse.isEmpty {
+          if list.isEmpty && !inUse.isEmpty {
             FlowLayout(spacing: 6, lineSpacing: 6) {
               ForEach(inUse, id: \.self) { name in
                 WebButton(name, variant: .outline, size: .xs) { choose(name) }

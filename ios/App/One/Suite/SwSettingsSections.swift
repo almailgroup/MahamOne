@@ -48,6 +48,15 @@ enum SwSettings {
 
 // MARK: The company's draft
 
+/// A Settings section holds changes not saved yet: the section tabs ask
+/// "Discard unsaved changes?" before another section opens (`useUnsavedGuard`).
+@MainActor
+@Observable
+final class SwUnsaved {
+  static let shared = SwUnsaved()
+  var dirty = false
+}
+
 /// A copy of the company record the section's fields edit, saved with Save
 /// (`useCompanyDraft`): the page's change (`change`, which may refuse with
 /// the web's words), then `saveCompany`. It follows the company while
@@ -92,6 +101,11 @@ struct SwCompanyEditor<Fields: View>: View {
         }
       }
     }
+    .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.dirty = editable && now }
+    // A page pushed over Settings (Cheque layouts, Numbering, the chart) hides it without dropping
+    // the draft: back again, the changes still count.
+    .onAppear { SwUnsaved.shared.dirty = editable && dirty }
+    .onDisappear { SwUnsaved.shared.dirty = false }
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == .null {
         base = latest
