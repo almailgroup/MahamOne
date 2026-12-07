@@ -164,7 +164,7 @@ struct SignInView: View {
         unconfirmed = false
       } catch {
         unconfirmed = (error as? MahamError) == .emailNotConfirmed
-        problem = AuthWords.message(error)
+        problem = t(AuthWords.message(error))
       }
     }
   }
@@ -245,48 +245,8 @@ private struct PasswordResetSheet: View {
         sent = true
         problem = nil
       } catch {
-        problem = AuthWords.message(error)
+        problem = t(AuthWords.message(error))
       }
-    }
-  }
-}
-
-/// The sign-in service's refusals in the website's words, in the language on screen
-/// (`AUTH_MESSAGES` and `problem`, src/cloud/auth.ts), not its own English.
-enum AuthWords {
-  private static let messages: [String: String] = [
-    "invalid_credentials": "Wrong email or password.",
-    "email_not_confirmed": "Confirm your email address first: open the link we sent you.",
-    "user_already_exists": "There is already an account with this email. Sign in instead.",
-    "email_exists": "There is already an account with this email. Sign in instead.",
-    "weak_password": "Choose a stronger password: at least 8 characters.",
-    "same_password": "Choose a password you have not used here before.",
-    "over_email_send_rate_limit": "Too many emails were sent. Wait a few minutes and try again.",
-    "over_request_rate_limit": "Too many attempts. Wait a few minutes and try again.",
-    "signup_disabled": "New accounts are not open right now.",
-    "email_address_invalid": "Check the email address.",
-    "validation_failed": "Check the email address and password.",
-    "session_not_found": "Your session has ended. Sign in again.",
-    "otp_expired": "This link has expired. Ask for a new one.",
-    "flow_state_expired": "This link has expired. Ask for a new one.",
-  ]
-
-  @MainActor
-  static func message(_ error: Error) -> String {
-    switch error as? MahamError {
-    case .invalidCredentials: return t("Wrong email or password.")
-    case .emailNotConfirmed: return t("Confirm your email address first: open the link we sent you.")
-    case .sessionExpired: return t("Your session has ended. Sign in again.")
-    case .offline: return t("No connection. Check your internet and try again.")
-    case .server(_, let code, let text):
-      if let code, let known = messages[code] { return t(known) }
-      if text.range(of: "fetch|network", options: [.regularExpression, .caseInsensitive]) != nil {
-        return t("No connection. Check your internet and try again.")
-      }
-      return t("Something went wrong. Try again in a moment.")
-    default:
-      if error is URLError || !Connectivity.online { return t("No connection. Check your internet and try again.") }
-      return t("Something went wrong. Try again in a moment.")
     }
   }
 }
