@@ -34,6 +34,8 @@ struct TasksSearchScreen: View {
     var subtitle: String?
     let icon: Icon
     let action: Action
+    /// More words it is found by (`hint`): a project's description.
+    var hint: String? = nil
   }
 
   private struct ResultGroup: Identifiable {
@@ -137,7 +139,10 @@ struct TasksSearchScreen: View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     let can = model.tasks.can
     func keep(_ entries: [Entry]) -> [Entry] {
-      term.isEmpty ? entries : entries.filter { $0.title.lowercased().contains(term) }
+      // `${label} ${hint}`: a person by their job title or email, a project by its description.
+      term.isEmpty
+        ? entries
+        : entries.filter { "\($0.title) \($0.hint ?? $0.subtitle ?? "")".lowercased().contains(term) }
     }
     var actions: [Entry] = []
     if can.canCreate { actions.append(Entry(id: "a:task", title: tt("palette.newTask"), icon: .plus, action: .newTask)) }
@@ -176,7 +181,7 @@ struct TasksSearchScreen: View {
           action: .message(person))
       }
     let projects = model.tasks.projects.filter { $0.archivedAt == nil }.map {
-      Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)))
+      Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)), hint: $0.description)
     }
     var groups: [ResultGroup] = []
     if !results.tasks.isEmpty {

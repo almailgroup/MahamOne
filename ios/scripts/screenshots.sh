@@ -147,7 +147,7 @@ CASES=(
   "tasks-browser-putoff-light-en|swipe:380,490,40,490,0.6~1.5|Maham Tasks: the first card swiped towards the start (put off to the next working day)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage en"
   "tasks-browser-swiped-light-ar|swipe:380,490,40,490,0.6~1.5|Maham Tasks: the first card swiped towards the end in Arabic (right to left)|$P -MahamDepartment tasks -MahamRoute /tasks?filter=all -MahamScheme light -MahamLanguage ar"
   "tasks-general-dark-en||Maham Tasks: General tasks by status, dark|$P -MahamDepartment tasks -MahamRoute /general -MahamScheme dark -MahamLanguage en"
-  "tasks-mylist-light-en||Maham Tasks: My List|$P -MahamDepartment tasks -MahamRoute /my-list -MahamScheme light -MahamLanguage en"
+  "tasks-mylist-light-en|~6|Maham Tasks: My List|$P -MahamDepartment tasks -MahamRoute /my-list -MahamScheme light -MahamLanguage en"
   "tasks-calendar-light-en||Maham Tasks: Calendar|$P -MahamDepartment tasks -MahamRoute /calendar -MahamScheme light -MahamLanguage en"
   "tasks-task-light-en||Maham Tasks: a task, as a manager sees it|$P -MahamDepartment tasks -MahamRoute /today?task=preview-task-1 -MahamScheme light -MahamLanguage en"
   "tasks-team-light-ar||Maham Tasks: Team, Arabic|$P -MahamDepartment tasks -MahamRoute /team -MahamScheme light -MahamLanguage ar"

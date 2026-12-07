@@ -59,7 +59,9 @@ public struct TasksNote: Decodable, Sendable, Equatable, Identifiable {
     updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
     items = (try c.decodeIfPresent([TasksNoteItem].self, forKey: .items) ?? []).sorted { $0.position < $1.position }
     owner = try c.decodeIfPresent(TasksProfile.self, forKey: .owner)
+    // By name (or email), as the website lists the people on a list.
     sharedWith = (try c.decodeIfPresent([Share].self, forKey: .shares) ?? []).compactMap(\.user)
+      .sorted { ($0.fullName ?? $0.email).localizedCompare($1.fullName ?? $1.email) == .orderedAscending }
   }
 
   public init(
@@ -279,7 +281,13 @@ extension TasksRepository {
   public func unshareNote(noteId: String, userId: String) async throws {
     let gone = try await db.deleteCounting(
       "personal_note_shares", schema: .tasks, where: [.eq("note_id", noteId), .eq("user_id", userId)])
-    if gone == 0 { throw TasksActionError("action.onlyOwnerRemoves") }
+    // Nothing removed: refused, or they were already off the list. Look
+    // before blaming the person, as the website does.
+    if gone == 0 {
+      let still = try await db.count(
+        "personal_note_shares", schema: .tasks, [.eq("note_id", noteId), .eq("user_id", userId)])
+      if still > 0 { throw TasksActionError("action.onlyOwnerRemoves") }
+    }
   }
 
   static var noteGone: TasksActionError { TasksActionError("action.noteGone") }

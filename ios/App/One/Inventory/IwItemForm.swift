@@ -314,7 +314,8 @@ struct IwItemFields: View {
           placeholder: t("Choose a vendor…"), searchPlaceholder: t("Search vendors…"))
       }
       Field(t("Barcode"), optional: true) {
-        TextInput(text: IwItemBind.text($draft, "barcode"), keyboard: .numberPad)
+        // Any text, as the website's field takes (barcodes like "AB-1234" too).
+        TextInput(text: IwItemBind.text($draft, "barcode"), keyboard: .asciiCapable)
           .environment(\.layoutDirection, .leftToRight)
       }
       Field(t("HS code"), hint: t("Customs tariff code."), optional: true) {
@@ -481,13 +482,15 @@ struct IwUnitPicker: View {
     if let current, !list.contains(where: { $0.id == current.id }) { list.append(current) }
     var choices = [ComboOption(value: "", label: t("None"))]
     let arabic = LanguageStore.shared.isArabic
+    // A built-in unit is found by its other spellings too ("pc", "kgs"), as the website's picker finds it.
+    let aliases = Dictionary(Units.builtIn.map { ($0.id, $0.aliases.joined(separator: " ")) }, uniquingKeysWith: { a, _ in a })
     for item in list {
       let label = arabic && !item.nameAr.isEmpty ? item.nameAr : item.name
       let other = label == item.name ? item.nameAr : item.name
       choices.append(
         ComboOption(
           value: item.id, label: label, detail: !other.isEmpty && other != label ? other : nil,
-          keywords: "\(item.name) \(item.nameAr)"))
+          keywords: "\(item.name) \(item.nameAr) \(aliases[item.id] ?? "")"))
     }
     if !unit.isEmpty && current == nil {
       choices.append(ComboOption(value: Self.typed, label: unit, detail: t("Typed by hand")))

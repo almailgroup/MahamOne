@@ -363,7 +363,8 @@ struct TasksBrowserPage: View {
           TasksSortMenu(sort: $sort, withProject: true)
           if !rows.isEmpty {
             WebButton(icon: .download, label: tt("browser.exportLabel"), variant: .outline, size: .iconSmall) {
-              export(rows)
+              // In the list's own order (due first), as the website exports it, whatever the sort on screen.
+              export(found)
             }
           }
         }
@@ -402,7 +403,9 @@ struct TasksBrowserPage: View {
       if !next.isEmpty { query = next }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if choosing && !chosen.isEmpty { bulkBar(rows.filter { chosen.contains($0.id) }) }
+      // Bulk moves number the chosen tasks in the list's own order, as the
+      // website's do (`task-table.tsx`), not in the sort on screen.
+      if choosing && !chosen.isEmpty { bulkBar(found.filter { chosen.contains($0.id) }) }
     }
   }
 
@@ -453,9 +456,11 @@ struct TasksBrowserPage: View {
     .accessibilityLabel(Text(tt("browser.filters")))
   }
 
-  /// The project's name, or General.
+  /// The project's name; General for no project; "Project" for one not in
+  /// the list (archived), as task-browser.tsx's `projectName`.
   private func projectName(_ id: String?) -> String {
-    model.tasks.project(id)?.name ?? tt("common.general")
+    guard let id else { return tt("common.general") }
+    return model.tasks.project(id)?.name ?? tt("common.project")
   }
 
   /// "{n} selected", Move to, Delete, Clear selection (task-table.tsx's bulk bar).
@@ -1121,7 +1126,7 @@ struct TasksListPage: View {
               draggable: true,
               onDropOnto: { id, target in
                 guard let task = tasks.first(where: { $0.id == id }) else { return }
-                Task { await drop(task, on: target.status, onto: target.id) }
+                Task { await drop(task, on: target.status, onto: target.id, among: rows) }
               },
               showsAge: true
             )
@@ -1136,7 +1141,7 @@ struct TasksListPage: View {
             }
             .dropDestination(for: String.self) { ids, _ in
               guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
-              Task { await drop(task, on: status) }
+              Task { await drop(task, on: status, among: rows) }
               return true
             } isTargeted: { over in
               if over {
@@ -1218,11 +1223,14 @@ struct TasksListPage: View {
   /// A card dropped on a status's list, or on a card in it: moved there,
   /// with Undo, if the person may (only a manager moves a task into or out of
   /// Done). Dropped on a card it takes that card's place; on the list itself,
-  /// it goes to the foot. Within its own list it is only put in order.
-  private func drop(_ task: TaskItem, on status: TaskStatus, onto target: String? = nil) async {
+  /// it goes to the foot. Within its own list it is only put in order (a
+  /// card let go where it was stays, where the website's would go to the
+  /// foot). Where it lands is measured among the cards on screen (`shown`,
+  /// the filter bar's), as the website's board measures its filtered columns.
+  private func drop(_ task: TaskItem, on status: TaskStatus, onto target: String? = nil, among shown: [TaskItem]) async {
     dropTarget = nil
     // kanban-board.tsx's `midpoint` either side of where it lands.
-    let position = TasksBoardOrder.position(of: task.id, onto: target, in: tasks.filter { $0.status == status })
+    let position = TasksBoardOrder.position(of: task.id, onto: target, in: shown.filter { $0.status == status })
     if task.status == status {
       guard target != nil, position != task.position else { return }
       do {
@@ -1371,13 +1379,18 @@ struct TasksListPage: View {
       }
     }
     if rows.isEmpty {
-      WebEmptyState(icon: .listFilter, title: tt("browser.nothingInView"), description: tt("browser.pickFilter"))
+      // `task-table.tsx`'s own empty state (the Tasks page's chips aren't here).
+      WebEmptyState(icon: .listFilter, title: tt("table.noMatch"), description: tt("table.noMatchBody"))
         .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
     } else {
       let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
-      let rank = { (status: TaskStatus) in TaskStatus.allCases.firstIndex(of: status) ?? 0 }
-      let board = rows.sorted { (rank($0.status), $0.position) < (rank($1.status), $1.position) }
+      // The list's own order (`order("position")`, then the newest first),
+      // statuses mixed, as the website's List view has it before any sort.
+      let board = rows.sorted { a, b in
+        if a.position != b.position { return a.position < b.position }
+        return (a.createdAt ?? .distantPast) > (b.createdAt ?? .distantPast)
+      }
       LazyVStack(spacing: 0) {
         // Sorted from the board's order, so equal rows keep it.
         ForEach(sort?.apply(board) ?? board) { task in
