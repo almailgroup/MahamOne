@@ -2004,7 +2004,8 @@ private struct PePostedSettlement: View {
           name: "Final settlement \(employee.displayName)", paperSizes: true
         )
         // `/employees/:id?tab=letters&letter=experience_certificate`: a new letter of that kind for them.
-        if PwLetterAccess.canDraft(model.one) {
+        // `letters.on && letters.canDraft`: only while the company's letters are on.
+        if PwLetterAccess.on(model.one) && PwLetterAccess.canDraft(model.one) {
           WebButton(t("Experience certificate"), icon: .mails, variant: .outline, size: .sm) {
             NewIntent.start(employee: employee.id, letterKind: "experience_certificate")
             router.push(.newLetter)
