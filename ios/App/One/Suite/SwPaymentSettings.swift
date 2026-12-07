@@ -140,10 +140,13 @@ struct SwPaymentFields: View {
     draft = SwPaymentDetails.withAccount(draft, next)
   }
 
-  private func text(_ key: String, upper: Bool = false) -> Binding<String> {
+  private func text(_ key: String, upper: Bool = false, maxLength: Int? = nil) -> Binding<String> {
     Binding(
       get: { account.str(key) },
-      set: { value in change([key: .string(upper ? value.uppercased() : value)]) })
+      set: { value in
+        let typed = upper ? value.uppercased() : value
+        change([key: .string(maxLength.map { String(typed.prefix($0)) } ?? typed)])
+      })
   }
 
   @ViewBuilder
@@ -213,7 +216,9 @@ struct SwPaymentFields: View {
           ["code": known?.swift ?? "", "bank": SwPaymentDetails.bankName(account, arabic: arabic)]) : nil,
       optional: true
     ) {
-      TextInput(text: text("swift", upper: true), keyboard: .asciiCapable).environment(\.layoutDirection, .leftToRight)
+      // `maxLength={11}`: a SWIFT code is 8 or 11 characters.
+      TextInput(text: text("swift", upper: true, maxLength: 11), keyboard: .asciiCapable)
+        .environment(\.layoutDirection, .leftToRight)
     }
     Field(
       t("WAMD mobile number"),

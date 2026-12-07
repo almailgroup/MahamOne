@@ -153,6 +153,8 @@ struct SwFullNameCard: View {
           "profiles", schema: .maham, ["full_name": chosen], where: [.eq("id", userId)], returning: "id")
         try? await services.auth.updateUserData(["full_name": chosen])
         saved = chosen
+        // Invitations and this card name the person by the new name straight away.
+        model.renamed(chosen)
         model.confirm(t("Your account is saved."))
       } catch {
         self.error = SwPasswordCard.message(error)

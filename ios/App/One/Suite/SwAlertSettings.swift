@@ -355,8 +355,8 @@ private struct SwMorningAlerts: View {
           ? t("Email alerts are on. The first email is on its way to {email}.", ["email": sent.to])
           : t("Email sent to {email}.", ["email": sent.to]))
     } catch {
-      // A function that was never published fails like a lost connection.
-      let missing = (error as? AlertEmailError)?.code == "offline" && !functionReady
+      // A function that was never published fails like a lost connection; offline, it is the connection.
+      let missing = (error as? AlertEmailError)?.code == "offline" && !functionReady && Connectivity.online
       model.toast = Toast(
         kind: .error,
         message: missing ? t("The email-alerts function is not in Supabase yet.") : SwAlertSettings.message(error))

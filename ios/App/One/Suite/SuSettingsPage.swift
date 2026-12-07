@@ -117,6 +117,8 @@ private struct SuSettingsTabs: View {
   @Environment(\.palette) private var palette
   /// The section the row is scrolled to: only this row moves, never the page around it.
   @State private var shown: String?
+  /// "Discard unsaved changes?" before leaving a section with changes.
+  @State private var confirm: AwConfirm?
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
@@ -139,6 +141,7 @@ private struct SuSettingsTabs: View {
       try? await Task.sleep(for: .milliseconds(60))
       shown = current
     }
+    .awConfirm($confirm)
   }
 
   private func tab(_ item: SuSettingsItem) -> some View {
@@ -147,7 +150,13 @@ private struct SuSettingsTabs: View {
     return Button {
       guard !active else { return }
       Haptics.play(.selection)
-      current = item.path
+      // The section open holds changes not saved: they go only if the person says so.
+      if SwUnsaved.shared.dirty {
+        let path = item.path
+        confirm = AwUnsaved.confirm { current = path }
+      } else {
+        current = item.path
+      }
     } label: {
       HStack(spacing: 10) {
         IconView(item.icon, size: 16).foregroundStyle(active ? palette.primary(600) : palette.slate(400))

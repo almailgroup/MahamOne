@@ -10,6 +10,7 @@ import UIKit
 
 struct SwTeamSection: View {
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var members: [TeamMember]?
   @State private var invites: [TeamInvite] = []
@@ -362,6 +363,8 @@ struct SwTeamSection: View {
           try await api.removeMember(company: company, user: userId)
           await model.forgetCompany(company)
           model.confirm(t("You left {company}.", ["company": left]))
+          // `navigate('/')`: home, in the company that opens next.
+          router.push(.home)
         } catch {
           model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
         }
@@ -385,6 +388,7 @@ struct SwTeamSection: View {
           try await api.deleteCompany(company: company, files: files)
           await model.forgetCompany(company)
           model.confirm(t("{name} deleted", ["name": deleted]))
+          router.push(.home)
         } catch {
           model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
           // Refused: this device's idea of the role may be out of date (ownership moved on).

@@ -88,6 +88,8 @@ final class AppModel {
 
   init(services: AppServices? = AppServices.shared) {
     self.services = services
+    // Whether the iPhone is online, known before anything asks (`navigator.onLine`).
+    Connectivity.start()
     tasks = TasksStore(services: services)
     business = BusinessStore(services: services)
     one = OneData(services: services)
@@ -246,6 +248,12 @@ final class AppModel {
   /// A newer session from the account's own settings (two-step turned on or off).
   func adopt(_ newer: AuthSession) {
     session = newer
+  }
+
+  /// The account's new full name, used at once (`updateCloudUser`); the next
+  /// session refresh brings it back from the account's data, where it is saved too.
+  func renamed(_ fullName: String) {
+    session?.user.fullName = fullName
   }
 
   func sendPasswordReset(email: String) async throws {
