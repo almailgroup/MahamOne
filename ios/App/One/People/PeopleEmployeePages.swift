@@ -55,7 +55,10 @@ private struct PeEmployeesView: View {
     let summary = PePeople.workforce(employees)
     let current = employees.filter(\.isCurrent)
     let withExpiring = current.filter { worst[$0.id] != nil }.count
-    let shown = filtered(employees, worst: worst, licences: licences, list: people.departments)
+    // `drivers`: the licence filter counts only while the company checks licences.
+    let shown = filtered(
+      employees, worst: worst, licences: licences, list: people.departments,
+      drivers: driversOnly && people.drivingLicences)
     let departmentChoices = departmentOptions(employees, people.departments)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Employees"), description: t("Your staff, their papers and end-of-service estimates.")) {
@@ -152,6 +155,10 @@ private struct PeEmployeesView: View {
                     PeAvatar(name: e.displayName, size: 44)
                   }
                 } trailing: {
+                  // Anyone not active says so: "Left" in slate, "On leave" in blue.
+                  if e.status != "active" {
+                    Badge(PePeople.statusLabel(e.status), tone: e.status == "left" ? .slate : .blue)
+                  }
                   PeDocumentCell(employee: e, worst: worst[e.id], licence: licences[e.id]?.gap)
                 } action: {
                   if var picked = selecting {
@@ -257,7 +264,7 @@ private struct PeEmployeesView: View {
 
   private func filtered(
     _ employees: [PeEmployee], worst: [String: (PeRegisterEntry, PeExpiry)],
-    licences: [String: (gap: PeLicenceGap, documentId: String?)], list: [PeDepartment]
+    licences: [String: (gap: PeLicenceGap, documentId: String?)], list: [PeDepartment], drivers: Bool
   ) -> [PeEmployee] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
     return employees.filter { e in
@@ -266,7 +273,7 @@ private struct PeEmployeesView: View {
       if !category.isEmpty && !PePeople.inCategory(e, category) { return false }
       if !department.isEmpty && e.department != department { return false }
       if expiringOnly && worst[e.id] == nil { return false }
-      if driversOnly && licences[e.id] == nil { return false }
+      if drivers && licences[e.id] == nil { return false }
       if q.isEmpty { return true }
       let arabicDepartment = PePeople.findDepartment(list, e.department)?.nameAr ?? ""
       let text = [

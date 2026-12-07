@@ -114,7 +114,7 @@ enum DocType: String, CaseIterable, Sendable {
     switch self {
     case .quote, .proforma: "Valid until"
     case .salesOrder, .purchaseOrder, .deliveryNote: "Delivery date"
-    default: "Due date"
+    default: "Due"
     }
   }
 
@@ -275,7 +275,7 @@ struct DocumentListPage: View {
         ].joined(separator: " ")
       },
       newLabel: DcWrite.documents && DcWrite.edits(model) ? t(type.newLabel) : nil, onNew: { router.push(type.newRoute) },
-      emptyIcon: type.icon, emptyTitle: t(type.emptyTitle),
+      emptyIcon: type.icon, emptyTitle: t(type.emptyTitle), emptyDescription: t("It only takes a minute."),
       export: { visible in csv(visible.map(\.raw), today: today) },
       // `/templates?type=quote`.
       extra: type == .quote
@@ -329,9 +329,10 @@ struct DocumentListPage: View {
   /// this type, or one of its documents waits for one.
   private func chips(_ docs: [JSONValue], today: String, waiting: Set<String>) -> [ListChip] {
     let statuses = docs.map { DocRules.displayStatus($0, today: today) }
+    // Every chip counted, All included (`counts` on the web).
     var chips = type.chips.map { chip in
       var counted = chip
-      if chip.id != "all" { counted.count = statuses.filter { DocRules.matches(chip.id, $0) }.count }
+      counted.count = statuses.filter { DocRules.matches(chip.id, $0) }.count
       return counted
     }
     let ruled = (model.one.company?["approvalRules"]?["documentTypes"]?.array ?? []).contains(.string(type.rawValue))
@@ -365,8 +366,10 @@ struct DocumentRow: View {
       amount: type.priced ? format.money(doc.obj("totals")?.num("total") ?? 0, doc.text("currency")) : nil
     ) {
       statusBadge(status)
-      if type == .salesOrder, let delivery = doc.text("deliveryStatus"), delivery != "not_delivered" {
-        Badge(status: StatusMeta.delivery(delivery))
+      // `DeliveryBadge`: every sales order past draft and not cancelled says how far delivery has got,
+      // "Not delivered" included.
+      if type == .salesOrder, !["draft", "cancelled"].contains(doc.str("status")) {
+        Badge(status: StatusMeta.delivery(doc.text("deliveryStatus") ?? "not_delivered"))
       }
       if waiting { Badge(t("Waiting for approval"), tone: .amber) }
     } action: {
@@ -391,7 +394,8 @@ private struct DocumentListFooter: View {
         // Each label stays with its amount; the pairs wrap as a whole.
         FlowLayout(spacing: 12, lineSpacing: 4) {
           DocumentFooterAmount(label: t("Total"), amount: format.money(sum.total, sum.currency))
-          if type == .invoice || type == .bill {
+          // Outstanding on invoices only, as the web's foot (bills add up a balance it never shows).
+          if type == .invoice {
             DocumentFooterAmount(label: t("Outstanding"), amount: format.money(sum.balance, sum.currency))
           }
         }

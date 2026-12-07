@@ -76,11 +76,9 @@ struct CtListPage<Row: View, Footer: View>: View {
   var body: some View {
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(title, description: description) {
+        // Whenever the list has any records (`rows.length > 0`): the rows shown, even none.
         if let export, !records.isEmpty {
-          let visible = filtered
-          if !visible.isEmpty {
-            WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(visible)) }
-          }
+          WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(filtered)) }
         }
         newButton
       }
@@ -209,6 +207,8 @@ struct CtListRow<Badges: View>: View {
   var amountMuted: Bool
   var amountTone: Token?
   var trailingBadges: Bool
+  /// A small grey icon before the amount (an expense's paperclip) and what it says to VoiceOver.
+  var amountIcon: (icon: Icon, label: String)?
   private let badges: Badges
   var action: (() -> Void)?
   @Environment(\.palette) private var palette
@@ -216,8 +216,10 @@ struct CtListRow<Badges: View>: View {
   init(
     title: String, subtitle: String? = nil, detail: String? = nil, detailTone: Token? = nil,
     amount: String? = nil, amountCaption: String? = nil, amountMuted: Bool = false, amountTone: Token? = nil,
+    amountIcon: (icon: Icon, label: String)? = nil,
     trailingBadges: Bool = false, @ViewBuilder badges: () -> Badges, action: (() -> Void)? = nil
   ) {
+    self.amountIcon = amountIcon
     self.title = title
     self.subtitle = subtitle
     self.detail = detail
@@ -286,11 +288,18 @@ struct CtListRow<Badges: View>: View {
   private var trailing: some View {
     VStack(alignment: .trailing, spacing: 3) {
       if let amount {
-        Text(amount)
-          .font(.web(14, amountMuted ? .regular : .semibold, tabular: true))
-          .foregroundStyle(amountColor)
-          .lineLimit(1)
-          .environment(\.layoutDirection, .leftToRight)
+        HStack(spacing: 6) {
+          if let amountIcon {
+            IconView(amountIcon.icon, size: 14)
+              .foregroundStyle(palette.slate(400))
+              .accessibilityLabel(amountIcon.label)
+          }
+          Text(amount)
+            .font(.web(14, amountMuted ? .regular : .semibold, tabular: true))
+            .foregroundStyle(amountColor)
+            .lineLimit(1)
+            .environment(\.layoutDirection, .leftToRight)
+        }
       }
       if let amountCaption, !amountCaption.isEmpty {
         Text(amountCaption)
@@ -319,12 +328,12 @@ extension CtListRow where Badges == EmptyView {
   init(
     title: String, subtitle: String? = nil, detail: String? = nil, detailTone: Token? = nil,
     amount: String? = nil, amountCaption: String? = nil, amountMuted: Bool = false, amountTone: Token? = nil,
-    action: (() -> Void)? = nil
+    amountIcon: (icon: Icon, label: String)? = nil, action: (() -> Void)? = nil
   ) {
     self.init(
       title: title, subtitle: subtitle, detail: detail, detailTone: detailTone, amount: amount,
-      amountCaption: amountCaption, amountMuted: amountMuted, amountTone: amountTone, trailingBadges: false,
-      badges: { EmptyView() }, action: action)
+      amountCaption: amountCaption, amountMuted: amountMuted, amountTone: amountTone, amountIcon: amountIcon,
+      trailingBadges: false, badges: { EmptyView() }, action: action)
   }
 }
 

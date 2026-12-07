@@ -129,15 +129,12 @@ func localName(_ record: JSONValue, key: String = "name") -> String {
 // MARK: Searching
 
 extension String {
-  /// Matches a search the way the web does: every word of `query` somewhere
-  /// in the text, ignoring case and accents.
+  /// Matches a search the way Books' lists on the web do (documents, expenses, clients, payments,
+  /// cheques): the whole query, trimmed, somewhere in the text, ignoring case
+  /// (`text.toLowerCase().includes(query.trim().toLowerCase())`).
   func matches(_ query: String) -> Bool {
-    let words = query.split(whereSeparator: \.isWhitespace)
-    guard !words.isEmpty else { return true }
-    let haystack = folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-    return words.allSatisfy {
-      haystack.contains(String($0).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil))
-    }
+    let wanted = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    return wanted.isEmpty || lowercased().contains(wanted)
   }
 }
 
@@ -272,38 +269,46 @@ struct RecordListPage<Row: View, Footer: View>: View {
         if let extra {
           WebButton(extra.label, icon: extra.icon, variant: .outline, action: extra.action)
         }
-        if let export, !visible.isEmpty {
+        // Whenever the list has any records, as the web's (`rows.length > 0`): the rows shown, even none.
+        if let export, !records.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(export(visible)) }
         }
-        if let newLabel, let onNew {
-          WebButton(newLabel, icon: .plus, haptic: .press, action: onNew)
-        }
+        newButton
       }
-      ListCard {
-        if !chips.isEmpty {
-          Segmented(
-            selection: $chip,
-            options: chips.map { SegmentOption($0.id, $0.label, count: $0.count) })
-        }
-        if searchText != nil {
-          TextInput(text: $query, placeholder: searchPlaceholder, leadingIcon: .search)
-        }
-      } rows: {
-        if records.isEmpty, !model.one.hasData || isDownloading {
-          DataLoadingRow()
-        } else if visible.isEmpty {
-          WebEmptyState(
-            icon: emptyIcon, title: query.isEmpty ? emptyTitle : t("No results"),
-            description: query.isEmpty ? emptyDescription : nil)
-        } else {
-          ForEach(visible.prefix(shown)) { record in
-            row(record)
+      if records.isEmpty {
+        // No records at all: no chips or search, the empty state with its New button.
+        Card {
+          if !model.one.hasData || isDownloading {
+            DataLoadingRow()
+          } else {
+            WebEmptyState(icon: emptyIcon, title: emptyTitle, description: emptyDescription) {
+              newButton
+            }
           }
-          if visible.count > shown {
-            ListShowMore(remaining: visible.count - shown) { shown += 50 }
+        }
+      } else {
+        ListCard {
+          if !chips.isEmpty {
+            Segmented(
+              selection: $chip,
+              options: chips.map { SegmentOption($0.id, $0.label, count: $0.count) })
           }
-          if Footer.self != EmptyView.self {
-            ListCardFooter { footer(visible) }
+          if searchText != nil {
+            TextInput(text: $query, placeholder: searchPlaceholder, leadingIcon: .search)
+          }
+        } rows: {
+          if visible.isEmpty {
+            CtEmptyText(t("Nothing matches these filters."), centered: true)
+          } else {
+            ForEach(visible.prefix(shown)) { record in
+              row(record)
+            }
+            if visible.count > shown {
+              ListShowMore(remaining: visible.count - shown) { shown += 50 }
+            }
+            if Footer.self != EmptyView.self {
+              ListCardFooter { footer(visible) }
+            }
           }
         }
       }
@@ -312,6 +317,12 @@ struct RecordListPage<Row: View, Footer: View>: View {
     .onAppear { takeChip() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeChip() }
     .onChange(of: query) { _, _ in shown = 50 }
+  }
+
+  @ViewBuilder private var newButton: some View {
+    if let newLabel, let onNew {
+      WebButton(newLabel, icon: .plus, haptic: .press, action: onNew)
+    }
   }
 
   private var isDownloading: Bool {

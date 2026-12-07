@@ -53,6 +53,8 @@ CASES=(
   "invoices-light-en||The invoices list|$P -MahamRoute /invoices -MahamScheme light -MahamLanguage en"
   "invoice-light-en||An invoice|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
   "bills-light-ar||The bills list, Arabic|$P -MahamRoute /bills -MahamScheme light -MahamLanguage ar"
+  "invoices-void-light-en||Invoices on the Void tab: every tab counted, All too, and nothing matches these filters|$P -MahamRoute /invoices?status=void -MahamScheme light -MahamLanguage en"
+  "sales-orders-light-en||Sales orders: a confirmed order says Not delivered|$P -MahamRoute /sales-orders -MahamScheme light -MahamLanguage en"
   "products-light-en||Items|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "inventory-light-en||Inventory|$P -MahamRoute /inventory -MahamScheme light -MahamLanguage en"
   "clients-light-en||Clients|$P -MahamRoute /clients -MahamScheme light -MahamLanguage en"

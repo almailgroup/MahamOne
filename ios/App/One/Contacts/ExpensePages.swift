@@ -99,6 +99,8 @@ struct CtExpensesPage: View {
     let expenses = self.expenses
     let open = one.record(.expenses, openId)
     let rows = open.map { CtExpenseInfo.rows($0, one: one) } ?? []
+    // `withFiles`: the records with a file attached, for the receipt's paperclip.
+    let withFiles = Set(one.records(.attachments).map { $0.str("ownerId") })
     CtListPage(
       title: t("Expenses"), description: t("Receipts and costs paid straight away, without a bill."),
       records: expenses.map(Rec.init), filter: .select(categories(expenses)), initial: "",
@@ -110,7 +112,7 @@ struct CtExpensesPage: View {
       noMatch: t("No expenses match."),
       export: { visible in csv(visible.map(\.raw)) }
     ) { record in
-      CtExpenseRow(expense: record.raw, format: format) {
+      CtExpenseRow(expense: record.raw, format: format, receipt: withFiles.contains(record.id)) {
         openId = record.id
         showing = true
       }
@@ -219,6 +221,8 @@ struct CtExpensesPage: View {
 struct CtExpenseRow: View {
   let expense: JSONValue
   let format: CompanyFormat
+  /// A file is attached: a paperclip before the amount.
+  var receipt = false
   let open: () -> Void
   @Environment(AppModel.self) private var model
 
@@ -231,6 +235,7 @@ struct CtExpenseRow: View {
       subtitle: "\(format.date(expense.text("date"))) · \(expense.str("number"))",
       detail: [CtExpenseInfo.category(expense, one: one), paidTo].filter { !$0.isEmpty }.joined(separator: " · "),
       amount: format.money(expense.num("amount"), expense.text("currency")),
+      amountIcon: receipt ? (icon: Icon.paperclip, label: t("Receipt attached")) : nil,
       action: open)
   }
 }
