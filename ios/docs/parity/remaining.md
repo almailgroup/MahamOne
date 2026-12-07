@@ -130,6 +130,9 @@ the 4,000-character limit counted as the browser counts, and a Maham Tasks link 
 opening that very page. Different on purpose: Test the connection's timeout says the service
 could not be reached (the website's says "Stopped").
 
+A review of the CRM on 7 December 2026 found its pipeline, prospects, follow-ups, win rate and
+totals the website's, and who sees what the same; nothing differed.
+
 A review of the shell, signing in and setting up the same day closed: a company that split Books
 getting Sales, Books and Inventory on the phone too, viewers told on every page that they can only
 look, "Discard your changes?" before the language switch and a company switch over a form with
