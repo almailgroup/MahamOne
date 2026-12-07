@@ -57,6 +57,8 @@ struct PwEmployeeFormPage: View {
       }
     }
     .onAppear(perform: load)
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(draft.fields != opened || files.dirty)
     .dcConfirm($confirm)
   }
 

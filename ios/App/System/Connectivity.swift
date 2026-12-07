@@ -6,7 +6,11 @@ import Network
 enum Connectivity {
   private static let monitor: NWPathMonitor = {
     let monitor = NWPathMonitor()
-    monitor.pathUpdateHandler = { path in state.set(path.status == .satisfied) }
+    monitor.pathUpdateHandler = { path in
+      let online = path.status == .satisfied
+      state.set(online)
+      Task { @MainActor in OnlineStatus.shared.online = online }
+    }
     monitor.start(queue: DispatchQueue(label: "com.almailgroup.mahamone.connectivity"))
     return monitor
   }()
@@ -21,6 +25,14 @@ enum Connectivity {
 
   /// Starts watching early, so the first question has an answer.
   static func start() { _ = monitor }
+}
+
+/// The same answer for screens that change with it (the AI panel's "needs an internet connection").
+@MainActor
+@Observable
+final class OnlineStatus {
+  static let shared = OnlineStatus()
+  var online = true
 }
 
 /// The last answer, read and written from different threads.

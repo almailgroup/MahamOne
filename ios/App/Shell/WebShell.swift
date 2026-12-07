@@ -150,6 +150,10 @@ private struct NavFlagsWatcher: View {
     Color.clear
       .accessibilityHidden(true)
       .onChange(of: model.one.navFlags, initial: true) { _, flags in suite.flags = flags }
+      // `appsFor(company)`: Sales, Books and Inventory once the company split Books (Settings → Team).
+      .onChange(of: model.one.company?["appLayout"]?.string == "split", initial: true) { _, split in
+        suite.layout = split ? .split : .classic
+      }
   }
 }
 
@@ -200,8 +204,9 @@ private struct OneShell: View {
         }
       }
 
-      // Ask AI, above the tab bar on the end side; out of the way while typing.
-      if chrome.showsTabBar {
+      // Ask AI, above the tab bar on the end side, or above an editor's action bar (10rem up, as
+      // the web lifts it); out of the way while typing.
+      if !chrome.keyboardVisible {
         VStack(spacing: 0) {
           Spacer(minLength: 0)
           HStack(spacing: 0) {
@@ -209,7 +214,7 @@ private struct OneShell: View {
             AskAIButton()
           }
           .padding(.trailing, 16)
-          .padding(.bottom, ShellMetrics.bottomRoom + 12)
+          .padding(.bottom, chrome.showsTabBar ? ShellMetrics.bottomRoom + 12 : 160)
         }
         .zIndex(1.5)
       }

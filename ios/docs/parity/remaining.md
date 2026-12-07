@@ -83,7 +83,11 @@ bill opens the register's waiting cheques. Nothing known missing. A review of it
 transfers, landed costs and warehouses on 7 December 2026 found what each saves and refuses the
 website's; it closed the barcode field taking any text, units found by their other spellings and
 the item closing once saved. Different on purpose: Send stock to a sub-warehouse archived meanwhile
-is refused, where the website quietly sends it to another warehouse.
+is refused, where the website quietly sends it to another warehouse. A review of items issued to
+employees the same day found who may issue, request, confirm or void, and what each writes, the
+website's; it closed an employee's Issued items listing their requests (waiting, confirmed,
+rejected, taken back), the recipient opening on that tab, and Issue items there without Books
+editing (a request needs none).
 
 ## Maham People
 
@@ -118,6 +122,26 @@ issuing staying on the letter with Print, the cost sheet for view-only members, 
 headcount, quote and date.
 
 ## Settings and the suite
+
+A review of Ask AI on 7 December 2026 found it sends the model exactly what the website's sends
+(no records, figures or payroll; the same private values hidden), and closed: nothing asked while
+offline (the website's notice instead), the button kept on editor pages above their action bar,
+the 4,000-character limit counted as the browser counts, and a Maham Tasks link in an answer
+opening that very page. Different on purpose: Test the connection's timeout says the service
+could not be reached (the website's says "Stopped").
+
+A review of the shell, signing in and setting up the same day closed: a company that split Books
+getting Sales, Books and Inventory on the phone too, viewers told on every page that they can only
+look, "Discard your changes?" before the language switch and a company switch over a form with
+changes, the warning about changes not sent yet on every Sign out (Maham Tasks, the lock screen,
+choosing a password), the sign-in service's refusals in the website's words and language, the email
+checked before anything is sent, and the commercial licence number in any country. Different on
+purpose: the Face ID lock (the website has none) replaces the screen, so a form open when the app
+locks starts again; and Maham One asks for an authenticator code, as Maham Tasks' website does.
+Still to decide: "Forgot your password?" from the app sends an email whose link the website can't
+finish (it keeps a secret in the browser that asked), so a reset works only when asked for on the
+website, until the reset email carries a code the app can take (a change to the sign-in service's
+email template).
 
 A third audit on 30 November 2026 closed: the printed wording of documents, the language kept
 with the account, the company profile's Kuwait rules, the companies list, approvals of cheques

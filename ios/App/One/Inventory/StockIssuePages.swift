@@ -294,7 +294,16 @@ struct InvIssueCard: View {
       .padding(.horizontal, 20)
       .padding(.top, 16)
       .padding(.bottom, 4)
-      InvFactRows(facts: facts(issue), onOpen: { route in router.push(route) })
+      InvFactRows(
+        facts: facts(issue),
+        onOpen: { route in
+          // The recipient opens on their Issued items tab (`/employees/:id?tab=issued`).
+          if case .employee(id: let id) = route {
+            router.push(path: "/employees/\(id)?tab=issued")
+          } else {
+            router.push(route)
+          }
+        })
         .padding(.bottom, 4)
       if let notes = issue.text("notes") {
         Text(notes)

@@ -11,6 +11,7 @@ struct TasksSetPasswordCover: View {
   @State private var password = ""
   @State private var confirmPassword = ""
   @State private var saving = false
+  @State private var signingOut = false
   /// What went wrong, said here: a toast would sit under this screen.
   @State private var problem: String?
 
@@ -43,7 +44,7 @@ struct TasksSetPasswordCover: View {
             .frame(maxWidth: .infinity)
           HStack(spacing: 6) {
             Text(tt("auth.setPassword.prompt")).foregroundStyle(palette.slate(500))
-            Button(tt("shell.signOut")) { Task { await model.signOut() } }
+            Button(tt("shell.signOut")) { signingOut = true }
               .foregroundStyle(palette.primary(600))
           }
           .font(.web(14))
@@ -52,6 +53,8 @@ struct TasksSetPasswordCover: View {
       }
       .background(palette.page.ignoresSafeArea())
       .interactiveDismissDisabled()
+      // "Sign out?" with the changes not sent yet pointed out (`SignOutDialog`).
+      .signOutDialog(isPresented: $signingOut)
     }
   }
 

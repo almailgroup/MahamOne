@@ -96,6 +96,8 @@ struct AwJournalEditor: View {
       WebButton(t("Save and post"), loading: saving == "posted") { save("posted") }
         .disabled(saving != nil)
     }
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(dirty)
     .awConfirm($confirm)
   }
 

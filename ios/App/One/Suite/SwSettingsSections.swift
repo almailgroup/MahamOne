@@ -106,6 +106,8 @@ struct SwCompanyEditor<Fields: View>: View {
     // the draft: back again, the changes still count.
     .onAppear { SwUnsaved.shared.dirty = editable && dirty }
     .onDisappear { SwUnsaved.shared.dirty = false }
+    // The language or company switch asks first too.
+    .unsavedChanges(editable && dirty)
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == .null {
         base = latest

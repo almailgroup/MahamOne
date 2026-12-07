@@ -50,6 +50,8 @@ struct SwComplianceSettings: View {
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == nil { reset(latest) }
     }
+    // Changes not saved yet: the language or company switch asks first.
+    .unsavedChanges(editable && dirty)
   }
 
   private var values: SwComplianceValues { SwComplianceValues(extras: extras, finder: finder, purposes: purposes) }

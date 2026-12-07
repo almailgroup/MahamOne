@@ -17,6 +17,8 @@ struct SwCompaniesSection: View {
   /// The other companies the cloud couldn't be asked about the last time (offline, a timeout).
   @State private var unread: [String] = []
   @State private var rereading = false
+  /// "Discard unsaved changes?" before another company opens over a form with changes.
+  @State private var confirm: AwConfirm?
 
   var body: some View {
     let current = model.business.company?.id
@@ -39,8 +41,18 @@ struct SwCompaniesSection: View {
               Spacer(minLength: 0)
               if company.id != current {
                 WebButton(t("Switch"), variant: .outline, size: .sm) {
-                  model.business.select(company)
-                  router.push(.home)
+                  let open = {
+                    model.business.select(company)
+                    router.push(.home)
+                  }
+                  if UnsavedChanges.shared.any {
+                    confirm = AwUnsaved.confirm {
+                      UnsavedChanges.shared.discardAll()
+                      open()
+                    }
+                  } else {
+                    open()
+                  }
                 }
               }
             }
@@ -54,6 +66,7 @@ struct SwCompaniesSection: View {
     }
     .task { await load() }
     .task { await loadSearch() }
+    .awConfirm($confirm)
   }
 
   private func load() async {

@@ -215,11 +215,10 @@ struct SwSetupPage: View {
       TextInput(text: $draft.registrationNumber, keyboard: .asciiCapable)
         .environment(\.layoutDirection, .leftToRight)
     }
-    if draft.country == "KW" {
-      Field(t("Commercial licence no."), optional: true) {
-        TextInput(text: $draft.licenceNumber, keyboard: .asciiCapable)
-          .environment(\.layoutDirection, .leftToRight)
-      }
+    // In any country, as the web's setup (saved with the company's profile either way).
+    Field(t("Commercial licence no."), optional: true) {
+      TextInput(text: $draft.licenceNumber, keyboard: .asciiCapable)
+        .environment(\.layoutDirection, .leftToRight)
     }
     Field(t("Phone"), optional: true) {
       TextInput(text: $draft.phone, keyboard: .phonePad, contentType: .telephoneNumber)

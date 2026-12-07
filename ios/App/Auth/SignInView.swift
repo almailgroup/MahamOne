@@ -148,6 +148,11 @@ struct SignInView: View {
 
   private func signIn() {
     guard !working, !email.isEmpty, !password.isEmpty else { return }
+    // `isValidEmail` before anything is sent, as the web's form.
+    guard DcSend.isValidEmail(email) else {
+      problem = t("Check the email address.")
+      return
+    }
     working = true
     problem = nil
     focus = nil
@@ -157,12 +162,9 @@ struct SignInView: View {
         try await model.signIn(email: email.trimmingCharacters(in: .whitespaces), password: password)
         password = ""
         unconfirmed = false
-      } catch let error as MahamError {
-        unconfirmed = error == .emailNotConfirmed
-        problem = error.message
       } catch {
-        unconfirmed = false
-        problem = error.localizedDescription
+        unconfirmed = (error as? MahamError) == .emailNotConfirmed
+        problem = t(AuthWords.message(error))
       }
     }
   }
@@ -231,6 +233,10 @@ private struct PasswordResetSheet: View {
   }
 
   private func send() {
+    guard DcSend.isValidEmail(email) else {
+      problem = t("Check the email address.")
+      return
+    }
     working = true
     Task {
       defer { working = false }
@@ -239,7 +245,7 @@ private struct PasswordResetSheet: View {
         sent = true
         problem = nil
       } catch {
-        problem = (error as? MahamError)?.message ?? error.localizedDescription
+        problem = t(AuthWords.message(error))
       }
     }
   }
