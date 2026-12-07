@@ -234,6 +234,9 @@ struct AIAssistantPanel: View {
               .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          // Offline, nothing is asked (`disabled={!online}`).
+          .disabled(!OnlineStatus.shared.online)
+          .opacity(OnlineStatus.shared.online ? 1 : 0.5)
         }
       }
       .accessibilityElement(children: .contain)
@@ -243,7 +246,22 @@ struct AIAssistantPanel: View {
 
   private func composer(system: String) -> some View {
     @Bindable var ai = model.ai
+    let online = OnlineStatus.shared.online
     return VStack(spacing: 8) {
+      if !online {
+        // The web's amber notice above the box while the device is offline.
+        HStack(spacing: 8) {
+          IconView(.wifiOff, size: 16)
+          Text(t("The AI assistant needs an internet connection.")).fixedSize(horizontal: false, vertical: true)
+          Spacer(minLength: 0)
+        }
+        .font(.web(14))
+        .foregroundStyle(palette[.amber(900)])
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+      }
       HStack(alignment: .bottom, spacing: 8) {
         TextField(t("Ask how to do something in Maham One…"), text: $ai.draft, axis: .vertical)
           .font(.web(16))
@@ -251,8 +269,11 @@ struct AIAssistantPanel: View {
           .focused($typing)
           .submitLabel(.send)
           .onSubmit { ask(ai.draft, system: system) }
+          // `maxLength`, counted as the browser counts (UTF-16 units: a vowel mark is one).
           .onChange(of: ai.draft) { _, text in
-            if text.count > AIConfig.maxQuestionLength { ai.draft = String(text.prefix(AIConfig.maxQuestionLength)) }
+            if text.utf16.count > AIConfig.maxQuestionLength {
+              ai.draft = String(decoding: Array(text.utf16.prefix(AIConfig.maxQuestionLength)), as: UTF16.self)
+            }
           }
           .padding(.horizontal, 10)
           .padding(.vertical, 8)
@@ -261,7 +282,7 @@ struct AIAssistantPanel: View {
           WebButton(icon: .square, label: t("Stop"), variant: .outline, size: .icon) { ai.stop() }
         } else {
           WebButton(icon: .arrowUp, label: t("Send"), size: .icon) { ask(ai.draft, system: system) }
-            .disabled(ai.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(ai.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !online)
         }
       }
       .padding(6)
@@ -278,7 +299,8 @@ struct AIAssistantPanel: View {
 
   private func ask(_ text: String, system: String) {
     let ai = model.ai
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering else { return }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering, Connectivity.online
+    else { return }
     ai.send(
       text, system: system, known: model.one.aiKnownValues,
       language: LanguageStore.shared.isArabic ? .ar : .en, auth: model.services?.auth)
@@ -293,6 +315,8 @@ struct AIAssistantPanel: View {
   private func follow(_ url: URL) -> OpenURLAction.Result {
     if MahamLinks.isTasks(url) {
       dismiss()
+      // The exact page of Maham Tasks, in the app (as a company link opens it).
+      suite.tasksLink = url.path + (url.query.map { "?" + $0 } ?? "")
       suite.department = .tasks
       return .handled
     }

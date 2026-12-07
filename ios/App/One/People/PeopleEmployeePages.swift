@@ -1606,18 +1606,15 @@ private struct PeIssuedItemsTab: View {
   var body: some View {
     let one = model.one
     let format = one.format
-    let issues = one.records(.stockIssues)
-      .filter { $0.obj("recipient")?.str("employeeId") == employee.id }
-      .sorted { a, b in
-        a.str("date") != b.str("date") ? a.str("date") > b.str("date") : a.str("createdAt") > b.str("createdAt")
-      }
-    let held = heldItems(issues)
-    // issued-items-tab.tsx: offered when there is a warehouse this person
-    // issues from, which there is none of until the company's server has issuing.
+    // `useIssueRows(employee.id)`: their issues and the requests to issue them, newest first.
+    let rows = InvIssues.rows(
+      issues: one.records(.stockIssues), requests: one.records(.approvals), employee: employee.id)
+    let held = heldItems(rows.filter { $0.state == .posted }.map(\.issue))
+    // issued-items-tab.tsx: offered when there is a warehouse this person issues from (a request
+    // needs no Books editing), which there is none of until the company's server has issuing.
     let issuing =
-      IwGate.issues && IwGate.edits(model)
-      && InvIssueAccess.canIssue(InvInventoryCache.inventory(one), access: IwWarehouseAccess(model))
-    if issues.isEmpty {
+      IwGate.issues && InvIssueAccess.canIssue(InvInventoryCache.inventory(one), access: IwWarehouseAccess(model))
+    if rows.isEmpty {
       Card {
         WebEmptyState(
           icon: .shirt, title: t("No items issued yet"),
@@ -1648,19 +1645,16 @@ private struct PeIssuedItemsTab: View {
           }
         }
         PeListCard(t("Issued items")) {
-          ForEach(issues.map(Rec.init)) { record in
-            let issue = record.raw
+          ForEach(rows) { row in
+            let issue = row.issue
             PeLineRow(
               title: format.date(issue.text("date")), detail: issue.text("number") ?? "—",
               detail2: itemsText(issue, format: format)
             ) {
-              if issue.str("status") == "void" {
-                Badge(t("Void"), tone: .gray)
-              } else {
-                Badge(t("Issued"), tone: .green)
-              }
+              // `ISSUE_STATES`: issued, void, waiting for approval, confirmed, rejected or taken back.
+              Badge(status: row.state.meta)
             } action: {
-              router.push(.stockIssue(id: issue.rid))
+              router.push(.stockIssue(id: row.id))
             }
           }
         }
