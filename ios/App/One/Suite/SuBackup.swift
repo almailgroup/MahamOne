@@ -121,7 +121,12 @@ enum SuBackup {
     tp(
       names.count, "{names} could not be downloaded now and is not in this backup.",
       "{names} could not be downloaded now and are not in this backup.",
-      ["names": names.joined(separator: LanguageStore.shared.isArabic ? "، " : ", ")])
+      ["names": SuBackup.names(names)])
+  }
+
+  /// Company names in a sentence ("A, B").
+  static func names(_ names: [String]) -> String {
+    names.joined(separator: LanguageStore.shared.isArabic ? "، " : ", ")
   }
 
   /// The backup file (`backupFile`): `missingFiles` lists the files left without content.
@@ -232,16 +237,20 @@ struct SuBackupSection: View {
         }
       }
       CardBody {
+        // One backup at a time: both buttons wait until it is saved or given up.
+        let running = busy || asking != nil || confirm != nil
         FlowLayout(spacing: 8, lineSpacing: 8) {
           WebButton(t("Back up {name}", ["name": name]), icon: .download, loading: busy && !all) {
             all = false
             Task { await start() }
           }
+          .disabled(running)
           if model.business.companies.count > 1 {
             WebButton(t("Back up all companies"), icon: .download, variant: .outline, loading: busy && all) {
               all = true
               Task { await start() }
             }
+            .disabled(running)
           }
         }
         if let progress {
@@ -313,11 +322,35 @@ struct SuBackupSection: View {
   }
 
   private func start() async {
+    guard !busy else { return }
     busy = true
     let found = await gather()
     busy = false
     gathered = found.data
     leftOut = found.leftOut
+    // Companies the cloud couldn't give now: left out only once the person agrees.
+    if !found.leftOut.isEmpty {
+      confirm = AwConfirm(
+        title: t("Back up without {names}?", ["names": SuBackup.names(found.leftOut)]),
+        description: t(
+          "They could not be downloaded now, for example because this device is offline. The backup holds the other companies."
+        ),
+        confirmLabel: t("Back up without them")
+      ) {
+        Task {
+          askedAt = Date()
+          await afterQuestion()
+          await carryOn(found.data)
+        }
+      }
+      return
+    }
+    await carryOn(found.data)
+  }
+
+  /// The backup gathered: refused when too large, else the question about the cloud's files, else saved.
+  private func carryOn(_ data: [String: [JSONValue]]) async {
+    let found = (data: data, leftOut: leftOut)
     // Too large already: refused before anything is asked.
     guard let made = encode(found.data) else { return }
     if made.content.count > SuBackup.maxSize {
@@ -326,6 +359,7 @@ struct SuBackupSection: View {
     }
     let files = SuBackup.inCloud(found.data)
     if files.isEmpty {
+      await afterQuestion()
       save(made, data: found.data)
     } else {
       let sizeWith = made.content.count + files.reduce(0) { $0 + SuBackup.contentSize($1) }
@@ -364,7 +398,12 @@ struct SuBackupSection: View {
           ["size": SuBackup.bytes(made.content.count)]),
         confirmLabel: t("Back up without them (they stay in the cloud)")
       ) { [without] in
-        if let again = encode(without) { save(again, data: without) }
+        // Once the question has gone, so the share sheet isn't taken down with it.
+        Task {
+          askedAt = Date()
+          await afterQuestion()
+          if let again = encode(without) { save(again, data: without) }
+        }
       }
       return
     }
@@ -377,10 +416,16 @@ struct SuBackupSection: View {
         ),
         confirmLabel: t("Back up without them")
       ) { [made, data] in
-        save(made, data: data)
+        Task {
+          askedAt = Date()
+          await afterQuestion()
+          save(made, data: data)
+        }
       }
       return
     }
+    // After the question about the files, once it has gone.
+    await afterQuestion()
     save(made, data: data)
   }
 
@@ -411,8 +456,11 @@ struct SuBackupSection: View {
         key: "backup-\(exportedAt)")
       Presenter.share(url, text: "") { shared in
         guard shared else { return }
-        SuBackup.lastBackup = exportedAt
-        last = exportedAt
+        // A backup without some companies isn't counted as the last full one.
+        if companies.isEmpty {
+          SuBackup.lastBackup = exportedAt
+          last = exportedAt
+        }
         var message = t("Backup downloaded. Keep it somewhere safe, such as a cloud drive.")
         if missing > 0 {
           message += " " + tp(missing, "{count} file is not in this backup.", "{count} files are not in this backup.")

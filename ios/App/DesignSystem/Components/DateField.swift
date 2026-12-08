@@ -269,6 +269,11 @@ struct DateField: View {
     .onChange(of: value) { _, _ in
       if !focused { text = shownValue }
     }
+    // The company's date format changed (another device, say): shown in it at once, so the
+    // text is never read back in the new order as another day.
+    .onChange(of: fieldFormat) { _, _ in
+      if !focused { text = shownValue }
+    }
     .onChange(of: text) { _, typed in
       // A full date is used at once; anything shorter when leaving the field.
       // Full is a whole year, as the web's `isCompleteDateText`: "30/11/20"

@@ -24,5 +24,7 @@
   "This iPhone": "هذا الآيفون",
   "You're not in Maham Tasks yet": "لست في Maham Tasks بعد",
   "Your Maham One account isn't part of Maham Tasks yet. Ask an admin to add you from Team, and your tasks will show here.": "حسابك في Maham One ليس ضمن Maham Tasks بعد. اطلب من أحد المسؤولين إضافتك من صفحة الفريق، وستظهر مهامك هنا.",
-  "{names} could not be downloaded now and are not in this backup.": "تعذّر تنزيل {names} الآن، فهي غير موجودة في هذه النسخة الاحتياطية."
+  "{names} could not be downloaded now and are not in this backup.": "تعذّر تنزيل {names} الآن، فهي غير موجودة في هذه النسخة الاحتياطية.",
+  "Back up without {names}?": "نسخ احتياطي بدون {names}؟",
+  "They could not be downloaded now, for example because this device is offline. The backup holds the other companies.": "تعذّر تنزيلها الآن، مثلاً لأن هذا الجهاز غير متصل بالإنترنت. تضم النسخة الاحتياطية الشركات الأخرى."
 }

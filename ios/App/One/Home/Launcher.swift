@@ -113,10 +113,13 @@ enum LauncherTiles {
 
   /// `linkTiles(sidebarLinks(company.links, linkPlace(open apps)))`: the
   /// company's own tools and its integrations, for the apps the person may
-  /// open; an integration is also found by typing "integrations".
+  /// open; an integration is also found by typing "integrations". No tile
+  /// for a link to another of Maham's sites, which the app never opens
+  /// (`MahamLinks.opens`).
   @MainActor
   static func links(_ company: JSONValue?, _ suite: SuiteState) -> (links: [LauncherTile], integrations: [LauncherTile]) {
-    let shown = CompanyLinks.shown(company?["links"]?.array, open: suite.visibleApps.map(\.id.rawValue))
+    let shown = MahamLinks.tappable(
+      CompanyLinks.shown(company?["links"]?.array, open: suite.visibleApps.map(\.id.rawValue)))
     let sections = CompanyLinks.sections(shown)
     func tiles(_ links: [JSONValue]) -> [LauncherTile] {
       links.map { link in

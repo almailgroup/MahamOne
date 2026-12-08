@@ -35,6 +35,23 @@ enum MahamLinks {
     Self.host(url) == "tasks.mahamone.com"
   }
 
+  /// Whether a company link does something when tapped. A link to another
+  /// of Maham's sites (anything under mahamone.com but Maham One's own
+  /// pages and Maham Tasks, which open here) would open the website, which
+  /// nothing in the app may do (`open` leaves it), so its tile and its
+  /// drawer row are not shown at all rather than sit there doing nothing,
+  /// looking broken. Every other link (a company's own tool, an
+  /// integration's portal) shows and opens as before.
+  static func opens(_ text: String) -> Bool {
+    guard let url = URL(string: text) else { return true }
+    return isTasks(url) || path(url) != nil || !isMaham(url)
+  }
+
+  /// The company's links (`CompanyLinks.shown`) less those that would open nothing (`opens`).
+  static func tappable(_ links: [JSONValue]) -> [JSONValue] {
+    links.filter { opens($0["url"]?.string ?? "") }
+  }
+
   /// Opens a company link: in the app when it is Maham's, else in the browser.
   static func open(
     _ text: String, router: ShellRouter, suite: SuiteState, openURL: OpenURLAction, before: () -> Void = {}
@@ -49,7 +66,8 @@ enum MahamLinks {
       before()
       router.go(path: path)
     } else if isMaham(url) {
-      // Another of Maham's sites: never the website from the app.
+      // Another of Maham's sites: never the website from the app (and its
+      // tile and drawer row aren't shown, `opens`).
       return
     } else {
       before()
@@ -73,7 +91,8 @@ struct DrawerCompanyLinks: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    let shown = CompanyLinks.shown(model.one.company?["links"]?.array, open: [app.id.rawValue])
+    // Never a row that would open nothing (`MahamLinks.opens`).
+    let shown = MahamLinks.tappable(CompanyLinks.shown(model.one.company?["links"]?.array, open: [app.id.rawValue]))
     let sections = CompanyLinks.sections(shown)
     if !sections.links.isEmpty {
       VStack(spacing: 2) {

@@ -4,7 +4,9 @@ import SwiftUI
 /// `/inventory` (`src/apps/books/pages/inventory/index.tsx`) on a phone:
 /// the actions, the sub-warehouses the person looks after, the figures,
 /// then the tabs (a select on a phone, as the web's is): the stock on hand,
-/// the adjustments, the warehouses and the landed costs.
+/// the adjustments, the warehouses and the landed costs. A stock item opens
+/// its stock movements report (`/reports/stock-movements?item=`), as the
+/// web's row does.
 struct InvInventoryPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -13,8 +15,6 @@ struct InvInventoryPage: View {
   @State private var warehouseId = ""
   @State private var query = ""
   @State private var shown = 50
-  @State private var opened: String?
-  @State private var showing = false
   @State private var warehouseDraft: IwWarehouseDraft?
   @State private var rebuilding = false
 
@@ -33,10 +33,6 @@ struct InvInventoryPage: View {
         tabRows(inventory, items: items, format: format)
       }
     }
-    .modifier(
-      InvItemDialog(
-        sheet: itemSheet(inventory, format: format), isPresented: $showing,
-        onOpen: { route in follow(route) }))
     .iwWarehouseDialog($warehouseDraft)
     .onChange(of: tab) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
@@ -225,26 +221,14 @@ struct InvInventoryPage: View {
           item: record.raw, level: inventory.level(record.id), warehouseId: warehouseId,
           precision: inventory.precision, format: format
         ) {
-          opened = record.id
-          showing = true
+          // `navigate(`/reports/stock-movements?item=${item.id}`)`.
+          router.push(.report("stock-movements?item=\(record.id)"))
         }
       }
       if items.count > shown {
         ListShowMore(remaining: items.count - shown) { shown += 50 }
       }
     }
-  }
-
-  // MARK: The dialog
-
-  private func itemSheet(_ inventory: InvInventory, format: CompanyFormat) -> InvItemSheet? {
-    guard let opened, let product = inventory.product(opened) else { return nil }
-    return InvItemSheets.make(product, inventory: inventory, one: model.one, format: format)
-  }
-
-  private func follow(_ route: Route) {
-    showing = false
-    router.push(route)
   }
 }
 
