@@ -31,11 +31,32 @@ enum SystemSync {
     }
   }
 
-  static func businessChanged(clients: [Client], invoices: [SalesDocument], expiries: [Expiry]) {
-    if Preferences.spotlight {
-      let active = clients.filter { !$0.archived }
-      Task { await Spotlight.index(clients: active) }
+  /// The clients of the company open here, in Spotlight, from its copy on
+  /// this iPhone: a second after it opens or its clients change (a download
+  /// brings them in page by page), and only when what Spotlight shows of
+  /// them changed.
+  static func clientsChanged(_ one: OneData) {
+    clientsPending?.cancel()
+    clientsPending = nil
+    guard Preferences.spotlight else { return }
+    clientsPending = Task {
+      try? await Task.sleep(for: .seconds(1))
+      guard !Task.isCancelled else { return }
+      let clients = Spotlight.clients(one.records(.clients))
+      guard clients != indexedClients else { return }
+      indexedClients = clients
+      await Spotlight.index(clients: clients)
     }
+  }
+
+  /// The clients waiting to be given to Spotlight, and those it was last given.
+  private static var clientsPending: Task<Void, Never>?
+  private static var indexedClients: [SpotlightClient]?
+
+  private static func forgetClients() {
+    clientsPending?.cancel()
+    clientsPending = nil
+    indexedClients = nil
   }
 
   static func badge(_ count: Int) {
@@ -48,6 +69,7 @@ enum SystemSync {
     WidgetCenter.shared.reloadAllTimelines()
     BriefingCache.clear()
     FocusSession.stop()
+    forgetClients()
     Task {
       await Spotlight.removeAll()
       await Reminders.removeAll()
@@ -57,6 +79,7 @@ enum SystemSync {
 
   /// Settings switched off: take back what was given.
   static func spotlightTurnedOff() {
+    forgetClients()
     Task { await Spotlight.removeAll() }
   }
 

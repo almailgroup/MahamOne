@@ -171,8 +171,7 @@ struct SettingsView: View {
 
   private func resync() {
     SystemSync.tasksChanged(model.tasks.myTasks, plan: model.tasks.plan, projects: model.tasks.projects)
-    SystemSync.businessChanged(
-      clients: model.business.clients, invoices: model.business.invoices, expiries: model.business.expiries)
+    SystemSync.clientsChanged(model.one)
   }
 }
 

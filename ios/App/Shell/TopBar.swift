@@ -39,7 +39,7 @@ struct TopBar: View {
         .accessibilityLabel(Text(verbatim: LanguageStore.shared.isArabic ? "مهام ون" : "Maham One"))
         Rectangle().fill(palette.slate(200)).frame(width: 1, height: 20)
       }
-      Text(ShellCompany.name(model.business))
+      Text(ShellCompany.name(model))
         .font(.web(14, .semibold))
         .foregroundStyle(palette.slate(900))
         .lineLimit(1)
@@ -132,20 +132,46 @@ struct LanguageSwitch: View {
   }
 }
 
-/// The company on screen, as the shell shows it, from what the app has
-/// loaded (`AppModel.business`).
+/// The company on screen, as the shell shows it: its name from the list of
+/// companies (`AppModel.business`), and its Arabic name and currency from
+/// its company record (`details`).
 enum ShellCompany {
   @MainActor
-  static func name(_ business: BusinessStore) -> String {
-    guard let company = business.company else { return "" }
-    return displayName(of: company, profile: business.profile?.id == company.id ? business.profile : nil)
+  static func name(_ model: AppModel) -> String {
+    guard let company = model.business.company else { return "" }
+    return displayName(of: company, nameAr: details(model, of: company).nameAr)
+  }
+
+  /// The company on screen's currency ("KWD" until its record is here).
+  @MainActor
+  static func currency(_ model: AppModel) -> String {
+    guard let company = model.business.company else { return "KWD" }
+    return details(model, of: company).currency ?? "KWD"
   }
 
   @MainActor
   static func displayName(of company: Company, profile: CompanyProfile?) -> String {
+    displayName(of: company, nameAr: profile?.nameAr)
+  }
+
+  @MainActor
+  private static func displayName(of company: Company, nameAr: String?) -> String {
     let arabic = LanguageStore.shared.isArabic
-    if arabic, let nameAr = profile?.nameAr, !nameAr.trimmingCharacters(in: .whitespaces).isEmpty { return nameAr }
+    if arabic, let nameAr, !nameAr.trimmingCharacters(in: .whitespaces).isEmpty { return nameAr }
     return company.name
+  }
+
+  /// The company record's Arabic name and currency: from the company's copy
+  /// on this iPhone once it has the record (the sync keeps it up to date),
+  /// else as asked of the cloud until then (`BusinessStore.profile`).
+  @MainActor
+  private static func details(_ model: AppModel, of company: Company) -> (nameAr: String?, currency: String?) {
+    let one = model.one
+    if one.companyId == company.id, let record = one.company {
+      return (record["nameAr"]?.string, record["currency"]?.string)
+    }
+    guard let profile = model.business.profile, profile.id == company.id else { return (nil, nil) }
+    return (profile.nameAr, profile.currency)
   }
 
   /// Up to two initials, for a company without a logo.

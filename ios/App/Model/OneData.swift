@@ -101,6 +101,10 @@ final class OneData {
   /// was put aside for a fresh download: the person hears of it, and finds
   /// the copy in Settings → Cloud and sync.
   @ObservationIgnored var onPutAside: (@MainActor () -> Void)?
+  /// Told when the clients of the company open here may have changed: its
+  /// copy opened or was let go of, or a sync or a save changed them (the
+  /// iPhone's search lists them: `SystemSync.clientsChanged`).
+  @ObservationIgnored var onClientsChanged: (@MainActor () -> Void)?
   /// What pages read, per table, until the mirror changes.
   @ObservationIgnored private var cache: [String: [JSONValue]] = [:]
   @ObservationIgnored private var byId: [String: [String: JSONValue]] = [:]
@@ -332,6 +336,7 @@ final class OneData {
     self.engine = engine
     signalClient = Self.signalSocket(services: services, account: userId)
     invalidate()
+    onClientsChanged?()
     phase = opened.state.status == .downloading ? .downloading(done: 0, total: opened.state.total ?? 0) : .ready
     watch(opened, engine: engine, token: token)
     // Opened while the app is away (woken in the background): one sync, the minute once it is back.
@@ -421,6 +426,7 @@ final class OneData {
           // The sync's own bookkeeping (cursor, last sync) changes no record.
           if change.tables.isEmpty { continue }
           self.invalidate()
+          if change.tables.contains(RecordKind.clients.rawValue) { self.onClientsChanged?() }
         }
       })
     watchers.append(
@@ -817,6 +823,7 @@ final class OneData {
     engineStatus = nil
     problemsCache = nil
     invalidate()
+    onClientsChanged?()
   }
 
   /// Waits until every engine let go of has stopped for good (`close`).

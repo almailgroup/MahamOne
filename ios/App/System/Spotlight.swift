@@ -28,7 +28,17 @@ enum Spotlight {
     await replace(domain: tasksDomain, with: items)
   }
 
-  static func index(clients: [Client]) async {
+  /// What Spotlight shows of the company's clients (customers and vendors),
+  /// from their records in the company's copy; archived ones are left out.
+  static func clients(_ records: [JSONValue]) -> [SpotlightClient] {
+    records.filter { !$0.flag("archived") }.map { record in
+      SpotlightClient(
+        id: record.rid, name: record.str("name"), nameAr: record["nameAr"]?.string, number: record.str("number"),
+        city: record["address"]?["city"]?.string ?? "")
+    }
+  }
+
+  static func index(clients: [SpotlightClient]) async {
     let items = clients.map { client in
       let attributes = CSSearchableItemAttributeSet(contentType: .contact)
       attributes.title = client.name
@@ -52,4 +62,13 @@ enum Spotlight {
     guard !items.isEmpty else { return }
     try? await index.indexSearchableItems(items)
   }
+}
+
+/// A client as Spotlight shows it: its names, number and city.
+struct SpotlightClient: Equatable, Sendable {
+  let id: String
+  let name: String
+  let nameAr: String?
+  let number: String
+  let city: String
 }

@@ -20,7 +20,7 @@ struct HomePage: View {
   }
 
   private var home: some View {
-    let company = ShellCompany.name(model.business)
+    let company = ShellCompany.name(model)
     return WebPage(spacing: 20, refresh: { [model] in await model.refreshAll() }) {
       VStack(alignment: .leading, spacing: 4) {
         Text(Self.greeting(hour: Calendar.current.component(.hour, from: Date())))
