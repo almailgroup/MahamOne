@@ -305,9 +305,10 @@ missing or reduced:
   needed), the invite form's problems shown in it under each field, a teammate's Joined date,
   holiday dates with their year, Add holiday and Add label waiting for a name (names capped at 80
   and 30 characters, the last day not before the first), buttons waiting while a change is sent,
-  invites titled by name, "Set it up" opening Profile at two-step, and the team sorted by full
-  name with nameless people last. Different on purpose: deleting a label or template closes its
-  question at once (an iPhone alert can't wait), and a failure shows as a notice.
+  invites titled by name, and the team sorted by full name with nameless people last. Different
+  on purpose: deleting a label or template closes its question at once (an iPhone alert can't
+  wait), and a failure shows as a notice. Still different: "Set it up" opens Profile at the top
+  (the website's lands on the two-step card, the third on the page).
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

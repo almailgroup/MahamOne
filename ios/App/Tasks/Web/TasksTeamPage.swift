@@ -51,7 +51,6 @@ struct TasksTeamPage: View {
             // two-step-needed.tsx: the way to it, on Profile.
             WebButton(tt("twoStep.setUp"), size: .sm) {
               Haptics.play(.tap)
-              TasksProfilePage.jumpToTwoStep = true
               router.go(.profile)
             }
             .padding(.top, 4)
