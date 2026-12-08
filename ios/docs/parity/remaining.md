@@ -153,6 +153,15 @@ finish (it keeps a secret in the browser that asked), so a reset works only when
 website, until the reset email carries a code the app can take (a change to the sign-in service's
 email template).
 
+A review of dates, times and amounts on 8 December 2026 closed: a date typed into any date field
+read in the company's date format as the website reads it (day and month in its order, month
+names, "+3d", "tomorrow"), and shown in that format with its placeholder; amounts in Arabic
+keeping the figure and its currency in one piece; the home page's date and the accounting
+dashboard's last-change time in the company's format; and Maham Tasks' clock times, "ago"
+rounding, note and activity days, team join dates and report months as the website writes them.
+Still different: a company format other than English, British English, German or Arabic (for
+example Arabic with Arabic-Indic digits, Indian English or French) shows in the nearest of those.
+
 A third audit on 30 November 2026 closed: the printed wording of documents, the language kept
 with the account, the company profile's Kuwait rules, the companies list, approvals of cheques
 and team changes, signing up, Settings > Cloud and sync (refused changes, kept copies, failed

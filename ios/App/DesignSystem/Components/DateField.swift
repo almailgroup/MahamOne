@@ -171,8 +171,28 @@ enum DateFieldTyping {
   }
 }
 
+/// The company's date format and locale for its date fields (`company.dateFormat`, `fmt.locale`):
+/// day first, as Kuwait writes dates, outside a company.
+struct DateFieldFormat: Equatable, Sendable {
+  var format: Format.DateFormat = "dd/MM/yyyy"
+  var locale: FormatLocale = .englishKuwait
+
+  var order: DateInput.Order { DateInput.order(format, locale: locale) }
+}
+
+private struct DateFieldFormatKey: EnvironmentKey {
+  static let defaultValue = DateFieldFormat()
+}
+
+extension EnvironmentValues {
+  var dateFieldFormat: DateFieldFormat {
+    get { self[DateFieldFormatKey.self] }
+    set { self[DateFieldFormatKey.self] = newValue }
+  }
+}
+
 /// The web's date field (`src/components/ui/date-field.tsx`): the date in
-/// the company's format (dd/MM/yyyy), typed or picked from a calendar that
+/// the company's format (`DateFieldFormat`), typed or picked from a calendar that
 /// opens from the `CalendarDays` button. Keeps "yyyy-MM-dd", or "" when
 /// cleared (a required date can't be cleared).
 struct DateField: View {
@@ -180,17 +200,19 @@ struct DateField: View {
   var min: String?
   var max: String?
   var required: Bool
-  var placeholder: String
+  /// nil: the format's own ("dd/mm/yyyy", "يوم/شهر/سنة").
+  var placeholder: String?
   @State private var text = ""
   @State private var open = false
   /// This field, to `DateFieldTyping`.
   @State private var typing = UUID()
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
+  @Environment(\.dateFieldFormat) private var fieldFormat
 
   init(
     value: Binding<String>, min: String? = nil, max: String? = nil, required: Bool = false,
-    placeholder: String = "dd/mm/yyyy"
+    placeholder: String? = nil
   ) {
     _value = value
     self.min = min
@@ -199,13 +221,20 @@ struct DateField: View {
     self.placeholder = placeholder
   }
 
-  private var shownValue: String { CalendarDay(iso: value)?.display ?? "" }
+  /// `formatFieldDate`: "03/10/2026", "10/03/2026" or "3 Oct 2026", as the company writes dates.
+  private var shownValue: String { DateInput.fieldText(value, format: fieldFormat.format, locale: fieldFormat.locale) }
+
+  /// `parseFieldDate` in the company's order: "10/03" is 3 October where months come first.
+  private func parsed(_ typed: String) -> CalendarDay? {
+    DateInput.parse(typed, order: fieldFormat.order, today: CalendarDay.today.iso).flatMap(CalendarDay.init(iso:))
+  }
 
   var body: some View {
     HStack(spacing: 0) {
       ZStack(alignment: .leading) {
         if text.isEmpty {
-          Text(placeholder).foregroundStyle(palette.slate(400)).allowsHitTesting(false)
+          Text(placeholder ?? DateInput.placeholder(fieldFormat.format, locale: fieldFormat.locale))
+            .foregroundStyle(palette.slate(400)).allowsHitTesting(false)
         }
         TextField("", text: $text)
           .keyboardType(.numbersAndPunctuation)
@@ -231,7 +260,7 @@ struct DateField: View {
           latest: max.flatMap(CalendarDay.init(iso:))
         ) { picked in
           commit(picked.iso)
-          text = picked.display
+          text = DateInput.fieldText(picked.iso, format: fieldFormat.format, locale: fieldFormat.locale)
         }
       }
     }
@@ -244,7 +273,7 @@ struct DateField: View {
       // A full date is used at once; anything shorter when leaving the field.
       // Full is a whole year, as the web's `isCompleteDateText`: "30/11/20"
       // on its way to 30/11/2026 is not the year 2020 yet.
-      if focused, DateInput.isCompleteDateText(typed), let parsed = CalendarDay.parse(typed) { commit(parsed.iso) }
+      if focused, DateInput.isCompleteDateText(typed), let day = parsed(typed) { commit(day.iso) }
       // A button tapped before the field is left uses the rest (`DateFieldTyping`).
       if focused { DateFieldTyping.changed(in: typing) { if focused { useTyped() } } }
     }
@@ -268,8 +297,8 @@ struct DateField: View {
     let typed = text.trimmingCharacters(in: .whitespaces)
     if typed.isEmpty {
       if !required { commit("") }
-    } else if let parsed = CalendarDay.parse(typed) {
-      commit(parsed.iso)
+    } else if let day = parsed(typed) {
+      commit(day.iso)
     }
   }
 

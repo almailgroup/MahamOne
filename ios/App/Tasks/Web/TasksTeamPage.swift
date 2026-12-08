@@ -72,7 +72,7 @@ struct TasksTeamPage: View {
                   Text(
                     [
                       invite.fullName, tt("role.\(invite.role.rawValue)"),
-                      invite.expiresAt.map { tt("team.inviteOpenUntil", ["date": TasksWhen.day($0)]) },
+                      invite.expiresAt.map { tt("team.inviteOpenUntil", ["date": TasksWhen.dayWithYear($0)]) },
                     ].compactMap { $0 }.joined(separator: " · ")
                   )
                   .font(.web(12))

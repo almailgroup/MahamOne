@@ -886,7 +886,8 @@ struct AcActivityCard: View {
     if minutes < 1 { return t("Just now") }
     if minutes < 60 { return tp(minutes, "{count} minute ago", "{count} minutes ago") }
     let local = ISODates.string(from: time)
-    let clock = DateFormatter.localizedString(from: time, dateStyle: .none, timeStyle: .short)
+    // `Intl.DateTimeFormat(fmt.locale, { hour, minute })`: the company's locale, not the iPhone's.
+    let clock = ChangeTime.clock(time, locale: model.one.format.locale)
     if local == AcDate.today { return t("Today at {time}", ["time": clock]) }
     if local == AcDate.addDays(AcDate.today, -1) { return t("Yesterday at {time}", ["time": clock]) }
     return model.one.format.date(local)

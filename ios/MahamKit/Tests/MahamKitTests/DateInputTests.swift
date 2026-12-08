@@ -79,3 +79,72 @@ struct DateInputTests {
     #expect(!DateInput.isCompleteDateText("12/12/12"))
   }
 }
+
+/// The rest of `src/lib/date-input.test.ts`: the field's text, placeholder and reading what is typed.
+@Suite("Date fields: the company's format and order, as the web's")
+struct DateFieldInputTests {
+  private let today = "2026-10-03"
+
+  @Test func showsTheCompanyFormat() {
+    #expect(DateInput.fieldText("2026-10-03", format: "dd/MM/yyyy", locale: "en-US") == "03/10/2026")
+    #expect(DateInput.fieldText("2026-10-03", format: "MM/dd/yyyy", locale: "en-KW") == "10/03/2026")
+    #expect(DateInput.fieldText("2026-10-03", format: "d MMM yyyy", locale: "en-KW") == "3 Oct 2026")
+    #expect(DateInput.fieldText("", format: "dd/MM/yyyy", locale: "en-KW") == "")
+  }
+
+  @Test func arabicMonthNamesAndPlaceholder() {
+    #expect(DateInput.fieldText("2026-10-03", format: "d MMM yyyy", locale: "ar-KW-u-nu-latn") == "3 أكتوبر 2026")
+    #expect(DateInput.fieldText("2026-10-03", format: "dd/MM/yyyy", locale: "ar-KW-u-nu-latn") == "03/10/2026")
+    #expect(DateInput.placeholder("dd/MM/yyyy", locale: "ar-KW-u-nu-latn") == "يوم/شهر/سنة")
+    #expect(DateInput.placeholder("dd/MM/yyyy", locale: "en-KW") == "dd/mm/yyyy")
+    #expect(DateInput.placeholder("MM/dd/yyyy", locale: "en-KW") == "mm/dd/yyyy")
+  }
+
+  @Test func basedOnLocaleIsNumeric() {
+    #expect(DateInput.order("locale", locale: "en-US") == .mdy)
+    #expect(DateInput.order("locale", locale: "en-GB") == .dmy)
+    #expect(DateInput.order("dd/MM/yyyy", locale: "en-US") == .dmy)
+    #expect(DateInput.fieldText("2026-10-03", format: "locale", locale: "en-GB") == "03/10/2026")
+  }
+
+  @Test func readsDayFirst() {
+    for (typed, expected) in [
+      ("03/10/2026", "2026-10-03"), ("3/10/26", "2026-10-03"), ("3.10.2026", "2026-10-03"),
+      ("3-10-2026", "2026-10-03"), ("03102026", "2026-10-03"), ("3/10", "2026-10-03"), ("15", "2026-10-15"),
+    ] {
+      #expect(DateInput.parse(typed, order: .dmy, today: today) == expected, "\(typed)")
+    }
+  }
+
+  @Test func readsMonthFirstAndISO() {
+    #expect(DateInput.parse("10/03/2026", order: .mdy, today: today) == "2026-10-03")
+    #expect(DateInput.parse("2026-10-03", order: .dmy, today: today) == "2026-10-03")
+    #expect(DateInput.parse("2026-10-03", order: .mdy, today: today) == "2026-10-03")
+  }
+
+  @Test func readsMonthNames() {
+    for (typed, expected) in [
+      ("3 Oct 2026", "2026-10-03"), ("Oct 3, 2026", "2026-10-03"), ("3 october", "2026-10-03"),
+      ("3 أكتوبر 2026", "2026-10-03"), ("٣ اكتوبر ٢٠٢٦", "2026-10-03"), ("٠٣/١٠/٢٠٢٦", "2026-10-03"),
+      ("1 تشرين الثاني 2026", "2026-11-01"), ("1 كانون الثاني 2027", "2027-01-01"),
+    ] {
+      #expect(DateInput.parse(typed, order: .dmy, today: today) == expected, "\(typed)")
+    }
+  }
+
+  @Test func todayAndRelative() {
+    #expect(DateInput.parse("today", order: .dmy, today: today) == today)
+    #expect(DateInput.parse("اليوم", order: .dmy, today: today) == today)
+    #expect(DateInput.parse("+7", order: .dmy, today: today) == "2026-10-10")
+    #expect(DateInput.parse("+1m", order: .dmy, today: today) == "2026-11-03")
+    #expect(DateInput.parse("+2w", order: .dmy, today: today) == "2026-10-17")
+    #expect(DateInput.parse("tomorrow", order: .dmy, today: today) == "2026-10-04")
+    #expect(DateInput.addMonths("2026-01-31", 1) == "2026-02-28")
+  }
+
+  @Test func rejectsWhatIsNotADate() {
+    for typed in ["31/02/2026", "13/13/2026", "hello", ""] {
+      #expect(DateInput.parse(typed, order: .dmy, today: today) == nil, "\(typed)")
+    }
+  }
+}

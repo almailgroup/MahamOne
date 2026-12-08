@@ -20,6 +20,25 @@ enum TasksWhen {
     return date.formatted(style)
   }
 
+  /// `formatTimeOfDay`: "9:40 PM" ("9:40 م"), in the website's locale, never the iPhone's settings.
+  static func clock(_ date: Date) -> String {
+    date.formatted(Date.FormatStyle(locale: locale).hour().minute())
+  }
+
+  /// My List's `dayLabel`: the time today, "Yesterday", else "3 Dec".
+  static func noteDay(_ date: Date, now: Date = Date()) -> String {
+    let calendar = TasksWorkWeek.gregorian
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
+    if days == 0 { return clock(date) }
+    if days == 1 { return tt("gap.yesterday") }
+    return day(date)
+  }
+
+  /// "15 Dec 2026", with its year (an invite's `day`).
+  static func dayWithYear(_ date: Date) -> String {
+    date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated).year())
+  }
+
   /// "29 Nov".
   static func day(_ date: Date) -> String {
     date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))

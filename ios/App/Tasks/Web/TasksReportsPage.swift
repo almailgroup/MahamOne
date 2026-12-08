@@ -59,12 +59,13 @@ struct TasksReportsPage: View {
     let rate = TasksWorkReport.onTimeRate(report.onTime, report.withDue)
     let before = TasksWorkReport.onTimeRate(report.onTimeBefore, report.withDueBefore)
     return LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-      tile(tt("reports.finished"), String(report.finished), change: change(report.finished - report.finishedBefore))
-      tile(tt("reports.added"), String(report.added), change: change(report.added - report.addedBefore))
+      // `toLocaleString(tag)`: thousands grouped ("1,234").
+      tile(tt("reports.finished"), grouped(report.finished), change: change(report.finished - report.finishedBefore))
+      tile(tt("reports.added"), grouped(report.added), change: change(report.added - report.addedBefore))
       tile(
         tt("reports.onTime"), rate.map { "\($0)%" } ?? "—",
         change: rate.flatMap { now in before.map { change(now - $0, points: true) } })
-      tile(tt("reports.overdueNow"), String(report.overdueNow), change: nil, late: report.overdueNow > 0)
+      tile(tt("reports.overdueNow"), grouped(report.overdueNow), change: nil, late: report.overdueNow > 0)
     }
   }
 
@@ -93,12 +94,18 @@ struct TasksReportsPage: View {
     .accessibilityElement(children: .combine)
   }
 
+  /// A count as the website writes it (`toLocaleString(tag)`).
+  private func grouped(_ n: Int) -> String {
+    n.formatted(IntegerFormatStyle<Int>(locale: locale))
+  }
+
   // MARK: Week by week
 
   private func bucketName(_ starts: String, grain: String) -> String {
     guard let date = TasksReportDates.day(starts) else { return starts }
     return grain == "month"
-      ? date.formatted(Date.FormatStyle(locale: locale).month(.abbreviated))
+      // `{ month: "long" }` in the year's view ("January"), as the website.
+      ? date.formatted(Date.FormatStyle(locale: locale).month(.wide))
       : date.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated))
   }
 

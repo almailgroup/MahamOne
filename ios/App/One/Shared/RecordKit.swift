@@ -67,7 +67,9 @@ struct CompanyFormat {
   /// "KD 1,234.500", in `currency` or the company's own.
   func money(_ amount: Double, _ currency: String? = nil) -> String {
     let code = (currency?.isEmpty == false ? currency : nil) ?? self.currency
-    return Format.money(amount, currency: code, locale: locale, display: display)
+    // `isolateAmount`, as the web's `fmt.money`: in Arabic the figure and its currency stay in
+    // one piece ("-5.83 USD" doesn't swap sides). Screens only; documents print their own text.
+    return Format.isolateAmount(Format.money(amount, currency: code, locale: locale, display: display), locale: locale)
   }
 
   /// "25/11/2026" ("" when there is no date).

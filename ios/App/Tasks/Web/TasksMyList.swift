@@ -102,7 +102,7 @@ struct TasksMyListPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         if let updated = note.updatedAt {
-          Text(TasksWhen.relative(updated)).font(.web(12)).foregroundStyle(palette.slate(400))
+          Text(TasksWhen.noteDay(updated)).font(.web(12)).foregroundStyle(palette.slate(400))
         }
       }
       .padding(.horizontal, 16)

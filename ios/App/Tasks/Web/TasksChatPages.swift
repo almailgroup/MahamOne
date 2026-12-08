@@ -62,7 +62,7 @@ struct TasksTranscript: View {
             Text(mine ? tt("chat.you") : (author?.displayName ?? "—"))
               .font(.web(14, .semibold))
               .foregroundStyle(palette.slate(900))
-            Text(message.createdAt.formatted(date: .omitted, time: .shortened))
+            Text(TasksWhen.clock(message.createdAt))
               .font(.web(12))
               .foregroundStyle(palette.slate(400))
           }
