@@ -4,7 +4,13 @@ import { setupCompany } from './records';
 import { createEmployee, saveEmployee } from './people';
 import { createLeaveRecord } from './payroll';
 import { importEmployees, loadImportContext, planImport, type ImportOptions } from './import';
-import { employeeNumberKey, readBloodGroup, readGender, readPhone } from './import-employees';
+import {
+  commitEmployeeImport,
+  employeeNumberKey,
+  readBloodGroup,
+  readGender,
+  readPhone,
+} from './import-employees';
 import type { Company, Employee } from './types';
 import {
   arabicNameFromFileName,
@@ -728,6 +734,48 @@ describe('importing employees', () => {
       messageVars: { count: 7, updated: 0 },
       message: '7 employees imported',
     });
+  });
+
+  it('stops at an employee changed elsewhere since the file was planned, and never brings back one deleted', async () => {
+    const c = await company();
+    const kept = await saveEmployee(
+      createEmployee(c.id, {
+        number: '101',
+        name: 'Guard Entered By Hand',
+        nationality: 'EG',
+        category: 'expat',
+      }),
+    );
+    const byCivilId = await saveEmployee(
+      createEmployee(c.id, {
+        number: 'K-4',
+        name: 'Kuwaiti Entered By Hand',
+        civilId: fakeCivilId('1985-03-14', 104),
+      }),
+    );
+    const rows = await zohoRows();
+    const changed = await plan(c, rows, { updateExisting: true });
+    expect(changed.employees).toMatchObject({ add: 5, update: 2 });
+    // Another device renames the guard after the file was planned: nothing of that batch is saved.
+    await db.employees.update(kept.id, {
+      name: 'Changed Elsewhere',
+      updatedAt: '2030-01-01T00:00:00.000Z',
+    });
+    await expect(commitEmployeeImport(c.id, changed)).rejects.toThrow(
+      'Changed Elsewhere was changed somewhere else during the import',
+    );
+    expect(await db.employees.where('companyId').equals(c.id).count()).toBe(2);
+    expect((await db.employees.get(kept.id))!.name).toBe('Changed Elsewhere');
+
+    // Planned again; another device then deletes the Kuwaiti: the rest are saved, they stay deleted.
+    const deleted = await plan(c, rows, { updateExisting: true });
+    await db.employees.delete(byCivilId.id);
+    const result = await commitEmployeeImport(c.id, deleted);
+    expect(result).toMatchObject({ added: 5, updated: 1 });
+    expect(await db.employees.get(byCivilId.id)).toBeUndefined();
+    const all = await db.employees.where('companyId').equals(c.id).toArray();
+    expect(all.some((e) => e.number === 'K-4')).toBe(false);
+    expect((await db.employees.get(kept.id))!.name).toBe('TEST GUARD ONE');
   });
 
   it('skips employees already here, or updates them when asked', async () => {

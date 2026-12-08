@@ -557,6 +557,8 @@ export default {
   'Fix the rows with problems first. Nothing was imported.':
     'صحّح الصفوف التي بها مشكلات أولاً. لم يتم استيراد أي شيء.',
   'There is nothing to import.': 'لا يوجد ما يمكن استيراده.',
+  '{name} was changed somewhere else during the import, so it stopped there. The employees before them are saved; check the file and import it again.':
+    'تم تغيير {name} في مكان آخر أثناء الاستيراد، فتوقّف الاستيراد عنده. الموظفون قبله محفوظون؛ راجع الملف واستورده مرة أخرى.',
   'Account {code} {name} created': 'تم إنشاء الحساب {code} {name}',
   'Client {name} imported': 'تم استيراد العميل {name}',
   'Vendor {name} imported': 'تم استيراد المورد {name}',
