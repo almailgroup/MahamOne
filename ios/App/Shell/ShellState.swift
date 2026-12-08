@@ -131,6 +131,13 @@ final class ShellRouter {
     if !path.isEmpty { path.removeLast() }
   }
 
+  /// Leaving a form (Cancel, its breadcrumb, after saving): back to the page it was opened
+  /// from, or — opened from the + menu, so nothing is under it — to `list`, as the web's
+  /// `navigate(list)`.
+  func back(or list: Route) {
+    if path.isEmpty { go(list) } else { path.removeLast() }
+  }
+
   /// After a record is deleted (`navigate(base)`): its list, never the
   /// page it was on, nor a "not found" one when it was opened on its own.
   func leave(to list: Route) {
