@@ -263,8 +263,9 @@ the cloud (an iPhone keeps only those opened before, not kept up to date), and P
 no meaning on an iPhone (the app's storage isn't cleared by the system). Still to decide: restoring
 a backup (only a merge into the open company could be safe; the website's "Replace everything"
 would overwrite the team's cloud data from a phone) and "Delete all data" (on an iPhone: remove
-this company's copy and sign out, the cloud untouched). Still different: opening Team doesn't refresh this iPhone's copy of the person's own
-limits (the next sync does). A review of the spreadsheet imports the same day found every
+this company's copy and sign out, the cloud untouched). Opening Team keeps the person's own limits
+it reads on this iPhone's copy at once, as the website's Team page does (before 8 December 2026 only
+the next sync did). A review of the spreadsheet imports the same day found every
 file read, matched and written as the website's; it closed the open documents' preview naming the
 month (so a day and month read the wrong way round show), the employees' preview listing every row
 with notes and each row's nationality, job and masked Civil ID, and a products import leaving the

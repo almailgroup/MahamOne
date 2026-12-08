@@ -89,6 +89,8 @@ struct SwTeamSection: View {
       access = rows ?? []
       ownerOnly = mine?.seniorRolesOwnerOnly ?? false
       error = ""
+      // What this iPhone applies as the person works, fresh from the cloud (`notePermissions`).
+      if let mine { await model.one.notePermissions(mine, companyId: company, userId: userId) }
     } catch {
       if members == nil { members = [] }
       self.error = SwTeamWords.message(error)

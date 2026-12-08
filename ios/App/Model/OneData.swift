@@ -334,6 +334,16 @@ final class OneData {
     Task { try? await engine.applyRole(role) }
   }
 
+  /// `notePermissions(companyId, mine)`: the owner's limits on the person as
+  /// the cloud just told them (Settings → Team asks for them), kept by the
+  /// copy at once rather than at the engine's next check, as the web's Team
+  /// page does: an app the owner just closed or made view only follows now.
+  /// Only for the copy of that company, kept for the account they were asked as.
+  func notePermissions(_ mine: MyPermissions, companyId id: String, userId: String) async {
+    guard companyId == id, let engine, let mirror, mirror.state.userId == userId else { return }
+    try? await engine.notePermissions(mine)
+  }
+
   /// A role that doesn't see People where the copy's still does.
   private static func narrows(_ role: MemberRole, _ copy: MemberRole) -> Bool {
     !Roles.canSeePeople(role) && Roles.canSeePeople(copy)
