@@ -8,6 +8,7 @@ import {
   CreditCard,
   EyeOff,
   FileUp,
+  Info,
   Link2,
   MoreHorizontal,
   Trash2,
@@ -28,6 +29,7 @@ import { useCompany, useFormat } from '@/app/company';
 import { useLedger } from '@/apps/books/features/accounting/use-ledger';
 import { SOURCE_LABELS, sourceLink } from '@/apps/books/features/accounting/source-link';
 import { categoryOptions } from '@/apps/books/features/accounting/account-pickers';
+import { useBankingAccess } from '@/apps/books/features/banking/access';
 import { ImportStatementDialog } from '@/apps/books/features/banking/import-dialog';
 import { TransferDialog } from '@/apps/books/features/banking/transfer-dialog';
 import { PayrollNotIncluded } from '@/features/cloud/role-gates';
@@ -97,6 +99,7 @@ function BankingOverview() {
     [company.id],
   );
   const { money } = useMinorMoney();
+  const access = useBankingAccess();
   const [dialog, setDialog] = useState<'import' | 'transfer' | null>(null);
 
   if (!ledger || !transactions) return <Spinner className="py-24" label={t('Loading…')} />;
@@ -109,14 +112,18 @@ function BankingOverview() {
           'Import statements, match them to your books and keep every account reconciled.',
         )}
         actions={
-          moneyAccounts.length ? (
+          moneyAccounts.length && (access.transfer || access.lines) ? (
             <>
-              <Button variant="outline" onClick={() => setDialog('transfer')}>
-                <ArrowLeftRight /> {t('Transfer money')}
-              </Button>
-              <Button onClick={() => setDialog('import')}>
-                <FileUp /> {t('Import statement')}
-              </Button>
+              {access.transfer ? (
+                <Button variant="outline" onClick={() => setDialog('transfer')}>
+                  <ArrowLeftRight /> {t('Transfer money')}
+                </Button>
+              ) : null}
+              {access.lines ? (
+                <Button onClick={() => setDialog('import')}>
+                  <FileUp /> {t('Import statement')}
+                </Button>
+              ) : null}
             </>
           ) : null
         }
@@ -192,14 +199,14 @@ function BankingOverview() {
           })}
         </div>
       )}
-      {dialog === 'import' ? (
+      {dialog === 'import' && access.lines ? (
         <ImportStatementDialog
           accounts={moneyAccounts}
           initialAccountId={moneyAccounts[0].id}
           onClose={() => setDialog(null)}
         />
       ) : null}
-      {dialog === 'transfer' ? (
+      {dialog === 'transfer' && access.transfer ? (
         <TransferDialog accounts={moneyAccounts} onClose={() => setDialog(null)} />
       ) : null}
     </div>
@@ -244,6 +251,7 @@ function BankAccountPage({ accountId }: { accountId: string }) {
     [company.id],
   );
   const { money, minor } = useMinorMoney();
+  const access = useBankingAccess();
   const [tab, setTab] = useState<Tab>('match');
   const [open, setOpen] = useState<string | null>(null);
   const [dialog, setDialog] = useState<'import' | 'transfer' | null>(null);
@@ -318,12 +326,16 @@ function BankAccountPage({ accountId }: { accountId: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setDialog('transfer')}>
-            <ArrowLeftRight /> {t('Transfer')}
-          </Button>
-          <Button onClick={() => setDialog('import')}>
-            <FileUp /> {t('Import statement')}
-          </Button>
+          {access.transfer ? (
+            <Button variant="outline" onClick={() => setDialog('transfer')}>
+              <ArrowLeftRight /> {t('Transfer')}
+            </Button>
+          ) : null}
+          {access.lines ? (
+            <Button onClick={() => setDialog('import')}>
+              <FileUp /> {t('Import statement')}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -398,9 +410,11 @@ function BankAccountPage({ accountId }: { accountId: string }) {
               'Import an Excel, CSV or OFX statement from your online banking to match it to your books.',
             )}
             action={
-              <Button onClick={() => setDialog('import')}>
-                <FileUp /> {t('Import statement')}
-              </Button>
+              access.lines ? (
+                <Button onClick={() => setDialog('import')}>
+                  <FileUp /> {t('Import statement')}
+                </Button>
+              ) : undefined
             }
           />
         ) : lists[tab].length === 0 ? (
@@ -468,59 +482,67 @@ function BankAccountPage({ accountId }: { accountId: string }) {
                     >
                       {fmt.money(tx.amount)}
                     </div>
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <DropdownMenu>
-                        <DropdownTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={t('Actions for {name}', { name: tx.description })}
-                          >
-                            <MoreHorizontal />
-                          </Button>
-                        </DropdownTrigger>
-                        <DropdownContent>
-                          {tab === 'matched' ? (
+                    {access.lines ? (
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <DropdownMenu>
+                          <DropdownTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={t('Actions for {name}', { name: tx.description })}
+                            >
+                              <MoreHorizontal />
+                            </Button>
+                          </DropdownTrigger>
+                          <DropdownContent>
+                            {tab === 'matched' ? (
+                              <DropdownItem
+                                icon={<Undo2 />}
+                                onSelect={() =>
+                                  void run(() => unmatchTransaction(tx.id), t('Match removed'))
+                                }
+                              >
+                                {t('Unmatch')}
+                              </DropdownItem>
+                            ) : null}
+                            {tab === 'ignored' ? (
+                              <DropdownItem
+                                icon={<Undo2 />}
+                                onSelect={() =>
+                                  void run(
+                                    () => ignoreTransaction(tx.id, false),
+                                    t('Line restored'),
+                                  )
+                                }
+                              >
+                                {t('Restore')}
+                              </DropdownItem>
+                            ) : (
+                              <DropdownItem
+                                icon={<EyeOff />}
+                                onSelect={() =>
+                                  void run(() => ignoreTransaction(tx.id, true), t('Line ignored'))
+                                }
+                              >
+                                {t('Ignore')}
+                              </DropdownItem>
+                            )}
                             <DropdownItem
-                              icon={<Undo2 />}
+                              icon={<Trash2 />}
+                              danger
                               onSelect={() =>
-                                void run(() => unmatchTransaction(tx.id), t('Match removed'))
+                                void run(
+                                  () => deleteTransaction(tx.id),
+                                  t('Statement line deleted'),
+                                )
                               }
                             >
-                              {t('Unmatch')}
+                              {t('Delete line')}
                             </DropdownItem>
-                          ) : null}
-                          {tab === 'ignored' ? (
-                            <DropdownItem
-                              icon={<Undo2 />}
-                              onSelect={() =>
-                                void run(() => ignoreTransaction(tx.id, false), t('Line restored'))
-                              }
-                            >
-                              {t('Restore')}
-                            </DropdownItem>
-                          ) : (
-                            <DropdownItem
-                              icon={<EyeOff />}
-                              onSelect={() =>
-                                void run(() => ignoreTransaction(tx.id, true), t('Line ignored'))
-                              }
-                            >
-                              {t('Ignore')}
-                            </DropdownItem>
-                          )}
-                          <DropdownItem
-                            icon={<Trash2 />}
-                            danger
-                            onSelect={() =>
-                              void run(() => deleteTransaction(tx.id), t('Statement line deleted'))
-                            }
-                          >
-                            {t('Delete line')}
-                          </DropdownItem>
-                        </DropdownContent>
-                      </DropdownMenu>
-                    </div>
+                          </DropdownContent>
+                        </DropdownMenu>
+                      </div>
+                    ) : null}
                   </div>
                   {isOpen ? (
                     <MatchPanel
@@ -543,6 +565,8 @@ function BankAccountPage({ accountId }: { accountId: string }) {
                       openDocs={openDocs}
                       taxRates={taxRates}
                       money={money}
+                      canChange={access.lines}
+                      reason={access.reason}
                       onMatch={(entry) =>
                         void run(
                           () => matchTransaction(tx.id, { source: entry.source, id: entry.id }),
@@ -561,14 +585,14 @@ function BankAccountPage({ accountId }: { accountId: string }) {
         )}
       </Card>
 
-      {dialog === 'import' ? (
+      {dialog === 'import' && access.lines ? (
         <ImportStatementDialog
           accounts={moneyAccounts.some((a) => a.id === accountId) ? moneyAccounts : [account]}
           initialAccountId={accountId}
           onClose={() => setDialog(null)}
         />
       ) : null}
-      {dialog === 'transfer' ? (
+      {dialog === 'transfer' && access.transfer ? (
         <TransferDialog
           accounts={moneyAccounts.some((a) => a.id === accountId) ? moneyAccounts : [account]}
           initialFrom={accountId}
@@ -590,6 +614,8 @@ function MatchPanel({
   openDocs,
   taxRates,
   money,
+  canChange,
+  reason,
   onMatch,
   onCreate,
 }: {
@@ -601,6 +627,12 @@ function MatchPanel({
   openDocs: InvoiceDocument[];
   taxRates: TaxRate[];
   money: (minor: number) => string;
+  /**
+   * Matches and records the line. Without it the panel only shows what was
+   * found in the books, with why it can't be matched here.
+   */
+  canChange: boolean;
+  reason: string | null;
   onMatch: (entry: BookEntry) => void;
   onCreate: (action: CreateAction, message: string) => void;
 }) {
@@ -685,9 +717,11 @@ function MatchPanel({
                 </span>
                 <span className="flex shrink-0 items-center gap-3">
                   <span className="tabular text-sm font-semibold">{money(entry.amount)}</span>
-                  <Button size="sm" onClick={() => onMatch(entry)}>
-                    {t('Match')}
-                  </Button>
+                  {canChange ? (
+                    <Button size="sm" onClick={() => onMatch(entry)}>
+                      {t('Match')}
+                    </Button>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -695,133 +729,144 @@ function MatchPanel({
         </div>
       ) : null}
 
-      <div>
-        <p className="mb-2 text-xs font-medium tracking-wide text-slate-500 uppercase">
-          {candidates.length ? t('Or record it as') : t('Record it as')}
-        </p>
-        <Segmented value={recipe} onChange={setRecipe} options={recipes} />
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
-          {recipe === 'document' ? (
-            docs.length ? (
-              <label className="flex-1 text-sm">
-                <span className="mb-1 block text-xs font-medium text-slate-500">
-                  {into ? t('Invoice') : t('Bill')}
-                </span>
-                <Select
-                  value={documentId}
-                  onChange={(e) => setDocumentId(e.target.value)}
-                  aria-label={into ? t('Invoice') : t('Bill')}
-                >
-                  {docs.map((d) => {
-                    const vars = {
-                      number: d.number,
-                      name: names.get(d.clientId) ?? '—',
-                      amount: fmt.money(d.totals.balance, d.currency),
-                    };
-                    return (
-                      <option key={d.id} value={d.id}>
-                        {sameAmount(d.totals.balance, amount, d.currency)
-                          ? t('{number} · {name} · balance {amount} · same amount', vars)
-                          : t('{number} · {name} · balance {amount}', vars)}
+      {canChange ? (
+        <div>
+          <p className="mb-2 text-xs font-medium tracking-wide text-slate-500 uppercase">
+            {candidates.length ? t('Or record it as') : t('Record it as')}
+          </p>
+          <Segmented value={recipe} onChange={setRecipe} options={recipes} />
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+            {recipe === 'document' ? (
+              docs.length ? (
+                <label className="flex-1 text-sm">
+                  <span className="mb-1 block text-xs font-medium text-slate-500">
+                    {into ? t('Invoice') : t('Bill')}
+                  </span>
+                  <Select
+                    value={documentId}
+                    onChange={(e) => setDocumentId(e.target.value)}
+                    aria-label={into ? t('Invoice') : t('Bill')}
+                  >
+                    {docs.map((d) => {
+                      const vars = {
+                        number: d.number,
+                        name: names.get(d.clientId) ?? '—',
+                        amount: fmt.money(d.totals.balance, d.currency),
+                      };
+                      return (
+                        <option key={d.id} value={d.id}>
+                          {sameAmount(d.totals.balance, amount, d.currency)
+                            ? t('{number} · {name} · balance {amount} · same amount', vars)
+                            : t('{number} · {name} · balance {amount}', vars)}
+                        </option>
+                      );
+                    })}
+                  </Select>
+                </label>
+              ) : (
+                <p className="flex-1 text-sm text-slate-500">
+                  {into
+                    ? t('No open invoices in {currency}.', { currency: fmt.currency })
+                    : t('No open bills in {currency}.', { currency: fmt.currency })}
+                </p>
+              )
+            ) : null}
+            {recipe === 'expense' ? (
+              <>
+                <label className="flex-1 text-sm">
+                  <span className="mb-1 block text-xs font-medium text-slate-500">
+                    {t('Category')}
+                  </span>
+                  <Combobox
+                    ariaLabel={t('Expense category')}
+                    value={category || null}
+                    onChange={setCategory}
+                    options={categoryOptions(accounts, [category])}
+                    placeholder={t('Choose a category…')}
+                    searchPlaceholder={t('Search accounts…')}
+                  />
+                </label>
+                <label className="text-sm sm:w-44">
+                  <span className="mb-1 block text-xs font-medium text-slate-500">
+                    {t('Tax included')}
+                  </span>
+                  <TaxSelect value={taxes} onChange={setTaxes} rates={taxRates} />
+                </label>
+              </>
+            ) : null}
+            {recipe === 'transfer' ? (
+              moneyAccounts.length ? (
+                <label className="flex-1 text-sm">
+                  <span className="mb-1 block text-xs font-medium text-slate-500">
+                    {into ? t('From') : t('To')}
+                  </span>
+                  <Select
+                    value={otherMoney}
+                    onChange={(e) => setOtherMoney(e.target.value)}
+                    aria-label={into ? t('Transfer from') : t('Transfer to')}
+                  >
+                    {moneyAccounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} {localName(a)}
                       </option>
-                    );
-                  })}
-                </Select>
-              </label>
-            ) : (
-              <p className="flex-1 text-sm text-slate-500">
-                {into
-                  ? t('No open invoices in {currency}.', { currency: fmt.currency })
-                  : t('No open bills in {currency}.', { currency: fmt.currency })}
-              </p>
-            )
-          ) : null}
-          {recipe === 'expense' ? (
-            <>
+                    ))}
+                  </Select>
+                </label>
+              ) : (
+                <p className="flex-1 text-sm text-slate-500">
+                  {t('No other bank or cash account.')}
+                </p>
+              )
+            ) : null}
+            {recipe === 'account' ? (
               <label className="flex-1 text-sm">
                 <span className="mb-1 block text-xs font-medium text-slate-500">
-                  {t('Category')}
+                  {t('Account')}
                 </span>
                 <Combobox
-                  ariaLabel={t('Expense category')}
-                  value={category || null}
-                  onChange={setCategory}
-                  options={categoryOptions(accounts, [category])}
-                  placeholder={t('Choose a category…')}
+                  ariaLabel={t('Other account')}
+                  value={otherAccount || null}
+                  onChange={setOtherAccount}
+                  options={otherOptions}
+                  placeholder={t('Choose an account…')}
                   searchPlaceholder={t('Search accounts…')}
                 />
               </label>
-              <label className="text-sm sm:w-44">
-                <span className="mb-1 block text-xs font-medium text-slate-500">
-                  {t('Tax included')}
-                </span>
-                <TaxSelect value={taxes} onChange={setTaxes} rates={taxRates} />
-              </label>
-            </>
-          ) : null}
-          {recipe === 'transfer' ? (
-            moneyAccounts.length ? (
-              <label className="flex-1 text-sm">
-                <span className="mb-1 block text-xs font-medium text-slate-500">
-                  {into ? t('From') : t('To')}
-                </span>
-                <Select
-                  value={otherMoney}
-                  onChange={(e) => setOtherMoney(e.target.value)}
-                  aria-label={into ? t('Transfer from') : t('Transfer to')}
-                >
-                  {moneyAccounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.code} {localName(a)}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            ) : (
-              <p className="flex-1 text-sm text-slate-500">{t('No other bank or cash account.')}</p>
-            )
-          ) : null}
-          {recipe === 'account' ? (
-            <label className="flex-1 text-sm">
-              <span className="mb-1 block text-xs font-medium text-slate-500">{t('Account')}</span>
-              <Combobox
-                ariaLabel={t('Other account')}
-                value={otherAccount || null}
-                onChange={setOtherAccount}
-                options={otherOptions}
-                placeholder={t('Choose an account…')}
-                searchPlaceholder={t('Search accounts…')}
-              />
-            </label>
-          ) : null}
-          <Button
-            disabled={
-              (recipe === 'document' && !documentId) ||
-              (recipe === 'expense' && !category) ||
-              (recipe === 'transfer' && !otherMoney) ||
-              (recipe === 'account' && !otherAccount)
-            }
-            onClick={() => {
-              if (recipe === 'document')
-                onCreate({ kind: 'document', documentId }, t('Payment recorded and matched'));
-              else if (recipe === 'expense')
-                onCreate(
-                  { kind: 'expense', accountId: category, taxes, vendorId: null },
-                  t('Expense recorded and matched'),
-                );
-              else if (recipe === 'transfer')
-                onCreate(
-                  { kind: 'transfer', otherAccountId: otherMoney },
-                  t('Transfer recorded and matched'),
-                );
-              else
-                onCreate({ kind: 'account', accountId: otherAccount }, t('Recorded and matched'));
-            }}
-          >
-            {t('Record and match')}
-          </Button>
+            ) : null}
+            <Button
+              disabled={
+                (recipe === 'document' && !documentId) ||
+                (recipe === 'expense' && !category) ||
+                (recipe === 'transfer' && !otherMoney) ||
+                (recipe === 'account' && !otherAccount)
+              }
+              onClick={() => {
+                if (recipe === 'document')
+                  onCreate({ kind: 'document', documentId }, t('Payment recorded and matched'));
+                else if (recipe === 'expense')
+                  onCreate(
+                    { kind: 'expense', accountId: category, taxes, vendorId: null },
+                    t('Expense recorded and matched'),
+                  );
+                else if (recipe === 'transfer')
+                  onCreate(
+                    { kind: 'transfer', otherAccountId: otherMoney },
+                    t('Transfer recorded and matched'),
+                  );
+                else
+                  onCreate({ kind: 'account', accountId: otherAccount }, t('Recorded and matched'));
+              }}
+            >
+              {t('Record and match')}
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : reason ? (
+        <p role="note" className="flex items-start gap-2 text-sm text-slate-600">
+          <Info className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />
+          {reason}
+        </p>
+      ) : null}
     </div>
   );
 }

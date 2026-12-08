@@ -83,7 +83,7 @@ private struct AwStatementImportDialog: ViewModifier {
         .disabled(count == 0)
       }
       .fileImporter(
-        isPresented: Binding(get: { state.choosing }, set: { state.choosing = $0 }), allowedContentTypes: [.data]
+        isPresented: Binding(get: { state.choosing }, set: { state.choosing = $0 }), allowedContentTypes: AwStatementFiles.types
       ) { result in
         guard case .success(let url) = result else { return }
         Task { await read(url) }
@@ -292,6 +292,12 @@ private struct AwStatementImportDialog: ViewModifier {
             VStack(alignment: .leading, spacing: 2) {
               Text(line.str("description")).font(.web(14)).foregroundStyle(palette.slate(800)).lineLimit(2)
               Text(format.date(line.str("date"))).font(.web(12)).foregroundStyle(palette.slate(500))
+              // "Value date {date}" when the bank's value date isn't the booking date.
+              if let value = line.text("valueDate"), value != line.str("date") {
+                Text(t("Value date {date}", ["date": format.date(value)]))
+                  .font(.web(12))
+                  .foregroundStyle(palette.slate(500))
+              }
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 2) {
@@ -421,4 +427,15 @@ private struct AwStatementImportDialog: ViewModifier {
         : tp(result.added, "{count} line imported", "{count} lines imported"))
     account = nil
   }
+}
+
+/// The statement files the web's picker suggests (`accept`): Excel, CSV, text, HTML, XML, OFX and QFX.
+enum AwStatementFiles {
+  static let types: [UTType] = {
+    var out: [UTType] = [.commaSeparatedText, .plainText, .html, .xml, .spreadsheet]
+    for ext in ["xlsx", "xls", "csv", "txt", "htm", "html", "xml", "ofx", "qfx"] {
+      if let type = UTType(filenameExtension: ext), !out.contains(type) { out.append(type) }
+    }
+    return out
+  }()
 }

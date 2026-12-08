@@ -156,13 +156,18 @@ private struct SwDocumentDialog: ViewModifier {
   private var footer: some View {
     let editor = SwAccess(model, app: draft?.app ?? .compliance).edits
     if let current = draft, !current.isNew, editor {
+      // While Save works (its files can take a while to download), nothing else may change the
+      // paper under it: it would be undone, or a deleted paper written again.
       WebButton(
         current.original.flag("archived") ? t("Restore") : t("Archive"),
         icon: current.original.flag("archived") ? .archiveRestore : .archive, variant: .ghost
       ) { archive(current) }
+      .disabled(saving)
       WebButton(t("Delete"), icon: .trash2, variant: .ghost) { confirming = .delete }
+        .disabled(saving)
     }
     WebButton(t("Cancel"), variant: .outline) { draft = nil }
+      .disabled(saving)
     if editor {
       WebButton(draft?.isNew == true ? t("Add document") : t("Save"), loading: saving) { save() }
     }
@@ -212,6 +217,11 @@ private struct SwDocumentDialog: ViewModifier {
     let ok = await SwSave.run(model) { ctx in
       let result: JSONValue
       if confidential {
+        // Gone meanwhile (deleted here or on another device during the download): never
+        // written again from the form.
+        if !current.isNew, ctx.get("complianceDocuments", current.original.rid) == nil {
+          throw WriteFailure("This document could not be found.")
+        }
         result = try SwCompliance.makeConfidential(
           ctx, input, cloud: cloud, removedFiles: removed, fetched: fetched, words: words)
       } else {
