@@ -274,6 +274,16 @@ missing or reduced:
   code cleared on disconnecting, two-step sign-in named "Authenticator app" from "Maham Tasks" in
   the authenticator, and a WhatsApp number in Arabic digits called a wrong format. Different on
   purpose: a task's notification opens the task itself (the website's opens its project).
+- A review of Team and Settings the same day found who sees what, invites, roles, positions and
+  two-step removal the website's, and closed: labels added, renamed or deleted in Settings
+  reaching every page at once, holidays read fresh on each visit to Settings, an admin without
+  two-step sign-in seeing Add teammate, the role menu and Remove two-step (each then saying it's
+  needed), the invite form's problems shown in it under each field, a teammate's Joined date,
+  holiday dates with their year, Add holiday and Add label waiting for a name (names capped at 80
+  and 30 characters, the last day not before the first), buttons waiting while a change is sent,
+  invites titled by name, "Set it up" opening Profile at two-step, and the team sorted by full
+  name with nameless people last. Different on purpose: deleting a label or template closes its
+  question at once (an iPhone alert can't wait), and a failure shows as a notice.
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

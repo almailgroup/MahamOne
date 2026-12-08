@@ -13,13 +13,21 @@ struct TasksTeamPage: View {
   @State private var person: TasksProfile?
   @State private var confirm: AwConfirm?
   @State private var customFor: TasksProfile?
+  /// The invite being withdrawn (`pending-invites.tsx`'s pending: the buttons wait).
+  @State private var withdrawing: String?
 
   private var isAdmin: Bool { model.tasks.can.isAdmin }
   private var twoStep: Bool { model.session?.signedInWithSecondStep ?? false }
 
   var body: some View {
-    let team = model.tasks.team.sorted {
-      $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending
+    // `getTeam`: by full name, people without one last.
+    let team = model.tasks.team.sorted { a, b in
+      let x = a.fullName.flatMap { $0.isEmpty ? nil : $0 }, y = b.fullName.flatMap { $0.isEmpty ? nil : $0 }
+      switch (x, y) {
+      case let (x?, y?): return x.localizedCaseInsensitiveCompare(y) == .orderedAscending
+      case (.some, nil): return true
+      default: return false
+      }
     }
     WebPage(spacing: 16, refresh: { await load() }) {
       TasksPageHeader(
@@ -27,7 +35,8 @@ struct TasksTeamPage: View {
         description: tt("team.membersIn", ["members": ttn("count.members", team.count)]) + " "
           + (isAdmin ? tt("team.adminHint") : tt("team.memberHint"))
       ) {
-        if isAdmin && twoStep {
+        // Shown without two-step too: inviting then says it's needed (`requireAdmin`).
+        if isAdmin {
           WebButton(tt("team.add"), icon: .userPlus) { adding = true }
         }
       }
@@ -42,6 +51,7 @@ struct TasksTeamPage: View {
             // two-step-needed.tsx: the way to it, on Profile.
             WebButton(tt("twoStep.setUp"), size: .sm) {
               Haptics.play(.tap)
+              TasksProfilePage.jumpToTwoStep = true
               router.go(.profile)
             }
             .padding(.top, 4)
@@ -68,10 +78,12 @@ struct TasksTeamPage: View {
             ForEach(invites) { invite in
               HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                  Text(invite.email).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                  // pending-invites.tsx: the name (else the email), then the email, role and expiry.
+                  Text(invite.fullName.flatMap { $0.isEmpty ? nil : $0 } ?? invite.email)
+                    .font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
                   Text(
                     [
-                      invite.fullName, tt("role.\(invite.role.rawValue)"),
+                      invite.email, tt("role.\(invite.role.rawValue)"),
                       invite.expiresAt.map { tt("team.inviteOpenUntil", ["date": TasksWhen.dayWithYear($0)]) },
                     ].compactMap { $0 }.joined(separator: " · ")
                   )
@@ -79,7 +91,10 @@ struct TasksTeamPage: View {
                   .foregroundStyle(palette.slate(500))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                WebButton(tt("team.withdraw"), variant: .outline, size: .sm) { Task { await withdraw(invite) } }
+                WebButton(tt("team.withdraw"), variant: .outline, size: .sm, loading: withdrawing == invite.email) {
+                  Task { await withdraw(invite) }
+                }
+                .disabled(withdrawing != nil)
               }
               .padding(.horizontal, 16)
               .padding(.vertical, 10)
@@ -116,11 +131,14 @@ struct TasksTeamPage: View {
           VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 4) {
               Text(profile.displayName).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
-              if me { Text("(\(tt("common.you")))").font(.web(12)).foregroundStyle(palette.slate(500)) }
+              if me { Text(tt("common.you")).font(.web(12)).foregroundStyle(palette.slate(500)) }
             }
             Text(profile.email).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
             if let job = profile.jobTitle, !job.isEmpty {
               Text(job).font(.web(12)).foregroundStyle(palette.slate(600)).lineLimit(1)
+            } else if isAdmin {
+              // The admin's position control without one (position-select.tsx).
+              Text(tt("position.none")).font(.web(12)).foregroundStyle(palette.slate(400)).lineLimit(1)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,19 +162,19 @@ struct TasksTeamPage: View {
   /// An admin's controls: the role (not your own), the position, and two-step.
   private func adminMenu(_ profile: TasksProfile, me: Bool) -> some View {
     Menu {
-      if !me && twoStep {
-        Picker(
-          tt("team.role"),
-          selection: Binding(
-            get: { profile.role },
-            set: { role in Task { await setRole(profile, role) } })
-        ) {
-          ForEach([TasksRole.admin, .manager, .member], id: \.self) { role in
-            Text(tt("role.\(role.rawValue)")).tag(role)
-          }
+      // Your own role is shown but can't be changed (a last admin can't demote themselves).
+      Picker(
+        tt("team.role"),
+        selection: Binding(
+          get: { profile.role },
+          set: { role in Task { await setRole(profile, role) } })
+      ) {
+        ForEach([TasksRole.admin, .manager, .member], id: \.self) { role in
+          Text(tt("role.\(role.rawValue)")).tag(role)
         }
-        .pickerStyle(.menu)
       }
+      .pickerStyle(.menu)
+      .disabled(me)
       Menu(tt("position.label")) {
         ForEach(TasksPositions.presets, id: \.self) { preset in
           Button {
@@ -170,7 +188,7 @@ struct TasksTeamPage: View {
           Button(tt("position.clear"), role: .destructive) { Task { await setPosition(profile, nil) } }
         }
       }
-      if !me && twoStep {
+      if !me {
         Button(tt("team.removeTwoStep"), role: .destructive) { askRemoveTwoStep(profile) }
       }
     } label: {
@@ -197,6 +215,11 @@ struct TasksTeamPage: View {
 
   private func setRole(_ profile: TasksProfile, _ role: TasksRole) async {
     guard role != profile.role, let repo = model.tasks.repository else { return }
+    // `requireAdmin`: roles wait for two-step sign-in, as on the website.
+    guard twoStep else {
+      model.show(TasksActionError("action.needsTwoStep"))
+      return
+    }
     do {
       try await repo.setRole(userId: profile.id, role: role)
       Haptics.play(.success)
@@ -226,6 +249,10 @@ struct TasksTeamPage: View {
     ) {
       Task {
         guard let repo = model.tasks.repository else { return }
+        guard twoStep else {
+          model.show(TasksActionError("action.needsTwoStep"))
+          return
+        }
         do {
           let removed = try await repo.removeTwoStep(userId: profile.id)
           model.confirm(
@@ -240,12 +267,14 @@ struct TasksTeamPage: View {
   }
 
   private func withdraw(_ invite: TasksInvite) async {
-    guard let repo = model.tasks.repository else { return }
+    guard let repo = model.tasks.repository, withdrawing == nil else { return }
     // `requireAdmin`: managing the team waits for two-step sign-in, as on the website.
     guard twoStep else {
       model.show(TasksActionError("action.needsTwoStep"))
       return
     }
+    withdrawing = invite.email
+    defer { withdrawing = nil }
     do {
       try await repo.withdrawInvite(email: invite.email)
       invites.removeAll { $0.email == invite.email }
@@ -267,6 +296,9 @@ private struct TasksAddTeammateSheet: View {
   @State private var role: TasksRole = .member
   @State private var sending = false
   @State private var result: (status: String, email: String)?
+  /// `FormError` and each field's `FieldError`, shown in the form as the website's dialog does.
+  @State private var formError: String?
+  @State private var fieldErrors: [String: String] = [:]
 
   var body: some View {
     NavigationStack {
@@ -285,23 +317,27 @@ private struct TasksAddTeammateSheet: View {
                   name = ""
                   email = ""
                   role = .member
+                  formError = nil
+                  fieldErrors = [:]
                 }
                 WebButton(tt("common.done")) { dismiss() }
               }
             }
           } else {
             Text(tt("team.addDesc")).font(.web(14)).foregroundStyle(palette.slate(500))
-            Field(tt("auth.fullName")) {
+            if let formError { AwFormError(text: formError) }
+            Field(tt("auth.fullName"), error: fieldErrors["fullName"].map { tt($0) }) {
               TextInput(text: $name, placeholder: tt("team.namePlaceholder"), contentType: .name)
             }
-            Field(tt("auth.email")) {
+            Field(tt("auth.email"), error: fieldErrors["email"].map { tt($0) }) {
               TextInput(
                 text: $email, placeholder: tt("team.emailPlaceholder"), keyboard: .emailAddress,
                 contentType: .emailAddress)
             }
             Field(tt("team.role")) {
               VStack(spacing: 8) {
-                ForEach([TasksRole.member, .manager, .admin], id: \.self) { option in
+                // `USER_ROLES`' order.
+                ForEach([TasksRole.admin, .manager, .member], id: \.self) { option in
                   Button {
                     Haptics.play(.selection)
                     role = option
@@ -351,6 +387,19 @@ private struct TasksAddTeammateSheet: View {
 
   private func invite() async {
     guard let repo = model.tasks.repository, !sending else { return }
+    // `addTeamMember`: the fields first ("Check the fields below." and each field's problem),
+    // then two-step sign-in (`requireAdmin`), then the server.
+    let problems = TasksNewMember.problems(fullName: name, email: email)
+    fieldErrors = problems
+    guard problems.isEmpty else {
+      formError = tt("action.checkFields")
+      return
+    }
+    guard model.session?.signedInWithSecondStep ?? false else {
+      formError = tt("action.needsTwoStep")
+      return
+    }
+    formError = nil
     sending = true
     defer { sending = false }
     do {
@@ -358,7 +407,7 @@ private struct TasksAddTeammateSheet: View {
       Haptics.play(.success)
       result = (status, email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     } catch {
-      model.show(error)
+      formError = model.message(for: error)
     }
   }
 }
@@ -444,6 +493,12 @@ struct TasksPersonSheet: View {
             line(tt("person.role"), tt("role.\(profile.role.rawValue)"))
             line(tt("person.position"), profile.jobTitle?.isEmpty == false ? profile.jobTitle! : tt("person.noPosition"))
             line(tt("person.email"), profile.email)
+            // person-profile-dialog.tsx: a day, not a moment ("1 December 2026").
+            if let joined = profile.createdAt {
+              line(
+                tt("person.joined"),
+                joined.formatted(Date.FormatStyle(locale: TasksWhen.locale).day().month(.wide).year()))
+            }
           }
           .padding(16)
           .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))

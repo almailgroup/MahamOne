@@ -147,6 +147,18 @@ final class TasksStore {
     labels.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
   }
 
+  /// Labels as Settings just changed them (`revalidatePath("/", "layout")`): every page has them at once.
+  func labelsChanged(_ fresh: [TasksLabel]) {
+    labels = fresh
+  }
+
+  /// The holidays again: Settings reads them fresh on each visit, and after changing them.
+  func reloadHolidays() async {
+    let asked = generation
+    guard let repo, let fresh = try? await repo.holidays(), asked == generation else { return }
+    holidays = fresh
+  }
+
   /// The bell's list again (a notification arrived live).
   func refreshNotifications() async {
     let asked = generation

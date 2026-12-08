@@ -39,26 +39,40 @@ struct TasksProfilePage: View {
   @State private var picture: PhotosPickerItem?
   @State private var pictureBusy = false
 
+  /// `/profile#two-step` (two-step-needed.tsx's "Set it up"): the page opens on the two-step card.
+  @MainActor static var jumpToTwoStep = false
+
   var body: some View {
     let me = model.tasks.me
-    WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(icon: .user, title: tt("shell.profile"), description: tt("profile.description")) {
-        if let job = me?.jobTitle, !job.isEmpty { Badge(job, tone: .slate) }
-        if let role = me?.role { Badge(tt("role.\(role.rawValue)"), tone: .violet) }
+    ScrollViewReader { proxy in
+      WebPage(spacing: 16, refresh: { await load() }) {
+        TasksPageHeader(icon: .user, title: tt("shell.profile"), description: tt("profile.description")) {
+          if let job = me?.jobTitle, !job.isEmpty { Badge(job, tone: .slate) }
+          if let role = me?.role { Badge(tt("role.\(role.rawValue)"), tone: .violet) }
+        }
+        if let me {
+          profileCard(me)
+          passwordCard
+          twoStepCard(me).id("two-step")
+          remindersCard(me)
+          accessCard(me)
+          if me.role == .admin && !faults.isEmpty { faultsCard }
+          if !myFailures.isEmpty || !teamFailures.isEmpty { failuresCard }
+        } else {
+          Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+        }
       }
-      if let me {
-        profileCard(me)
-        passwordCard
-        twoStepCard(me)
-        remindersCard(me)
-        accessCard(me)
-        if me.role == .admin && !faults.isEmpty { faultsCard }
-        if !myFailures.isEmpty || !teamFailures.isEmpty { failuresCard }
-      } else {
-        Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+      .task {
+        let jump = Self.jumpToTwoStep
+        Self.jumpToTwoStep = false
+        if jump, me != nil {
+          // After the page has laid out, so the card is there to scroll to.
+          try? await Task.sleep(for: .milliseconds(150))
+          withAnimation { proxy.scrollTo("two-step", anchor: .top) }
+        }
+        await load()
       }
     }
-    .task { await load() }
     .awConfirm($confirm)
   }
 
