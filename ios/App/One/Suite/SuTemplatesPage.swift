@@ -130,6 +130,8 @@ struct SuTemplatesPage: View {
           company: SwTemplates.editable(model) && designDraft != .null ? designDraft : company)
       }
     }
+    // The design form's unsaved changes: Discard and Save changes at the bottom of the screen.
+    .swSaveBar()
   }
 
   /// The previews' language: the company's documents' first, until another is picked.

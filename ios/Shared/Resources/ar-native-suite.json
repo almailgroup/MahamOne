@@ -23,5 +23,6 @@
   "The conversation stays on this iPhone only while the app is open: it is gone when the app is closed or New chat is pressed, and it is never synced.": "تبقى المحادثة على هذا الآيفون فقط ما دام التطبيق مفتوحًا: تختفي عند إغلاق التطبيق أو الضغط على محادثة جديدة، ولا تُزامَن أبدًا.",
   "This iPhone": "هذا الآيفون",
   "You're not in Maham Tasks yet": "لست في Maham Tasks بعد",
-  "Your Maham One account isn't part of Maham Tasks yet. Ask an admin to add you from Team, and your tasks will show here.": "حسابك في Maham One ليس ضمن Maham Tasks بعد. اطلب من أحد المسؤولين إضافتك من صفحة الفريق، وستظهر مهامك هنا."
+  "Your Maham One account isn't part of Maham Tasks yet. Ask an admin to add you from Team, and your tasks will show here.": "حسابك في Maham One ليس ضمن Maham Tasks بعد. اطلب من أحد المسؤولين إضافتك من صفحة الفريق، وستظهر مهامك هنا.",
+  "{names} could not be downloaded now and are not in this backup.": "تعذّر تنزيل {names} الآن، فهي غير موجودة في هذه النسخة الاحتياطية."
 }

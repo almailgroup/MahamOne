@@ -192,6 +192,107 @@ struct SwTextArea: View {
   }
 }
 
+// MARK: The save bar
+
+/// The save bar of a page whose sections edit a draft of the company
+/// (`SaveBar`, src/pages/settings/shared.tsx): pinned to the bottom of the
+/// screen while the draft has changes, however long the section is. The
+/// page puts it up (`swSaveBar()`); the editor with changes fills it
+/// (`SwCompanyEditor`).
+@MainActor
+@Observable
+final class SwSaveBarState {
+  /// The editor whose changes it shows; nil: none, and the bar is down.
+  private(set) var owner: UUID?
+  private(set) var saving = false
+  /// Why Save is off ("View only", `ReadOnlyNote`); nil: it saves.
+  private(set) var blocked: String?
+  @ObservationIgnored private(set) var save: () -> Void = {}
+  @ObservationIgnored private(set) var discard: () -> Void = {}
+
+  /// The bar shows the changes of the editor `id`.
+  func show(_ id: UUID, saving: Bool, blocked: String?, save: @escaping () -> Void, discard: @escaping () -> Void) {
+    self.save = save
+    self.discard = discard
+    if owner != id { owner = id }
+    if self.saving != saving { self.saving = saving }
+    if self.blocked != blocked { self.blocked = blocked }
+  }
+
+  /// The editor `id` has no changes any more, or is gone.
+  func hide(_ id: UUID) {
+    guard owner == id else { return }
+    owner = nil
+    saving = false
+    blocked = nil
+    save = {}
+    discard = {}
+  }
+}
+
+extension View {
+  /// The page's save bar for the company drafts edited on it (`SwSaveBarState`),
+  /// floating at the bottom of the screen as an editor's buttons do (`StickyActions`).
+  func swSaveBar() -> some View {
+    modifier(SwSaveBarHost())
+  }
+}
+
+private struct SwSaveBarHost: ViewModifier {
+  @State private var bar = SwSaveBarState()
+
+  func body(content: Content) -> some View {
+    content
+      .environment(bar)
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if bar.owner != nil {
+          StickyActions {
+            SwSaveBar(saving: bar.saving, blocked: bar.blocked, onDiscard: bar.discard, onSave: bar.save)
+              .layoutPriority(1)
+          }
+        }
+      }
+  }
+}
+
+/// `SaveBar`'s words and buttons: "You have unsaved changes.", Discard and
+/// Save changes. For someone who may only look, Save is off and says why
+/// (`ReadOnlyNote`, "View only").
+struct SwSaveBar: View {
+  let saving: Bool
+  let blocked: String?
+  let onDiscard: () -> Void
+  let onSave: () -> Void
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text(t("You have unsaved changes."))
+        .font(.web(14))
+        .foregroundStyle(palette.slate(600))
+        .fixedSize(horizontal: false, vertical: true)
+      HStack(spacing: 8) {
+        if let blocked {
+          HStack(spacing: 6) {
+            IconView(.eye, size: 14)
+            Text(blocked).lineLimit(1)
+          }
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+        }
+        Spacer(minLength: 0)
+        WebButton(t("Discard"), variant: .ghost) { onDiscard() }
+          .disabled(saving)
+        WebButton(t("Save changes"), loading: saving) { onSave() }
+          .disabled(blocked != nil)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(t("Unsaved changes"))
+  }
+}
+
 /// A confirmation dialog's footer: Cancel and the action (red when it deletes).
 struct SwConfirmFooter: View {
   let label: String
