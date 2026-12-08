@@ -50,7 +50,7 @@ import {
 import { localName } from '@/i18n/names';
 import { t } from '@/i18n';
 import { DateField } from '@/components/ui/date-field';
-import { useRegisterExtras, useVehicles } from './hooks';
+import { useRegisterExtras, useSeesPeople, useVehicles } from './hooks';
 import { vehicleLabel } from './text';
 import { VehicleDialog } from './vehicle-dialog';
 
@@ -93,6 +93,8 @@ export function DocumentDialog({
   const confirm = useConfirm();
   const { readOnly } = useReadOnly();
   const { peopleHidden } = useRoleView();
+  // The employees to choose from: none where the owner turned People off.
+  const people = useSeesPeople();
   const { on: extras, cloudReady } = useRegisterExtras();
   // The licence class is asked once the company checks drivers' licences (or kept once stored).
   const checksLicences = checksDrivingLicences(usePeopleSettings());
@@ -124,15 +126,16 @@ export function DocumentDialog({
       : [...offered, draft.type];
   const titleRequired = needsTitle(draft.type);
   const customerRequired = CUSTOMER_DOCUMENT_TYPES.includes(draft.type);
-  // Confidential documents are people data: only those who see it choose. An
-  // employee's papers are private already.
+  // Confidential documents are people data: only those whose role sees it
+  // choose (whatever the owner's limit on People, so that a customer's cost
+  // sheet still starts confidential). An employee's papers are private already.
   const showConfidential =
     draft.ownerType !== 'employee' && ((extras && !peopleHidden) || document.confidential === true);
   const confidentialLocked = readOnly || document.confidential === true || !cloudReady;
 
   const employeeOptions = useMemo(
     () =>
-      employees
+      (people ? employees : [])
         .filter((e) => isCurrent(e) || e.id === draft.employeeId)
         .sort((a, b) => localName(a).localeCompare(localName(b)))
         .map((e) => ({
@@ -141,7 +144,7 @@ export function DocumentDialog({
           detail: e.number,
           keywords: `${e.name} ${e.nameAr ?? ''} ${e.civilId}`,
         })),
-    [employees, draft.employeeId],
+    [people, employees, draft.employeeId],
   );
   const customerOptions = useMemo(
     () =>

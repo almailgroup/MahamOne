@@ -22,6 +22,7 @@ import {
   loadRegister,
   makeDocumentConfidential,
   markComplianceDone,
+  papersShown,
   renewDocument,
   saveComplianceDocument,
   saveDocumentPurposes,
@@ -869,5 +870,90 @@ describe('making a document confidential', () => {
     );
     const saved = await saveComplianceDocument({ ...doc, confidential: false });
     expect(saved.confidential).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Without People (the owner turned it off for the reader)                    */
+/* -------------------------------------------------------------------------- */
+
+describe('the register without People', () => {
+  it('leaves out the papers an employee owns and confidential ones', () => {
+    const company = createComplianceDocument('co-1', { title: 'Commercial licence' });
+    const employees = createComplianceDocument('co-1', {
+      type: 'health_insurance',
+      ownerType: 'employee',
+      employeeId: 'emp-1',
+    });
+    const secret = createComplianceDocument('co-1', { title: 'Cost sheet', confidential: true });
+    const all = [company, employees, secret];
+    expect(papersShown(all, true)).toEqual(all);
+    expect(papersShown(all, false)).toEqual([company]);
+    // As the cloud judges them (isPrivateRecord).
+    for (const doc of all) {
+      expect(papersShown([doc], false).length).toBe(
+        isPrivateRecord('complianceDocuments', { ...doc }) ? 0 : 1,
+      );
+    }
+  });
+
+  it('shows no employee, paper of one, confidential paper or its files in the register and the calendar', async () => {
+    const { company } = await kuwaitCompany();
+    const ravi = await expatWithResidency(company.id);
+    await saveEmployee(
+      createEmployee(company.id, { name: 'Made-up Driver', jobTitle: 'Bus Driver' }),
+    );
+    await savePeopleSettings({ ...(await getPeopleSettings(company.id)), drivingLicences: true });
+    const licence = await saveComplianceDocument(
+      createComplianceDocument(company.id, { number: 'CL-1', expiryDate: inDays(10) }),
+    );
+    const insurance = await saveComplianceDocument(
+      createComplianceDocument(company.id, {
+        type: 'health_insurance',
+        ownerType: 'employee',
+        employeeId: ravi.id,
+        expiryDate: inDays(15),
+      }),
+    );
+    const secret = await saveComplianceDocument(
+      createComplianceDocument(company.id, {
+        type: 'other',
+        title: 'Guards cost sheet',
+        confidential: true,
+        expiryDate: inDays(5),
+      }),
+    );
+    for (const owner of [licence.id, secret.id]) {
+      await addAttachment(company.id, owner, { name: 'scan.png', type: 'image/png', dataUrl: PNG });
+    }
+
+    // With People: everything, as before.
+    const everything = await loadRegister(company.id);
+    expect(everything.entries.map((e) => e.key).sort()).toEqual(
+      [
+        `doc:${licence.id}`,
+        `doc:${insurance.id}`,
+        `doc:${secret.id}`,
+        `emp:${ravi.id}:residency`,
+      ].sort(),
+    );
+    expect(everything.missing).toHaveLength(1);
+    expect(everything.files.get(secret.id)).toBe(1);
+
+    const shown = await loadRegister(company.id, { people: false });
+    expect(shown.entries.map((e) => e.key)).toEqual([`doc:${licence.id}`]);
+    expect(shown.documents.map((d) => d.id)).toEqual([licence.id]);
+    expect(shown.employees).toEqual([]);
+    expect(shown.missing).toEqual([]);
+    expect([...shown.files.keys()]).toEqual([licence.id]);
+
+    const withPeople = await upcomingCompliance(company, today(), 400);
+    const calendar = await upcomingCompliance(company, today(), 400, { people: false });
+    const papers = (items: typeof calendar) =>
+      items.flatMap((i) => (i.entry ? [i.entry.key] : [])).sort();
+    expect(papers(withPeople)).toHaveLength(4);
+    expect(papers(calendar)).toEqual([`doc:${licence.id}`]);
+    // The statutory deadlines stay: they name no one.
+    expect(calendar.filter((i) => i.deadline)).toEqual(withPeople.filter((i) => i.deadline));
   });
 });

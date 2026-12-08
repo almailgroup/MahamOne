@@ -7,7 +7,6 @@ import { deleteVehicle, saveVehicle, setVehicleArchived } from '@/db/vehicles';
 import type { Vehicle } from '@/db/types';
 import { useCompany } from '@/app/company';
 import { isCurrent } from '@/lib/hr/employees';
-import { useRoleView } from '@/features/cloud/role-gates';
 import { useEmployees } from '@/features/people/hooks';
 import { Button } from '@/components/ui/button';
 import { useReadOnly } from '@/components/ui/read-only';
@@ -22,11 +21,11 @@ import {
 } from '@/components/ui/overlay';
 import { localName } from '@/i18n/names';
 import { t } from '@/i18n';
-import { useRegisterExtras } from './hooks';
+import { useRegisterExtras, useSeesPeople } from './hooks';
 
 /**
  * Adds or edits a company vehicle: its plate, what it is, the fixed asset it
- * is in the books as and, for those who see employees, its usual driver
+ * is in the books as and, for those who open People, its usual driver
  * (who then needs a valid driving licence when the company checks them).
  */
 export function VehicleDialog({
@@ -43,7 +42,7 @@ export function VehicleDialog({
   const company = useCompany();
   const confirm = useConfirm();
   const { readOnly } = useReadOnly();
-  const { peopleHidden } = useRoleView();
+  const peopleHidden = !useSeesPeople();
   const { cloudReady } = useRegisterExtras();
   const employees = useEmployees();
   const assets = useLiveQuery(

@@ -127,6 +127,7 @@ export default function DashboardPage() {
   const now = today();
   const taxesOn = useTaxesEnabled();
   const ledger = useLedger();
+  // An employee's papers and confidential ones only for those who open People.
   const compliance = useComplianceCalendar(COMPLIANCE_DAYS);
   const runs = usePayRuns();
   const payrollSettings = usePayrollSettings();
