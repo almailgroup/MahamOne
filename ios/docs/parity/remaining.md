@@ -272,6 +272,12 @@ with notes and each row's nationality, job and masked Civil ID, and a products i
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
 
+Since 8 December 2026 the iPhone syncs Maham One when the website's does: also when the connection
+comes back (with the app in view) and half a second after the cloud's signal that the open company
+changed (the website's `company:<id>` channel), so a teammate's change shows within a second or so,
+as on the website. Different on purpose: the channel is put down in the background (a hidden
+browser tab keeps it), and joining it again on return syncs what was missed.
+
 An audit of who may see and do what, role by role and limit by limit, on 8 December 2026 found
 nothing the app shows or allows that the website hides or refuses. It found the website (and the
 app's Books dashboard) showing an admin or accountant whose People the owner turned off what the

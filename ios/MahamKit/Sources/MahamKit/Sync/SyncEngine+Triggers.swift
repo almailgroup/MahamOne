@@ -8,9 +8,11 @@ import Foundation
 /// changes are never dropped in between.
 ///
 /// Realtime: the web subscribes to `postgres_changes` on
-/// `public.sync_signals` filtered by `company_id=eq.<id>`. The app's
-/// Realtime client (not part of the engine yet) calls `cloudSignalled()`
-/// on each signal; until then the minute's poll brings changes in.
+/// `public.sync_signals` filtered by `company_id=eq.<id>`
+/// (src/cloud/supabase-api.ts `watch`); `listenForSignals(on:)` joins the
+/// same channel and calls `cloudSignalled()` on each signal. Without it (no
+/// socket, a server that doesn't publish the table) the minute's sync
+/// brings changes in, as before.
 extension SyncEngine {
   /// Pause before retry number `attempt` (1, 2, …), in seconds.
   public static func backoff(attempt: Int, random: Double) -> Double {
@@ -94,14 +96,69 @@ extension SyncEngine {
     await refreshMembership(throttle: Self.membershipRecheck)
   }
 
-  /// The device is online again.
+  /// The device is online again (the web's `online` event): a sync now, in
+  /// view or not, as the web's handler doesn't look at the page's
+  /// visibility. It cuts a retry's wait short (an earlier request wins);
+  /// the backoff goes on growing until a sync gets through.
   public func networkBecameAvailable() {
     syncAll()
   }
 
-  /// The cloud says the company changed (a Realtime signal on sync_signals).
+  /// The cloud says the company changed (a Realtime signal on sync_signals):
+  /// a sync half a second later. Signals that come together make one sync
+  /// (an earlier request wins), and those heard while a sync runs make one
+  /// more after it (`again`), as the web's do.
+  ///
+  /// The signal of this device's own push comes back too, as on the web:
+  /// it brings one more sync, which brings back what the server made of
+  /// those writes and, with nothing new changed here meanwhile, sends
+  /// nothing, so it changes nothing in the cloud and raises no new signal
+  /// (only a write bumps `sync_signals`). No loop.
   public func cloudSignalled() {
+    signalsHeard += 1
     schedule(after: 0.5)
+  }
+
+  /// The Realtime channel the website hears a company's changes on
+  /// (`supabase.channel('company:<id>')` with `postgres_changes` on every
+  /// event of `public.sync_signals` where `company_id=eq.<id>`). Row-level
+  /// security lets only the company's members hear it, by the token the
+  /// channel is joined with.
+  public static func signalChannel(company: String) -> (name: String, tables: [RealtimeTable]) {
+    (
+      "company:\(company)",
+      [RealtimeTable("sync_signals", event: "*", schema: "public", filter: "company_id=eq.\(company)")]
+    )
+  }
+
+  /// Hears the cloud's signals for this company on `client` and syncs half
+  /// a second after each (`cloudSignalled`), until the task this runs in is
+  /// cancelled: the channel is then left, and the socket closed once
+  /// nothing else listens on it. Nothing else is needed for the sync to be
+  /// right: a channel that can't join (no connection, a server that doesn't
+  /// publish the signal) says nothing to the person, and the minute's sync
+  /// brings changes in.
+  ///
+  /// With `catchUp` (listening again after the app was away), the join
+  /// itself counts as a signal, for what changed while nothing was heard;
+  /// a join again after the socket dropped always does. The first join when
+  /// the company opens doesn't: its opening sync is under way.
+  public func listenForSignals(on client: RealtimeClient, catchUp: Bool = false) async {
+    guard !closed else { return }
+    let channel = Self.signalChannel(company: companyId)
+    let events = await client.subscribe(channel.name, tables: channel.tables)
+    var joinedBefore = false
+    for await event in events {
+      switch event {
+      case .subscribed:
+        if catchUp || joinedBefore { cloudSignalled() }
+        joinedBefore = true
+      case .change(let change) where change.table == "sync_signals":
+        cloudSignalled()
+      default:
+        continue
+      }
+    }
   }
 
   /// Syncs now, at most once per `throttle` seconds.
@@ -169,4 +226,24 @@ extension SyncEngine {
 
   /// Syncs finished since the engine was made (for tests of the timers).
   var syncsFinished: Int { finishedSyncs }
+}
+
+/// The web's `online` event from the system's answers to "is there a
+/// network path?" (the app's path monitor): `update` is true once each time
+/// the connection comes back after it was lost. Never for the first answer
+/// (it starts online, as `navigator.onLine` does), nor for an answer that
+/// changes nothing (another network, while still online).
+public struct OnlineWatch: Sendable, Equatable {
+  public private(set) var online: Bool
+
+  public init(online: Bool = true) {
+    self.online = online
+  }
+
+  /// Takes the system's new answer; true when it is the connection coming back.
+  public mutating func update(_ now: Bool) -> Bool {
+    let cameBack = now && !online
+    online = now
+    return cameBack
+  }
 }

@@ -5,7 +5,9 @@ import Observation
 /// Every record of the company on screen, on this iPhone, as the web keeps
 /// them in the browser (`src/cloud/sync.ts`): the sync engine downloads the
 /// company once into a mirror on disk, then brings in what changes, every
-/// minute while the app is in view and when it comes back. Pages read
+/// minute while the app is in view, when it comes back, when the connection
+/// comes back and half a second after the cloud says the company changed
+/// (its Realtime signal, heard while the app is in view). Pages read
 /// records from here, by kind, as raw JSON (typed views in `One/Records`);
 /// they redraw when `revision` moves. Nothing is written to the cloud from
 /// here yet: the engine's writable kinds are empty until each kind's rules
@@ -72,6 +74,13 @@ final class OneData {
   @ObservationIgnored private var stopped = false
   /// The app is in the background: an engine's minute waits (`appWentToBackground`).
   @ObservationIgnored private var away = false
+  /// The open company's Realtime socket, for the cloud's word that it
+  /// changed (`signalSocket`), and the listening on it while the app is in
+  /// view (`hearSignals`).
+  @ObservationIgnored private var signalClient: RealtimeClient?
+  @ObservationIgnored private var signals: Task<Void, Never>?
+  /// When the connection last came back (`networkBecameAvailable`).
+  @ObservationIgnored private var lastReconnect: Date?
   /// Sending what the account's other kept copies still owe (`sendKept`).
   @ObservationIgnored private var keptPass: Task<Void, Never>?
   /// The company whose kept copy is being sent now, and its engine.
@@ -321,12 +330,55 @@ final class OneData {
     copyRole = opened.state.role
     mirror = opened
     self.engine = engine
+    signalClient = Self.signalSocket(services: services, account: userId)
     invalidate()
     phase = opened.state.status == .downloading ? .downloading(done: 0, total: opened.state.total ?? 0) : .ready
     watch(opened, engine: engine, token: token)
     // Opened while the app is away (woken in the background): one sync, the minute once it is back.
     if away { await engine.appWentToBackground() }
     await engine.start()
+    guard token == generation else { return }
+    // Its opening sync is under way: the first join asks for no other.
+    hearSignals(catchUp: false)
+  }
+
+  /// The socket the open company's signals come on: Supabase Realtime of
+  /// the project Maham One's cloud is on (the same address and publishable
+  /// key as every request), joined with the signed-in person's own token as
+  /// the website's channel is, so the signal's row-level security lets only
+  /// the company's members hear it. Only ever as `account`, the copy's: while
+  /// the session is anyone else's, or none, nothing is joined. Nil in
+  /// preview mode, which never reaches the network.
+  private static func signalSocket(services: AppServices, account: String) -> RealtimeClient? {
+    #if DEBUG
+      if PreviewMode.isOn { return nil }
+    #endif
+    guard let url = RealtimeClient.socketURL(services.config) else { return nil }
+    let auth = services.auth
+    return RealtimeClient(
+      url: url,
+      token: {
+        guard let session = try? await auth.validSession(), session.user.id == account else { return nil }
+        return session.accessToken
+      },
+      connect: { URLSessionRealtimeWire(url: $0) })
+  }
+
+  /// Hears the cloud's word that the open company changed, as the website
+  /// does (`watch` in src/cloud/supabase-api.ts): the engine syncs half a
+  /// second after each signal (`SyncEngine.listenForSignals`). Only while
+  /// the app is in view: the channel is put down in the background and when
+  /// the company closes or the person signs out (`close`), and joined again
+  /// on the way back, whose sync brings in what was missed meanwhile.
+  private func hearSignals(catchUp: Bool = true) {
+    guard signals == nil, !away, !stopped, let engine, let signalClient else { return }
+    signals = Task { await engine.listenForSignals(on: signalClient, catchUp: catchUp) }
+  }
+
+  /// Leaves the channel; the socket closes with nothing else on it.
+  private func stopHearingSignals() {
+    signals?.cancel()
+    signals = nil
   }
 
   /// The companies list's role for the open company, when it sees less than
@@ -669,23 +721,48 @@ final class OneData {
       retry()
       return
     }
+    hearSignals()
     await engine.appBecameActive()
   }
 
   /// The app went to the background: the engine's minute waits until it is
   /// back, as the web's does while the page is hidden (a change made here
-  /// and the send before suspending still go).
+  /// and the send before suspending still go), and the cloud's signals are
+  /// no longer heard.
   func appWentToBackground() {
     away = true
+    stopHearingSignals()
     guard let engine else { return }
     Task { await engine.appWentToBackground() }
   }
 
-  /// The app is in view again, behind the lock too: the minute goes on.
+  /// The app is in view again, behind the lock too: the minute goes on,
+  /// and the cloud's signals are heard again.
   func appCameToForeground() {
     away = false
     guard let engine else { return }
+    hearSignals()
     Task { await engine.appCameToForeground() }
+  }
+
+  /// The connection came back (the web's `online` event), with the app in
+  /// view: a sync now, and the signals' socket, if it was waiting to try
+  /// again, tries now. A company that failed to open is tried again.
+  func networkBecameAvailable() {
+    // Only in view: a wake in the background (a refresh, a reminder's
+    // button) is for the tasks, and coming back into view syncs anyway. And
+    // at most once in 10 seconds, so a network that keeps dropping doesn't
+    // undo the engine's growing waits.
+    guard !away else { return }
+    let now = Date()
+    if let last = lastReconnect, now.timeIntervalSince(last) < 10 { return }
+    lastReconnect = now
+    guard let engine else {
+      retry()
+      return
+    }
+    if signals != nil, let client = signalClient { Task { await client.reconnectNow() } }
+    Task { await engine.networkBecameAvailable() }
   }
 
   /// Lets go of the company (another one opens, or signing out). Its engine
@@ -699,6 +776,10 @@ final class OneData {
     opening = nil
     watchers.forEach { $0.cancel() }
     watchers = []
+    // Its channel is left and its socket closed (signing out too: `shutDown`).
+    stopHearingSignals()
+    if let client = signalClient { Task { await client.stop() } }
+    signalClient = nil
     let engine = self.engine
     if engine != nil || wasOpening != nil {
       let earlier = companyId.flatMap { stoppingFor[$0] }
