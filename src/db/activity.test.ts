@@ -121,4 +121,15 @@ describe('activity', () => {
       expect(shown).not.toContain(hidden);
     }
   });
+
+  it('still shows the visible entries behind many private ones', async () => {
+    const company = await setupCompany({ name: 'Made-up Trading', currency: 'KWD' });
+    await logActivity(company.id, 'client', 'c1', 'created', 'Client Orbit added');
+    for (let i = 0; i < 70; i += 1) {
+      await logActivity(company.id, 'employee', `e${i}`, 'updated', `Employee ${i} updated`);
+    }
+    const shown = (await recentActivity(company.id, 6, true)).map((a) => a.message);
+    expect(shown).toContain('Client Orbit added');
+    expect(shown.some((m) => m.startsWith('Employee'))).toBe(false);
+  });
 });

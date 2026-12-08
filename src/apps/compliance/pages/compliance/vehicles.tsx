@@ -154,7 +154,9 @@ export default function VehiclesPage() {
     if (!ok) return;
     setLinking(true);
     try {
-      const done = await linkVehiclePapers(company.id);
+      // Only the papers listed in the question: none this person may not see.
+      const only = new Set(unlinked.flatMap((group) => group.documents.map((d) => d.id)));
+      const done = await linkVehiclePapers(company.id, { only });
       toast.success(tp(done.papers, '{count} paper linked', '{count} papers linked'), {
         description: done.vehicles
           ? tp(done.vehicles, '{count} vehicle added', '{count} vehicles added')
