@@ -11,7 +11,6 @@ struct SettingsView: View {
   @Environment(\.openURL) private var openURL
   @AppStorage(Preferences.remindersKey) private var reminders = true
   @AppStorage(Preferences.spotlightKey) private var spotlight = true
-  @AppStorage(Preferences.briefingKey) private var briefing = true
   @State private var confirmingSignOut = false
   @State private var notificationsDenied = false
 
@@ -56,16 +55,6 @@ struct SettingsView: View {
           Text("Notifications")
         } footer: {
           Text("A reminder when one of your tasks is due, with Mark Done on it. Made on this iPhone.")
-        }
-
-        Section {
-          Toggle(isOn: $briefing) {
-            Label("Day briefing", systemImage: "sparkles")
-          }
-        } header: {
-          Text("Apple Intelligence")
-        } footer: {
-          Text("Summarizes your day with Apple Intelligence on this iPhone. Nothing is sent anywhere.")
         }
 
         Section {

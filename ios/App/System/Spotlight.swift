@@ -38,7 +38,8 @@ enum Spotlight {
     }
   }
 
-  static func index(clients: [SpotlightClient]) async {
+  @discardableResult
+  static func index(clients: [SpotlightClient]) async -> Bool {
     let items = clients.map { client in
       let attributes = CSSearchableItemAttributeSet(contentType: .contact)
       attributes.title = client.name
@@ -49,18 +50,24 @@ enum Spotlight {
         uniqueIdentifier: DeepLink.client(client.id).url.absoluteString,
         domainIdentifier: clientsDomain, attributeSet: attributes)
     }
-    await replace(domain: clientsDomain, with: items)
+    return await replace(domain: clientsDomain, with: items)
   }
 
   static func removeAll() async {
     try? await CSSearchableIndex.default().deleteAllSearchableItems()
   }
 
-  private static func replace(domain: String, with items: [CSSearchableItem]) async {
+  /// Whether Spotlight took them (a failure is tried again with the next change, or relaunch).
+  @discardableResult
+  private static func replace(domain: String, with items: [CSSearchableItem]) async -> Bool {
     let index = CSSearchableIndex.default()
-    try? await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-    guard !items.isEmpty else { return }
-    try? await index.indexSearchableItems(items)
+    do {
+      try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+      if !items.isEmpty { try await index.indexSearchableItems(items) }
+      return true
+    } catch {
+      return false
+    }
   }
 }
 

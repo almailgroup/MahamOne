@@ -8,11 +8,9 @@ enum Preferences {
   static let spotlightKey = "spotlightEnabled"
   static let remindersKey = "remindersEnabled"
   static let lockKey = "lockEnabled"
-  static let briefingKey = "briefingEnabled"
 
   static var spotlight: Bool { UserDefaults.standard.object(forKey: spotlightKey) as? Bool ?? true }
   static var reminders: Bool { UserDefaults.standard.object(forKey: remindersKey) as? Bool ?? true }
-  static var briefing: Bool { UserDefaults.standard.object(forKey: briefingKey) as? Bool ?? true }
 }
 
 /// What the rest of iOS hears after the app's data changes: the widgets'
@@ -38,14 +36,18 @@ enum SystemSync {
   static func clientsChanged(_ one: OneData) {
     clientsPending?.cancel()
     clientsPending = nil
+    // Preview mode's made-up clients never reach the device's Spotlight.
+    #if DEBUG
+      if PreviewMode.isOn { return }
+    #endif
     guard Preferences.spotlight else { return }
     clientsPending = Task {
       try? await Task.sleep(for: .seconds(1))
       guard !Task.isCancelled else { return }
       let clients = Spotlight.clients(one.records(.clients))
       guard clients != indexedClients else { return }
-      indexedClients = clients
-      await Spotlight.index(clients: clients)
+      // Kept as given only once Spotlight took them: a failure is tried again.
+      if await Spotlight.index(clients: clients) { indexedClients = clients }
     }
   }
 

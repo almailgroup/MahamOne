@@ -54,6 +54,8 @@ final class BusinessStore {
     // papers here (`company-<id>`), employees also for an admin or accountant
     // the owner closed Maham People to: none of it stays on this iPhone.
     services?.cache.remove(keysStartingWith: "company-")
+    // And the day briefings the old Home card saved (tasks and invoice totals).
+    BriefingCache.clear()
   }
 
   // MARK: What screens read

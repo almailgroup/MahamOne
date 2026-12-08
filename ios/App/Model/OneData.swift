@@ -437,6 +437,9 @@ final class OneData {
           self.syncing = status.phase == .syncing
           if status != self.engineStatus { self.engineStatus = status }
           if status.syncedOnce, mirror.state.status == .ready {
+            // A first download done: Spotlight's clients from the whole copy, in
+            // case a notice of a page of them was dropped on the way.
+            if self.phase != .ready { self.onClientsChanged?() }
             self.phase = .ready
           } else if status.phase == .error, case .downloading = self.phase, mirror.state.status == .downloading {
             self.phase = .failed(Self.describe(status.error))
