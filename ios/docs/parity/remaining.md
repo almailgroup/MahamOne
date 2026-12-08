@@ -258,6 +258,13 @@ missing or reduced:
   search, the due date picked on a task with none, labels and repeats in a member's view, a
   comment written offline waiting under the thread, a failed read said as such, positions
   set by an admin without two-step, and picture thumbnails among a task's files.
+- A review of the bell, reminders, the profile and Getting started on 8 December 2026 closed: a
+  step's button ticking it, the guide from search shown even with every step done, the bell's
+  count of every unread notification (not only the newest 50), a notification arriving while the
+  app is open shown as a toast, a failed Mark all read showing the true state again, the Telegram
+  code cleared on disconnecting, two-step sign-in named "Authenticator app" from "Maham Tasks" in
+  the authenticator, and a WhatsApp number in Arabic digits called a wrong format. Different on
+  purpose: a task's notification opens the task itself (the website's opens its project).
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

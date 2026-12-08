@@ -45,7 +45,14 @@ struct TasksLiveUpdates: ViewModifier {
           tables: [RealtimeTable("notifications", event: "INSERT", filter: "user_id=eq.\(me)")])
         for await event in events {
           switch event {
-          case .change, .subscribed: await model.tasks.refreshNotifications()
+          case .change(let change):
+            // A notification arriving while the app is open shows its title and text (`toast(row.title, …)`).
+            if change.type == "INSERT", let title = change.record["title"]?.string, !title.isEmpty {
+              let body = change.record["body"]?.string ?? ""
+              model.toast = Toast(kind: .success, message: body.isEmpty ? title : "\(title)\n\(body)")
+            }
+            await model.tasks.refreshNotifications()
+          case .subscribed: await model.tasks.refreshNotifications()
           case .presence: break
           }
         }

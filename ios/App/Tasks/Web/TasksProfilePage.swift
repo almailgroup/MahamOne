@@ -465,7 +465,8 @@ struct TasksProfilePage: View {
     twoStepBusy = true
     defer { twoStepBusy = false }
     do {
-      enrollment = try await auth.startTwoStep(name: "Maham \(Int(Date().timeIntervalSince1970))")
+      // The website's names: "Authenticator app", from "Maham Tasks" in the authenticator.
+      enrollment = try await auth.startTwoStep(name: "Authenticator app", issuer: "Maham Tasks")
     } catch {
       model.show(TasksActionError("twoStep.couldNotStart"))
     }
@@ -519,6 +520,8 @@ struct TasksProfilePage: View {
       try await repo.unlinkTelegram(userId: me.id)
       prefs?.telegramChatId = nil
       prefs?.telegramEnabled = false
+      // The code shown before is gone on the server too (`setLinkCode(null)`).
+      telegramCode = nil
       model.confirm(tt("remind.telegramOff"))
     } catch {
       model.show(error)

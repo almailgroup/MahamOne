@@ -458,6 +458,11 @@ public struct TasksRepository: Sendable {
       ])
   }
 
+  /// `getUnreadNotificationCount`: every unread notification, not only the newest loaded.
+  public func unreadNotificationCount() async throws -> Int {
+    try await db.count("notifications", schema: schema, [.select("id"), .isNull("read_at")])
+  }
+
   public func markRead(_ id: String) async throws {
     let _: [IdRow] = try await db.update(
       "notifications", schema: schema, ["read_at": MahamDates.timestamp(Date())],

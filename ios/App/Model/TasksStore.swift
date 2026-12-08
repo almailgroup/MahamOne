@@ -16,6 +16,9 @@ final class TasksStore {
   private(set) var projects: [TasksProject] = []
   private(set) var team: [TasksProfile] = []
   private(set) var notifications: [TaskNotification] = []
+  /// Every unread notification as the server counts them (`getUnreadNotificationCount`), not
+  /// only among the newest loaded; nil until asked.
+  private(set) var unreadTotal: Int?
   /// The company's holidays ("2026-12-01"), for working days.
   private(set) var holidays: [TasksHoliday] = []
   /// The labels tasks can carry.
@@ -67,7 +70,7 @@ final class TasksStore {
   // MARK: What screens read
 
   var plan: DayPlan { DayPlan(tasks: myTasks) }
-  var unreadCount: Int { notifications.filter(\.isUnread).count }
+  var unreadCount: Int { unreadTotal ?? notifications.filter(\.isUnread).count }
   var canManage: Bool { me?.role.canManage ?? false }
   /// What this person may do (a member until the profile is known).
   var can: TasksPermissions { TasksPermissions(role: me?.role ?? .member, userId: me?.id ?? "") }
@@ -117,6 +120,7 @@ final class TasksStore {
       let fresh = try await (tasks, projects, team, notifications)
       guard asked == generation else { return }
       (myTasks, self.projects, self.team, self.notifications) = fresh
+      unreadTotal = try? await repo.unreadNotificationCount()
       // Holidays only shape working days: without them, weekends still count.
       let freshHolidays = try? await repo.holidays()
       let freshLabels = try? await repo.labels()
@@ -148,6 +152,7 @@ final class TasksStore {
     let asked = generation
     guard let repo, me != nil, let fresh = try? await repo.notifications(), asked == generation else { return }
     notifications = fresh
+    unreadTotal = try? await repo.unreadNotificationCount()
     saveCache()
   }
 
@@ -161,6 +166,7 @@ final class TasksStore {
     projects = []
     team = []
     notifications = []
+    unreadTotal = nil
     holidays = []
     labels = []
     loadedOnce = false
@@ -437,6 +443,7 @@ final class TasksStore {
     if let index = notifications.firstIndex(where: { $0.id == notification.id }) {
       notifications[index].readAt = Date()
     }
+    if let total = unreadTotal { unreadTotal = max(0, total - 1) }
     try? await repo.markRead(notification.id)
     SystemSync.badge(unreadCount)
   }
@@ -446,7 +453,14 @@ final class TasksStore {
     for index in notifications.indices where notifications[index].isUnread {
       notifications[index].readAt = Date()
     }
-    do { try await repo.markAllRead(userId: me.id) } catch { onError?(error) }
+    unreadTotal = 0
+    do {
+      try await repo.markAllRead(userId: me.id)
+    } catch {
+      onError?(error)
+      // Refused or offline: the list and count as the server has them again, as the website reloads.
+      await refreshNotifications()
+    }
     SystemSync.badge(unreadCount)
   }
 
