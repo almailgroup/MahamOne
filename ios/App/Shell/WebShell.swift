@@ -11,8 +11,6 @@ struct WebShell: View {
   @State private var router = ShellRouter()
   @State private var suite = SuiteState()
   @State private var chrome = ShellChrome()
-  /// "Discard unsaved changes?" before the shell opens another page over a form with changes.
-  @State private var leaveConfirm: AwConfirm?
 
   var body: some View {
     ZStack {
@@ -66,13 +64,7 @@ struct WebShell: View {
     // Date fields in the company's format and order (`company.dateFormat`, `fmt.locale`).
     .environment(\.dateFieldFormat, DateFieldFormat(format: model.one.format.dateFormat, locale: model.one.format.locale))
     // The shell asked to open a page over changes not saved yet (`useUnsavedGuard`).
-    .onChange(of: router.asking) { _, now in
-      leaveConfirm = now == nil ? nil : AwUnsaved.confirm { [router] in router.discardAndContinue() }
-    }
-    .onChange(of: leaveConfirm == nil) { _, closed in
-      if closed, router.asking != nil { router.keepEditing() }
-    }
-    .awConfirm($leaveConfirm)
+    .modifier(ShellLeaveGuard(router: router))
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
       chrome.keyboardVisible = true
     }
@@ -371,4 +363,22 @@ private struct OneShell: View {
 struct ShellRootKey: Hashable {
   let route: Route
   let generation: Int
+}
+
+/// "Discard unsaved changes?" before the shell opens another page, or switches department or
+/// company, over a form with changes (`ShellRouter.guarded`).
+private struct ShellLeaveGuard: ViewModifier {
+  let router: ShellRouter
+  @State private var confirm: AwConfirm?
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: router.asking) { _, now in
+        confirm = now == nil ? nil : AwUnsaved.confirm { [router] in router.discardAndContinue() }
+      }
+      .onChange(of: confirm == nil) { _, closed in
+        if closed, router.asking != nil { router.keepEditing() }
+      }
+      .awConfirm($confirm)
+  }
 }
