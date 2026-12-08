@@ -159,7 +159,9 @@ final class ListChipRequest {
   private(set) var serial = 0
 
   /// The `status` of a web address followed, if it has one; any other address forgets an earlier one.
-  func ask(_ path: String) {
+  func ask(_ given: String) {
+    // A print view's address asks for its page's (`/expenses/:id/voucher` is `/expenses?open=`).
+    let path = Route.pageAddress(given)
     let page = Route(path: path).path
     if let chip = Route.queryList(path, "status").first {
       next = (page, chip)

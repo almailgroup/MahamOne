@@ -546,9 +546,11 @@ struct CtContactBody: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["tab"],
-      tabs.contains(where: { $0.value == wanted })
-    else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
+    // `?type=`: the documents shown (a type it doesn't list shows its first); `?list=expenses`: a vendor's expenses.
+    if let type = asked["type"] { docType = type }
+    if asked["list"] == "expenses", data.kind == .vendor { list = "expenses" }
+    guard let wanted = asked["tab"], tabs.contains(where: { $0.value == wanted }) else { return }
     tab = wanted
   }
 

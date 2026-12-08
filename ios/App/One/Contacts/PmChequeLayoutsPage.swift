@@ -73,6 +73,15 @@ struct CtChequeLayoutsPage: View {
           .id("\(layout.str("id")):\(layout.str("updatedAt"))")
       }
     }
+    // `?bank=`: opened on that bank's layout (a test print's way back).
+    .onAppear { takeBank() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeBank() }
+  }
+
+  /// `(params.get('bank') ?? '').toUpperCase()`: a bank with no layout shows the first.
+  private func takeBank() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath)?["bank"] else { return }
+    bank = asked.uppercased()
   }
 }
 

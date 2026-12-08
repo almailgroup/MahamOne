@@ -1726,6 +1726,17 @@ struct PeSettlementPage: View {
   }
 }
 
+/// `/payroll/settlements/:id/print`: the sheet is printed from its employee's settlement, which opens.
+struct PeSettlementSheetPage: View {
+  let id: String
+  @Environment(AppModel.self) private var model
+
+  var body: some View {
+    let settlement = model.one.peSettlements.first { $0.id == id }
+    PeSettlementPage(employeeId: settlement?.employeeId ?? "")
+  }
+}
+
 private struct PeSettlementView: View {
   let employeeId: String
   @Environment(AppModel.self) private var model

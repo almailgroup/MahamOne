@@ -204,6 +204,14 @@ struct SwJoinCard: View {
         }
       }
     }
+    // `/invite/:token` followed in the app (read as `?invite=`): its link, ready to open.
+    .onAppear { takeInvite() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeInvite() }
+  }
+
+  private func takeInvite() {
+    guard let invite = ListChipRequest.shared.takeQuery(page: router.currentPath)?["invite"] else { return }
+    link = "\(InviteLinks.base)#/invite/\(invite)"
   }
 
   @ViewBuilder
