@@ -10,8 +10,12 @@ struct TasksTaskPage: View {
   @Environment(TasksRouter.self) private var router
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
+  @Environment(\.scenePhase) private var scenePhase
   @State private var current: TaskItem?
   @State private var draft: TaskDraft
+  /// The comments' live channel was joined before: joined again (after the
+  /// app was away, or the socket dropped), what was missed is read.
+  @State private var commentsJoinedBefore = false
   @State private var saving = false
   @State private var problem: String?
   @State private var steps: [ChecklistItem] = []
@@ -95,9 +99,10 @@ struct TasksTaskPage: View {
       }
     }
     .task { await loadThreads() }
-    // Live (comment-thread.tsx's channel): comments as teammates add or remove them.
-    .task(id: current?.id) {
-      guard let taskId = current?.id, let live = model.tasks.live(), let repo = model.tasks.repository else { return }
+    // Live (comment-thread.tsx's channel): comments as teammates add or remove
+    // them. Put down in the background, as the shell's channels are.
+    .task(id: scenePhase != .background ? current?.id : nil) {
+      guard scenePhase != .background, let taskId = current?.id, let live = model.tasks.live() else { return }
       let filter = "task_id=eq.\(taskId)"
       let events = await live.subscribe(
         "comments:\(taskId)",
@@ -109,6 +114,15 @@ struct TasksTaskPage: View {
           RealtimeTable("task_activity", event: "INSERT", filter: filter),
         ])
       for await event in events {
+        if case .subscribed = event {
+          // Joined again: what was added, removed or done meanwhile.
+          if commentsJoinedBefore {
+            await reloadComments(taskId)
+            activity = nil
+          }
+          commentsJoinedBefore = true
+          continue
+        }
         guard case .change(let change) = event else { continue }
         if change.table == "task_activity" {
           activity = nil
@@ -116,10 +130,8 @@ struct TasksTaskPage: View {
         }
         if change.type == "DELETE", let gone = change.id {
           comments.removeAll { $0.id == gone }
-        } else if let fresh = try? await repo.comments(taskId: taskId) {
-          comments = fresh
-          commentsFailed = false
-          reactions = (try? await repo.reactions(commentIds: fresh.map(\.id))) ?? reactions
+        } else {
+          await reloadComments(taskId)
         }
         activity = nil
       }
@@ -656,7 +668,7 @@ struct TasksTaskPage: View {
     // A comment kept offline has gone: the thread again, with it in its
     // place (the website reads the page again once kept changes are sent).
     .onChange(of: model.tasks.unsentComments(on: task.id).count) { before, now in
-      if now < before { Task { await reloadComments(task) } }
+      if now < before { Task { await reloadComments(task.id) } }
     }
   }
 
@@ -969,9 +981,10 @@ struct TasksTaskPage: View {
     reactions = (try? await repo.reactions(commentIds: self.comments.map(\.id))) ?? [:]
   }
 
-  /// The thread read again (a comment kept offline was sent).
-  private func reloadComments(_ task: TaskItem) async {
-    guard let repo = model.tasks.repository, let fresh = try? await repo.comments(taskId: task.id) else { return }
+  /// The thread read again (a comment kept offline was sent, one added
+  /// elsewhere, or the live channel joined again after missing some).
+  private func reloadComments(_ taskId: String) async {
+    guard let repo = model.tasks.repository, let fresh = try? await repo.comments(taskId: taskId) else { return }
     comments = fresh
     commentsFailed = false
     reactions = (try? await repo.reactions(commentIds: fresh.map(\.id))) ?? reactions

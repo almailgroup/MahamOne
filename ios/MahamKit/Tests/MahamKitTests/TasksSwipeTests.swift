@@ -78,6 +78,38 @@ import Testing
     #expect(age(86_400 * 20) == TasksAge.Compact(key: "compact.weeks", n: 2))
   }
 
+  /// The badge is redrawn when its words change, and never misses one: every
+  /// second in the first minute, every minute to the hour, then every hour.
+  @Test func nextChange() {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func next(_ seconds: TimeInterval) -> TimeInterval {
+      TasksAge.nextChange(from: start, after: start.addingTimeInterval(seconds)).timeIntervalSince(start)
+    }
+    #expect(next(0) == 1)
+    #expect(next(12.4) == 13)
+    #expect(next(59.5) == 60)
+    #expect(next(60) == 120)
+    #expect(next(61) == 120)
+    #expect(next(3599) == 3600)
+    #expect(next(3600) == 7200)
+    #expect(next(86_400 * 3 + 7200) == 86_400 * 3 + 10_800)
+    // A start ahead of this clock: "0s" until a second past it.
+    #expect(next(-30) == 1)
+    // Between two redraws the words stay the same; within the first day they
+    // change at each one (past it, on the hours a day or a week turns).
+    let ages: [TimeInterval] = [-30, 0, 5, 59.9, 60, 61, 300, 3599, 3600, 3601, 86_399, 86_400 * 6 + 3599, 86_400 * 8]
+    for seconds in ages {
+      let now = start.addingTimeInterval(seconds)
+      let change = TasksAge.nextChange(from: start, after: now)
+      #expect(change > now)
+      let justBefore = change.addingTimeInterval(-0.001)
+      #expect(TasksAge.compact(from: start, now: justBefore) == TasksAge.compact(from: start, now: now))
+      if seconds >= 0 && seconds < 86_400 {
+        #expect(TasksAge.compact(from: start, now: change) != TasksAge.compact(from: start, now: now))
+      }
+    }
+  }
+
   /// `formatElapsed`: hours not folded into days.
   @Test func elapsed() {
     let start = Date(timeIntervalSince1970: 1_800_000_000)

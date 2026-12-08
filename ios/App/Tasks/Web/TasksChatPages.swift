@@ -2,11 +2,16 @@ import MahamKit
 import SwiftUI
 
 // Team chat (team-chat.tsx) and Messages (components/messages/*) as the
-// website shows them on a phone. They read again every few seconds while
-// open, and when the app comes back.
+// website shows them on a phone. They read when they open, when the app
+// comes back and when their live channel is joined (again); the website then
+// relies on that channel alone. Here they also read again every few seconds,
+// but only while the channel isn't joined (no socket, or it dropped).
 
-/// How often an open chat reads again.
+/// How often an open chat reads again while its live channel isn't joined.
 private let chatRefresh: Duration = .seconds(5)
+/// How often the list of conversations reads again while the bell's live
+/// channel (which a new message rings) isn't joined.
+private let conversationsRefresh: Duration = .seconds(15)
 
 /// A transcript: day separators, the author's name and time at the start of
 /// each run (the same author within five minutes), and Delete on a long press.
@@ -310,6 +315,8 @@ struct TasksChatPage: View {
   @State private var typingIdle: Task<Void, Never>?
   @State private var showsPeople = false
   @State private var person: TasksProfile?
+  /// The live channel is joined: new and removed messages come over it.
+  @State private var joined = false
 
   /// `TYPING_IDLE_MS`: after this long without a keystroke somebody has stopped typing.
   private static let typingIdle: Duration = .milliseconds(2500)
@@ -347,15 +354,18 @@ struct TasksChatPage: View {
         if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
     }
-    .task(id: scenePhase == .active) {
+    // Read on opening, on coming back and once joined (what was missed);
+    // again every few seconds only while the live channel isn't joined.
+    .task(id: "\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
+        if joined { return }
         try? await Task.sleep(for: chatRefresh)
       }
     }
     // Live (team-chat.tsx's channel): new and removed messages at once, who
-    // is here and who is typing. The reading above goes on regardless.
+    // is here and who is typing.
     .task(id: scenePhase != .background ? me : "") {
       guard scenePhase != .background, !me.isEmpty, let live = model.tasks.live() else { return }
       let events = await live.subscribe(
@@ -365,8 +375,11 @@ struct TasksChatPage: View {
       for await event in events {
         switch event {
         case .subscribed:
+          joined = true
           typingSaid = false
           await live.track("team-chat", ["typing": false])
+        case .unsubscribed:
+          joined = false
         case .change(let change):
           if change.type == "DELETE", let id = change.id {
             messages.removeAll { $0.id == id }
@@ -377,6 +390,7 @@ struct TasksChatPage: View {
           here = people.mapValues { connections in connections.contains { $0["typing"] == .bool(true) } }
         }
       }
+      joined = false
       here = [:]
     }
     .sheet(isPresented: $showsPeople) {
@@ -484,6 +498,8 @@ struct TasksMessagesPage: View {
   @State private var failed = false
   @State private var offline = false
   @State private var picking = false
+  /// The bell's live channel is joined: a new message rings it.
+  @State private var joined = false
 
   var body: some View {
     let me = model.tasks.me?.id ?? ""
@@ -521,12 +537,31 @@ struct TasksMessagesPage: View {
         .clipShape(shape)
       }
     }
-    .task(id: "\(router.reloadTick)-\(scenePhase == .active)") {
+    // Read on opening, on coming back and once the bell's live channel is
+    // joined (what was missed); while it is, a message to this person rings
+    // it and the list reads again (below); while it isn't, every 15 seconds.
+    .task(id: "\(router.reloadTick)-\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
-        try? await Task.sleep(for: .seconds(15))
+        if joined { return }
+        try? await Task.sleep(for: conversationsRefresh)
       }
+    }
+    .task(id: scenePhase != .background ? me : "") {
+      guard scenePhase != .background, !me.isEmpty, let live = model.tasks.live() else { return }
+      let channel = TasksLiveUpdates.notificationsChannel(me)
+      let events = await live.subscribe(channel.name, tables: channel.tables)
+      for await event in events {
+        switch event {
+        case .subscribed: joined = true
+        case .unsubscribed: joined = false
+        case .change(let change):
+          if change.record["type"]?.string == NotificationKind.directMessage.rawValue { await load() }
+        case .presence: break
+        }
+      }
+      joined = false
     }
     .sheet(isPresented: $picking) {
       TasksPersonPicker { person in
@@ -701,6 +736,8 @@ struct TasksThreadPage: View {
   @State private var partnerTyping = false
   @State private var typingSaid = false
   @State private var typingIdle: Task<Void, Never>?
+  /// The live channel is joined: new and removed messages come over it.
+  @State private var joined = false
 
   var body: some View {
     let me = model.tasks.me?.id ?? ""
@@ -748,10 +785,13 @@ struct TasksThreadPage: View {
         if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
     }
-    .task(id: scenePhase == .active) {
+    // Read on opening, on coming back and once joined (what was missed);
+    // again every few seconds only while the live channel isn't joined.
+    .task(id: "\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
+        if joined { return }
         try? await Task.sleep(for: chatRefresh)
       }
     }
@@ -770,8 +810,11 @@ struct TasksThreadPage: View {
       for await event in events {
         switch event {
         case .subscribed:
+          joined = true
           typingSaid = false
           await live.track("dm-\(id)", ["typing": false])
+        case .unsubscribed:
+          joined = false
         case .change(let change):
           if change.type == "DELETE", let gone = change.id {
             messages.removeAll { $0.id == gone }
@@ -784,6 +827,7 @@ struct TasksThreadPage: View {
           }
         }
       }
+      joined = false
       partnerTyping = false
     }
     .onChange(of: draft) { _, text in

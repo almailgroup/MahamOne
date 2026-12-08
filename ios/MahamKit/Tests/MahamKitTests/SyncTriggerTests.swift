@@ -72,6 +72,53 @@ struct SyncTriggerTests {
     await engine.stop()
   }
 
+  @Test("the minute's sync waits while the app is away; coming back syncs, then a minute from then")
+  func away() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    let clock = ManualClock()
+    let engine = try await engine(cloud, clock: clock)
+    let before = await engine.syncsFinished
+    await engine.start()
+    #expect(await eventually { await engine.syncsFinished == before + 1 })
+    #expect(await eventually { clock.pending == [60] })
+    await engine.appWentToBackground()
+    #expect(await eventually { clock.pending.isEmpty })
+    clock.advance(600)
+    try await Task.sleep(nanoseconds: 20_000_000)
+    #expect(await engine.syncsFinished == before + 1)
+    // Back: a sync now, and the minute from now.
+    await engine.appBecameActive()
+    #expect(await eventually { await engine.syncsFinished == before + 2 })
+    #expect(await eventually { clock.pending == [60] })
+    clock.advance(60)
+    #expect(await eventually { await engine.syncsFinished == before + 3 })
+    // Back behind the lock (no sync asked): the minute goes on all the same.
+    await engine.appWentToBackground()
+    #expect(await eventually { clock.pending.isEmpty })
+    await engine.appCameToForeground()
+    #expect(await eventually { clock.pending == [60] })
+    await engine.stop()
+    #expect(await eventually { clock.pending.isEmpty })
+  }
+
+  @Test("started while the app is away: one sync, no minute until it is in view")
+  func startedAway() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    let clock = ManualClock()
+    let engine = try await engine(cloud, clock: clock)
+    let before = await engine.syncsFinished
+    await engine.appWentToBackground()
+    await engine.start()
+    #expect(await eventually { await engine.syncsFinished == before + 1 })
+    try await Task.sleep(nanoseconds: 20_000_000)
+    #expect(clock.pending.isEmpty)
+    await engine.appCameToForeground()
+    #expect(await eventually { clock.pending == [60] })
+    await engine.stop()
+  }
+
   @Test("a signal from the cloud syncs half a second later; an earlier request wins")
   func signal() async throws {
     let cloud = FakeCloud()

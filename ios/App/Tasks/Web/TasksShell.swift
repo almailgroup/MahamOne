@@ -84,6 +84,17 @@ enum TasksPage: Hashable {
     default: nil
     }
   }
+
+  /// The page shows tasks (their lists, counts or dates): a teammate's
+  /// change to one is shown on it at once (`TasksLiveUpdates`). Settings a
+  /// member may not see shows the dashboard in its place (`TasksPageView`).
+  func showsTasks(_ can: TasksPermissions) -> Bool {
+    switch self {
+    case .home, .today, .tasks, .general, .project, .calendar, .reports: true
+    case .settings: !can.seesSettings
+    case .myList, .note, .team, .chat, .messages, .thread, .profile: false
+    }
+  }
 }
 
 /// Where Maham Tasks is: the page under the top bar, the pages pushed over

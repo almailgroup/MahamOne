@@ -67,9 +67,12 @@ struct TopBar: View {
     .animation(.easeInOut(duration: 0.2), value: chrome.scrolled)
     .onGeometryChange(for: Bool.self) { $0.size.width < 360 } action: { narrow = $0 }
     // The team's changes (`useChangeFeedStatus`): asked for the company open,
-    // every two minutes, when the app comes back and after each sync. The
-    // bell shows only once the cloud says the changes are on.
+    // every two minutes while the app is in view (the web's timer asks only
+    // while the page is visible), when the app comes back (the loop starts
+    // again, asking first) and after each sync. The bell shows only once the
+    // cloud says the changes are on.
     .task(id: feedKey) {
+      guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await model.changes.refresh(model.one)
         try? await Task.sleep(for: ChangeFeedStore.recheck)
@@ -78,14 +81,12 @@ struct TopBar: View {
     .onChange(of: model.one.syncing) { _, now in
       if !now { Task { await model.changes.refresh(model.one) } }
     }
-    .onChange(of: scenePhase) { _, phase in
-      if phase == .active { Task { await model.changes.refresh(model.one) } }
-    }
   }
 
-  /// Whose changes are asked for: another company or person starts again.
+  /// Whose changes are asked for (another company or person starts again),
+  /// and whether the app is in view.
   private var feedKey: String {
-    model.changes.access(model.one)?.key ?? ""
+    "\(model.changes.access(model.one)?.key ?? "") \(scenePhase == .active)"
   }
 }
 

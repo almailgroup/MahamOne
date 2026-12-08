@@ -144,6 +144,8 @@ public actor SyncEngine {
   var scheduledAt: Double?
   var scheduledTask: Task<Void, Never>?
   var tickTask: Task<Void, Never>?
+  /// The app is in view: the minute's sync runs only then (`appWentToBackground`).
+  var inView = true
   var failures = 0
   var lastAll: Double?
   var lastMembership: Double?

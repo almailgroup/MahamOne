@@ -342,9 +342,12 @@ missing or reduced:
 
 - Live updates come over the same realtime connection as the website's since 29 November 2026:
   team chat (new and removed messages, how many are online, who is typing), private messages
-  (and the other person typing), a task's comments, task lists and the bell. The pages still
-  read again every few seconds too. The chat's column of who is online (a wide-screen layout on
-  the website) is a tap away, on the "n online" line.
+  (and the other person typing), a task's comments, task lists and the bell. Since 8 December
+  2026 the chat, a conversation and the Messages list read again every few seconds only while
+  their channel isn't joined (the website reads them once and relies on the channel), and
+  read once when it is joined again; the channels are put down in the background and the page
+  on screen reads again on the way back. The chat's column of who is online (a wide-screen
+  layout on the website) is a tap away, on the "n online" line.
 - Since 29 November 2026 the app also has milestones, the project timeline, Waiting on (task
   dependencies), and the board's drag and drop: on a project's or the general board, a card
   dragged onto another status's list moves there (the phone lists stack by status, as the

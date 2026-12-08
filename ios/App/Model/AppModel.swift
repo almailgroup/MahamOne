@@ -71,6 +71,10 @@ final class AppModel {
     didSet { UserDefaults.standard.set(lockEnabled, forKey: Preferences.lockKey) }
   }
   private var backgroundedAt: Date?
+  /// Started while in the background (iOS woke the closed app for a
+  /// refresh, a reminder's button or Siri): what a launch brings in waits
+  /// for the app to be opened.
+  @ObservationIgnored private var refreshWhenOpened = false
   /// Signing out is under way: no company is opened (or removed) meanwhile,
   /// whatever answer arrives late.
   @ObservationIgnored private var signingOut = false
@@ -153,7 +157,14 @@ final class AppModel {
       return
     }
     phase = lockEnabled && Biometrics.isAvailable ? .locked : .ready
-    if phase == .ready { await refreshAll() }
+    guard phase == .ready else { return }
+    if UIApplication.shared.applicationState == .background {
+      // Woken while closed: only what woke it is done now (the tasks, for
+      // the widgets and the reminders); the rest comes once it is opened.
+      refreshWhenOpened = true
+      return
+    }
+    await refreshAll()
   }
 
   /// Both departments at once (pull to refresh on Home, coming back).
@@ -327,13 +338,20 @@ final class AppModel {
     switch scenePhase {
     case .background:
       backgroundedAt = Date()
+      one.appWentToBackground()
       sendBeforeSuspending()
     case .active:
+      one.appCameToForeground()
+      // Started in the background: opened now, as at a launch.
+      let launchedAway = refreshWhenOpened
+      refreshWhenOpened = false
       // Locked again after five minutes away.
       if phase == .ready, lockEnabled, Biometrics.isAvailable, let away = backgroundedAt,
         Date().timeIntervalSince(away) > 300
       {
         phase = .locked
+      } else if phase == .ready, launchedAway {
+        Task { await refreshAll() }
       } else if phase == .ready, let away = backgroundedAt, Date().timeIntervalSince(away) > 60 {
         Task { await refreshAll() }
       } else if phase == .ready {

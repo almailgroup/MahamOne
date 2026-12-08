@@ -2,7 +2,8 @@ import Foundation
 
 /// When to sync (src/cloud/manager.ts): on start, soon after a change here
 /// (1 s), when the app comes back into view or online, every minute while it
-/// is open, and 500 ms after the cloud signals a change. Failures that may
+/// is open and in view (the web's minute does nothing while the page is
+/// hidden), and 500 ms after the cloud signals a change. Failures that may
 /// pass are retried with growing pauses (2 s doubling to 5 min, ±20 %);
 /// changes are never dropped in between.
 ///
@@ -17,10 +18,19 @@ extension SyncEngine {
     return (base * (0.8 + 0.4 * random)).rounded() / 1000
   }
 
-  /// Starts syncing: now, then every minute, and on the other triggers.
+  /// Starts syncing: now, then every minute while the app is in view, and on
+  /// the other triggers.
   public func start() {
     guard !started, !closed else { return }
     started = true
+    if inView { startTicking() }
+    schedule(after: 0)
+    Task { await self.refreshMembership() }
+  }
+
+  /// The minute's sync, a minute from now.
+  private func startTicking() {
+    tickTask?.cancel()
     let interval = config.interval
     let clock = config.clock
     tickTask = Task { [weak self] in
@@ -33,8 +43,6 @@ extension SyncEngine {
         guard let self, await self.tick() else { return }
       }
     }
-    schedule(after: 0)
-    Task { await self.refreshMembership() }
   }
 
   /// Stops the timers. A sync under way finishes; nothing is lost.
@@ -47,16 +55,36 @@ extension SyncEngine {
     scheduledAt = nil
   }
 
-  /// The minute's sync; false once stopped.
+  /// The minute's sync; false once stopped, or out of view (the minute
+  /// starts again when the app comes back).
   private func tick() async -> Bool {
-    guard started else { return false }
+    guard started, inView else { return false }
     syncAll()
     await refreshMembership(throttle: Self.membershipRecheck)
     return started
   }
 
+  /// The app went to the background: the minute's sync waits until it is in
+  /// view again, as the web's does while the page is hidden. A change made
+  /// here, a retry and a sync asked for still go.
+  public func appWentToBackground() {
+    guard inView else { return }
+    inView = false
+    tickTask?.cancel()
+    tickTask = nil
+  }
+
+  /// The app is in view again (behind the lock too): the minute's sync goes
+  /// on, a minute from now.
+  public func appCameToForeground() {
+    guard !inView else { return }
+    inView = true
+    if started { startTicking() }
+  }
+
   /// The app came back into view (focus): a sync unless one ran in the last 30 s.
   public func appBecameActive() async {
+    appCameToForeground()
     syncAll(throttle: 30)
     await refreshMembership(throttle: Self.membershipRecheck)
   }

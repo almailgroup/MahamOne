@@ -5,7 +5,8 @@ import Observation
 /// `useChangeFeedStatus` (src/features/notifications/hooks.ts): how many of
 /// the team's changes this person hasn't read, and the newest one, for the
 /// company open. Asked when the bell or Updates is on screen, every two
-/// minutes while it stays there, and after "Mark all as read".
+/// minutes while it stays there and the app is in view, when the app comes
+/// back, and after "Mark all as read".
 @MainActor
 @Observable
 final class ChangeFeedStore {
@@ -16,6 +17,8 @@ final class ChangeFeedStore {
 
   /// How often the status is asked again (`RECHECK_MS`).
   static let recheck: Duration = .seconds(120)
+  /// The question on its way, and whose (`asking`).
+  @ObservationIgnored private var asking: (key: String, task: Task<Void, Never>)?
 
   /// The person gets the feed of the company open (`useChangeFeedAccess`).
   func access(_ one: OneData) -> (api: SupabaseCloudAPI, companyId: String, key: String)? {
@@ -38,7 +41,12 @@ final class ChangeFeedStore {
   }
 
   /// `refreshChangeStatus(access)`: offline or refused, the last answer stays.
-  func refresh(_ one: OneData) async {
+  /// A question already on its way for the same company and person is
+  /// waited for, not asked again (`asking`): the bell's timer, the app
+  /// coming back, the sync that follows and Updates opening often ask
+  /// together. `again`: asked anew once that one is in, for an answer that
+  /// must follow a change made here (read, or the settings saved).
+  func refresh(_ one: OneData, again: Bool = false) async {
     guard let access = access(one) else {
       status = nil
       key = ""
@@ -48,18 +56,27 @@ final class ChangeFeedStore {
       status = nil
       key = access.key
     }
-    do {
-      let answer = try await access.api.changeFeedStatus(company: access.companyId)
-      if key == access.key { status = answer }
-    } catch {
-      // Offline: the bell keeps what it had.
+    if let asking, asking.key == access.key {
+      await asking.task.value
+      guard again else { return }
     }
+    let task = Task { [weak self] in
+      do {
+        let answer = try await access.api.changeFeedStatus(company: access.companyId)
+        if let self, self.key == access.key { self.status = answer }
+      } catch {
+        // Offline: the bell keeps what it had.
+      }
+    }
+    asking = (access.key, task)
+    await task.value
+    if asking?.task == task { asking = nil }
   }
 
   /// Read every change up to the newest (`markChangesRead`), then ask again.
   func markAllRead(_ one: OneData) async throws {
     guard let access = access(one), let latest = status?.latest, latest != 0 else { return }
     try await access.api.markChangesRead(company: access.companyId, upto: latest)
-    await refresh(one)
+    await refresh(one, again: true)
   }
 }
