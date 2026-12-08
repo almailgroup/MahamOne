@@ -547,7 +547,7 @@ struct IwItemFormPage: View {
 
   var body: some View {
     WebPage {
-      PageHeader(t("New item"), breadcrumb: t("Products & services"), onBreadcrumb: { router.back() })
+      PageHeader(t("New item"), breadcrumb: t("Products & services"), onBreadcrumb: { router.back(or: .products) })
       if let binding = Binding($draft) {
         Card {
           CardBody {
@@ -565,7 +565,7 @@ struct IwItemFormPage: View {
       if draft == nil, model.one.hasData { draft = IwItemDraft.new(model.one, kind: kind) }
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back() }
+      WebButton(t("Cancel"), variant: .outline) { router.back(or: .products) }
       if IwGate.items && IwGate.edits(model) {
         WebButton(t("Save"), loading: saving || draft?.readingPictures == true) { save() }
       }
@@ -579,7 +579,7 @@ struct IwItemFormPage: View {
     Task {
       let ok = await IwItemSaving.save(binding, model: model)
       saving = false
-      if ok { router.back() }
+      if ok { router.back(or: .products) }
     }
   }
 }

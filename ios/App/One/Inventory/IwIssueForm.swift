@@ -48,7 +48,7 @@ struct IwIssueFormPage: View {
           : t(
             "Hand uniforms and other items to an employee. An approver confirms it, then the stock leaves your warehouse."
           ),
-        breadcrumb: t("Issued items"), onBreadcrumb: { router.back() })
+        breadcrumb: t("Issued items"), onBreadcrumb: { router.back(or: .stockIssues) })
       if sources.isEmpty {
         Card {
           WebEmptyState(
@@ -72,7 +72,7 @@ struct IwIssueFormPage: View {
       }
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back() }
+      WebButton(t("Cancel"), variant: .outline) { router.back(or: .stockIssues) }
       // An approver the owner made Books view only for can't issue at once
       // (the save would be refused); a keeper still sends for approval.
       if IwGate.issues && !sources.isEmpty && (!approver || IwGate.edits(model)) {
@@ -252,12 +252,10 @@ struct IwIssueFormPage: View {
       guard let made else { return }
       if let issue = made.issue {
         model.confirm(t("{number} issued", ["number": issue.str("number")]))
-        router.back()
-        router.push(.stockIssue(id: issue.rid))
+        router.leaveForm(for: .stockIssue(id: issue.rid))
       } else if let request = made.request {
         model.confirm(t("Sent for approval. The stock leaves the warehouse once it is confirmed."))
-        router.back()
-        router.push(.stockIssue(id: request.str("subjectId")))
+        router.leaveForm(for: .stockIssue(id: request.str("subjectId")))
       }
     }
   }

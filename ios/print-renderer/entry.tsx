@@ -6,9 +6,9 @@
 // An in-memory database, first: the page's records live only while it prints.
 import 'fake-indexeddb/auto';
 import './print.css';
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, useEffect, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useParams } from 'react-router';
 import { db } from '@/db/db';
 import { setCurrentCompanyId } from '@/db/records';
 import { CompanyProvider, useCompany, useFormat } from '@/app/company';
@@ -30,10 +30,18 @@ import {
   sampleFace,
   useChequeFit,
 } from '@/apps/books/features/cheques/cheque-leaf';
-import { MmPageStyle } from '@/features/print/mm-page';
+import { MmPageStyle, type MmOffset } from '@/features/print/mm-page';
 import type { ChequeLayout } from '@/db/types';
+import { deviceChequeOffset } from '@/db/cheque-print';
 import { layoutFor } from '@/lib/cheque-layouts';
-import { chequeFace, chequePayee, fitFace, printedText, printRefusal } from '@/lib/cheque-print';
+import {
+  chequeFace,
+  chequePayee,
+  fitFace,
+  printedText,
+  printRefusal,
+  type ChequeFace,
+} from '@/lib/cheque-print';
 import StockCountPrintPage from '@/apps/books/pages/inventory/count-print';
 import ItemLabelsPrintPage from '@/apps/books/pages/products/item-labels-print';
 import { ReportDocument } from '@/apps/books/features/reports/report-document';
@@ -145,6 +153,93 @@ function ChequeLayoutPreviewPage() {
   return <LayoutPreview {...input} />;
 }
 
+/** A cheque's leaf as the cheque print page draws it (`PrintView`). */
+interface ChequeLeafInput {
+  layout: ChequeLayout;
+  face: ChequeFace;
+  /** The layout's offset with this device's printer's (`deviceChequeOffset`). */
+  offset: MmOffset;
+  number: string;
+}
+
+/**
+ * What the cheque print page draws on the leaf, from the records the app
+ * handed over, worked out as `chequeInfo` does: the layout, the face
+ * (crossed as the cheque says) and where the printer puts it.
+ */
+async function chequeLeaf(paymentId: string): Promise<ChequeLeafInput | null> {
+  const payment = await db.payments.get(paymentId);
+  if (!payment?.cheque) return null;
+  const vendor = payment.clientId ? ((await db.clients.get(payment.clientId)) ?? null) : null;
+  const saved = await db.chequeLayouts.where('companyId').equals(payment.companyId).toArray();
+  const layout = layoutFor(payment.cheque.bank, saved, payment.companyId);
+  if (!layout) return null;
+  const device = await deviceChequeOffset(layout);
+  await leafFonts();
+  const face = chequeFace(
+    {
+      amount: payment.amount,
+      date: payment.cheque.date,
+      payee: chequePayee(payment.cheque, vendor, layout.wordsLanguage),
+    },
+    layout,
+    { crossed: Boolean(payment.cheque.crossed) },
+  );
+  return {
+    layout,
+    face,
+    offset: { x: layout.offset.x + device.x, y: layout.offset.y + device.y },
+    number: payment.cheque.number,
+  };
+}
+
+function FaceLeaf({ layout, face, offset, number }: ChequeLeafInput) {
+  const fit = useChequeFit(layout, face);
+  return (
+    <>
+      <MmPageStyle width={layout.size.width} height={layout.size.height} />
+      {/* The print page's leaf as it is: a field that doesn't fit is cut at its box at the smallest size, the outlines on screen only. */}
+      <ChequeLeaf
+        layout={layout}
+        face={face}
+        fit={fit}
+        offset={offset}
+        guides="screen"
+        label={t('Cheque {number}', { number })}
+      />
+    </>
+  );
+}
+
+/**
+ * Only the cheque's leaf, as the cheque print page draws it, whatever
+ * `printRefusal` says: the app's preview of a cheque that can't be printed
+ * now (the web's page shows its leaf on screen then and leaves it off paper,
+ * and the app shows the page's notes saying why).
+ */
+function ChequeFacePage() {
+  const { id = '' } = useParams();
+  const [leaf, setLeaf] = useState<ChequeLeafInput | null>();
+  useEffect(() => {
+    let live = true;
+    chequeLeaf(id).then(
+      (found) => {
+        if (live) setLeaf(found);
+      },
+      (error: unknown) => {
+        console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+        if (live) setLeaf(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  if (leaf === undefined) return <div role="status" />;
+  if (!leaf) return null;
+  return <FaceLeaf {...leaf} />;
+}
+
 /** The web's routes of its print pages (apps/people/routes.tsx, apps/books/routes.tsx). */
 const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/people/letters/:id/print', element: <LetterPrintPage /> },
@@ -160,6 +255,7 @@ const PAGES: { path: string; element: ReactNode }[] = [
   { path: '/print/report', element: <ReportPrintPage /> },
   { path: '/print/items', element: <ItemListPrintPage /> },
   { path: '/print/cheque-layout', element: <ChequeLayoutPreviewPage /> },
+  { path: '/print/cheque-face/:id', element: <ChequeFacePage /> },
 ];
 
 interface PrintInput {

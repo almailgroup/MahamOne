@@ -48,11 +48,7 @@ struct CtChequeLayoutsPage: View {
       }
       VStack(alignment: .leading, spacing: 12) {
         if !printingOn {
-          CtNote(
-            .info,
-            lines: [
-              t("Cheque printing is off. The owner turns it on in {place}.", ["place": t("Settings → Payment details")])
-            ])
+          PmPrintingOffNote()
         }
         if !mayEdit {
           CtNote(.info, lines: [t("Owners, admins and accountants change cheque layouts. You can look at them.")])
@@ -77,6 +73,55 @@ struct CtChequeLayoutsPage: View {
           .id("\(layout.str("id")):\(layout.str("updatedAt"))")
       }
     }
+  }
+}
+
+/// "Cheque printing is off. The owner turns it on in Settings → Payment details.", as `CtNote(.info)`,
+/// the place underlined and opening that settings section in the app (`layouts.tsx`).
+struct PmPrintingOffNote: View {
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  private static let marker = "\u{E000}"
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
+    HStack(alignment: .top, spacing: 10) {
+      IconView(.info, size: 16)
+        .padding(.top, 1)
+      sentence
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .foregroundStyle(palette.slate(600))
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .background(palette.slate(50), in: shape)
+    .border(palette.slate(200), in: shape)
+  }
+
+  private var sentence: some View {
+    let parts = t("Cheque printing is off. The owner turns it on in {place}.", ["place": Self.marker])
+      .components(separatedBy: Self.marker)
+    var text = AttributedString(parts.first ?? "")
+    var place = AttributedString(t("Settings → Payment details"))
+    place.link = URL(string: "maham-settings://payments")
+    place.underlineStyle = Text.LineStyle.single
+    place.font = Font.web(14, .medium)
+    text += place
+    text += AttributedString(parts.dropFirst().joined(separator: Self.marker))
+    return Text(text)
+      .font(.web(14))
+      .fixedSize(horizontal: false, vertical: true)
+      .tint(palette.slate(600))
+      .environment(\.openURL, OpenURLAction { url in follow(url) })
+  }
+
+  /// Settings → Payment details, in the app; any other address goes nowhere.
+  private func follow(_ url: URL) -> OpenURLAction.Result {
+    guard url.scheme == "maham-settings" else { return .discarded }
+    Haptics.play(.tap)
+    router.push(.settings(section: "payments"))
+    return .handled
   }
 }
 

@@ -162,8 +162,11 @@ struct PmExpenseFormPage: View {
     }
   }
 
+  /// Back to the expenses (the web's dialog closes over them): opened from the + menu, with
+  /// nothing under the form, the list takes its place, so a recorded expense never stays on
+  /// screen to be recorded again.
   private func finish() {
-    if let onDone { onDone() } else { router.back() }
+    if let onDone { onDone() } else { router.back(or: .expenses) }
   }
 }
 

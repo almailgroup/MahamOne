@@ -32,7 +32,7 @@ struct IwLandedCostFormPage: View {
         description: t(
           "Add customs duty, freight, clearing and insurance to the cost of the goods they brought in. The charges move from expenses to inventory."
         ),
-        breadcrumb: t("Inventory"), onBreadcrumb: { router.back() })
+        breadcrumb: t("Inventory"), onBreadcrumb: { router.back(or: .inventory) })
       VStack(alignment: .leading, spacing: 24) {
         chargesCard(plan, format: format)
         if plan.costBill != nil {
@@ -48,7 +48,7 @@ struct IwLandedCostFormPage: View {
       }
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back() }
+      WebButton(t("Cancel"), variant: .outline) { router.back(or: .inventory) }
       if IwGate.landedCosts && IwGate.edits(model) {
         WebButton(t("Allocate"), loading: saving) { save(plan) }
           .disabled(plan.allocation == nil)
@@ -201,8 +201,7 @@ struct IwLandedCostFormPage: View {
       }
       saving = false
       if let cost {
-        router.back()
-        router.push(.landedCost(id: cost.rid))
+        router.leaveForm(for: .landedCost(id: cost.rid))
       }
     }
   }

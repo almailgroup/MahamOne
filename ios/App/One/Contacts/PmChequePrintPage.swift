@@ -5,9 +5,11 @@ import SwiftUI
 // src/apps/books/pages/cheques/cheque-print.tsx) and a layout's test print
 // on plain paper (`/cheques/test-print`, test-print.tsx). The leaf is the
 // web's own page, drawn by the bundled print renderer with this iPhone's
-// printer offset, and printed at its real size (ActualSizePrint); what the
-// page works out (the notes, whether each field fits, the text a print
-// records) comes from the web's code in the same bundle (`chequeInfo`).
+// printer offset, and printed at its real size (ActualSizePrint); while the
+// cheque can't be printed, only that page's leaf is drawn (`/print/cheque-face/:id`)
+// and nothing prints. What the page works out (the notes, whether each field
+// fits, the text a print records) comes from the web's code in the same
+// bundle (`chequeInfo`).
 // The print, a spoiled leaf and the next leaf are saved by the ports of
 // src/db/cheque-print.ts (PmChequePrint).
 
@@ -126,7 +128,8 @@ struct PmChequePrintPage: View {
   @Environment(\.palette) private var palette
   @State private var crossed: Bool?
   @State private var info: PmChequeInfo?
-  @State private var preview: (key: String, url: URL)?
+  /// The leaf shown; `prints`: it is the web's print page, else only its leaf, which never reaches a printer.
+  @State private var preview: (key: String, url: URL, prints: Bool)?
   @State private var failed: String?
   @State private var asking: Asking?
   @State private var printing = false
@@ -169,7 +172,7 @@ struct PmChequePrintPage: View {
     let arabic = LanguageStore.shared.isArabic
     let bank = PmChequeRules.bankName(layout?.str("bank") ?? cheque.str("bank"), arabic: arabic)
     let layoutName = layout.map { arabic && !$0.str("nameAr").isEmpty ? $0.str("nameAr") : $0.str("name") } ?? ""
-    let blocked = isBlocked(payment, refusal: refusal, printingOn: printingOn, edits: edits)
+    let blocked = isBlocked(info, refusal: refusal, printingOn: printingOn, edits: edits)
     PageHeader(
       t("Print cheque {number}", ["number": number]),
       description: [bank, layoutName == bank ? "" : layoutName, one.format.money(payment.num("amount"), payment.text("currency"))]
@@ -209,7 +212,7 @@ struct PmChequePrintPage: View {
           }
         }
       }
-      leaf(blocked: blocked)
+      leaf
     }
   }
 
@@ -293,11 +296,11 @@ struct PmChequePrintPage: View {
     }
   }
 
+  /// The leaf, on screen even while printing is blocked (the web hides it only on paper): the notes
+  /// above say why it can't print, and Print cheque stays off.
   @ViewBuilder
-  private func leaf(blocked: Bool) -> some View {
-    if blocked {
-      EmptyView()
-    } else if let preview {
+  private var leaf: some View {
+    if let preview {
       PDFPreview(url: preview.url, revision: preview.key)
         .frame(height: 260)
         .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
@@ -310,7 +313,7 @@ struct PmChequePrintPage: View {
   }
 
   /// Nothing reaches a leaf that can't be printed (the page's `blocked`).
-  private func isBlocked(_ payment: JSONValue, refusal: String?, printingOn: Bool, edits: Bool) -> Bool {
+  private func isBlocked(_ info: PmChequeInfo?, refusal: String?, printingOn: Bool, edits: Bool) -> Bool {
     guard let info else { return true }
     return !printingOn || !edits || refusal != nil || info.payee.isEmpty || !info.fits || info.layout == nil
   }
@@ -326,32 +329,59 @@ struct PmChequePrintPage: View {
     return copy
   }
 
+  /// The web's print page (`/payments-made/:id/cheque`), the file Print cheque sends; or, while the
+  /// cheque can't be printed, only the leaf that page draws (`/print/cheque-face/:id`, whatever
+  /// refuses it): the web's page shows the leaf on screen then, keeps it off paper, and says why.
+  private func leafPDF(face: Bool, name: String, overrides: [String: [JSONValue]]) async throws -> URL {
+    try await PrintRenderer.shared.pdf(
+      model, page: .cheque, path: face ? "/print/cheque-face/\(id)" : "/payments-made/\(id)/cheque", name: name,
+      key: face ? "cheque-face-\(id)" : "cheque-\(id)", overrides: overrides)
+  }
+
   private func renderKey(_ payment: JSONValue?) -> String {
     guard let payment else { return "" }
     let layouts = model.one.records(.chequeLayouts).map { $0.str("updatedAt") }.joined()
-    return "\(payment.str("updatedAt"))|\(crossed == true)|\(layouts)|\(model.one.company?["chequePrinting"]?.bool == true)"
+    let printingOn = model.one.company?["chequePrinting"]?.bool == true
+    return "\(payment.str("updatedAt"))|\(crossed == true)|\(layouts)|\(printingOn)|\(PmUI.edits(model))"
   }
 
   private func render(_ payment: JSONValue) async {
+    // One render at a time on the shared page: a newer one (the cheque crossed meanwhile) waits,
+    // and an older one's leaf is never kept under the newer key (`guard` below).
+    await PrintRenderer.shared.serially { await renderNow(payment) }
+  }
+
+  private func renderNow(_ payment: JSONValue) async {
     let one = model.one
     let saved = one.records(.chequeLayouts).filter { $0.str("companyId") == one.companyId ?? "" }
     let layout = PmChequePrint.layoutFor(
       payment["cheque"]?.str("bank") ?? "", saved: saved, companyId: one.companyId ?? "")
+    let overrides: [String: [JSONValue]] = [
+      "payments": [printed(payment)], "meta": layout.map { PmChequeOffsets.meta($0) } ?? [],
+    ]
+    let name = FileNames.fileName([t("Cheque {number}", ["number": payment["cheque"]?.str("number") ?? ""])], "pdf")
+    let printingOn = one.company?["chequePrinting"]?.bool == true
+    let edits = PmUI.payments && PmUI.edits(model)
+    let refusal = PmChequePrint.printRefusal(payment)
+    let key = renderKey(payment)
     do {
-      let key = renderKey(payment)
-      let url = try await PrintRenderer.shared.pdf(
-        model, page: .cheque, path: "/payments-made/\(id)/cheque",
-        name: FileNames.fileName([t("Cheque {number}", ["number": payment["cheque"]?.str("number") ?? ""])], "pdf"),
-        key: "cheque-\(id)",
-        overrides: ["payments": [printed(payment)], "meta": layout.map { PmChequeOffsets.meta($0) } ?? []])
-      let answer = try await PrintRenderer.shared.answer("chequeInfo", id)
-      // Another render started meanwhile (the cheque crossed, a layout saved): its leaf is the one kept.
-      guard !Task.isCancelled, key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
-      info = PmChequeInfo(raw: answer)
-      preview = (key, url)
+      // Blocked before the leaf is measured (printing off, view only, a refusal): only its leaf is drawn.
+      let refused = layout != nil && (!printingOn || !edits || refusal != nil)
+      var url = try await leafPDF(face: refused, name: name, overrides: overrides)
+      let found = try await PmChequeInfo(raw: PrintRenderer.shared.answer("chequeInfo", id))
+      let prints = !isBlocked(found, refusal: refusal, printingOn: printingOn, edits: edits)
+      // Blocked by the leaf itself (no payee, a field that doesn't fit): drawn again, only its leaf.
+      if !refused, !prints, found.layout != nil {
+        url = try await leafPDF(face: true, name: name, overrides: overrides)
+      }
+      // Another render asked for meanwhile (the cheque crossed, a layout saved): its leaf is the one kept.
+      guard key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
+      info = found
+      preview = (key, url, prints)
       failed = nil
     } catch {
-      if Task.isCancelled { return }
+      // A render no longer wanted says nothing.
+      guard key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
       failed = DcPdf.message(error)
     }
   }
@@ -360,7 +390,7 @@ struct PmChequePrintPage: View {
 
   /// Every print is logged (`recordChequePrintAttempt`), then asked about.
   private func print(_ payment: JSONValue, number: String) async {
-    guard let preview, preview.key == renderKey(payment), !printing else { return }
+    guard let preview, preview.prints, preview.key == renderKey(payment), !printing else { return }
     let url = preview.url
     printing = true
     defer { printing = false }
@@ -402,6 +432,21 @@ struct PmChequePrintPage: View {
     PmChequeDialogsModifier(
       payment: payment, asking: $asking, misprint: info?.text,
       onRecord: { if let payment { Task { await recordPrint(payment) } } })
+  }
+}
+
+extension PmChequePrintPage {
+  /// `printable` (the payment's page, the register's menu): a cheque issued, once the company prints
+  /// cheques, on a bank with a layout, that prints now or after a leaf is marked spoiled.
+  @MainActor
+  static func printable(_ payment: JSONValue, model: AppModel) -> Bool {
+    let one = model.one
+    guard one.company?["chequePrinting"]?.bool == true, payment.str("direction") == "out", PmUI.payments,
+      PmUI.edits(model), let cheque = payment.obj("cheque")
+    else { return false }
+    let saved = one.records(.chequeLayouts).filter { $0.str("companyId") == one.companyId ?? "" }
+    let hasLayout = PmChequePrint.layoutFor(cheque.str("bank"), saved: saved, companyId: one.companyId ?? "") != nil
+    return hasLayout && PmChequePrint.printableAfterLeaf(PmChequePrint.printRefusal(payment))
   }
 }
 

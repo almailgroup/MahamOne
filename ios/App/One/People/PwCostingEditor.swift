@@ -27,11 +27,23 @@ struct PwCostingEditor: View {
   @State private var busy: String?
   @State private var confirmingDelete = false
   @State private var confirmingQuote = false
+  /// "Discard unsaved changes?" before the breadcrumb leaves an open draft (`useUnsavedGuard`).
+  @State private var leaving: AwConfirm?
 
   var body: some View {
     content.onAppear(perform: start)
       // `useUnsavedGuard(draft !== null && busy === null)` (costing/editor.tsx).
       .unsavedChanges(draft != nil && busy == nil)
+      .awConfirm($leaving)
+  }
+
+  /// The breadcrumb: back to the costings, asking first over an open draft.
+  private func leave() {
+    guard draft != nil, busy == nil else {
+      router.back(or: .costings)
+      return
+    }
+    leaving = AwUnsaved.confirm { [router] in router.back(or: .costings) }
   }
 
   @ViewBuilder
@@ -54,7 +66,7 @@ struct PwCostingEditor: View {
   private func editor(_ costing: JSONValue) -> some View {
     let value = Binding<PwDraft>(get: { draft ?? PwDraft(costing) }, set: { draft = $0 })
     PageHeader(
-      costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { router.back() }
+      costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { leave() }
     ) {
       if id != nil {
         WebButton(t("Cost sheet"), icon: .fileDown, variant: .outline, loading: busy == "sheet") {

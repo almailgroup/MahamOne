@@ -350,9 +350,11 @@ struct AcJournalPage: View {
     let kind = journal.flatMap(AcJournalKind.of)
     RecordDetailPage(
       record: journal, title: t("Journal {number}", ["number": journal?.str("number") ?? ""]),
-      breadcrumb: t("Manual journals")
+      breadcrumb: t("Manual journals"), notFound: Self.notFound
     ) {
       if let journal { AcJournalBadges(journal: journal) }
+    } actions: {
+      EmptyView()
     } content: {
       if let journal {
         if journal.text("vatReturnId") != nil {
@@ -381,6 +383,12 @@ struct AcJournalPage: View {
         AcJournalLinesCard(journal: journal)
       }
     }
+  }
+
+  /// `This journal could not be found.` (journal-editor.tsx).
+  private static var notFound: RecordNotFound {
+    RecordNotFound(
+      message: t("This journal could not be found."), back: t("Back to manual journals"), route: .journals)
   }
 
   private func ownerAction(_ journal: JSONValue) -> (() -> Void)? {

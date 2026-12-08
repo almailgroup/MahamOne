@@ -310,8 +310,9 @@ for entry in "${CASES[@]}"; do
         step="${BASH_REMATCH[2]}"
       fi
       if [[ $step == ~* ]]; then
-        # "~seconds": no tap, only a wait (a page that draws a PDF as it opens).
-        sleep "${step#~}"
+        # "~seconds": no tap, only a wait (a page that draws a PDF as it opens). Not "${step#~}": bash
+        # reads that "~" as the home folder, and the wait became "sleep ~100", which fails at once.
+        sleep "${step:1}"
       elif [ -n "$step" ]; then
         if [ -z "$AXE" ]; then
           result="drawer only"

@@ -160,31 +160,36 @@ struct PmRecurringEditorPage: View {
     }
   }
 
+  /// Cancel and the breadcrumb: back to the page under the editor, or — opened from the + menu,
+  /// nothing under it — to the recurring invoices.
   private func cancel() {
     if profile != original {
       confirm = DcConfirm(
         title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
         confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
-      ) { router.back() }
+      ) { router.back(or: .recurring) }
     } else {
-      router.back()
+      router.back(or: .recurring)
     }
   }
 
+  /// Saved: the recurring invoices, as the web's `navigate('/recurring')`.
   private func save() async {
     guard let profile, !saving else { return }
     saving = true
     defer { saving = false }
     if await PmRecurringActions.save(model, profile) {
       original = profile
-      router.back()
+      router.leave(to: .recurring)
     }
   }
 }
 
-/// A recurring invoice opened from its page, to change.
+/// A recurring invoice opened from its page or the list, to change.
 struct PmRecurringSheet: View {
   let original: JSONValue
+  /// Told once the changes are saved, before the sheet closes.
+  let onSaved: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
@@ -193,8 +198,9 @@ struct PmRecurringSheet: View {
   @State private var saving = false
   @State private var confirm: DcConfirm?
 
-  init(profile: JSONValue) {
+  init(profile: JSONValue, onSaved: @escaping () -> Void = {}) {
     original = profile
+    self.onSaved = onSaved
     _profile = State(initialValue: profile)
   }
 
@@ -251,7 +257,41 @@ struct PmRecurringSheet: View {
     guard !saving else { return }
     saving = true
     defer { saving = false }
-    if await PmRecurringActions.save(model, profile) { dismiss() }
+    if await PmRecurringActions.save(model, profile) {
+      onSaved()
+      dismiss()
+    }
+  }
+}
+
+extension View {
+  /// The edit sheet while `editing` is set (Edit on a recurring invoice's page and in the list).
+  func pmRecurringEditing(_ editing: Binding<Rec?>) -> some View {
+    modifier(PmRecurringEditing(editing: editing))
+  }
+}
+
+/// The edit sheet; once a change is saved and the sheet has closed, the recurring invoices,
+/// as the web's editor returns to them (`navigate('/recurring')`).
+private struct PmRecurringEditing: ViewModifier {
+  @Binding var editing: Rec?
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @State private var saved = false
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $editing, onDismiss: { closed() }) { record in
+      PmRecurringSheet(profile: model.one.record(.recurring, record.id) ?? record.raw, onSaved: { saved = true })
+        .environment(model)
+        .environment(router)
+        .webTheme()
+    }
+  }
+
+  private func closed() {
+    guard saved else { return }
+    saved = false
+    if router.current != .recurring { router.leave(to: .recurring) }
   }
 }
 
@@ -495,33 +535,45 @@ struct PmScheduleCard: View {
   }
 }
 
-/// A recurring invoice's actions on its page (`recurring/list.tsx`).
+/// A recurring invoice's actions (`recurring/list.tsx`): on its page, Edit and the `…` menu;
+/// in the list, the `…` menu with Edit first.
 struct PmRecurringMenu: View {
   let profile: JSONValue
   let onEdit: () -> Void
   @Binding var confirm: DcConfirm?
+  /// A row of the list: Edit is in the menu, and deleting stays on the list.
+  var inList = false
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
     if PmUI.recurring && PmUI.edits(model) {
-      WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) { onEdit() }
-      DropdownMenu(name: t("Actions for {name}", ["name": CtRecurring.title(profile, one: model.one)])) {
-        IconView(.moreHorizontal, size: 16).foregroundStyle(palette.slate(600))
-      } items: {
-        let status = profile.str("status")
-        if status != "completed" {
-          DropdownItem(t("Create next invoice now"), icon: .send) { issue() }
-        }
-        if status == "active" {
-          DropdownItem(t("Pause"), icon: .pause) { setStatus("paused") }
-        } else if status == "paused" {
-          DropdownItem(t("Resume"), icon: .play) { setStatus("active") }
-        }
-        DropdownSeparator()
-        DropdownItem(t("Delete"), icon: .trash2, danger: true) { remove() }
+      if !inList {
+        WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) { onEdit() }
       }
+      menu
+    }
+  }
+
+  private var menu: some View {
+    DropdownMenu(name: t("Actions for {name}", ["name": CtRecurring.title(profile, one: model.one)])) {
+      IconView(.moreHorizontal, size: 16).foregroundStyle(palette.slate(600))
+    } items: {
+      if inList {
+        DropdownItem(t("Edit"), icon: .pencil) { onEdit() }
+      }
+      let status = profile.str("status")
+      if status != "completed" {
+        DropdownItem(t("Create next invoice now"), icon: .send) { issue() }
+      }
+      if status == "active" {
+        DropdownItem(t("Pause"), icon: .pause) { setStatus("paused") }
+      } else if status == "paused" {
+        DropdownItem(t("Resume"), icon: .play) { setStatus("active") }
+      }
+      DropdownSeparator()
+      DropdownItem(t("Delete"), icon: .trash2, danger: true) { remove() }
     }
   }
 
@@ -564,7 +616,8 @@ struct PmRecurringMenu: View {
         do {
           try await model.one.write { ctx in PmRecurring.deleteProfile(ctx, id: id) }
           model.confirm(t("Deleted"))
-          router.back()
+          // From its page: the list (the list's own row stays where it is).
+          if !inList { router.leave(to: .recurring) }
         } catch {
           PmUI.fail(model, error)
         }

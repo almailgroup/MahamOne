@@ -23,6 +23,8 @@ final class PmSecurityState {
   var applyToOpen = true
   var busy = false
   var confirm: DcConfirm?
+  /// The register's tab the payment of a cheque just cashed joined (`onCashed`), until the register shows it.
+  var cashedTab: String?
 }
 
 /// "Add security cheque", once they can be saved here.
@@ -186,7 +188,7 @@ struct PmSecurityDialogs: ViewModifier {
     let input = PmCheques.cashInput(date: state.date, clientId: state.clientId, applyToOpen: state.applyToOpen)
     let link = model.one.writeLink
     let tr = PmUI.words
-    let direction: PaymentDirection = cheque.str("direction") == "out" ? .made : .received
+    let joined = cheque.str("direction") == "out" ? "issued" : "received"
     Task { @MainActor in
       defer { state.busy = false }
       do {
@@ -198,8 +200,9 @@ struct PmSecurityDialogs: ViewModifier {
             "Security cheque {number} cashed as payment {payment}",
             ["number": cheque.str("number"), "payment": payment.str("number")]))
         state.cashing = nil
-        // `onCashed`: the register, on the cheques received (or issued) the payment joined.
-        ListChipRequest.shared.ask(Route.cheques.path + "?tab=\(direction == .made ? "issued" : "received")")
+        // `onCashed`: the register, on the cheques received (or issued) the payment joined; only the
+        // tab changes (`setView({ tab })`), not the filter as a link to the register would.
+        state.cashedTab = joined
       } catch let wait as PmChequeConfirmationRequired {
         let done = t("Sent for confirmation. It is recorded once an approver confirms it.")
         if await sendForConfirmation(wait.ask, done: done) { state.cashing = nil }
@@ -355,6 +358,10 @@ struct PmSecurityForm: View {
       Field(t("Notes"), optional: true) {
         DcTextArea(text: field("notes"), lines: 2)
       }
+    }
+    // `maxLength={14}`: cut once it is kept, so the field shows the cut too.
+    .onChange(of: draft.str("drawerCivilId")) { _, civil in
+      if let cut = PmUI.civilIdCut(civil) { edit { $0.set("drawerCivilId", .string(cut)) } }
     }
   }
 

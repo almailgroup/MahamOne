@@ -67,6 +67,12 @@ enum PmUI {
   /// "in" or "out", as the payments table keeps it.
   static func side(_ direction: PaymentDirection) -> String { direction == .made ? "out" : "in" }
 
+  /// A drawer's Civil ID typed past its field's `maxLength={14}`, cut to it; nil when it fits.
+  /// Cut after it is kept, as a value that doesn't change leaves a text field showing what was typed.
+  nonisolated static func civilIdCut(_ typed: String) -> String? {
+    typed.count > 14 ? String(typed.prefix(14)) : nil
+  }
+
   /// The contacts a payment of this direction can be from or to: active ones of the kind, and the one chosen.
   static func parties(_ one: OneData, out: Bool, chosen: String) -> [ComboOption] {
     one.records(.clients)
@@ -352,6 +358,10 @@ struct PmChequeFields: View {
           DcTextField(text: $cheque.dcString("drawerCivilId"), keyboard: .numberPad, leftToRight: true)
         }
       }
+    }
+    // `maxLength={14}`: cut once it is kept, so the field shows the cut too.
+    .onChange(of: cheque.str("drawerCivilId")) { _, civil in
+      if let cut = PmUI.civilIdCut(civil) { cheque.set("drawerCivilId", .string(cut)) }
     }
   }
 
