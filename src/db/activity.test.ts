@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from './db';
-import { activityByline, activityText, recentActivity } from './activity';
+import { activityByline, activityText, logActivity, recentActivity } from './activity';
 import { setActivityAuthor, setAuthorCompanies } from './author';
 import { createClient } from './defaults';
 import { createPayment, savePayment } from './payments';
@@ -89,5 +89,36 @@ describe('activity', () => {
     await saveClient(createClient(cloud.id, { name: 'Later' }));
     const latest = (await recentActivity(cloud.id)).find((a) => a.message.includes('Later'))!;
     expect(latest.by).toBeUndefined();
+  });
+
+  it('leaves out payroll and people entries for a reader who has People turned off', async () => {
+    const company = await setupCompany({ name: 'Made-up Trading', currency: 'KWD' });
+    await logActivity(company.id, 'client', 'c1', 'created', 'Client Orbit added');
+    await logActivity(company.id, 'payroll', 'r1', 'approved', 'Pay run approved');
+    await logActivity(company.id, 'compliance', 'd1', 'renewed', 'Passport renewed', {
+      employeeId: 'e1',
+    });
+    await db.complianceDocuments.add({
+      id: 'd2',
+      companyId: company.id,
+      confidential: true,
+    } as never);
+    await logActivity(company.id, 'compliance', 'd2', 'updated', 'Lease updated');
+    await logActivity(company.id, 'compliance', 'd3', 'updated', 'Licence updated');
+
+    const mine = [
+      'Client Orbit added',
+      'Pay run approved',
+      'Passport renewed',
+      'Lease updated',
+      'Licence updated',
+    ];
+    const all = (await recentActivity(company.id, 20)).map((a) => a.message);
+    expect(all).toEqual(expect.arrayContaining(mine));
+    const shown = (await recentActivity(company.id, 20, true)).map((a) => a.message);
+    expect(shown).toEqual(expect.arrayContaining(['Client Orbit added', 'Licence updated']));
+    for (const hidden of ['Pay run approved', 'Passport renewed', 'Lease updated']) {
+      expect(shown).not.toContain(hidden);
+    }
   });
 });
