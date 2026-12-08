@@ -15,7 +15,8 @@ public struct TaskPage: Sendable, Equatable {
 }
 
 /// `task_counts(tz)`: the tiles of the dashboard and the chips of the Tasks page.
-public struct TaskCounts: Decodable, Sendable, Equatable {
+/// Encodable too, so Home's last full read is kept on the iPhone for offline.
+public struct TaskCounts: Codable, Sendable, Equatable {
   public var total = 0
   public var done = 0
   public var todo = 0
@@ -51,8 +52,9 @@ public struct TaskCounts: Decodable, Sendable, Equatable {
   }
 }
 
-/// `workload_counts()`: each person's open, finished and late work.
-public struct TasksWorkload: Decodable, Sendable, Equatable {
+/// `workload_counts()`: each person's open, finished and late work (kept
+/// with Home's last full read, so Encodable too).
+public struct TasksWorkload: Codable, Sendable, Equatable {
   public var userId: String
   public var open: Int
   public var done: Int

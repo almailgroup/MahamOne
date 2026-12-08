@@ -90,23 +90,20 @@ enum SwitcherEntry: Identifiable {
     case .tasks: arabic ? "مهام تاسكس" : "Maham Tasks"
     }
   }
-
-  /// The name without "Maham" ("Books", "Compliance"; Arabic without "مهام"),
-  /// where the apps are shown together.
-  func shortTitle(arabic: Bool) -> String {
-    let full = title(arabic: arabic)
-    for prefix in ["Maham ", "مهام "] where full.hasPrefix(prefix) {
-      return String(full.dropFirst(prefix.count))
-    }
-    return full
-  }
 }
 
 extension SuiteState {
-  /// The switcher's entries: the apps the person may open, then Maham Tasks.
+  /// The switcher's entries: the apps the person may open, then Maham Tasks
+  /// (the native app's own department, after the web's apps).
   var switcherEntries: [SwitcherEntry] {
     visibleApps.map { SwitcherEntry.app($0) } + [.tasks]
   }
+
+  /// The columns of the app grids, as the web's (`switcher.tsx`): four,
+  /// three when the person opens more than four apps (the split layout's
+  /// six: two rows of three). Counted on Maham One's apps alone, so Maham
+  /// Tasks follows them on a row of its own rather than changing the grid.
+  var switcherColumns: Int { visibleApps.count > 4 ? 3 : 4 }
 
   /// The entry on screen.
   func currentEntry(path: String) -> String {
@@ -141,7 +138,7 @@ struct AppSwitcherButton: View {
 }
 
 /// The switcher's panel: 23rem wide, 16pt radius, shadow-xl, four columns
-/// (three when there are more than four apps).
+/// (three when the person opens more than four apps), each app by its name.
 struct AppSwitcherPanel: View {
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
@@ -152,7 +149,7 @@ struct AppSwitcherPanel: View {
     let entries = suite.switcherEntries
     let current = suite.currentEntry(path: router.currentPath)
     let arabic = LanguageStore.shared.isArabic
-    let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: entries.count > 4 ? 3 : 4)
+    let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: suite.switcherColumns)
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
     VStack(alignment: .leading, spacing: 0) {
       SuiteLogo(height: 24)
@@ -239,9 +236,10 @@ struct SuiteLogo: View {
   }
 }
 
-/// The drawer's apps: one row of app icons (wrapping after five), each
-/// with its short name ("Books", "Compliance") under it. The open app's
-/// icon has a primary ring and its name is primary and bold.
+/// The drawer's apps (`AppTiles`): four to a row (three when the person
+/// opens more than four apps), each icon with the app's name under it, on
+/// up to two lines. The open app's icon has a primary ring and its name is
+/// primary and bold.
 struct AppTiles: View {
   let onNavigate: () -> Void
   @Environment(SuiteState.self) private var suite
@@ -252,7 +250,7 @@ struct AppTiles: View {
     let entries = suite.switcherEntries
     let current = suite.currentEntry(path: router.currentPath)
     let arabic = LanguageStore.shared.isArabic
-    let columns = Array(repeating: GridItem(.flexible(), spacing: 0, alignment: .top), count: 5)
+    let columns = Array(repeating: GridItem(.flexible(), spacing: 4, alignment: .top), count: suite.switcherColumns)
     LazyVGrid(columns: columns, spacing: 12) {
       ForEach(entries) { entry in
         let active = entry.id == current
@@ -268,18 +266,18 @@ struct AppTiles: View {
                 RoundedRectangle(cornerRadius: 15, style: .continuous)
                   .strokeBorder(active ? palette.primary(500) : .clear, lineWidth: 2)
               }
-            Text(entry.shortTitle(arabic: arabic))
+            Text(entry.title(arabic: arabic))
               .font(.web(11, active ? .semibold : .medium))
               .foregroundStyle(active ? palette.primary(700) : palette.slate(600))
-              .lineLimit(1)
-              .minimumScaleFactor(0.7)
+              .multilineTextAlignment(.center)
+              .lineLimit(2)
+              .minimumScaleFactor(0.85)
           }
           .frame(maxWidth: .infinity)
           .padding(.vertical, 2)
           .contentShape(Rectangle())
         }
         .buttonStyle(PressedScale())
-        .accessibilityLabel(Text(entry.title(arabic: arabic)))
         .accessibilityAddTraits(active ? .isSelected : [])
       }
     }

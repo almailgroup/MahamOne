@@ -6,10 +6,11 @@ import SwiftUI
 // General tasks and a project, stacked by status as the phone board is.
 
 /// Tasks' page header (`PageHeader` in page-shell.tsx): a 36pt primary-50
-/// tile with the page's icon before the title, the description in two lines
-/// at most, and the page's buttons under them.
+/// tile with the page's icon before the title (none where the website gives
+/// the page none, as Home), the description in two lines at most, and the
+/// page's buttons under them.
 struct TasksPageHeader<Actions: View>: View {
-  let icon: Icon
+  let icon: Icon?
   let title: String
   var description: String?
   private let actions: Actions
@@ -22,14 +23,24 @@ struct TasksPageHeader<Actions: View>: View {
     self.actions = actions()
   }
 
+  /// A header without the icon's tile.
+  init(title: String, description: String? = nil, @ViewBuilder actions: () -> Actions) {
+    self.icon = nil
+    self.title = title
+    self.description = description
+    self.actions = actions()
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(alignment: .top, spacing: 12) {
-        IconView(icon, size: 18)
-          .foregroundStyle(palette.primary(600))
-          .frame(width: 36, height: 36)
-          .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
-          .accessibilityHidden(true)
+        if let icon {
+          IconView(icon, size: 18)
+            .foregroundStyle(palette.primary(600))
+            .frame(width: 36, height: 36)
+            .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+            .accessibilityHidden(true)
+        }
         VStack(alignment: .leading, spacing: 4) {
           Text(title).webText(.pageTitle).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
           if let description, !description.isEmpty {
@@ -50,6 +61,10 @@ struct TasksPageHeader<Actions: View>: View {
 extension TasksPageHeader where Actions == EmptyView {
   init(icon: Icon, title: String, description: String? = nil) {
     self.init(icon: icon, title: title, description: description) { EmptyView() }
+  }
+
+  init(title: String, description: String? = nil) {
+    self.init(title: title, description: description) { EmptyView() }
   }
 }
 
@@ -74,22 +89,43 @@ private struct TasksLoadState: View {
   }
 }
 
-/// Read without a connection: the page shows the copy kept on this iPhone.
+/// Read without a connection (offline-bar.tsx): a dark line, monochrome on
+/// purpose (amber here means late work), saying moves, ticks and comments
+/// are kept, or how many changes wait to send.
 struct TasksOfflineNote: View {
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
+    let waiting = model.tasks.outbox.count
     HStack(spacing: 8) {
-      IconView(.wifiOff, size: 14)
-      Text(t("Offline — showing the copy kept on this iPhone."))
+      IconView(.cloudOff, size: 14)
+      Text(waiting > 0 ? ttn("offline.barWaiting", waiting) : tt("offline.bar"))
     }
     .font(.web(12, .medium))
-    .foregroundStyle(palette[.amber(800)])
+    .foregroundStyle(palette.surface)
+    .multilineTextAlignment(.center)
     .padding(.horizontal, 12)
-    .padding(.vertical, 8)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
-    .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette[.amber(200)]))
+    .padding(.vertical, 6)
+    .frame(maxWidth: .infinity)
+    .background(palette.slate(900), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// Everyone's work, which only a connection can read: in place of figures
+/// made from only the tasks kept on this iPhone (the viewer's own).
+private struct TasksNeedsConnection: View {
+  let retry: () -> Void
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+    WebEmptyState(icon: .cloudOff, title: tt("offline.heading"), description: tt("offline.body")) {
+      WebButton(tt("offline.retry"), variant: .outline, action: retry)
+    }
+    .background(palette.surface, in: shape)
+    .overlay(shape.strokeBorder(palette.slate(200)))
   }
 }
 
@@ -126,19 +162,26 @@ struct TasksTodayPage: View {
           : TasksWhen.longDay(now))
       if offline { TasksOfflineNote() }
       if !loaded {
-        TasksLoadState(failed: failed) { Task { await load() } }
+        // Never read in full and no connection: "No connection", not a
+        // page made of only the viewer's own tasks (the counts, the lists
+        // and who is busy are everyone's).
+        TasksLoadState(failed: failed, offline: offline) { Task { await load() } }
       } else {
+        // Today's rows (today-view.tsx's `TodayRow`): no faces on a phone, and
+        // a manager's reschedule button on each.
         TasksSectionCard(
           title: tt("meta.overdue"), tasks: overdue, empty: tt("today.nothingLate"), seeAll: .tasks(.overdue),
-          amber: true)
+          amber: true, todayRows: true)
         TasksSectionCard(
-          title: tt("today.dueToday"), tasks: dueToday, empty: tt("today.nothingDue"), seeAll: .tasks(.dueToday))
+          title: tt("today.dueToday"), tasks: dueToday, empty: tt("today.nothingDue"), seeAll: .tasks(.dueToday),
+          todayRows: true)
         TasksSectionCard(
           title: tt("status.in_progress"), tasks: active, empty: tt("today.nothingActive"),
-          seeAll: .tasks(.inProgress), hidesStatus: true)
+          seeAll: .tasks(.inProgress), hidesStatus: true, todayRows: true)
         if !review.isEmpty {
           TasksSectionCard(
-            title: tt("today.waitingReview"), tasks: review, seeAll: .tasks(.inReview), hidesStatus: true)
+            title: tt("today.waitingReview"), tasks: review, seeAll: .tasks(.inReview), hidesStatus: true,
+            todayRows: true)
         }
         if !chase.isEmpty {
           TasksFollowUpCard(tasks: chase, now: now)
@@ -165,20 +208,27 @@ struct TasksTodayPage: View {
       async let done = repo.doneToday(zone: .current)
       async let follow = repo.followUps()
       (self.open, doneToday, followUps) = try await (open.tasks, done, follow)
+      model.tasks.remember(today: TasksPageCopies.Today(open: self.open, doneToday: doneToday, followUps: followUps))
       failed = false
       offline = false
       loaded = true
     } catch MahamError.offline {
-      let now = Date()
-      let kept = model.tasks.myTasks
-      open = TaskFilter.pending.apply(kept, now: now, zone: .current)
-      doneToday = kept.filter {
-        $0.status == .done && ($0.updatedAt.map { TasksWorkWeek.gregorian.isDate($0, inSameDayAs: now) } ?? false)
-      }
-      followUps = kept.filter { $0.status != .done && $0.followUpAt != nil }
-        .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
       offline = true
-      loaded = true
+      // The last full read, as it was; what was finished counts only if it
+      // was finished today. With none, "No connection" (not the viewer's own
+      // tasks counted as if they were everyone's).
+      if let copy = model.tasks.pageCopies.today {
+        let now = Date()
+        open = copy.open
+        doneToday = copy.doneToday.filter {
+          $0.updatedAt.map { TasksWorkWeek.gregorian.isDate($0, inSameDayAs: now) } ?? false
+        }
+        followUps = copy.followUps
+        failed = false
+        loaded = true
+      } else if !loaded {
+        failed = true
+      }
     } catch is CancellationError {
       // A newer load took over.
     } catch {
@@ -188,6 +238,7 @@ struct TasksTodayPage: View {
 }
 
 /// "Follow up now": each task with its note, and how long ago it fell due to chase.
+/// No count beside the title, as the website's card has none.
 private struct TasksFollowUpCard: View {
   let tasks: [TaskItem]
   let now: Date
@@ -199,7 +250,6 @@ private struct TasksFollowUpCard: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Text(tt("today.followUpNow")).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
-        Text(String(tasks.count)).font(.web(14)).foregroundStyle(palette.slate(500))
         Spacer(minLength: 0)
       }
       .padding(.horizontal, 16)
@@ -212,14 +262,17 @@ private struct TasksFollowUpCard: View {
           HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
               Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(2)
-              Text(task.followUpNote?.isEmpty == false ? task.followUpNote! : tt("follow.noNote"))
-                .font(.web(12))
-                .foregroundStyle(palette.slate(500))
-                .lineLimit(2)
+              // The note when there is one; nothing in its place when not (today-view.tsx).
+              if let note = task.followUpNote, !note.isEmpty {
+                Text(note)
+                  .font(.web(12))
+                  .foregroundStyle(palette.slate(500))
+                  .lineLimit(2)
+              }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let at = task.followUpAt {
-              Badge(TasksWhen.relative(at, now: now), tone: .slate)
+              TasksFollowDayBadge(text: TasksWhen.relative(at, now: now), due: false)
             }
           }
           .padding(.horizontal, 16)
@@ -233,6 +286,31 @@ private struct TasksFollowUpCard: View {
     .background(palette.surface, in: shape)
     .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
     .clipShape(shape)
+  }
+}
+
+/// A follow-up's day (`relativeDay`) as the website's badge: primary once it
+/// is due to chase ("default"), quiet before ("subtle").
+private struct TasksFollowDayBadge: View {
+  let text: String
+  let due: Bool
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Text(text)
+      .font(.web(12, .medium))
+      .lineLimit(1)
+      .fixedSize()
+      .frame(minHeight: 16)
+      .foregroundStyle(due ? palette.primary(700) : palette.slate(500))
+      .padding(.horizontal, 8)
+      .padding(.vertical, 2)
+      .background(due ? palette.primary(50) : palette.slate(50), in: Capsule())
+      .overlay(Capsule().strokeBorder(ring, lineWidth: 1))
+  }
+
+  private var ring: Color {
+    due ? palette.primary(600).opacity(0.15) : palette.slate(500).opacity(0.1)
   }
 }
 
@@ -700,15 +778,20 @@ struct TasksHomePage: View {
   @State private var loaded = false
   @State private var failed = false
   @State private var offline = false
+  /// Offline, never read in full: only what is assigned to the viewer (the
+  /// tasks kept on this iPhone are theirs) is shown; the counts, the late
+  /// work and the workload are everyone's, and wait for a connection.
+  @State private var partial = false
 
   var body: some View {
     let can = model.tasks.can
     let projects = model.tasks.projects.filter { $0.archivedAt == nil }
+    let projectCount = ttn("count.projects", projects.count)
+    // "You can see …" counts everyone's tasks: not said from the viewer's own alone.
+    let seen = partial ? "" : " · " + tt("dash.youCanSee", ["tasks": ttn("count.tasks", counts.total)])
     WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(
-        icon: .layoutDashboard, title: welcome,
-        description: ttn("count.projects", projects.count) + " · "
-          + tt("dash.youCanSee", ["tasks": ttn("count.tasks", counts.total)]))
+      // No icon, as the dashboard's header has none.
+      TasksPageHeader(title: welcome, description: projectCount + seen)
       if offline { TasksOfflineNote() }
       if !loaded {
         TasksLoadState(failed: failed) { Task { await load() } }
@@ -724,6 +807,13 @@ struct TasksHomePage: View {
             WebButton(tt("dash.empty.goGeneral"), variant: .outline) { router.go(.general) }
           }
         }
+      } else if partial {
+        TasksGuideCard()
+        if can.manages { attentionCard }
+        // The tiles, the progress, the late work and the workload need everyone's tasks.
+        TasksNeedsConnection { Task { await load() } }
+        TasksHomeListCard(
+          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList)
       } else {
         TasksGuideCard()
         if can.manages { attentionCard }
@@ -733,13 +823,10 @@ struct TasksHomePage: View {
           .foregroundStyle(palette.slate(500))
         progress
         // The website's "See all" here goes to My List.
-        // A row opens its project's board or General, as the dashboard's links do.
-        TasksSectionCard(
-          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList,
-          opensWhereItLives: true)
-        TasksSectionCard(
-          title: tt("dash.needsAttention"), tasks: late, empty: tt("dash.noOverdue"), seeAll: .tasks(.overdue),
-          opensWhereItLives: true)
+        TasksHomeListCard(
+          title: tt("dash.assignedToYou"), tasks: mine, empty: tt("dash.nothingAssigned"), seeAll: .myList)
+        TasksHomeListCard(
+          title: tt("dash.needsAttention"), tasks: late, empty: tt("dash.noOverdue"), seeAll: .tasks(.overdue))
         workloadCard
       }
     }
@@ -812,12 +899,14 @@ struct TasksHomePage: View {
     } label: {
       Card {
         VStack(alignment: .leading, spacing: 10) {
+          // The title and its arrow (the card opens every task), no figure: the bar says how far.
           HStack {
             Text(tt("dash.overallProgress")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
             Spacer(minLength: 0)
-            Text("\(Int((completion * 100).rounded()))%")
-              .font(.web(14, .semibold, tabular: true))
-              .foregroundStyle(palette.slate(900))
+            IconView(.arrowRight, size: 14)
+              .foregroundStyle(palette.slate(500))
+              .flipsForRightToLeftLayoutDirection(true)
+              .accessibilityHidden(true)
           }
           GeometryReader { proxy in
             ZStack(alignment: .leading) {
@@ -922,8 +1011,10 @@ struct TasksHomePage: View {
       CardHeader(tt("dash.workload"))
       if people.isEmpty {
         WebEmptyState(icon: .users, title: tt("dash.noAssigned"), description: tt("dash.noAssignedHint")) {
-          if model.tasks.can.canCreate {
-            WebButton(tt("palette.newTask"), icon: .plus, variant: .outline) { router.create(in: nil) }
+          // For everyone, as the website's link (`/general?new=1`): General, with the new task's form over it.
+          WebButton(tt("palette.newTask"), icon: .plus, variant: .outline, size: .sm) {
+            router.go(.general)
+            router.create(in: nil)
           }
         }
       } else {
@@ -936,8 +1027,11 @@ struct TasksHomePage: View {
                 Text(person?.displayName ?? "—").font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
                 Spacer(minLength: 0)
                 Text(tt("dash.open", ["n": String(row.open)])).foregroundStyle(palette.slate(600))
+                // Dark grey, as workload-card.tsx has it: amber is for the tiles' late work.
                 if row.overdue > 0 {
-                  Text(tt("dash.overdueCount", ["n": String(row.overdue)])).foregroundStyle(palette[.amber(700)])
+                  Text(tt("dash.overdueCount", ["n": String(row.overdue)]))
+                    .font(.web(12, .medium, tabular: true))
+                    .foregroundStyle(palette.slate(900))
                 }
               }
               .font(.web(12, tabular: true))
@@ -980,17 +1074,23 @@ struct TasksHomePage: View {
       async let overdue = repo.overdueTasks()
       async let load = repo.workload()
       (counts, mine, late, workload) = try await (counted, assigned, overdue, load)
+      model.tasks.remember(home: TasksPageCopies.Home(counts: counts, mine: mine, late: late, workload: workload))
       failed = false
       offline = false
+      partial = false
       loaded = true
     } catch MahamError.offline {
-      let now = Date()
-      let kept = model.tasks.myTasks
-      counts = TaskCounts(tasks: kept, now: now, zone: .current)
-      mine = Array(TaskFilter.pending.apply(kept, now: now, zone: .current).prefix(6))
-      late = Array(TaskFilter.overdue.apply(kept, now: now, zone: .current).prefix(6))
-      workload = []
       offline = true
+      if let copy = model.tasks.pageCopies.home {
+        // The last full read, as it was.
+        (counts, mine, late, workload) = (copy.counts, copy.mine, copy.late, copy.workload)
+        partial = false
+      } else if !loaded || partial {
+        // Only what is assigned to the viewer can be told from the tasks kept here.
+        mine = Array(TaskFilter.pending.apply(model.tasks.myTasks, now: Date(), zone: .current).prefix(6))
+        partial = true
+      }
+      failed = false
       loaded = true
       return
     } catch is CancellationError {
@@ -1009,6 +1109,97 @@ struct TasksHomePage: View {
   }
 }
 
+/// One of Home's two lists (dashboard/page.tsx's `TaskListCard`): its title
+/// with "See all" to the whole list, always; then up to six rows, each the
+/// priority and title, then the due date, status and two faces at most,
+/// opening where its task lives (`taskHref`); or a line saying there is none.
+private struct TasksHomeListCard: View {
+  let title: String
+  let tasks: [TaskItem]
+  let empty: String
+  let seeAll: TasksPage
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Card {
+      HStack(spacing: 8) {
+        Text(title).webText(.cardTitle).frame(maxWidth: .infinity, alignment: .leading)
+        Button {
+          Haptics.play(.tap)
+          router.go(seeAll)
+        } label: {
+          HStack(spacing: 4) {
+            Text(tt("card.seeAll"))
+            IconView(.arrowRight, size: 12).flipsForRightToLeftLayoutDirection(true)
+          }
+          .font(.web(12, .medium))
+          .foregroundStyle(palette.primary(700))
+          .frame(minHeight: 44)
+          .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+      .padding(.horizontal, 16)
+      .padding(.top, 4)
+      VStack(alignment: .leading, spacing: 8) {
+        if tasks.isEmpty {
+          Text(empty).font(.web(14)).foregroundStyle(palette.slate(500))
+        } else {
+          ForEach(tasks) { task in row(task) }
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding([.horizontal, .bottom], 16)
+    }
+  }
+
+  private func row(_ given: TaskItem) -> some View {
+    // As it will be once a change kept offline is sent (`withPending`).
+    let task = TasksOutbox.applied([given], model.tasks.outbox).first ?? given
+    let people = model.tasks.assignees(of: task)
+    let late = TasksWhen.overdue(task)
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    return Button {
+      Haptics.play(.tap)
+      router.push(task.projectId.map { .project($0) } ?? .general)
+    } label: {
+      VStack(alignment: .leading, spacing: 6) {
+        HStack(spacing: 8) {
+          TasksPriorityBars(priority: task.priority)
+          Text(task.title)
+            .font(.web(14))
+            .foregroundStyle(palette.slate(900))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        FlowLayout(spacing: 8, lineSpacing: 4) {
+          if let due = task.dueAt {
+            HStack(spacing: 4) {
+              IconView(.calendarDays, size: 12)
+              Text(TasksWhen.dateTime(due))
+            }
+            .font(.web(12, late ? .medium : .regular))
+            .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
+          }
+          TasksStatusBadge(status: task.status)
+          if !people.isEmpty { TasksAssigneeStack(people: people, limit: 2) }
+        }
+        .padding(.leading, 20)
+      }
+      .padding(.horizontal, 14)
+      .padding(.vertical, 10)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(palette.slate(50), in: shape)
+      .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
+      .contentShape(shape)
+    }
+    .buttonStyle(PressedScale())
+    .contextMenu { TasksTaskMenu(task: task) }
+  }
+}
+
 // MARK: General and projects
 
 /// General tasks, or a project's: the board's columns stacked by status, as
@@ -1021,8 +1212,8 @@ struct TasksListPage: View {
   @State private var tasks: [TaskItem] = []
   /// The filter bar's choices (task-filter-bar.tsx), the search among them.
   @State private var filters = TasksListFilters()
-  /// The List view's ticked tasks (a manager's bulk actions).
-  @State private var choosing = false
+  /// The List view's ticked tasks (a manager's bulk actions): every card has
+  /// its box, with no Select to tap first (task-table.tsx).
   @State private var chosen: Set<String> = []
   /// General tasks: read, or the copy kept here offline. A project: it and
   /// its tasks read (never a board made of only the viewer's own tasks).
@@ -1094,9 +1285,28 @@ struct TasksListPage: View {
           }
           if offline && loaded { TasksOfflineNote() }
           if loaded, let project { TasksProjectStatusCard(project: project) }
-          // A project keeps its search and filters with no tasks in it yet (project-workspace.tsx).
-          if loaded && (projectId != nil || !tasks.isEmpty) {
-            if !tasks.isEmpty { pulse }
+          // A project's pulse (project-pulse.tsx); General has none, as on the website.
+          if loaded && projectId != nil && !tasks.isEmpty { pulse }
+          // The views' tabs, then the search, the filters, the count and the
+          // export, with tasks or without any yet (general-tasks.tsx,
+          // project-workspace.tsx: the tabs sit at the head of the filter bar).
+          if loaded {
+            if projectId == nil {
+              Segmented(
+                selection: $view,
+                options: [
+                  SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+                  // The count only when there are some (general-tasks.tsx).
+                  SegmentOption(1, tt("view.followUps"), count: followUps.isEmpty ? nil : followUps.count),
+                ])
+            } else {
+              Segmented(
+                selection: $view,
+                options: [
+                  SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+                  SegmentOption(2, tt("view.timeline")),
+                ])
+            }
             TextInput(
               text: $filters.query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
               leadingIcon: .search)
@@ -1107,21 +1317,6 @@ struct TasksListPage: View {
               }
             }
           }
-          if projectId == nil && loaded {
-            Segmented(
-              selection: $view,
-              options: [
-                SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
-                SegmentOption(1, tt("view.followUps"), count: followUps.count),
-              ])
-          } else if projectId != nil && loaded {
-            Segmented(
-              selection: $view,
-              options: [
-                SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
-                SegmentOption(2, tt("view.timeline")),
-              ])
-          }
           content(rows, project: project, can: can) { id in
             // A milestone on the chart brings its card into view (project-timeline.tsx's `showMilestone`).
             withAnimation(.smooth) { scroller.scrollTo(TasksProjectTimeline.cardId(id), anchor: .center) }
@@ -1131,17 +1326,13 @@ struct TasksListPage: View {
     }
     .task(id: "\(projectId ?? "general")-\(router.reloadTick)") { await load() }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      if view == 3 && choosing && !chosen.isEmpty {
+      // Only the ticked tasks still on screen (a filter may have hidden some).
+      if view == 3 && rows.contains(where: { chosen.contains($0.id) }) {
         TasksBulkBar(
-          tasks: rows.filter { chosen.contains($0.id) }, onClear: { chosen = [] },
-          onDone: {
-            choosing = false
-            chosen = []
-          })
+          tasks: rows.filter { chosen.contains($0.id) }, onClear: { chosen = [] }, onDone: { chosen = [] })
       }
     }
     .onChange(of: view) { _, _ in
-      choosing = false
       chosen = []
     }
     .sheet(isPresented: $showsMembers, onDismiss: { Task { await readMembers() } }) {
@@ -1191,16 +1382,23 @@ struct TasksListPage: View {
       ForEach(TaskStatus.allCases, id: \.self) { status in
         let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
         let label = tt("status.\(status.rawValue)")
+        // Who may add to this list: its + and its quick add (kanban-board.tsx's `canCreate`).
+        let canAdd = can.canCreate && (status != .done || can.canComplete)
+        // The header's +: the whole form, in this status.
+        let add: (() -> Void)? = canAdd ? { router.create(in: projectId, status: status) } : nil
         VStack(alignment: .leading, spacing: 4) {
           TasksSectionCard(
-            title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
+            // An empty list says "Nothing here" only to those who can't add to it; else its count.
+            title: label, tasks: column, empty: canAdd ? nil : tt("kanban.nothingHere"), hidesStatus: true,
             // An archived project's board still moves its cards, as the website's (`useSortable`).
             draggable: true,
             onDropOnto: { id, target in
               guard let task = tasks.first(where: { $0.id == id }) else { return }
               Task { await drop(task, on: target.status, onto: target.id, among: rows) }
             },
-            showsAge: true
+            showsAge: true,
+            // The board's own cards (task-card.tsx), each with its "Status →".
+            board: true, onAdd: add
           )
           // The board's drag and drop (kanban-board.tsx): a card dropped on
           // another status's list moves there, as far as the person may.
@@ -1222,12 +1420,10 @@ struct TasksListPage: View {
               dropTarget = nil
             }
           }
-          // The column's quick add (`QuickAddTask`): a title and Return, in
-          // this status; its expand button opens the whole form.
-          if can.canCreate && (status != .done || can.canComplete) {
-            TasksQuickAdd(
-              projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
-            ) {
+          // The column's quick add (`QuickAddTask`): "Add task", a title and
+          // Return, in this status; its expand button opens the whole form.
+          if canAdd {
+            TasksQuickAdd(projectId: projectId, status: status, label: tt("quick.addTask")) {
               Task { await load() }
             }
           }
@@ -1360,62 +1556,80 @@ struct TasksListPage: View {
     let later = followUps.filter { ($0.followUpAt ?? .distantFuture) > now }
     if followUps.isEmpty {
       WebEmptyState(
-        icon: .bellRing, title: tt("follow.emptyTitle"),
+        icon: .phoneCall, title: tt("follow.emptyTitle"),
         description: model.tasks.can.manages ? tt("follow.emptyManager") : tt("follow.emptyMember"))
     } else {
-      if !due.isEmpty { followGroup(tt("follow.dueToChase"), due, now: now) }
-      if !later.isEmpty { followGroup(tt("follow.comingUp"), later, now: now) }
+      VStack(alignment: .leading, spacing: 16) {
+        if !due.isEmpty { followGroup(tt("follow.dueToChase"), due, due: true, now: now) }
+        if !later.isEmpty { followGroup(tt("follow.comingUp"), later, due: false, now: now) }
+      }
     }
   }
 
-  private func followGroup(_ title: String, _ items: [TaskItem], now: Date) -> some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
-    return VStack(alignment: .leading, spacing: 0) {
-      Text(title).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
-        .padding(.horizontal, 16).padding(.vertical, 12)
-      ForEach(items) { task in
-        Button {
-          Haptics.play(.tap)
-          router.open(task)
-        } label: {
-          HStack(alignment: .top, spacing: 8) {
+  /// A group of follow-ups: its title and count, then a card for each, amber
+  /// when due to chase (late work), with the day it falls, its status, the
+  /// people on it and a manager's reschedule button.
+  private func followGroup(_ title: String, _ items: [TaskItem], due: Bool, now: Date) -> some View {
+    let manages = model.tasks.can.manages
+    return VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 6) {
+        Text(title).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+        Text(String(items.count))
+          .font(.web(12, .medium, tabular: true))
+          .foregroundStyle(palette.slate(600))
+          .padding(.horizontal, 6)
+          .background(palette.slate(100), in: Capsule())
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityAddTraits(.isHeader)
+      ForEach(items) { given in
+        // As it will be once a change kept offline is sent (`withPending`).
+        let task = TasksOutbox.applied([given], model.tasks.outbox).first ?? given
+        let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+        let people = model.tasks.assignees(of: task)
+        VStack(alignment: .leading, spacing: 8) {
+          Button {
+            Haptics.play(.tap)
+            router.open(task)
+          } label: {
             VStack(alignment: .leading, spacing: 2) {
-              Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(2)
+              Text(task.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
               Text(task.followUpNote?.isEmpty == false ? task.followUpNote! : tt("follow.noNote"))
-                .font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(2)
+                .font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let at = task.followUpAt {
-              Text(TasksWhen.dateTime(at, now: now)).font(.web(12)).foregroundStyle(palette.slate(500))
-            }
+            .contentShape(Rectangle())
           }
-          .padding(.horizontal, 16).padding(.vertical, 12)
-          .contentShape(Rectangle())
+          .buttonStyle(.plain)
+          HStack(spacing: 10) {
+            if let at = task.followUpAt {
+              TasksFollowDayBadge(text: TasksWhen.relative(at, now: now), due: due)
+                .accessibilityHint(Text(TasksWhen.dateTime(at, now: now)))
+            }
+            TasksStatusBadge(status: task.status)
+            if !people.isEmpty { TasksAssigneeStack(people: people, limit: 2) }
+            if manages { TasksRescheduleButton(task: task).padding(.vertical, -6) }
+            Spacer(minLength: 0)
+          }
         }
-        .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
-        .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(due ? palette[.amber(50)] : palette.surface, in: shape)
+        .overlay(shape.strokeBorder(due ? palette[.amber(200)] : palette.slate(200), lineWidth: 1))
+        .boxShadow(WebShadow.xs, in: shape)
+        .contentShape(shape)
         .contextMenu { TasksTaskMenu(task: task) }
       }
     }
-    .background(palette.surface, in: shape)
-    .overlay(shape.strokeBorder(palette.slate(200), lineWidth: 1))
-    .clipShape(shape)
   }
 
   /// The List view (task-table.tsx): the tasks as rows, in board order or
-  /// the Sort menu's, a manager's Select to tick them for Move to or Delete,
-  /// and the quick add above them (project-workspace.tsx, general-tasks.tsx).
+  /// the Sort menu's; a manager's box on every card to tick them for Move to
+  /// or Delete, and their reschedule button; the quick add above them
+  /// (project-workspace.tsx, general-tasks.tsx).
   @ViewBuilder private func listView(_ rows: [TaskItem], canTick: Bool, canAdd: Bool) -> some View {
     HStack(spacing: 8) {
       Spacer(minLength: 0)
-      if canTick && !rows.isEmpty {
-        WebButton(choosing ? tt("common.cancel") : tt("table.select"), variant: .ghost, size: .sm) {
-          withAnimation(WebMotion.fade) {
-            choosing.toggle()
-            chosen = []
-          }
-        }
-      }
       // A project's own list, so no sorting by project.
       TasksSortMenu(sort: $sort)
     }
@@ -1441,7 +1655,10 @@ struct TasksListPage: View {
       LazyVStack(spacing: 0) {
         // Sorted from the board's order, so equal rows keep it.
         ForEach(sort?.apply(board) ?? board) { task in
-          TasksTaskCard(task: task, selection: choosing ? $chosen : nil, swipeable: true)
+          // No line saying where it belongs: every row here is in the same place (task-table.tsx).
+          TasksTaskCard(
+            task: task, selection: canTick ? $chosen : nil, swipeable: true, showsPlace: false, reschedules: canTick,
+            ticksApart: true)
         }
       }
       .padding(.top, -1)
@@ -1504,15 +1721,23 @@ struct TasksListPage: View {
       if let repo = model.tasks.repository {
         followUps = (try? await repo.followUps(generalOnly: true)) ?? followUps
       }
+      model.tasks.remember(general: TasksPageCopies.General(tasks: tasks, followUps: followUps))
       failed = false
       offline = false
       loaded = true
     } catch MahamError.offline {
-      tasks = model.tasks.myTasks.filter { $0.projectId == nil }
-      followUps = tasks.filter { $0.status != .done && $0.followUpAt != nil }
-        .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
       offline = true
-      loaded = true
+      // The last full read, as it was. With none, "No connection", as a
+      // project's: a board of only the viewer's own tasks would get its
+      // lists' counts and the "x of y" wrong.
+      if let copy = model.tasks.pageCopies.general {
+        tasks = copy.tasks
+        followUps = copy.followUps
+        failed = false
+        loaded = true
+      } else if !loaded {
+        failed = true
+      }
     } catch is CancellationError {
       // A newer load took over.
     } catch {

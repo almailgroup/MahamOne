@@ -41,6 +41,8 @@ struct TasksProfilePage: View {
 
   /// `/profile#two-step` (two-step-needed.tsx's "Set it up"): the page opens on the two-step card.
   @MainActor static var jumpToTwoStep = false
+  /// `/profile#reminders` (the guide's "Link Telegram"): the page opens on the reminders card.
+  @MainActor static var jumpToReminders = false
 
   var body: some View {
     let me = model.tasks.me
@@ -54,7 +56,7 @@ struct TasksProfilePage: View {
           profileCard(me)
           passwordCard
           twoStepCard(me).id("two-step")
-          remindersCard(me)
+          remindersCard(me).id("reminders")
           accessCard(me)
           if me.role == .admin && !faults.isEmpty { faultsCard }
           if !myFailures.isEmpty || !teamFailures.isEmpty { failuresCard }
@@ -63,12 +65,13 @@ struct TasksProfilePage: View {
         }
       }
       .task {
-        let jump = Self.jumpToTwoStep
+        let jump: String? = Self.jumpToTwoStep ? "two-step" : Self.jumpToReminders ? "reminders" : nil
         Self.jumpToTwoStep = false
-        if jump, me != nil {
+        Self.jumpToReminders = false
+        if let jump, me != nil {
           // After the page has laid out, so the card is there to scroll to.
           try? await Task.sleep(for: .milliseconds(150))
-          withAnimation { proxy.scrollTo("two-step", anchor: .top) }
+          withAnimation { proxy.scrollTo(jump, anchor: .top) }
         }
         await load()
       }

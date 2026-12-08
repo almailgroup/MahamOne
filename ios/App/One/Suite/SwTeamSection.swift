@@ -11,6 +11,8 @@ import UIKit
 struct SwTeamSection: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// The company's layout of apps (`useApps`): the role card and the limits name its apps.
+  @Environment(SuiteState.self) private var suite
   @Environment(\.palette) private var palette
   @State private var members: [TeamMember]?
   @State private var invites: [TeamInvite] = []
@@ -38,7 +40,7 @@ struct SwTeamSection: View {
       if superAdmin && owner { superAdminCard }
       // The owner and admins split Maham Books, or put it back.
       SwAppLayoutCard()
-      SwRoleAccessCard(mine: role)
+      SwRoleAccessCard(mine: role, layout: suite.layout)
       if manage {
         SwInviteForm(roles: grantable, ownerOnly: ownerOnly && !owner) { invite in
           created = invite
@@ -54,7 +56,8 @@ struct SwTeamSection: View {
     .task(id: version) { await load() }
     .sheet(item: $editing) { member in
       SwMemberPermissionsSheet(
-        member: member, access: accessOf(member.userId), otherApprovers: approversBesides(member.userId)
+        member: member, access: accessOf(member.userId), otherApprovers: approversBesides(member.userId),
+        layout: suite.layout
       ) { permissions, canApprove in
         await act(t("Permissions saved")) { api, company in
           try await api.setMemberPermissions(
@@ -616,6 +619,8 @@ private struct SwMemberPermissionsSheet: View {
   let member: TeamMember
   let access: MemberAccess?
   let otherApprovers: Int
+  /// In the split layout, Books' limit is also Maham Sales' and Maham Inventory's.
+  let layout: SuiteLayout
   let onSave: (Roles.Permissions, Bool) async -> Bool
   @Environment(\.dismiss) private var dismiss
   @Environment(\.palette) private var palette
@@ -685,7 +690,7 @@ private struct SwMemberPermissionsSheet: View {
     let shown = Roles.lowerAccess(base, current)
     return HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(SwAppTitles.title(app)).font(.web(16, .medium)).foregroundStyle(palette.slate(900))
+        Text(SwAppTitles.title(app, layout: layout)).font(.web(16, .medium)).foregroundStyle(palette.slate(900))
         Text(SwRoles.label(shown)).font(.web(12)).foregroundStyle(palette.slate(500))
       }
       Spacer(minLength: 0)
@@ -700,7 +705,7 @@ private struct SwMemberPermissionsSheet: View {
             + choices.map { SelectOption($0.rawValue, SwRoles.label($0)) }
         )
         .frame(maxWidth: 220)
-        .accessibilityLabel(Text(t("Access to {app}", ["app": SwAppTitles.title(app)])))
+        .accessibilityLabel(Text(t("Access to {app}", ["app": SwAppTitles.title(app, layout: layout)])))
       }
     }
     .padding(.vertical, 12)
@@ -723,17 +728,16 @@ private struct SwMemberPermissionsSheet: View {
   }
 }
 
-/// `limitTitle(app, layout)`: the apps that follow a limit, by name.
+/// `limitTitle(app, apps, language)`: the apps of the company's layout
+/// that follow a limit (of the owner, or a company link's box), by name:
+/// in the split layout Books' is "Maham Sales · Maham Books · Maham
+/// Inventory"; each app its own name otherwise.
 enum SwAppTitles {
-  @MainActor static func title(_ app: Roles.CoreApp) -> String {
-    let manifest: SuiteApp =
-      switch app {
-      case .books: SuiteManifests.books
-      case .people: SuiteManifests.people
-      case .crm: SuiteManifests.crm
-      case .compliance: SuiteManifests.compliance
-      }
-    return localName(manifest.name, manifest.nameAr)
+  @MainActor static func title(_ app: Roles.CoreApp, layout: SuiteLayout) -> String {
+    SuiteManifests.apps(layout)
+      .filter { Roles.limitApp(of: Roles.App($0.id)) == app }
+      .map { localName($0.name, $0.nameAr) }
+      .joined(separator: " · ")
   }
 }
 
@@ -786,9 +790,11 @@ private struct SwTransferSheet: View {
 
 // MARK: What each role opens
 
-/// `AccessGrid`: which apps each role opens, and what it can do there.
+/// `AccessGrid`: which apps each role opens, and what it can do there, in
+/// the company's layout (six apps once it split Books).
 struct SwRoleAccessCard: View {
   let mine: MemberRole?
+  let layout: SuiteLayout
   @Environment(\.palette) private var palette
 
   private static let roles: [MemberRole] = [.owner, .admin, .accountant, .staff, .viewer]
@@ -796,13 +802,14 @@ struct SwRoleAccessCard: View {
   var body: some View {
     SwSettingsCard(t("What each role can open"), description: t("Which apps each role opens, and what it can do there.")) {
       VStack(spacing: 0) {
-        ForEach(Array(Roles.limitApps.enumerated()), id: \.element) { index, app in
+        ForEach(Array(SuiteManifests.apps(layout).enumerated()), id: \.element.id) { index, app in
           if index > 0 { Divider().overlay(palette.slate(100)) }
           VStack(alignment: .leading, spacing: 6) {
-            Text(SwAppTitles.title(app)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+            Text(localName(app.name, app.nameAr)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
             FlowLayout(spacing: 6, lineSpacing: 6) {
               ForEach(Self.roles, id: \.self) { role in
-                let access = SwRoles.access(app, role)
+                // `appAccess(app.id, role)`: the role's own, with no limits of the owner.
+                let access = OwnerLimits.access(app.id, role: role, limits: Roles.Permissions()).appAccess
                 Text("\(t(role.title)): \(SwRoles.label(access))")
                   .font(.web(12, role == mine ? .semibold : .regular))
                   .foregroundStyle(access == .noAccess ? palette.slate(400) : palette.slate(700))

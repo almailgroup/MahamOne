@@ -201,16 +201,47 @@ final class SuiteState {
     return app(id ?? .books)
   }
 
-  /// Remembers the app of the page being visited, for the suite's own pages.
-  func rememberApp(forPath path: String) {
+  /// The app to remember for the page being visited, for the suite's own
+  /// pages (`useRememberApp`): the one it belongs to, or its owner when the
+  /// app that shares it can't be opened; nil on the suite's own pages. It
+  /// follows the page, the layout and the person's access, as the web's
+  /// effect is run again whenever any of them changes (`WebShell`).
+  func appToRemember(path: String) -> SuiteAppID? {
     let candidates = [appFor(path: path, last: lastApp), appFor(path: path, last: nil)]
-    if let id = candidates.compactMap({ $0 }).first(where: { access($0).canOpen }) { rememberApp(id) }
+    return candidates.compactMap { $0 }.first { access($0).canOpen }
   }
 
   func rememberApp(_ id: SuiteAppID) {
     guard id != lastApp else { return }
     lastApp = id
     defaults.set(id.rawValue, forKey: Self.lastAppKey)
+  }
+
+  /// Where each company's layout is remembered on this iPhone, by its id.
+  private static let layoutKey = "maham.suite.layout:"
+
+  /// The layout of the company on screen (`appsFor(company)`): its data's
+  /// (`split`, nil until its copy is open), remembered on this iPhone for
+  /// the next time it opens; until its data is in, the one this iPhone last
+  /// saw for it, so a split company never shows the classic menu while its
+  /// copy opens. The web reads the company kept in the browser, which is
+  /// there from the start.
+  func showLayout(of companyId: String?, split: Bool?) {
+    var next = SuiteLayout.classic
+    if let companyId {
+      let key = Self.layoutKey + companyId
+      if let split {
+        next = split ? .split : .classic
+        if split {
+          defaults.set("split", forKey: key)
+        } else {
+          defaults.removeObject(forKey: key)
+        }
+      } else if defaults.string(forKey: key) == "split" {
+        next = .split
+      }
+    }
+    if layout != next { layout = next }
   }
 
   /// The app opens nothing of the web: an action is offered once its form

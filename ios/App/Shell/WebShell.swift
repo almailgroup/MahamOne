@@ -84,9 +84,8 @@ struct WebShell: View {
     // sidebar; read in a view of their own, so a change to the records
     // doesn't draw the whole shell again.
     .background { NavFlagsWatcher(model: model, suite: suite) }
-    .onChange(of: router.currentPath, initial: true) { _, path in
-      suite.rememberApp(forPath: path)
-    }
+    // The app of the page on screen, remembered for the suite's own pages.
+    .background { RememberedAppWatcher(router: router, suite: suite) }
     .onChange(of: model.pendingLink, initial: true) { _, link in follow(link) }
     // Recurring invoices (Books) are made as Maham One opens, once synced.
     .modifier(PmRecurringOnOpen(router: router, suite: suite))
@@ -152,10 +151,72 @@ private struct NavFlagsWatcher: View {
     Color.clear
       .accessibilityHidden(true)
       .onChange(of: model.one.navFlags, initial: true) { _, flags in suite.flags = flags }
-      // `appsFor(company)`: Sales, Books and Inventory once the company split Books (Settings → Team).
-      .onChange(of: model.one.company?["appLayout"]?.string == "split", initial: true) { _, split in
-        suite.layout = split ? .split : .classic
+      // `appsFor(company)`: Sales, Books and Inventory once the company split Books (Settings → Team);
+      // until the company's copy is open, the layout this iPhone last saw for it.
+      .onChange(of: layoutSeen, initial: true) { _, seen in
+        suite.showLayout(of: seen.companyId, split: seen.split)
       }
+  }
+
+  /// The company on screen, and whether its data split Books: nil until
+  /// its own copy is open (another company's, still open, doesn't count).
+  private var layoutSeen: LayoutSeen {
+    let id = model.business.company?.id
+    guard let id, model.one.companyId == id, let company = model.one.company else {
+      return LayoutSeen(companyId: id, split: nil)
+    }
+    return LayoutSeen(companyId: id, split: company["appLayout"]?.string == "split")
+  }
+}
+
+private struct LayoutSeen: Equatable {
+  let companyId: String?
+  let split: Bool?
+}
+
+/// Remembers the app of the page on screen (`useRememberApp`) whenever the
+/// page, the company's layout or the person's access to its apps changes,
+/// as the web's effect runs again on each; read in a view of its own, so a
+/// change of access doesn't draw the whole shell again.
+private struct RememberedAppWatcher: View {
+  let router: ShellRouter
+  let suite: SuiteState
+
+  var body: some View {
+    Color.clear
+      .accessibilityHidden(true)
+      .onChange(of: suite.appToRemember(path: router.currentPath), initial: true) { _, id in
+        if let id { suite.rememberApp(id) }
+      }
+  }
+}
+
+/// `ItemOpener` (`src/app/layout.tsx`): the dialog of an item picked in
+/// search, over the items' list it opened (items have no page of their
+/// own), as the list opens it on a tap; nothing when the item isn't there.
+private struct ShellItemOpener: ViewModifier {
+  let id: String?
+  @Binding var isPresented: Bool
+  let router: ShellRouter
+  @Environment(AppModel.self) private var model
+
+  func body(content: Content) -> some View {
+    content.modifier(
+      InvItemDialog(
+        sheet: sheet, isPresented: $isPresented,
+        onOpen: { route in
+          isPresented = false
+          router.push(route)
+        }))
+  }
+
+  /// Kept once the dialog closes (until another item is opened), so it doesn't empty as it fades.
+  private var sheet: InvItemSheet? {
+    guard let id else { return nil }
+    let one = model.one
+    let inventory = InvInventoryCache.inventory(one)
+    guard let product = inventory.product(id) else { return nil }
+    return InvItemSheets.make(product, inventory: inventory, one: one, format: one.format)
   }
 }
 
@@ -170,6 +231,9 @@ private struct OneShell: View {
   @State private var drawerOpen = false
   @State private var createOpen = false
   @State private var searchOpen = false
+  /// An item picked in search, and whether its dialog is open (`ItemOpener`).
+  @State private var openedItem: String?
+  @State private var itemShown = false
 
   var body: some View {
     @Bindable var router = router
@@ -199,7 +263,7 @@ private struct OneShell: View {
 
       // The create menu dims the page (and the top bar) but not the tab
       // bar it grows from.
-      if createOpen {
+      if createOpen && !groups.isEmpty {
         backdrop(z: 1) {
           Haptics.play(.close)
           withAnimation(WebMotion.collapse) { createOpen = false }
@@ -244,17 +308,27 @@ private struct OneShell: View {
       }
 
       if searchOpen {
-        SearchScreen(onClose: { withAnimation(WebMotion.fade) { searchOpen = false } })
+        SearchScreen(
+          onClose: { withAnimation(WebMotion.fade) { searchOpen = false } },
+          onOpenItem: { id in
+            openedItem = id
+            itemShown = true
+          })
           .transition(.opacity)
           .zIndex(5)
       }
     }
     .animation(WebMotion.fade, value: searchOpen)
     .modifier(AIAssistantHost())
+    .modifier(ShellItemOpener(id: openedItem, isPresented: $itemShown, router: router))
     // Leaving the page, or the keyboard coming up, folds the menu away.
     .onChange(of: router.currentPath) { _, _ in createOpen = false }
     .onChange(of: chrome.showsTabBar) { _, shows in
       if !shows { createOpen = false }
+    }
+    // Nothing left to create (made view only): search is in the +'s place, and the menu goes.
+    .onChange(of: groups.isEmpty) { _, empty in
+      if empty { createOpen = false }
     }
     #if DEBUG
       // Preview mode (App/Preview): opens the overlay the launch asks for.

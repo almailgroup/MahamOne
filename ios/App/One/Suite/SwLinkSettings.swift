@@ -21,6 +21,9 @@ struct SwLinkFields: View {
   @Binding var draft: JSONValue
   @Environment(\.openURL) private var openURL
   @Environment(\.palette) private var palette
+  /// The company's layout of apps (`useApps`): in the split layout Books' box
+  /// stands for Maham Sales, Maham Books and Maham Inventory.
+  @Environment(SuiteState.self) private var suite: SuiteState?
 
 
   private var links: [JSONValue] { draft["links"]?.array ?? [] }
@@ -123,7 +126,10 @@ struct SwLinkFields: View {
       VStack(alignment: .leading, spacing: 8) {
         Text(t("Show in")).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
         ForEach(Roles.limitApps, id: \.self) { app in
-          IwCheckRow(label: SwAppTitles.title(app), checked: CompanyLinks.showsIn(chosen, app.rawValue)) {
+          IwCheckRow(
+            label: SwAppTitles.title(app, layout: suite?.layout ?? .classic),
+            checked: CompanyLinks.showsIn(chosen, app.rawValue)
+          ) {
             let on = !CompanyLinks.showsIn(chosen, app.rawValue)
             let next = CompanyLinks.toggle(chosen, app.rawValue, on: on)
             change(id, "apps", next.map { .array($0.map(JSONValue.string)) })
