@@ -83,7 +83,8 @@ extension TasksRepository {
       return rows.first
     } catch MahamError.permission {
       return nil
-    } catch MahamError.server(let status, _, _) where (400..<500).contains(status) {
+    } catch MahamError.server(let status, _, _) where status == 400 || status == 404 {
+      // An id that isn't one, or nothing there. A busy server (408, 429) still throws: Try again.
       return nil
     }
   }
