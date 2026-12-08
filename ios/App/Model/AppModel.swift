@@ -78,6 +78,9 @@ final class AppModel {
   /// refresh, a reminder's button or Siri): what a launch brings in waits
   /// for the app to be opened.
   @ObservationIgnored private var refreshWhenOpened = false
+  /// Started while the iPhone was locked with no session: the last account is forgotten once
+  /// its files can be reached (`forgetAccount`), when the app comes to the front.
+  @ObservationIgnored private var forgetWhenOpened = false
   /// Signing out is under way: no company is opened (or removed) meanwhile,
   /// whatever answer arrives late.
   @ObservationIgnored private var signingOut = false
@@ -168,9 +171,13 @@ final class AppModel {
     }
     guard let saved = await services.auth.currentSession else {
       // The session ended while the app was closed (it expired, or a widget found it revoked):
-      // what the last account left here goes, as signing out takes it. Not before the iPhone's
-      // first unlock, when the session can't be read yet either.
-      if UIApplication.shared.isProtectedDataAvailable { forgetAccount(services) }
+      // what the last account left here goes, as signing out takes it. While the iPhone is
+      // locked its files can't be reached: then once the app is opened.
+      if UIApplication.shared.isProtectedDataAvailable {
+        forgetAccount(services)
+      } else {
+        forgetWhenOpened = true
+      }
       phase = .signedOut
       return
     }
@@ -372,6 +379,10 @@ final class AppModel {
       one.appWentToBackground()
       sendBeforeSuspending()
     case .active:
+      if forgetWhenOpened, phase == .signedOut, let services {
+        forgetWhenOpened = false
+        forgetAccount(services)
+      }
       one.appCameToForeground()
       // Started in the background: opened now, as at a launch.
       let launchedAway = refreshWhenOpened

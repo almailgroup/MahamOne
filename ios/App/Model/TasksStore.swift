@@ -145,9 +145,11 @@ final class TasksStore {
       SystemSync.badge(unreadCount)
     } catch MahamError.notInTasks {
       guard asked == generation else { return }
+      let was = notInTasks
       notInTasks = true
-      // Taken out of Maham Tasks: their tasks leave this iPhone too (Spotlight, reminders, the badge).
-      if me != nil || !myTasks.isEmpty || !notifications.isEmpty {
+      // Taken out of Maham Tasks: their tasks leave this iPhone too (Spotlight, reminders, the
+      // badge), once, even when the cached copy was already gone.
+      if !was || me != nil || !myTasks.isEmpty || !notifications.isEmpty {
         me = nil
         myTasks = []
         projects = []

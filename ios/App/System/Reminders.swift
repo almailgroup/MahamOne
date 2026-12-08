@@ -81,10 +81,13 @@ enum Reminders {
   }
 
   /// Whether a reminder made for `owner` is for whoever is signed in all the way now. One made
-  /// before reminders carried their person (`owner` nil) is taken as theirs.
+  /// before reminders carried their person (`owner` nil) is no one's: each refresh of the tasks
+  /// makes the due ones again with their person, and a tap on an old one only takes it away.
   nonisolated static func isForCurrentUser(_ owner: String?) async -> Bool {
-    guard let session = await AppServices.shared?.auth.currentSession, session.complete else { return false }
-    return owner == nil || owner == session.user.id
+    guard let owner, let session = await AppServices.shared?.auth.currentSession, session.complete else {
+      return false
+    }
+    return owner == session.user.id
   }
 
   /// Every reminder of ours, waiting or already in Notification Center.
