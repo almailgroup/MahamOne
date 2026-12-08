@@ -405,7 +405,8 @@ struct TasksTopBar: View {
         router.go(.home)
       } label: {
         HStack(spacing: 8) {
-          Image("SuiteMark")
+          // The mark beside the name (the web's `alt=""`): not read as "SuiteMark".
+          Image(decorative: "SuiteMark")
             .resizable()
             .interpolation(.high)
             .scaledToFit()

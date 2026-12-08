@@ -133,6 +133,8 @@ struct SettingsView: View {
         Image(systemName: "person.crop.circle.fill")
           .font(.system(size: 48))
           .foregroundStyle(.secondary)
+          // Beside the name, as the avatar is: not read as "person".
+          .accessibilityHidden(true)
       }
       VStack(alignment: .leading, spacing: 3) {
         Text(model.tasks.me?.displayName ?? model.session?.user.email ?? "")

@@ -3,13 +3,18 @@ import SwiftUI
 /// A lucide icon at a size in points, in the current foreground style:
 /// 16 in buttons, 20 in the tab bar, 18 in menu rows (as on the web).
 /// Icons that point somewhere face the other way in Arabic.
+/// Hidden from VoiceOver (the web's `aria-hidden`) unless it has a `label`:
+/// an icon that says what no text beside it does (the web's `title` or
+/// `sr-only` text). An `.accessibilityLabel` after it doesn't un-hide it.
 struct IconView: View {
   let icon: Icon
   var size: CGFloat
+  var label: String?
 
-  init(_ icon: Icon, size: CGFloat = 16) {
+  init(_ icon: Icon, size: CGFloat = 16, label: String? = nil) {
     self.icon = icon
     self.size = size
+    self.label = label
   }
 
   var body: some View {
@@ -20,7 +25,8 @@ struct IconView: View {
       .aspectRatio(contentMode: .fit)
       .frame(width: size, height: size)
       .flipsForRightToLeftLayoutDirection(icon.mirrorsInRightToLeft)
-      .accessibilityHidden(true)
+      .accessibilityLabel(Text(label ?? ""))
+      .accessibilityHidden(label == nil)
   }
 }
 

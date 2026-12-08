@@ -375,6 +375,7 @@ private struct PeLettersView: View {
                 SegmentOption("issued", t("Issued")), SegmentOption("void", t("Void")),
               ])
             TextInput(text: $query, placeholder: t("Search by name or number"), leadingIcon: .search)
+              .accessibilityLabel(Text(t("Search letters")))
             if chosen == "print" && !shown.isEmpty {
               let picked = shown.map(\.rid).filter(selected.contains)
               let ids = picked.isEmpty ? shown.map(\.rid) : picked

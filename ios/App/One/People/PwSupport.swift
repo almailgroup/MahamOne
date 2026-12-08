@@ -243,11 +243,12 @@ private struct PwTypedNumber: View {
     ZStack(alignment: .leading) {
       if text.isEmpty {
         Text(placeholder).foregroundStyle(palette.slate(400)).lineLimit(1).allowsHitTesting(false)
+          .accessibilityHidden(true)
       }
       TextField("", text: $text)
         .keyboardType(allowNegative ? .numbersAndPunctuation : .decimalPad)
         .focused($focused)
-        .accessibilityLabel(Text(placeholder))
+        .fieldAccessibilityLabel(placeholder)
     }
     .font(.web(16, tabular: true))
     .padding(.horizontal, 12)
@@ -289,6 +290,7 @@ struct PwTextArea: View {
   var body: some View {
     TextEditor(text: $text)
       .scrollContentBackground(.hidden)
+      .fieldAccessibilityLabel()
       .font(.web(16))
       .frame(minHeight: minHeight)
       .padding(.horizontal, 8)

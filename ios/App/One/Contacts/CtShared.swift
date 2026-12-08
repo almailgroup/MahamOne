@@ -301,9 +301,8 @@ struct CtListRow<Badges: View>: View {
       if let amount {
         HStack(spacing: 6) {
           if let amountIcon {
-            IconView(amountIcon.icon, size: 14)
+            IconView(amountIcon.icon, size: 14, label: amountIcon.label)
               .foregroundStyle(palette.slate(400))
-              .accessibilityLabel(amountIcon.label)
           }
           Text(amount)
             .strikethrough(amountStruck)

@@ -19,6 +19,7 @@ struct SecondStepView: View {
         .symbolEffect(.pulse, options: .repeating, isActive: working)
         .padding(22)
         .glassEffect(.regular, in: .circle)
+        .accessibilityHidden(true)
 
       VStack(spacing: 8) {
         Text("Two-Step Sign-In")

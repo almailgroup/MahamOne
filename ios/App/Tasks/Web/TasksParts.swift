@@ -20,6 +20,12 @@ enum TasksWhen {
     return date.formatted(style)
   }
 
+  /// `DueDate` as VoiceOver reads it: the day and time, and its sr-only
+  /// "(overdue)" once it has passed (the amber says it to the eye).
+  static func dueSpoken(_ due: Date, late: Bool) -> String {
+    late ? "\(dateTime(due)) \(tt("meta.overdueSr"))" : dateTime(due)
+  }
+
   /// `formatTimeOfDay`: "9:40 PM" ("9:40 م"), in the website's locale, never the iPhone's settings.
   static func clock(_ date: Date) -> String {
     date.formatted(Date.FormatStyle(locale: locale).hour().minute())
@@ -372,10 +378,12 @@ struct TasksTaskCard: View {
         }
         .font(.web(12, late ? .medium : .regular))
         .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
+        // `DueDate`'s sr-only "(overdue)": late is more than the amber.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(TasksWhen.dueSpoken(due, late: late)))
       }
       if task.repeatEvery != nil {
-        IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
-          .accessibilityLabel(Text(tt("task.repeats")))
+        IconView(.repeat, size: 12, label: tt("task.repeats")).foregroundStyle(palette.slate(400))
       }
       // ChecklistProgressBadge: the steps done of all.
       if task.stepsTotal > 0 {

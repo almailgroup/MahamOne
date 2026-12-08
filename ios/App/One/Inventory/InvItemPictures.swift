@@ -75,7 +75,7 @@ struct InvItemPictures: View {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 8) {
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-              thumbnail(id, main: index == 0)
+              thumbnail(id, number: index + 1)
             }
             if editable && ids.count < IwProductImages.maxImages {
               addButton(remaining: IwProductImages.maxImages - ids.count)
@@ -128,8 +128,11 @@ struct InvItemPictures: View {
 
   // MARK: Pictures
 
-  private func thumbnail(_ id: String, main: Bool) -> some View {
-    InvPictureThumb(id: id, main: main)
+  private func thumbnail(_ id: String, number: Int) -> some View {
+    let main = number == 1
+    let name = InvPictureAccessibility.spokenName(number)
+    return InvPictureThumb(id: id, main: main)
+      .modifier(InvPictureAccessibility(name: name) { open(id) })
       .overlay(alignment: .topTrailing) {
         if editable {
           Menu {
@@ -156,6 +159,7 @@ struct InvItemPictures: View {
               .frame(width: 28, height: 28)
               .background(palette.surface.opacity(0.9), in: Circle())
           }
+          .accessibilityLabel(Text(t("Actions for {name}", ["name": name])))
           .padding(4)
         }
       }
@@ -292,6 +296,27 @@ private struct InvPictureThumb: View {
   }
 }
 
+/// A thumbnail to VoiceOver: one button named as the web's
+/// (product-image.tsx's `aria-label`), which shows the picture full size.
+private struct InvPictureAccessibility: ViewModifier {
+  let name: String
+  let open: () -> Void
+
+  /// "Main picture" for the first, "Picture 2" and on for the rest.
+  static func spokenName(_ number: Int) -> String {
+    number == 1 ? t("Main picture") : t("Picture {number}", ["number": String(number)])
+  }
+
+  func body(content: Content) -> some View {
+    content
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(Text(name))
+      .accessibilityHint(Text(t("View full size")))
+      .accessibilityAddTraits(.isButton)
+      .accessibilityAction { open() }
+  }
+}
+
 /// A picture chosen for an item not saved yet (`pending` in
 /// `ProductImageEditor`): what is stored with the item, and a copy to show.
 struct InvPendingPicture: Identifiable {
@@ -338,7 +363,7 @@ struct InvNewItemPictures: View {
       ScrollView(.horizontal, showsIndicators: false) {
         HStack(spacing: 8) {
           ForEach(Array(pictures.enumerated()), id: \.element.id) { index, picture in
-            thumbnail(picture, main: index == 0)
+            thumbnail(picture, number: index + 1)
           }
           if pictures.count < IwProductImages.maxImages {
             addButton(remaining: IwProductImages.maxImages - pictures.count)
@@ -367,8 +392,10 @@ struct InvNewItemPictures: View {
     }
   }
 
-  private func thumbnail(_ picture: InvPendingPicture, main: Bool) -> some View {
-    ZStack(alignment: .bottomLeading) {
+  private func thumbnail(_ picture: InvPendingPicture, number: Int) -> some View {
+    let main = number == 1
+    let name = InvPictureAccessibility.spokenName(number)
+    return ZStack(alignment: .bottomLeading) {
       Image(uiImage: picture.preview).resizable().scaledToFill()
       if main {
         Text(t("Main"))
@@ -384,6 +411,7 @@ struct InvNewItemPictures: View {
     .clipShape(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
     .overlay(RoundedRectangle(cornerRadius: WebRadius.md).stroke(palette.slate(200), lineWidth: 1))
     .contentShape(Rectangle())
+    .modifier(InvPictureAccessibility(name: name) { open(picture) })
     .overlay(alignment: .topTrailing) {
       Menu {
         Button(t("View full size"), systemImage: "arrow.up.left.and.arrow.down.right") { open(picture) }
@@ -405,6 +433,7 @@ struct InvNewItemPictures: View {
           .frame(width: 28, height: 28)
           .background(palette.surface.opacity(0.9), in: Circle())
       }
+      .accessibilityLabel(Text(t("Actions for {name}", ["name": name])))
       .padding(4)
     }
     .onTapGesture { open(picture) }

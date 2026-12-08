@@ -239,7 +239,9 @@ private struct PwEmployeeSections: View {
         CardHeader(t("Notes"))
         CardBody {
           Field(nil, hint: t("Internal, never printed.")) {
-            TextEditor(text: $draft.text("notes")).frame(minHeight: 88).modifier(InputChrome(focused: false))
+            // The web's field is labelled "Notes", the card's title here.
+            TextEditor(text: $draft.text("notes")).accessibilityLabel(Text(t("Notes")))
+              .frame(minHeight: 88).modifier(InputChrome(focused: false))
           }
         }
       }

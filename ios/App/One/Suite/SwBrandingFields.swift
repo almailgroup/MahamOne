@@ -31,6 +31,7 @@ struct SwBrandingFields: View {
             .foregroundStyle(palette.slate(700))
             .environment(\.layoutDirection, .leftToRight)
         }
+        .modifier(SwColourAccessibility(hex: accent))
       }
       SwPictureField(
         label: t("Company stamp"), upload: t("Upload stamp"),
@@ -61,6 +62,18 @@ struct SwBrandingFields: View {
     var branding = draft["branding"] ?? .object([:])
     branding.set(key, value)
     draft.set("branding", branding)
+  }
+}
+
+/// A colour well to VoiceOver as the web's colour input (`ColorField`): "Pick
+/// a colour", with the code it shows beside it as its value.
+struct SwColourAccessibility: ViewModifier {
+  let hex: String
+
+  func body(content: Content) -> some View {
+    content
+      .accessibilityLabel(Text(t("Pick a colour")))
+      .accessibilityValue(Text(hex.uppercased()))
   }
 }
 

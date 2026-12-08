@@ -68,6 +68,7 @@ struct Combobox: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .fieldAccessibilityValue(selected?.label ?? placeholder ?? t("Select…"))
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     .anchoredPanel(isPresented: $open, alignment: .start, width: max(256, width)) {
       ComboPanel(
@@ -105,7 +106,7 @@ private struct ComboPanel: View {
         ZStack(alignment: .leading) {
           if query.isEmpty {
             Text(searchPlaceholder ?? t("Search…")).foregroundStyle(palette.slate(400))
-              .allowsHitTesting(false)
+              .allowsHitTesting(false).accessibilityHidden(true)
           }
           TextField("", text: $query)
             .accessibilityLabel(Text(searchPlaceholder ?? t("Search…")))

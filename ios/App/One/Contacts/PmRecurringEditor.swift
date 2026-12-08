@@ -394,6 +394,7 @@ struct PmScheduleCard: View {
             if profile.number("remainingCycles") != nil {
               HStack(spacing: 8) {
                 DcAmountField(value: cyclesBinding).frame(width: 100)
+                  .environment(\.fieldLabel, t("Number of invoices left"))
                 Text(t("more invoices")).font(.web(14))
               }
             }

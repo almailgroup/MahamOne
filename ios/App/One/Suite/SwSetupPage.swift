@@ -91,6 +91,8 @@ struct SwSetupPage: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // setup.tsx's `aria-expanded`, as the drawer's groups say it.
+        .accessibilityValue(Text(draft.showMore ? t("Open") : t("Closed")))
         if draft.showMore {
           CardBody { more }
         }
@@ -181,6 +183,7 @@ struct SwSetupPage: View {
         .foregroundStyle(palette.primary(700))
       }
       .buttonStyle(.plain)
+      .accessibilityValue(Text(draft.showRegion ? t("Open") : t("Closed")))
       if draft.showRegion {
         Divider()
         Field(t("Country"), hint: t("Sets currency, date format and tax.")) {
@@ -239,6 +242,7 @@ struct SwSetupPage: View {
             .frame(width: 64, height: 64)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(200), lineWidth: 1))
+            .accessibilityLabel(Text(t("Logo")))
         }
         PhotosPicker(selection: $logoItem, matching: .images) {
           HStack(spacing: 6) {
@@ -264,6 +268,7 @@ struct SwSetupPage: View {
           .foregroundStyle(palette.slate(700))
           .environment(\.layoutDirection, .leftToRight)
       }
+      .modifier(SwColourAccessibility(hex: draft.accent))
     }
   }
 

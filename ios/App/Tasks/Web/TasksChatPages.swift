@@ -354,6 +354,8 @@ struct TasksChatPage: View {
             .contentShape(Rectangle())
           }
           .buttonStyle(.plain)
+          // What it does, as the website's roster button is named.
+          .accessibilityHint(Text(tt("chat.showMembers")))
           .padding(.bottom, 8)
         }
         if offline { TasksOfflineNote().padding(.bottom, 12) }

@@ -97,6 +97,8 @@ struct AcOverviewSection: View {
           options: BooksOverview.dashboardPeriods.map { SelectOption($0.value, t($0.label)) }
         )
         .fixedSize()
+        // Named by "Period" before it, as the web's `<label htmlFor>` names it.
+        .environment(\.fieldLabel, t("Period"))
         Text(t("{from} – {to}", ["from": format.date(range.from), "to": format.date(range.to)]))
           .font(.web(14))
           .foregroundStyle(palette.slate(500))

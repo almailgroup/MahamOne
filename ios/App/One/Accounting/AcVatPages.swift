@@ -412,6 +412,8 @@ struct AcVatReturnPage: View {
       .padding(.vertical, 12)
       .background(box.total ? palette.slate(50).opacity(0.6) : Color.clear)
     }
+    // vat.tsx's `aria-expanded` on a box that opens, as the drawer's groups say it.
+    .accessibilityValue(Text(!expandable ? "" : isOpen ? t("Open") : t("Closed")))
     if isOpen {
       AcVatBoxLines(
         lines: AcVat.boxLines(

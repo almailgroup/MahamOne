@@ -783,6 +783,8 @@ struct PeEosiCard: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      // The web's `aria-expanded`, as the drawer's groups say it.
+      .accessibilityValue(Text(open ? t("Open") : t("Closed")))
       if open {
         PeAmountList(rows: breakdown(main, format: format))
         Text(explanation)
