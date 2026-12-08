@@ -28,7 +28,18 @@ enum Spotlight {
     await replace(domain: tasksDomain, with: items)
   }
 
-  static func index(clients: [Client]) async {
+  /// What Spotlight shows of the company's clients (customers and vendors),
+  /// from their records in the company's copy; archived ones are left out.
+  static func clients(_ records: [JSONValue]) -> [SpotlightClient] {
+    records.filter { !$0.flag("archived") }.map { record in
+      SpotlightClient(
+        id: record.rid, name: record.str("name"), nameAr: record["nameAr"]?.string, number: record.str("number"),
+        city: record["address"]?["city"]?.string ?? "")
+    }
+  }
+
+  @discardableResult
+  static func index(clients: [SpotlightClient]) async -> Bool {
     let items = clients.map { client in
       let attributes = CSSearchableItemAttributeSet(contentType: .contact)
       attributes.title = client.name
@@ -39,17 +50,32 @@ enum Spotlight {
         uniqueIdentifier: DeepLink.client(client.id).url.absoluteString,
         domainIdentifier: clientsDomain, attributeSet: attributes)
     }
-    await replace(domain: clientsDomain, with: items)
+    return await replace(domain: clientsDomain, with: items)
   }
 
   static func removeAll() async {
     try? await CSSearchableIndex.default().deleteAllSearchableItems()
   }
 
-  private static func replace(domain: String, with items: [CSSearchableItem]) async {
+  /// Whether Spotlight took them (a failure is tried again with the next change, or relaunch).
+  @discardableResult
+  private static func replace(domain: String, with items: [CSSearchableItem]) async -> Bool {
     let index = CSSearchableIndex.default()
-    try? await index.deleteSearchableItems(withDomainIdentifiers: [domain])
-    guard !items.isEmpty else { return }
-    try? await index.indexSearchableItems(items)
+    do {
+      try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+      if !items.isEmpty { try await index.indexSearchableItems(items) }
+      return true
+    } catch {
+      return false
+    }
   }
+}
+
+/// A client as Spotlight shows it: its names, number and city.
+struct SpotlightClient: Equatable, Sendable {
+  let id: String
+  let name: String
+  let nameAr: String?
+  let number: String
+  let city: String
 }

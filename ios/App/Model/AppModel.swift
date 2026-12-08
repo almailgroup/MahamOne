@@ -101,6 +101,20 @@ final class AppModel {
     tasks.onError = { [weak self] in self?.show($0) }
     tasks.onNotice = { [weak self] in self?.confirm($0) }
     business.onError = { [weak self] in self?.show($0) }
+    // The company record comes from the company's copy once it has it.
+    business.hasCompanyRecord = { [weak self] id in
+      guard let one = self?.one else { return false }
+      return one.companyId == id && one.company != nil
+    }
+    // Spotlight lists the clients of the company open, from its copy.
+    one.onClientsChanged = { [weak self] in
+      guard let self else { return }
+      #if DEBUG
+        // Preview mode (App/Preview): the made-up clients stay out of the iPhone's search.
+        if PreviewMode.isOn { return }
+      #endif
+      SystemSync.clientsChanged(self.one)
+    }
     one.onPutAside = { [weak self] in
       self?.toast = Toast(
         kind: .error,
@@ -169,7 +183,8 @@ final class AppModel {
     await refreshAll()
   }
 
-  /// Both departments at once (pull to refresh on Home, coming back).
+  /// Both departments at once (pull to refresh on Home, coming back): Maham
+  /// Tasks, the list of companies, and the company open, synced.
   func refreshAll() async {
     async let tasksLoad: Void = tasks.refresh()
     async let businessLoad: Void = business.refresh()

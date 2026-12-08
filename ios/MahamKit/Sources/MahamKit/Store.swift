@@ -29,6 +29,21 @@ public struct DiskCache: Sendable {
     try? FileManager.default.removeItem(at: url(key))
   }
 
+  /// Every answer kept under a key that starts with `prefix`: what earlier
+  /// versions kept under keys no longer used (`company-<id>`). Only the
+  /// cache's own files go, never a folder next to them (as `clear`).
+  public func remove(keysStartingWith prefix: String) {
+    let manager = FileManager.default
+    let start = Self.fileName(prefix)
+    for name in (try? manager.contentsOfDirectory(atPath: directory.path)) ?? []
+    where name.hasPrefix(start) && name.hasSuffix(".json") {
+      let url = directory.appendingPathComponent(name)
+      var folder: ObjCBool = false
+      guard manager.fileExists(atPath: url.path, isDirectory: &folder), !folder.boolValue else { continue }
+      try? manager.removeItem(at: url)
+    }
+  }
+
   /// Everything the cache wrote, on signing out: nothing of the account
   /// stays behind. Only its own files go, never a folder next to them: the
   /// app's cache folder is also where earlier versions kept the companies'
@@ -44,8 +59,12 @@ public struct DiskCache: Sendable {
   }
 
   private func url(_ key: String) -> URL {
-    let safe = key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
-    return directory.appendingPathComponent(String(safe) + ".json")
+    directory.appendingPathComponent(Self.fileName(key) + ".json")
+  }
+
+  /// A key as its file is named: letters, digits and "-" kept, "_" for the rest.
+  private static func fileName(_ key: String) -> String {
+    String(key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" })
   }
 }
 

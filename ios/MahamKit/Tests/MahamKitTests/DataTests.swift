@@ -253,4 +253,26 @@ struct StoreTests {
     cache.clear()
     #expect(cache.load([TaskItem].self, as: "my-tasks/user-1") == nil)
   }
+
+  @Test("lets go of what was kept under keys no longer used, and only of that")
+  func removeByPrefix() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let cache = DiskCache(directory: dir)
+    // Nothing written yet: nothing to remove, and no error.
+    cache.remove(keysStartingWith: "company-")
+    cache.save(["c1"], as: "company-co-a")
+    cache.save(["c2"], as: "company-co-b")
+    cache.save(["Al Mail Trading"], as: "companies")
+    cache.save(["t"], as: "tasks")
+    // A folder next to the cache's files is never touched.
+    let folder = dir.appendingPathComponent("company-folder.json", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    cache.remove(keysStartingWith: "company-")
+    #expect(cache.load([String].self, as: "company-co-a") == nil)
+    #expect(cache.load([String].self, as: "company-co-b") == nil)
+    #expect(cache.load([String].self, as: "companies") == ["Al Mail Trading"])
+    #expect(cache.load([String].self, as: "tasks") == ["t"])
+    #expect(FileManager.default.fileExists(atPath: folder.path))
+  }
 }

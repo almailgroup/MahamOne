@@ -17,7 +17,7 @@ struct CompanySwitcher: View {
 
   var body: some View {
     let business = model.business
-    let name = ShellCompany.name(business)
+    let name = ShellCompany.name(model)
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
     Button {
       Haptics.play(.tap)
@@ -27,7 +27,7 @@ struct CompanySwitcher: View {
         CompanyInitials(name: name, side: 40)
         VStack(alignment: .leading, spacing: 1) {
           Text(name).font(.web(15, .semibold)).foregroundStyle(palette.slate(900)).lineLimit(1)
-          Text(business.currency).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+          Text(ShellCompany.currency(model)).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         IconView(.chevronsUpDown, size: 16).foregroundStyle(palette.slate(400))

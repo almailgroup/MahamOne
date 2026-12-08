@@ -121,7 +121,7 @@ private struct PeOverviewView: View {
 
   private var subtitle: String {
     let app = SuiteManifests.people.title(arabic: LanguageStore.shared.isArabic)
-    let company = model.one.company.map { localName($0) } ?? ShellCompany.name(model.business)
+    let company = model.one.company.map { localName($0) } ?? ShellCompany.name(model)
     return company.isEmpty ? app : app + " · " + company
   }
 
