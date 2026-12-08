@@ -101,7 +101,8 @@ struct TasksSettingsPage: View {
           }
           FlowLayout(spacing: 8, lineSpacing: 8) {
             WebButton(tt("holiday.add"), icon: .plus, loading: holidayBusy) { Task { await addHoliday() } }
-              .disabled(holidayBusy || holidayName.trimmingCharacters(in: .whitespaces).isEmpty || holidayFrom.isEmpty)
+              // The first day is checked on Add: tapping it also takes a date still being typed.
+              .disabled(holidayBusy || holidayName.trimmingCharacters(in: .whitespaces).isEmpty)
           }
           Text(tt("holiday.islamicNote")).font(.web(12)).foregroundStyle(palette.slate(500))
           WebButton(tt("holiday.addFixed", ["year": String(year)]), variant: .outline, size: .sm) {

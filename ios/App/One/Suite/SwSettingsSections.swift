@@ -54,7 +54,14 @@ enum SwSettings {
 @Observable
 final class SwUnsaved {
   static let shared = SwUnsaved()
-  var dirty = false
+  /// The editors with changes, by id: one going away (a page pushed over it, or popped
+  /// back from) never clears another's, whatever order they appear and go in.
+  private(set) var editors: Set<UUID> = []
+  var dirty: Bool { !editors.isEmpty }
+
+  func set(_ editor: UUID, changed: Bool) {
+    if changed { editors.insert(editor) } else { editors.remove(editor) }
+  }
 }
 
 /// A copy of the company record the section's fields edit, saved with Save
@@ -115,15 +122,15 @@ struct SwCompanyEditor<Fields: View>: View {
         SwSaveBar(saving: saving, blocked: blocked, onDiscard: { draft = base }, onSave: { save() })
       }
     }
-    .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.dirty = open && now }
+    .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.set(barId, changed: open && now) }
     // A page pushed over Settings (Cheque layouts, Numbering, the chart) hides it without dropping
     // the draft: back again, the changes still count.
     .onAppear {
-      SwUnsaved.shared.dirty = open && dirty
+      SwUnsaved.shared.set(barId, changed: open && dirty)
       showBar(open && dirty, saving: saving, blocked: blocked)
     }
     .onDisappear {
-      SwUnsaved.shared.dirty = false
+      SwUnsaved.shared.set(barId, changed: false)
       bar?.hide(barId)
     }
     // The language or company switch asks first too.
