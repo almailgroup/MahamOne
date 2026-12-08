@@ -266,6 +266,9 @@ struct Switch: View {
     .onTapGesture {
       guard isEnabled else { return }
       Haptics.play(.toggle)
+      // A date still being typed is used first, as the web's click leaves the field
+      // (a deposit's due date takes the issue date as typed).
+      DateFieldTyping.use()
       withAnimation(WebMotion.standard) { isOn.toggle() }
     }
     .accessibilityRepresentation {

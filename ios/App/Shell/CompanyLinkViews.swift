@@ -64,7 +64,7 @@ enum MahamLinks {
       suite.department = .tasks
     } else if let path = path(url) {
       before()
-      router.go(path: path)
+      router.open(path: path)
     } else if isMaham(url) {
       // Another of Maham's sites: never the website from the app (and its
       // tile and drawer row aren't shown, `opens`).

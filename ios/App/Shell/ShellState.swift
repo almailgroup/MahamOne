@@ -63,6 +63,52 @@ final class ShellRouter {
     go(Route(path: path))
   }
 
+  /// A page asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,
+  /// the app switcher) while a form holds changes not saved yet: "Discard unsaved changes?"
+  /// first, as the web's `useUnsavedGuard` blocks any navigation.
+  private(set) var asking: Route?
+  @ObservationIgnored private var askingPath: String?
+
+  /// The shell's way to another page: asks first over changes not saved yet.
+  func open(_ route: Route) {
+    if UnsavedChanges.shared.any, route != current {
+      askingPath = nil
+      asking = route
+    } else {
+      go(route)
+    }
+  }
+
+  /// The same, for a web address (a list's `?status=` opens it on that chip).
+  func open(path: String) {
+    let route = Route(path: path)
+    if UnsavedChanges.shared.any, route != current {
+      askingPath = path
+      asking = route
+    } else {
+      go(path: path)
+    }
+  }
+
+  /// "Discard changes": the forms' changes go and the page asked for opens.
+  func discardAndOpen(_ route: Route, path: String?) {
+    asking = nil
+    askingPath = nil
+    UnsavedChanges.shared.discardAll()
+    if let path { go(path: path) } else { go(route) }
+  }
+
+  /// "Keep editing": nothing happens.
+  func keepEditing() {
+    asking = nil
+    askingPath = nil
+  }
+
+  /// What `discardAndOpen` is to open (the address too, when one was asked for).
+  var askingTarget: (route: Route, path: String?)? {
+    asking.map { ($0, askingPath) }
+  }
+
   func back() {
     if !path.isEmpty { path.removeLast() }
   }

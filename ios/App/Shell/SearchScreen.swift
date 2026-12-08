@@ -325,13 +325,14 @@ struct SearchScreen: View {
     }
     if entry.kind == .item {
       // Items have no page of their own: the list opens, and the item's dialog over it.
-      router.go(path: entry.to)
-      onOpenItem(String(entry.key.dropFirst("item:".count)))
+      router.open(path: entry.to)
+      // Over a form with changes, the question comes first; the item opens only once the page has.
+      if router.asking == nil { onOpenItem(String(entry.key.dropFirst("item:".count))) }
       return
     }
     // An app opens with its own menu, even on a page the last app shares.
     if let app = catalog.apps[entry.key] { suite.rememberApp(app) }
-    router.go(path: entry.to)
+    router.open(path: entry.to)
   }
 
   /// Puts an item at the top of the items opened last (once).

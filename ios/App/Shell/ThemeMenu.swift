@@ -47,7 +47,7 @@ private struct ThemeMenuPanel: View {
         Haptics.play(.tap)
         dismissPanel()
         onNavigate()
-        router.go(.settings(section: "appearance"))
+        router.open(.settings(section: "appearance"))
       } label: {
         HStack(spacing: 8) {
           Text(t("All appearance settings")).font(.web(14, .medium))

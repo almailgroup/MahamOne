@@ -69,7 +69,7 @@ struct CompanySwitcher: View {
       DropdownSeparator()
       DropdownItem(t("Add company"), icon: .plus) {
         onNavigate()
-        router.go(.setup)
+        router.open(.setup)
       }
     }
     .awConfirm($confirm)
@@ -169,7 +169,7 @@ struct AccountCard: View {
 
   private func go(_ route: Route) {
     onNavigate()
-    router.go(route)
+    router.open(route)
   }
 }
 
