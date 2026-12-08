@@ -170,10 +170,12 @@ struct PmPaymentActions: View {
   }
 }
 
-/// The dialogs of a payment's page.
+/// The dialogs of a payment's page (and of the register's rows).
 struct PmChequeDialogs: ViewModifier {
   let payment: JSONValue?
   let state: PmChequeState
+  /// The payment's page opens the new payment once a cheque is replaced (`onReplaced`); the register stays.
+  var opensReplacement = true
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
@@ -315,6 +317,7 @@ struct PmChequeDialogs: ViewModifier {
     let link = model.one.writeLink
     let tr = PmUI.words
     let direction = CtPayments.direction(payment)
+    let opens = opensReplacement
     Task { @MainActor in
       defer { state.busy = false }
       do {
@@ -326,7 +329,7 @@ struct PmChequeDialogs: ViewModifier {
             "Cheque {number} recorded as payment {payment}",
             ["number": made.obj("cheque")?.str("number") ?? "", "payment": made.str("number")]))
         state.action = nil
-        router.push(.payment(direction, id: made.rid))
+        if opens { router.push(.payment(direction, id: made.rid)) }
       } catch let wait as PmChequeConfirmationRequired {
         // The new cheque waits for an approver; the current one stays as it is until then.
         do {

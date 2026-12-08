@@ -59,14 +59,14 @@ struct CtChequesPage: View {
       }
     }
     // The waiting view stays as the tab changes, as the website keeps `filter=pending`.
-    .onChange(of: tab) { _, _ in shown = 50 }
-    .onChange(of: filter) { _, _ in shown = 50 }
-    .onChange(of: query) { _, _ in shown = 50 }
+    .onChange(of: [tab, filter, query]) { _, _ in shown = 50 }
     // `?tab=issued&filter=week` (search's shortcuts, the dashboards' links).
     .onAppear { takeQuery() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
+    .onChange(of: securityActions.cashedTab) { _, cashed in showCashed(cashed) }
     .modifier(PmSecurityDialogs(state: securityActions))
-    .modifier(PmChequeDialogs(payment: rowPayment, state: rowActions))
+    // A cheque replaced from the register stays on the register (no `onReplaced`).
+    .modifier(PmChequeDialogs(payment: rowPayment, state: rowActions, opensReplacement: false))
   }
 
   @ViewBuilder private var headerActions: some View {
@@ -202,18 +202,37 @@ struct CtChequesPage: View {
     }
   }
 
-  /// `ChequeRowMenu`: the cheque's actions where the person may change it, then its payment.
+  /// `ChequeActionsMenu`: the cheque's actions where the person may change it, then its payment,
+  /// Print cheque (when it can be printed) and Print voucher, opened as the payment's page opens them.
   @ViewBuilder private func rowMenu(_ payment: JSONValue) -> some View {
-    if PmUI.edits(model) && PmUI.cheques {
-      ForEach(PmChequeAction.available(payment)) { action in
-        Button(action.label, role: action == .returned || action == .cancel ? .destructive : nil) {
-          rowPayment = payment
-          rowActions.prepare(action, payment: payment)
-        }
+    let actions = PmUI.edits(model) && PmUI.cheques ? PmChequeAction.available(payment) : []
+    ForEach(actions) { action in
+      Button(action.label, role: action == .returned || action == .cancel ? .destructive : nil) {
+        rowPayment = payment
+        rowActions.prepare(action, payment: payment)
       }
     }
+    if !actions.isEmpty { Divider() }
     Button(t("Open payment {number}", ["number": payment.str("number")])) {
       router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: payment.rid))
+    }
+    if PmChequePrintPage.printable(payment, model: model) {
+      Button(t("Print cheque")) { router.push(.chequePrint(id: payment.rid)) }
+    }
+    Button(t("Print voucher")) { openVoucher(payment) }
+  }
+
+  /// The payment's voucher in the iPhone's viewer, where it can be printed (the payment page's Voucher).
+  private func openVoucher(_ payment: JSONValue) {
+    let model = self.model
+    let input = CtVoucher.payment(payment, one: model.one)
+    Task { @MainActor in
+      do {
+        let made = try await PDFRenderer.shared.voucher(input)
+        FileViewer.show(try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "voucher"))
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
+      }
     }
   }
 
@@ -246,21 +265,36 @@ struct CtChequesPage: View {
     showsWaiting(tab) ? [SegmentOption("pending", t("Waiting for confirmation"), count: waiting(tab).count)] : []
   }
 
-  /// The tab and filter the address asked for, once.
+  /// The tab and filter the address asked for, once, read as the website reads its address: a tab
+  /// or filter it doesn't name is Cheques received and Open (`registerTab`, `registerFilter`), and
+  /// `?filter=pending` is the waiting view, over Open. `?q=` searches, among the security cheques
+  /// held unless `&all=1` (one no longer held is found under All).
   private func takeQuery() {
     guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
-    if let tab = asked["tab"], ["received", "issued", "security"].contains(tab) { self.tab = tab }
-    if let filter = asked["filter"] {
-      if filter == "pending" {
-        pending = true
-      } else if filters(outgoing: tab == "issued").contains(where: { $0.value == filter }) {
-        pending = false
-        self.filter = filter
-      }
+    let named = asked["tab"] ?? ""
+    tab = ["received", "issued", "security"].contains(named) ? named : "received"
+    let chosen = asked["filter"] ?? ""
+    pending = chosen == "pending"
+    filter = filters(outgoing: tab == "issued").contains(where: { $0.value == chosen }) ? chosen : "open"
+    if let words = asked["q"] {
+      query = words
+      heldOnly = asked["all"] == "1" ? "all" : "held"
+    } else if asked["all"] == "1" {
+      heldOnly = "all"
     }
-    // A security cheque no longer held is found under All.
-    if asked["all"] == "1" { heldOnly = "all" }
-    if let words = asked["q"] { query = words }
+  }
+
+  /// A security cheque cashed: the tab its payment joined (`onCashed`), the filter as it was.
+  private func showCashed(_ cashed: String?) {
+    guard let cashed else { return }
+    tab = cashed
+    securityActions.cashedTab = nil
+  }
+
+  /// The waiting view (`?filter=pending`): the filter under it, and the one Print prints, is Open.
+  private func showWaiting() {
+    pending = true
+    filter = "open"
   }
 
   /// The filter, with "Waiting for confirmation" as one of its choices.
@@ -269,7 +303,7 @@ struct CtChequesPage: View {
       get: { pending ? "pending" : filter },
       set: { value in
         if value == "pending" {
-          pending = true
+          showWaiting()
         } else {
           pending = false
           filter = value
@@ -277,10 +311,25 @@ struct CtChequesPage: View {
       })
   }
 
+  /// Held or All, with "Waiting for confirmation"; leaving the waiting view drops the filter (Open).
+  private var heldChoice: Binding<String> {
+    Binding(
+      get: { pending ? "pending" : heldOnly },
+      set: { value in
+        if value == "pending" {
+          showWaiting()
+        } else {
+          if pending { filter = "open" }
+          pending = false
+          heldOnly = value
+        }
+      })
+  }
+
   @ViewBuilder private func waitingLink(_ tab: String) -> some View {
     let count = waiting(tab).count
     if count > 0 {
-      WebButton("\(t("Waiting for confirmation")) (\(count))", variant: .outline, size: .sm) { pending = true }
+      WebButton("\(t("Waiting for confirmation")) (\(count))", variant: .outline, size: .sm) { showWaiting() }
     }
   }
 
@@ -408,6 +457,7 @@ struct CtChequesPage: View {
               "Keep guarantee cheques here, such as rent deposits. They stay off the books, and only become a payment if you cash them."
             )
           ) {
+            PmAddSecurityButton(state: securityActions)
             waitingLink("security")
           }
         }
@@ -416,16 +466,7 @@ struct CtChequesPage: View {
       let rows = securityRows(security)
       ListCard {
         Segmented(
-          selection: Binding(
-            get: { pending ? "pending" : heldOnly },
-            set: { value in
-              if value == "pending" {
-                pending = true
-              } else {
-                pending = false
-                heldOnly = value
-              }
-            }),
+          selection: heldChoice,
           options: [SegmentOption("held", t("Held")), SegmentOption("all", t("All"))] + waitingOption("security"),
           small: true)
         TextInput(text: $query, placeholder: t("Search cheques…"), leadingIcon: .search)
