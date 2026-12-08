@@ -152,7 +152,7 @@ private struct AwVatPaymentDialog: ViewModifier {
 
   private func description(_ pay: Bool) -> String {
     let format = model.one.format
-    let amount = format.acMoney(abs(Int(record?.num("net") ?? 0)))
+    let amount = format.acMoney(abs((record?.num("net") ?? 0).minorUnits))
     return pay
       ? t("{amount} paid to the tax office.", ["amount": amount])
       : t("{amount} received from the tax office.", ["amount": amount])

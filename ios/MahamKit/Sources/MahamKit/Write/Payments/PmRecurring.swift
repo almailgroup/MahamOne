@@ -106,7 +106,8 @@ public enum PmPlaceholders {
           if length > 0 {
             let sign = units[end] == 45 ? -1 : 1
             let number = String(decoding: units[(end + 1)..<(end + length)], as: UTF16.self)
-            offset = sign * (Int(number) ?? 0)
+            // Past 100,000 (days, weeks, months) a typing slip: kept there rather than overflowing.
+            offset = sign * Swift.min(100_000, Int(number) ?? 100_000)
           }
           out += Array(value(token, offset, base, locale, arabic).utf16)
           i = end + length

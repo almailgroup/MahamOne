@@ -142,8 +142,26 @@ final class TasksStore {
       await flushOutbox()
       guard asked == generation else { return }
       SystemSync.tasksChanged(myTasks, plan: plan, projects: self.projects)
+      SystemSync.badge(unreadCount)
     } catch MahamError.notInTasks {
-      if asked == generation { notInTasks = true }
+      guard asked == generation else { return }
+      let was = notInTasks
+      notInTasks = true
+      // Taken out of Maham Tasks: their tasks leave this iPhone too (Spotlight, reminders, the
+      // badge), once, even when the cached copy was already gone.
+      if !was || me != nil || !myTasks.isEmpty || !notifications.isEmpty {
+        me = nil
+        myTasks = []
+        projects = []
+        team = []
+        notifications = []
+        unreadTotal = nil
+        pageCopies = TasksPageCopies()
+        services?.cache.save(pageCopies, as: Self.pageCopiesKey)
+        saveCache()
+        SystemSync.tasksChanged([], plan: plan, projects: [])
+        SystemSync.badge(0)
+      }
     } catch MahamError.offline {
       // The cached copy stays on screen.
     } catch {
@@ -177,6 +195,7 @@ final class TasksStore {
     notifications = fresh
     unreadTotal = try? await repo.unreadNotificationCount()
     saveCache()
+    if asked == generation { SystemSync.badge(unreadCount) }
   }
 
   func reset() {

@@ -79,12 +79,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     let taskId = info["taskId"] as? String
     let title = info["title"] as? String ?? ""
     let link = (info["link"] as? String).flatMap(DeepLink.init(string:))
+    let owner = info[Reminders.userKey] as? String
+    let identifier = response.notification.request.identifier
+    // Someone else's reminder (signed out since, another person signed in here): it does
+    // nothing, and goes.
+    guard await Reminders.isForCurrentUser(owner) else {
+      center.removeDeliveredNotifications(withIdentifiers: [identifier])
+      return
+    }
     await MainActor.run {
       switch action {
       case Reminders.doneAction:
         if let taskId { Task { await AppModel.shared.completeFromReminder(taskId) } }
       case Reminders.snoozeAction:
-        if let taskId { Task { await Reminders.snooze(taskId: taskId, title: title) } }
+        if let taskId { Task { await Reminders.snooze(taskId: taskId, title: title, userId: owner) } }
       default:
         if let link { AppModel.shared.open(link) }
       }

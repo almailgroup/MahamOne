@@ -145,6 +145,22 @@ struct TasksTests {
     #expect(snapshot.overdueCount == 2)
     #expect(snapshot.items.first?.overdue == true)
   }
+
+  @Test("a saved day is shown only to the person it was fetched for")
+  func snapshotOwner() throws {
+    let plan = DayPlan(tasks: [], now: Date(timeIntervalSince1970: 1_795_000_000))
+    let mine = TodaySnapshot(plan: plan, userId: "user-a")
+    #expect(mine.belongs(to: "user-a"))
+    #expect(!mine.belongs(to: "user-b"))
+    #expect(!mine.belongs(to: nil))
+    #expect(!TodaySnapshot.signedOut.belongs(to: "user-a"))
+    // A day saved before days carried their person: shown to nobody.
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(mine)) as? [String: Any] ?? [:]
+    json["userId"] = nil
+    let old = try JSONDecoder().decode(TodaySnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(old.userId == nil)
+    #expect(!old.belongs(to: "user-a"))
+  }
 }
 
 private let invoiceJSON = #"""

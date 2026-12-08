@@ -19,7 +19,7 @@ enum SwSettings {
   @ViewBuilder
   static func section(_ path: String) -> some View {
     switch path {
-    case "company": SwCompanyEditor(changeFromSaved: SwProfileChange.tidy) { SwProfileFields(draft: $0) }
+    case "company": SwProfileEditor()
     case "compliance":
       VStack(alignment: .leading, spacing: 24) {
         SwComplianceSettings()
@@ -267,12 +267,60 @@ struct SwSettingsCard<Content: View>: View {
 
 // MARK: Company profile
 
+/// The companies on this iPhone whose company types are offered and known
+/// (`companyTypeOptions(companies)`, the web's `db.companies`): the open
+/// company as it is saved, then the account's other companies kept here.
+@MainActor
+enum SwCompanyTypes {
+  /// The other companies' records, read from their copies (`OneData.otherCompanies`); none signed out.
+  static func others(_ model: AppModel) async -> [JSONValue] {
+    guard let userId = model.session?.user.id else { return [] }
+    return await model.one.otherCompanies(userId: userId, members: Set(model.business.companies.map(\.id)))
+  }
+
+  /// The open company as it is saved, then `others` (never the open one twice).
+  static func companies(_ model: AppModel, others: [JSONValue]) -> [JSONValue] {
+    let open = model.one.company
+    return (open.map { [$0] } ?? []) + others.filter { $0.rid != open?.rid }
+  }
+}
+
+/// Settings → Company: the profile, with the company types of the account's
+/// other companies on this iPhone offered and known too, as on the web.
+private struct SwProfileEditor: View {
+  @Environment(AppModel.self) private var model
+  @State private var others: [JSONValue] = []
+  /// The same list, read when Save is tapped: the save bar keeps the closure it was shown with,
+  /// which may be from before the other companies were read.
+  @State private var known = SwKnownCompanies()
+
+  var body: some View {
+    let others = self.others
+    let known = self.known
+    SwCompanyEditor(changeFromSaved: { draft, saved in try SwProfileChange.tidy(draft, saved: saved, others: known.list) }) {
+      SwProfileFields(draft: $0, others: others)
+    }
+    .task(id: model.one.companyId) {
+      let list = await SwCompanyTypes.others(model)
+      known.list = list
+      self.others = list
+    }
+  }
+}
+
+/// The account's other companies on this iPhone, as last read (`SwProfileEditor`).
+@MainActor
+private final class SwKnownCompanies {
+  var list: [JSONValue] = []
+}
+
 enum SwProfileChange {
   /// The profile as `CompanySettings` saves it: a name needed, a Kuwaiti
   /// phone that was changed written the Kuwaiti way (as the field does on
   /// leaving it; an untouched phone is saved as stored), then
-  /// `withTidyProfile` with the types known here.
-  static func tidy(_ draft: JSONValue, saved: JSONValue?) throws -> JSONValue {
+  /// `withTidyProfile` with the types known here (`others`: the account's
+  /// other companies on this iPhone).
+  static func tidy(_ draft: JSONValue, saved: JSONValue?, others: [JSONValue] = []) throws -> JSONValue {
     if SwText.trim(draft["name"]?.string).isEmpty { throw WriteFailure("Enter the name of your business.") }
     var company = draft
     let phone = draft["phone"]?.string ?? ""
@@ -286,8 +334,10 @@ enum SwProfileChange {
       company.set("email", .string(SwText.trim(email)))
     }
     // A new type named like a known one becomes that one: known from the
-    // saved company and the built-in types, never the draft's own new type.
-    return SwCompany.withTidyProfile(company, known: SwCompany.typeOptions(saved.map { [$0] } ?? []))
+    // saved company, the other companies here and the built-in types, never
+    // the draft's own new type.
+    let companies = (saved.map { [$0] } ?? []) + others.filter { $0["id"] != saved?["id"] }
+    return SwCompany.withTidyProfile(company, known: SwCompany.typeOptions(companies))
   }
 
   /// `(draft.address.country || 'KW').toUpperCase() === 'KW'`.
@@ -299,6 +349,8 @@ enum SwProfileChange {
 
 private struct SwProfileFields: View {
   @Binding var draft: JSONValue
+  /// The account's other companies on this iPhone, for the company types offered.
+  let others: [JSONValue]
   @Environment(AppModel.self) private var model
 
   /// `useTaxesEnabled()`: the saved company charges tax (its switch, else
@@ -319,7 +371,7 @@ private struct SwProfileFields: View {
       Field(t("Legal form")) {
         Select(selection: profile("legalForm"), options: legalForms)
       }
-      SwCompanyTypeField(draft: $draft)
+      SwCompanyTypeField(draft: $draft, others: others)
       if KuwaitRules.kuwaitProfile(draft)["legalForm"]?.string == "other" {
         Field(
           t("Describe the legal form"), hint: t("Kept for your records. Taxes follow the legal form chosen above.")
@@ -1116,9 +1168,13 @@ struct SwAppLayoutCard: View {
 }
 
 /// `CompanyTypeField`: the line of business, a label next to the company's
-/// name: a built-in type, the one it has, or a new one named here.
+/// name: a built-in type, one this or another company on this iPhone uses,
+/// or a new one named here.
 private struct SwCompanyTypeField: View {
   @Binding var draft: JSONValue
+  /// The account's other companies on this iPhone (`SwCompanyTypes.others`).
+  let others: [JSONValue]
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var adding = false
   @State private var name = ""
@@ -1141,7 +1197,9 @@ private struct SwCompanyTypeField: View {
 
   @ViewBuilder private var content: some View {
     let current = SwCompany.normalizeType(draft["companyType"])
-    let options = SwCompany.typeOptions(adding ? [] : [draft])
+    // `companyTypeOptions(adding ? companies : [...companies, { companyType: value }], language)`.
+    let companies = SwCompanyTypes.companies(model, others: others)
+    let options = SwCompany.typeOptions(adding ? companies : companies + [draft], arabic: LanguageStore.shared.isArabic)
     Field(
       t("Company type"), hint: t("Your line of business. Taxes and deadlines don’t change with it."), optional: true
     ) {

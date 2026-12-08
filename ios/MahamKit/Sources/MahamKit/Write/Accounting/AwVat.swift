@@ -187,7 +187,7 @@ public enum AwVat {
       throw WriteFailure("The chart of accounts has no VAT liability account.")
     }
     let precision = Money.precision(record.awStr("currency"))
-    let net = Int(record.awNum("net"))
+    let net = record.awNum("net").minorUnits
     let amount = awMajor(abs(net), precision)
     if amount == 0 { throw WriteFailure("There is nothing to pay for this return.") }
     let pay = net > 0

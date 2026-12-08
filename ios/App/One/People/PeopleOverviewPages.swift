@@ -524,6 +524,31 @@ private struct PeAllCompaniesView: View {
   @State private var failed: [String] = []
   @State private var loading = true
 
+  /// Opens on the filters last used on this iPhone (`loadFilters`), never on what was typed.
+  init() {
+    let saved = PwAllCompaniesFilters.read(
+      UserDefaults.standard.string(forKey: PwAllCompaniesFilters.key), categories: PePeople.categoryFilters)
+    _view = State(initialValue: saved.view ?? "current")
+    _category = State(initialValue: saved.category ?? "")
+    _department = State(initialValue: saved.department ?? "")
+    _companyId = State(initialValue: saved.companyId ?? "")
+    _typeId = State(initialValue: saved.typeId ?? "")
+  }
+
+  /// The filters as they are remembered on this iPhone (`saveFilters`), "all" left out; a company,
+  /// type or department no longer listed stays remembered, as on the web.
+  private var remembered: PwAllCompaniesFilters {
+    func chosen(_ value: String) -> String? { value.isEmpty ? nil : value }
+    return PwAllCompaniesFilters(
+      companyId: chosen(companyId), typeId: chosen(typeId), department: chosen(department), category: chosen(category),
+      view: view)
+  }
+
+  /// A filter as the web's `active` shows it: a choice no longer listed is "all" ("").
+  private func listed(_ choice: Binding<String>, in values: [String]) -> Binding<String> {
+    Binding(get: { values.contains(choice.wrappedValue) ? choice.wrappedValue : "" }, set: { choice.wrappedValue = $0 })
+  }
+
   /// The person sees the open company's employees (`seesPeopleIn`).
   private var seesHere: Bool { PeGroupSearch.seesPeopleHere(model, suite: suite) }
 
@@ -592,13 +617,13 @@ private struct PeAllCompaniesView: View {
           TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
           Select(selection: $category, options: categoryOptions)
           // `companies` and `companyTypes`: narrowed to one company, or one type of company.
-          Select(selection: $companyId, options: companyOptions(companies))
+          Select(selection: listed($companyId, in: companies.map(\.id)), options: companyOptions(companies))
           let types = typeOptions(companies)
           if types.count > 1 {
-            Select(selection: $typeId, options: types)
+            Select(selection: listed($typeId, in: types.map(\.value)), options: types)
           }
           if !departments.isEmpty {
-            Select(selection: $department, options: departmentOptions(departments))
+            Select(selection: listed($department, in: departments), options: departmentOptions(departments))
           }
         } rows: {
           if shown.isEmpty {
@@ -640,6 +665,7 @@ private struct PeAllCompaniesView: View {
     .task { await load() }
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
+    .onChange(of: remembered) { _, now in UserDefaults.standard.set(now.json, forKey: PwAllCompaniesFilters.key) }
   }
 
   /// `Companies searched`: the open company is switched here; the others in their own Settings.
@@ -759,10 +785,12 @@ private struct PeAllCompaniesView: View {
   private func filtered(
     _ employees: [(company: PeGroupCompany, employee: PeEmployee)], among companies: [PeGroupCompany]
   ) -> [(company: PeGroupCompany, employee: PeEmployee)] {
-    // A company or type chosen that is no longer listed (switched off since) is "all", as the web's.
+    // A company, type or department chosen that is no longer listed (switched off since, or remembered
+    // from an earlier visit) is "all", as the web's.
     let companyId = companies.contains { $0.id == self.companyId } ? self.companyId : ""
     let types = Set(companies.compactMap(Self.typeId))
     let typeId = types.contains(self.typeId) ? self.typeId : ""
+    let department = employees.contains { $0.employee.department == self.department } ? self.department : ""
     // `normalizeSearch`: Arabic letters in any form, as the website finds them.
     let words = SearchNormalize.normalize(query).split(separator: " ").map(String.init)
     return employees.filter { item in

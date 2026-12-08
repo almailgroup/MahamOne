@@ -368,4 +368,29 @@ public struct ImportContext: Sendable {
 public struct EmployeeImportProgress: Sendable, Equatable {
   public var done: Int
   public var total: Int
+
+  public init(done: Int, total: Int) {
+    self.done = done
+    self.total = total
+  }
+}
+
+/// What an employees import's batches saved: the employees added and
+/// updated, and the driving licences put in the documents register.
+public struct EmployeeImportTally: Sendable, Equatable {
+  public var added = 0
+  public var updated = 0
+  public var documents = 0
+  /// The employees already in the company this import has saved (so a second row naming the same
+  /// one isn't taken for a change made somewhere else).
+  public var updatedIds: Set<String> = []
+
+  public init() {}
+
+  mutating func add(_ batch: EmployeeImportTally) {
+    added += batch.added
+    updated += batch.updated
+    documents += batch.documents
+    updatedIds.formUnion(batch.updatedIds)
+  }
 }

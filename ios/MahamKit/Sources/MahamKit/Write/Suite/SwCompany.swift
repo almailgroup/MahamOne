@@ -174,8 +174,9 @@ public enum SwCompany {
     return .object(out)
   }
 
-  /// `companyTypeOptions(companies)`: the built-in types, then those the given companies use, once each.
-  public static func typeOptions(_ companies: [JSONValue]) -> [JSONValue] {
+  /// `companyTypeOptions(companies, language)`: the built-in types, then those the given companies use,
+  /// once each, by their name in the language (`arabic`: the Arabic name where there is one).
+  public static func typeOptions(_ companies: [JSONValue], arabic: Bool = false) -> [JSONValue] {
     var used: [String: JSONValue] = [:]
     var order: [String] = []
     for company in companies {
@@ -189,9 +190,12 @@ public enum SwCompany {
         order.append(id)
       }
     }
-    let others = order.compactMap { used[$0] }.sorted {
-      ($0["name"]?.string ?? "").localizedCompare($1["name"]?.string ?? "") == .orderedAscending
+    // `companyTypeName(type, language)`: no built-in type is among them.
+    let name = { (type: JSONValue) -> String in
+      let nameAr = type["nameAr"]?.string ?? ""
+      return arabic && !nameAr.isEmpty ? nameAr : (type["name"]?.string ?? "")
     }
+    let others = order.compactMap { used[$0] }.sorted { name($0).localizedCompare(name($1)) == .orderedAscending }
     return builtInTypes + others
   }
 

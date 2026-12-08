@@ -330,6 +330,38 @@ enum MirrorFiles {
     return data
   }
 
+  /// A generation's sync state and one of its tables, as every complete
+  /// transaction of its journal leaves them, read without changing anything
+  /// on disk: the table's snapshot file (none when the table was empty),
+  /// then the journal's changes to that table and to the state alone.
+  /// Nothing else of the copy is kept.
+  static func readTable(_ folder: URL, _ table: String) throws -> MirrorData {
+    let (read, _) = try readState(folder)
+    var data = MirrorData(state: read.state)
+    let file = folder.appendingPathComponent(tableFile(table))
+    if FileManager.default.fileExists(atPath: file.path) {
+      guard case .object(let records) = try parsePart(try readPart(file), file.lastPathComponent) else {
+        throw MirrorError.corrupt("The mirror's \(table) file is unreadable.")
+      }
+      data.tables[table] = records
+    }
+    let journalData = try readJournal(folder.appendingPathComponent(journal))
+    // Only transactions naming the table or carrying the state are parsed (ops are written compact:
+    // `["p","companies",…]`, `["s",{…}]`).
+    let needles = [Array("\"\(table)\"".utf8), Array("[\"s\",".utf8)]
+    _ = try Journal.replay(
+      journalData, into: &data,
+      keeping: { op in
+        switch op {
+        case .put(let name, _, _), .delete(let name, _): name == table
+        case .state: true
+        default: false
+        }
+      }, mentioning: needles)
+    data.documentNumbers = [:]
+    return data
+  }
+
   /// A file of the generation `CURRENT` names (read just before, so the
   /// copy's files can be read now). One that isn't there is a damaged copy
   /// (`corrupt`): the generation was complete before `CURRENT` named it.
@@ -380,8 +412,12 @@ enum Journal {
     return Data(out)
   }
 
-  /// Applies every complete, intact entry; returns the length of the good part.
-  static func replay(_ journal: Data, into data: inout MirrorData) throws -> Int {
+  /// Applies every complete, intact entry (of its changes, only those `keep`
+  /// takes, when given); returns the length of the good part.
+  static func replay(
+    _ journal: Data, into data: inout MirrorData, keeping keep: ((MirrorOp) -> Bool)? = nil,
+    mentioning needles: [[UInt8]]? = nil
+  ) throws -> Int {
     let bytes = [UInt8](journal)
     var start = 0
     while start < bytes.count {
@@ -391,14 +427,36 @@ enum Journal {
         let sum = UInt64(String(decoding: line.prefix(16), as: UTF8.self), radix: 16)
       else { break }
       let json = Array(line.dropFirst(17))
-      guard fnv(json) == sum, let value = try? SyncJSON.parse(Data(json)), case .array(let items) = value else {
+      guard fnv(json) == sum else { break }
+      // A complete transaction none of whose ops can be kept (no needle in it) isn't parsed.
+      if let needles, !needles.contains(where: { contains(json, $0) }) {
+        start = end + 1
+        continue
+      }
+      guard let value = try? SyncJSON.parse(Data(json)), case .array(let items) = value else {
         break
       }
       let ops = try items.map(MirrorOp.init(json:))
-      for op in ops { data.apply(op) }
+      for op in ops where keep?(op) ?? true { data.apply(op) }
       start = end + 1
     }
     return start
+  }
+
+  /// Whether `needle` occurs in `bytes`.
+  static func contains(_ bytes: [UInt8], _ needle: [UInt8]) -> Bool {
+    guard let first = needle.first, needle.count <= bytes.count else { return needle.isEmpty }
+    var i = 0
+    let last = bytes.count - needle.count
+    while i <= last {
+      if bytes[i] == first {
+        var j = 1
+        while j < needle.count && bytes[i + j] == needle[j] { j += 1 }
+        if j == needle.count { return true }
+      }
+      i += 1
+    }
+    return false
   }
 
   static func fnv(_ bytes: [UInt8]) -> UInt64 {

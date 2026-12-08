@@ -125,16 +125,30 @@ public final class Mirror: Sendable {
   /// (its sync state) and its outbox, parked changes included. Throws
   /// `MirrorError.missing` when there is no copy there.
   public static func peek(directory: URL) throws -> MirrorPeek {
+    let data = try MirrorFiles.readBookkeeping(currentFolder(directory))
+    return MirrorPeek(
+      state: data.state, outbox: data.outbox.keys.sorted().compactMap { data.outbox[$0] },
+      fileQueue: data.fileQueue.keys.sorted().compactMap { data.fileQueue[$0] })
+  }
+
+  /// One table's records of the copy kept in `directory` (by id), with who
+  /// it is kept for (its sync state), read as `peek` reads: without opening
+  /// the copy and without changing anything on disk. Nothing else of the
+  /// copy is kept. Throws `MirrorError.missing` when there is no copy there.
+  public static func peek(directory: URL, table: String) throws -> (state: SyncState, records: [String: JSONValue]) {
+    let data = try MirrorFiles.readTable(currentFolder(directory), table)
+    return (data.state, data.tables[table] ?? [:])
+  }
+
+  /// The folder of the generation the copy's `CURRENT` names.
+  private static func currentFolder(_ directory: URL) throws -> URL {
     let pointer = directory.appendingPathComponent(MirrorFiles.current)
     guard FileManager.default.fileExists(atPath: pointer.path) else { throw MirrorError.missing }
     let text = String(decoding: try FileIO.read(pointer), as: UTF8.self)
     guard let generation = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else {
       throw MirrorError.corrupt("The mirror's CURRENT file is unreadable.")
     }
-    let data = try MirrorFiles.readBookkeeping(MirrorFiles.generationURL(directory, generation))
-    return MirrorPeek(
-      state: data.state, outbox: data.outbox.keys.sorted().compactMap { data.outbox[$0] },
-      fileQueue: data.fileQueue.keys.sorted().compactMap { data.fileQueue[$0] })
+    return MirrorFiles.generationURL(directory, generation)
   }
 
   /// Removes the mirror's files (the company leaves this device). The

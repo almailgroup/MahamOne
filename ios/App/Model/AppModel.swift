@@ -65,6 +65,9 @@ final class AppModel {
   var toast: Toast?
   /// The file being fetched to open (`openFile`).
   var openingFile: String?
+  /// An employees file being imported, batch by batch: kept here (not on the page) so the Import
+  /// page opened again meanwhile shows it and can't start a second import of the same people.
+  var employeeImport: EmployeeImportProgress?
 
   /// Face ID when the app comes back after a while.
   var lockEnabled: Bool {
@@ -75,6 +78,9 @@ final class AppModel {
   /// refresh, a reminder's button or Siri): what a launch brings in waits
   /// for the app to be opened.
   @ObservationIgnored private var refreshWhenOpened = false
+  /// Started while the iPhone was locked with no session: the last account is forgotten once
+  /// its files can be reached (`forgetAccount`), when the app comes to the front.
+  @ObservationIgnored private var forgetWhenOpened = false
   /// Signing out is under way: no company is opened (or removed) meanwhile,
   /// whatever answer arrives late.
   @ObservationIgnored private var signingOut = false
@@ -164,11 +170,19 @@ final class AppModel {
       return
     }
     guard let saved = await services.auth.currentSession else {
+      // The session ended while the app was closed (it expired, or a widget found it revoked):
+      // what the last account left here goes, as signing out takes it. While the iPhone is
+      // locked its files can't be reached: then once the app is opened.
+      if UIApplication.shared.isProtectedDataAvailable {
+        forgetAccount(services)
+      } else {
+        forgetWhenOpened = true
+      }
       phase = .signedOut
       return
     }
     session = saved
-    if saved.user.verifiedTOTP != nil, !saved.signedInWithSecondStep {
+    if !saved.complete {
       phase = .secondStep
       return
     }
@@ -309,16 +323,23 @@ final class AppModel {
     // signs in here again (never opened for anyone else).
     if let userId { await one.signOut(userId: userId) } else { await one.shutDown() }
     await services?.auth.signOut()
-    services?.cache.clear()
+    if let services { forgetAccount(services) }
+    session = nil
+    keptSent = false
+    selectedTab = .home
+    phase = .signedOut
+  }
+
+  /// What was loaded or given to iOS for the account signed in last, gone: its cached tasks and
+  /// companies, files opened, Spotlight, reminders, the widgets' day and a link waiting to open.
+  private func forgetAccount(_ services: AppServices) {
+    services.cache.clear()
     // Payslips, papers and cost sheets opened here don't wait for the next person.
     AppFiles.clear()
     tasks.reset()
     business.reset()
     SystemSync.signedOut()
-    session = nil
-    keptSent = false
-    selectedTab = .home
-    phase = .signedOut
+    pendingLink = nil
   }
 
   // MARK: The lock
@@ -358,6 +379,10 @@ final class AppModel {
       one.appWentToBackground()
       sendBeforeSuspending()
     case .active:
+      if forgetWhenOpened, phase == .signedOut, let services {
+        forgetWhenOpened = false
+        forgetAccount(services)
+      }
       one.appCameToForeground()
       // Started in the background: opened now, as at a launch.
       let launchedAway = refreshWhenOpened
@@ -407,6 +432,8 @@ final class AppModel {
   // MARK: Going places
 
   func open(_ link: DeepLink) {
+    // Signed out: a link from a widget or a reminder left from before isn't kept for whoever signs in.
+    guard phase != .signedOut else { return }
     switch link {
     case .today, .newTask, .task, .project: selectedTab = .tasks
     case .invoice, .client: selectedTab = .business

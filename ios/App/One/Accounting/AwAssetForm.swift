@@ -269,7 +269,7 @@ struct AwAssetForm: View {
         Field(t("Depreciation starts"), hint: t("When the asset was put to use.")) {
           DateField(value: text("depreciationStart"), required: true)
         }
-        Field(t("Useful life (months)"), hint: AcAssets.lifeText(Int(months))) {
+        Field(t("Useful life (months)"), hint: AcAssets.lifeText(months.wholeCount)) {
           AwAmountField(value: lifeBinding, blankZero: false, allowNegative: false)
         }
         Field(t("Depreciation method")) {

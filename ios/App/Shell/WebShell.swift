@@ -81,6 +81,10 @@ struct WebShell: View {
     // A demotion while the app is open, however it is learned.
     .onChange(of: model.business.company?.role) { _, _ in syncRole() }
     .onChange(of: model.one.copyRole) { _, _ in syncRole() }
+    .onChange(of: OwnerLimits.opensPeople(model)) { was, now in
+      // The owner closed People to them: payslips, papers and cost sheets opened before go too.
+      if was && !now && model.business.company != nil { AppFiles.clear() }
+    }
     // The company's switches that show or hide the menu's entries (VAT
     // returns, Approvals, Files, Vehicles, Manpower costing), as the web's
     // sidebar; read in a view of their own, so a change to the records
@@ -250,6 +254,7 @@ private struct OneShell: View {
             .id(ShellRootKey(route: router.root, generation: router.rootGeneration))
             .pageSwap()
         }
+        .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
         .navigationDestination(for: Route.self) { route in
           RouteView(route: route)
         }

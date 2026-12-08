@@ -68,7 +68,7 @@ struct TaskDetailView: View {
     }
     .userActivity(ActivityType.task, isActive: !missing) { activity in
       // No config: no website address for Handoff to open.
-      activity.describe(task: task, config: nil)
+      activity.describe(task: task)
     }
     .sheet(isPresented: $showingEditor) {
       TaskEditorView(editing: task, onSaved: { saved in task = saved })

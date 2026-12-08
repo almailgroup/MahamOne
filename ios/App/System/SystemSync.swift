@@ -17,15 +17,32 @@ enum Preferences {
 /// snapshot, Spotlight, the due-date reminders and the icon's badge.
 @MainActor
 enum SystemSync {
-  static func tasksChanged(_ tasks: [TaskItem], plan: DayPlan, projects: [TasksProject]) {
-    AppServices.shared?.cache.save(TodaySnapshot(plan: plan), as: TodaySnapshot.cacheKey)
+  /// Spotlight's and the reminders' changes, one after another in the order they were asked
+  /// for: a sign-out's clearing always comes after what was given before it, never in between.
+  private static var queue: Task<Void, Never>?
+  /// Moves on at each sign-out: work asked for before it, still waiting, is dropped.
+  private static var account = 0
+
+  private static func enqueue(_ work: @escaping @MainActor () async -> Void) {
+    let previous = queue
+    let asked = account
+    queue = Task {
+      await previous?.value
+      guard asked == account else { return }
+      await work()
+    }
+  }
+
+  /// The widgets fetch their own copy (they can't read the app's cache): told to, here.
+  static func tasksChanged(_ tasks: [TaskItem], plan _: DayPlan, projects: [TasksProject]) {
     WidgetCenter.shared.reloadAllTimelines()
     let open = tasks.filter { !$0.isDone }
+    let userId = AppModel.shared.session?.user.id
     if Preferences.spotlight {
-      Task { await Spotlight.index(tasks: open, projects: projects) }
+      enqueue { await Spotlight.index(tasks: open, projects: projects) }
     }
     if Preferences.reminders {
-      Task { await Reminders.schedule(open) }
+      enqueue { await Reminders.schedule(open, userId: userId) }
     }
   }
 
@@ -46,8 +63,11 @@ enum SystemSync {
       guard !Task.isCancelled else { return }
       let clients = Spotlight.clients(one.records(.clients))
       guard clients != indexedClients else { return }
-      // Kept as given only once Spotlight took them: a failure is tried again.
-      if await Spotlight.index(clients: clients) { indexedClients = clients }
+      enqueue {
+        guard clients != indexedClients else { return }
+        // Kept as given only once Spotlight took them: a failure is tried again.
+        if await Spotlight.index(clients: clients) { indexedClients = clients }
+      }
     }
   }
 
@@ -65,14 +85,15 @@ enum SystemSync {
     UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: nil)
   }
 
-  /// Nothing of the account stays in iOS once you sign out.
+  /// Nothing of the account stays in iOS once you sign out (or the session ended while the app
+  /// was closed): Spotlight, reminders waiting and shown, the badge; the widgets fetch again.
   static func signedOut() {
-    AppServices.shared?.cache.save(TodaySnapshot.signedOut, as: TodaySnapshot.cacheKey)
     WidgetCenter.shared.reloadAllTimelines()
     BriefingCache.clear()
     FocusSession.stop()
     forgetClients()
-    Task {
+    account += 1
+    enqueue {
       await Spotlight.removeAll()
       await Reminders.removeAll()
     }
@@ -82,10 +103,10 @@ enum SystemSync {
   /// Settings switched off: take back what was given.
   static func spotlightTurnedOff() {
     forgetClients()
-    Task { await Spotlight.removeAll() }
+    enqueue { await Spotlight.removeAll() }
   }
 
   static func remindersTurnedOff() {
-    Task { await Reminders.removeAll() }
+    enqueue { await Reminders.removeAll() }
   }
 }

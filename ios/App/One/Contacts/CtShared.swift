@@ -841,7 +841,7 @@ enum CtCheques {
   static func minor(_ record: JSONValue, companyCurrency: String, precision: Int) -> Int64 {
     let rate = record.str("currency") == companyCurrency ? 1 : record.num("exchangeRate")
     let factor = rate > 0 ? Money.dec(rate) : Decimal(1)
-    return Money.toMinor(Money.dec(record.num("amount")) * factor, precision)
+    return Money.boundedMinor(Money.toMinor(Money.dec(record.num("amount")) * factor, precision))
   }
 }
 

@@ -345,7 +345,7 @@ public enum PmApprovals {
     let waiting = ctx.all("approvals") { $0["companyId"] == .string(companyId) && $0["status"] == .string("pending") }
     let old = waiting.filter { request in
       let asked = WebJS.prefix(request.dcText("requestedAt"), 10)
-      return WebJS.less(ISODates.addDays(asked, Int(days.rounded(.towardZero))), day)
+      return WebJS.less(ISODates.addDays(asked, days.wholeCount), day)
         && requestShownTo(request, peopleClosed: peopleClosed)
     }
     for request in old {

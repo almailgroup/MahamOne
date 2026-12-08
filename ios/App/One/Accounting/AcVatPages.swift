@@ -72,7 +72,7 @@ struct AcVatPage: View {
     for period in AcVat.periods(settings, first, now) {
       let record = filed[period.from]
       let net =
-        record.map { Int($0.num("net")) }
+        record.map { $0.num("net").minorUnits }
         ?? AcVat.compute(
           books.lines, period, settings.format, roles: books.roles, precision: books.precision,
           emirate: settings.emirate
@@ -206,7 +206,7 @@ struct AcVatReturnPage: View {
       let id = box.str("id")
       let current = live.boxes.first { $0.id == id }
       return AcVatBox(
-        id: id, label: box.str("label"), amount: Int(box.num("amount")), vat: box.number("vat").map { Int($0) },
+        id: id, label: box.str("label"), amount: box.num("amount").minorUnits, vat: box.number("vat").map(\.minorUnits),
         total: current?.total ?? false, whole: current?.whole ?? false)
     }
   }
@@ -216,7 +216,7 @@ struct AcVatReturnPage: View {
     let filed = record.list("boxes")
     return live.boxes.filter { box in
       guard let was = filed.first(where: { $0.str("id") == box.id }) else { return true }
-      return Int(was.num("amount")) != box.amount || Int(was.number("vat") ?? 0) != (box.vat ?? 0)
+      return was.num("amount").minorUnits != box.amount || (was.number("vat") ?? 0).minorUnits != (box.vat ?? 0)
     }.map(\.id)
   }
 
@@ -246,7 +246,7 @@ struct AcVatReturnPage: View {
     let due = AcVat.dueDate(period, settings.format)
     let shown = boxes(live, record: record)
     let changedBoxes = changed(live, record: record)
-    let net = record.map { Int($0.num("net")) } ?? live.net
+    let net = record.map { $0.num("net").minorUnits } ?? live.net
     let problems = books.problems.filter { problem in
       books.lines.contains { $0.sourceId == problem.sourceId && $0.date >= period.from && $0.date <= period.to }
     }
