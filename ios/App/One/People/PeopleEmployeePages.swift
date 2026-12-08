@@ -343,13 +343,21 @@ private struct PeKuwaitiShareCard: View {
   let share: Double?
   let target: Double?
   let format: CompanyFormat
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
     let below = target != nil && share != nil && (share ?? 0) < (target ?? 0)
     Card {
       VStack(alignment: .leading, spacing: 8) {
-        Text(t("Kuwaiti staff")).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
+        HStack(spacing: 8) {
+          Text(t("Kuwaiti staff")).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
+          Spacer(minLength: 0)
+          // The web's gear: the Kuwaitisation target and the reminder days (Settings → Compliance).
+          WebButton(icon: .settings2, label: t("Compliance settings"), variant: .ghost, size: .iconSmall) {
+            router.push(.settings(section: "compliance"))
+          }
+        }
         Text(share.map { format.percent($0) } ?? "—")
           .font(.web(24, .semibold, tabular: true))
           .foregroundStyle(below ? palette[.amber(700)] : palette.slate(900))
@@ -437,6 +445,9 @@ private struct PeEmployeeView: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var tab = "overview"
+  /// How deep in the pushed pages this page is: an employee page under another one (the same
+  /// person, opened again from an issue) leaves the asked-for tab to the page on top.
+  @State private var depth: Int?
 
   var body: some View {
     let one = model.one
@@ -458,8 +469,14 @@ private struct PeEmployeeView: View {
       }
     }
     // `?tab=`: opened on a tab (Leave, Loans and a pay run's names).
-    .onAppear { takeTab() }
-    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeTab() }
+    .onAppear {
+      if depth == nil { depth = router.path.count }
+      takeTab()
+    }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in
+      // Only while it is the page on top.
+      if router.path.count == depth { takeTab() }
+    }
   }
 
   private func takeTab() {

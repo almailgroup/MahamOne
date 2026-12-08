@@ -36,7 +36,8 @@ public struct TasksReminderPrefs: Codable, Sendable, Equatable {
     let number = text.trimmingCharacters(in: .whitespaces)
     guard number.hasPrefix("+") else { return false }
     let digits = number.dropFirst()
-    return (7...15).contains(digits.count) && digits.allSatisfy(\.isNumber) && digits.first != "0"
+    // `/^\+[1-9]\d{6,14}$/`: ASCII digits only (Arabic-Indic ones are refused, as the website's).
+    return (7...15).contains(digits.count) && digits.allSatisfy { ("0"..."9").contains($0) } && digits.first != "0"
   }
 
   /// The hours ahead a due-soon reminder goes, 1 to 168.

@@ -1,6 +1,15 @@
 import MahamKit
 import SwiftUI
 
+/// The guide asked for from search (`/dashboard?guide=1`): shown even with every step done,
+/// until Home is left.
+@MainActor
+@Observable
+final class TasksGuideAsk {
+  static let shared = TasksGuideAsk()
+  var asked = false
+}
+
 /// "Getting started" (getting-started.tsx): the steps for the person's role,
 /// each done by what is true or ticked on this iPhone, until all are done or
 /// the guide is hidden.
@@ -26,7 +35,7 @@ struct TasksGuideCard: View {
     let done = items.filter(\.done).count
     // A stack, not a Group: an empty Group never appears, and its task would never run.
     VStack(spacing: 0) {
-      if !hidden && done < items.count {
+      if !hidden && (done < items.count || TasksGuideAsk.shared.asked) {
         Card {
           CardHeader(
             tt("guide.title"),
@@ -44,6 +53,7 @@ struct TasksGuideCard: View {
     }
     // Read again when the search's "Getting started guide" brings it back.
     .task(id: "\(userId)-\(router.reloadTick)") { await load() }
+    .onDisappear { TasksGuideAsk.shared.asked = false }
   }
 
   private func row(_ item: TasksGuide.Item) -> some View {
@@ -67,7 +77,11 @@ struct TasksGuideCard: View {
         if !item.done {
           Text(tt("guide.\(step).body")).font(.web(13)).foregroundStyle(palette.slate(600))
           if let action = action(item.step) {
-            WebButton(tt("guide.\(step).action"), variant: .outline, size: .sm, action: action)
+            // Following a step's button ticks it (`tick(step)` on the link, and `openSearch`).
+            WebButton(tt("guide.\(step).action"), variant: .outline, size: .sm) {
+              tick(step)
+              action()
+            }
           }
         }
       }
@@ -103,6 +117,15 @@ struct TasksGuideCard: View {
 
   private func toggle(_ step: String) {
     if ticked.contains(step) { ticked.remove(step) } else { ticked.insert(step) }
+    store()
+  }
+
+  private func tick(_ step: String) {
+    ticked.insert(step)
+    store()
+  }
+
+  private func store() {
     if let data = try? JSONEncoder().encode(Array(ticked).sorted()), let text = String(data: data, encoding: .utf8) {
       UserDefaults.standard.set(text, forKey: tickedKey)
     }

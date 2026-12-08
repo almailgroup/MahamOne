@@ -302,6 +302,8 @@ struct TasksSearchScreen: View {
     case .guide:
       // `/dashboard?guide=1`: shown again, its ticks kept.
       if let me = model.tasks.me?.id { UserDefaults.standard.removeObject(forKey: "almail-guide-hidden:\(me)") }
+      // Shown even when every step is done (`asked`).
+      TasksGuideAsk.shared.asked = true
       router.go(.home)
       router.reload()
     case .newNote:

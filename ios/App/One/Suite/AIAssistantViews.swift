@@ -272,7 +272,15 @@ struct AIAssistantPanel: View {
           // `maxLength`, counted as the browser counts (UTF-16 units: a vowel mark is one).
           .onChange(of: ai.draft) { _, text in
             if text.utf16.count > AIConfig.maxQuestionLength {
-              ai.draft = String(decoding: Array(text.utf16.prefix(AIConfig.maxQuestionLength)), as: UTF16.self)
+              // Cut between whole characters, so an emoji is never split in half.
+              var kept = ""
+              var units = 0
+              for character in text {
+                units += character.utf16.count
+                if units > AIConfig.maxQuestionLength { break }
+                kept.append(character)
+              }
+              ai.draft = kept
             }
           }
           .padding(.horizontal, 10)

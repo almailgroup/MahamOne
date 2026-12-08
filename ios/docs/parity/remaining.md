@@ -112,6 +112,13 @@ A review of the employees list, leave and loans on 7 December 2026 found who may
 and what each leave, opening, leave reason and loan saves or refuses, the website's. It closed:
 "Left" and "On leave" on the employees list, the drivers-without-a-licence filter letting go when
 licence checks are off, and "Other…" for a typed name in the bulk Department.
+A review of the Overview, the directory and all companies found no pay or papers shown to
+anyone the website hides them from, and every figure counted the same; it closed a department row
+opening the directory on that department, the Letters shortcut only when the server has letters,
+a company whose server has no owner's limits judged by the role (as the website), all companies'
+Company and Company type filters, each row's company type and ties sorted by company, and the
+Kuwaiti staff card's settings button. Still different: all companies doesn't remember its filters
+between visits.
 
 A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
 to see salaries, costings or a letter's private fields, and costing figures, quotes and letter
@@ -129,6 +136,9 @@ offline (the website's notice instead), the button kept on editor pages above th
 the 4,000-character limit counted as the browser counts, and a Maham Tasks link in an answer
 opening that very page. Different on purpose: Test the connection's timeout says the service
 could not be reached (the website's says "Stopped").
+
+A review of the CRM on 7 December 2026 found its pipeline, prospects, follow-ups, win rate and
+totals the website's, and who sees what the same; nothing differed.
 
 A review of the shell, signing in and setting up the same day closed: a company that split Books
 getting Sales, Books and Inventory on the phone too, viewers told on every page that they can only
@@ -248,6 +258,13 @@ missing or reduced:
   search, the due date picked on a task with none, labels and repeats in a member's view, a
   comment written offline waiting under the thread, a failed read said as such, positions
   set by an admin without two-step, and picture thumbnails among a task's files.
+- A review of the bell, reminders, the profile and Getting started on 8 December 2026 closed: a
+  step's button ticking it, the guide from search shown even with every step done, the bell's
+  count of every unread notification (not only the newest 50), a notification arriving while the
+  app is open shown as a toast, a failed Mark all read showing the true state again, the Telegram
+  code cleared on disconnecting, two-step sign-in named "Authenticator app" from "Maham Tasks" in
+  the authenticator, and a WhatsApp number in Arabic digits called a wrong format. Different on
+  purpose: a task's notification opens the task itself (the website's opens its project).
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

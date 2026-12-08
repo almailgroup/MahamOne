@@ -55,7 +55,8 @@ struct CompanySwitcher: View {
             onNavigate()
             router.go(.home)
           }
-          if UnsavedChanges.shared.any && company.id != business.company?.id {
+          // The open company too: going home leaves the form all the same.
+          if UnsavedChanges.shared.any {
             confirm = AwUnsaved.confirm {
               UnsavedChanges.shared.discardAll()
               open()

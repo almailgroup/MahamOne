@@ -48,6 +48,8 @@ import Testing
     #expect(!TasksReminderPrefs.isWhatsAppNumber("96550000000"))
     #expect(!TasksReminderPrefs.isWhatsAppNumber("+0655000000"))
     #expect(!TasksReminderPrefs.isWhatsAppNumber("+12345"))
+    // Arabic-Indic digits are refused, as the website's `\d` in JavaScript does.
+    #expect(!TasksReminderPrefs.isWhatsAppNumber("+٩٦٥٥٠٠٠٠٠٠٠"))
   }
 
   @Test func leadHoursAndCodes() {

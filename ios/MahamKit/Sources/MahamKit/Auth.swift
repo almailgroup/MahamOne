@@ -456,7 +456,7 @@ public actor AuthService {
     return user.user_metadata?.must_change_password == true
   }
 
-  public func startTwoStep(name: String) async throws -> TOTPEnrollment {
+  public func startTwoStep(name: String, issuer: String? = nil) async throws -> TOTPEnrollment {
     let session = try await validSession()
     let user: AuthUser = try await authJSON(path: "user", method: "GET", body: nil as String?, token: session.accessToken)
     for factor in user.factors where factor.status != "verified" {
@@ -472,7 +472,8 @@ public actor AuthService {
       let totp: TOTP
     }
     let enrolled: Enrolled = try await authJSON(
-      path: "factors", method: "POST", body: ["factor_type": "totp", "friendly_name": name],
+      path: "factors", method: "POST",
+      body: ["factor_type": "totp", "friendly_name": name].merging(issuer.map { ["issuer": $0] } ?? [:]) { a, _ in a },
       token: session.accessToken)
     return TOTPEnrollment(factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri)
   }
