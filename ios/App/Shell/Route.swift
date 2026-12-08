@@ -197,6 +197,8 @@ enum Route: Hashable, Sendable {
   case editEmployee(id: String)
   /// `/employees/:id/settlement`
   case settlement(employeeId: String)
+  /// `/payroll/settlements/:id/print`: the settlement's sheet, printed from its employee's settlement
+  case settlementSheet(id: String)
   /// `/payroll`, `/payroll/runs/:id`
   case payroll
   case payRun(id: String)
@@ -231,17 +233,26 @@ enum Route: Hashable, Sendable {
 }
 
 extension Route {
-  /// Reads a web address: "/invoices/abc", "/expenses?new=1".
-  init(path raw: String) {
+  /// Reads a web address: "/invoices/abc", "/expenses?new=1". A print view or
+  /// an account screen is read as the page it belongs to (`pageAddress`).
+  init(path given: String) {
+    let raw = Route.pageAddress(given)
     let bare = PathMatch.pathOnly(raw)
-    let isNew = raw.contains("new=1")
-    let s = bare.split(separator: "/").map(String.init)
+    // `params.get('new')`: any value (Expenses asks for "1").
+    let newParam = Route.queryItems(raw)["new"]
+    let isNew = newParam != nil
+    // The web's router decodes each part of the address (`useParams`).
+    let s = bare.split(separator: "/").map { String($0).removingPercentEncoding ?? String($0) }
     let first = s.first ?? ""
     let second = s.count > 1 ? s[1] : nil
     let third = s.count > 2 ? s[2] : nil
 
     if s.isEmpty {
       self = .home
+      return
+    }
+    if first == "payroll", second == "settlements", s.count == 4, s[3] == "print" {
+      self = .settlementSheet(id: s[2])
       return
     }
     if let kind = SalesDocumentKind(rawValue: first) {
@@ -292,7 +303,7 @@ extension Route {
       case ("cheques", nil, _, 1): .cheques
       case ("cheques", "layouts"?, _, 2): .chequeLayouts
       case ("cheques", "test-print"?, _, 2): .chequeTestPrint(bank: Route.queryList(raw, "bank").first ?? "BRGN")
-      case ("expenses", nil, _, 1): isNew ? .newExpense : .expenses
+      case ("expenses", nil, _, 1): newParam == "1" ? .newExpense : .expenses
       case ("products", nil, _, 1): isNew ? .newProduct : .products
       case ("products", "labels"?, _, 2): .itemLabels(ids: Route.queryList(raw, "ids"))
       case ("inventory", nil, _, 1): .inventory
@@ -305,7 +316,8 @@ extension Route {
       case ("inventory", "landed-costs"?, "new"?, 3): .newLandedCost
       case ("inventory", "landed-costs"?, let id?, 3): .landedCost(id: id)
       case ("reports", nil, _, 1): .reports
-      case ("reports", let report?, _, 2): .report(report)
+      // The report's filters (`?account=&from=&to=`, `?item=`) go with it, as `.report` keeps them.
+      case ("reports", let report?, _, 2): .report(report + Route.query(raw))
       case ("accounts", nil, _, 1): .accounts
       case ("journals", nil, _, 1): .journals
       case ("journals", "new"?, _, 2): .newJournal
@@ -326,6 +338,7 @@ extension Route {
       case ("people", "letters"?, nil, 2): isNew ? .newLetter : .letters
       case ("people", "letters"?, "templates"?, 3): .letterTemplates
       case ("people", "costing"?, nil, 2): isNew ? .newCosting : .costings
+      case ("people", "costing"?, "new"?, 3): .newCosting
       case ("people", "costing"?, let id?, 3): .costing(id: id)
       case ("employees", nil, _, 1): .employees
       case ("employees", "new"?, _, 2): .newEmployee
@@ -356,6 +369,63 @@ extension Route {
       if let value = item.value, !value.isEmpty { items[item.name] = value }
     }
     return items
+  }
+
+  /// The address's query with its "?" ("?account=rent"), or "" when it has none.
+  static func query(_ raw: String) -> String {
+    guard let query = raw.split(separator: "?", maxSplits: 1).dropFirst().first else { return "" }
+    return "?" + query
+  }
+
+  /// The address of the page a web address is shown on in the app. The web's
+  /// print views (`booksPrintRoutes`, `peoplePrintRoutes`) are printed from
+  /// their record's or list's page here: that page, with the tab and filter
+  /// they print. A new letter template is made on the templates' page
+  /// (`?new=1&kind=`). The account screens lead to the page they would once
+  /// signed in, which the person is here: `?next=` (`safeNext`), else Home; a
+  /// password is changed in Your account, the companies and an invitation
+  /// are in Settings → Companies. Any other address is itself.
+  static func pageAddress(_ raw: String) -> String {
+    let page = pageAddressOnly(raw)
+    // A link's `?company=` stays with the page it leads to (`otherCompany`).
+    guard page != raw, let company = queryItems(raw)["company"], queryItems(page)["company"] == nil else { return page }
+    let encoded = company.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? company
+    return page + (page.contains("?") ? "&" : "?") + "company=" + encoded
+  }
+
+  private static func pageAddressOnly(_ raw: String) -> String {
+    let s = PathMatch.pathOnly(raw).split(separator: "/").map(String.init)
+    let query = Route.query(raw)
+    guard let first = s.first else { return raw }
+    if s.count == 3, s[2] == "voucher", ["payments", "payments-made", "expenses"].contains(first) {
+      // An expense opens over its list (`sourceLink`'s `/expenses?open=`).
+      return first == "expenses" ? "/expenses?open=\(s[1])" : "/\(first)/\(s[1])"
+    }
+    if s == ["cheques", "print"] { return "/cheques" + query }
+    if s == ["inventory", "count", "print"] { return "/inventory/count" }
+    if s.count == 4, first == "payroll", s[1] == "runs", s[3] == "payslips" || s[3] == "summary" {
+      return "/payroll/runs/\(s[2])"
+    }
+    let letter = s.count == 4 && s[0] == "people" && s[1] == "letters" && s[2] != "templates" && s[3] == "print"
+    if letter || s == ["people", "letters", "print"] { return "/people/letters" }
+    if s == ["people", "letters", "templates", "new"] {
+      return "/people/letters/templates" + (query.isEmpty ? "?new=1" : query + "&new=1")
+    }
+    switch first {
+    case "signin", "signup", "auth":
+      guard first == "auth" ? s == ["auth", "callback"] : s.count == 1 else { return raw }
+      let next = Route.queryItems(raw)["next"] ?? ""
+      // Shorter than the address it is in: this ends.
+      return next.hasPrefix("/") && !next.hasPrefix("//") ? Route.pageAddress(next) : "/"
+    case "forgot-password", "reset-password":
+      return s.count == 1 ? "/settings/account" : raw
+    case "cloud":
+      return s == ["cloud", "companies"] ? "/settings/companies" : raw
+    case "invite":
+      return s.count == 2 ? "/settings/companies?invite=\(s[1])" : raw
+    default:
+      return raw
+    }
   }
 
   /// A list in the address's query (`ids=a,b`), empty when it isn't there.
@@ -446,6 +516,7 @@ extension Route {
     case .employee(let id): "/employees/\(id)"
     case .editEmployee(let id): "/employees/\(id)/edit"
     case .settlement(let id): "/employees/\(id)/settlement"
+    case .settlementSheet(let id): "/payroll/settlements/\(id)/print"
     case .payroll: "/payroll"
     case .payRun(let id): "/payroll/runs/\(id)"
     case .leave: "/payroll/leave"
@@ -525,7 +596,7 @@ extension Route {
     case .allCompanies: "Directory"
     case .employees: "Employees"
     case .newEmployee: "New employee"
-    case .employee, .editEmployee, .settlement: "Employee"
+    case .employee, .editEmployee, .settlement, .settlementSheet: "Employee"
     case .payroll, .payRun: "Payroll"
     case .leave: "Leave"
     case .leaveReasons: "Leave reasons"

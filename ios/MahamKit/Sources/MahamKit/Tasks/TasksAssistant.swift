@@ -286,6 +286,29 @@ public enum TasksAssistant {
     "assistant.starter.summary",
   ]
 
+  /// The question to send when the box's text changed from `before` to
+  /// `after` by Return (Enter sends on the website), or nil when it didn't.
+  /// What changed is the one stretch between the parts both texts share:
+  /// a lone line break is Return (over a selection too: the question stays
+  /// as it was); a stretch ending in the only new line break is Return with
+  /// the keyboard's correction of the last word, kept without the break. A
+  /// line break pasted inside other words stays.
+  public static func returnPressed(before: String, after: String) -> String? {
+    let old = Array(before)
+    let new = Array(after)
+    guard new.filter(\.isNewline).count == old.filter(\.isNewline).count + 1 else { return nil }
+    var start = 0
+    while start < old.count, start < new.count, old[start] == new[start] { start += 1 }
+    var tail = 0
+    while tail < old.count - start, tail < new.count - start, old[old.count - 1 - tail] == new[new.count - 1 - tail] {
+      tail += 1
+    }
+    let inserted = new[start..<(new.count - tail)]
+    guard let last = inserted.last, last.isNewline, inserted.filter(\.isNewline).count == 1 else { return nil }
+    if inserted.count == 1 { return before }
+    return String(new[..<(new.count - tail - 1)]) + String(new[(new.count - tail)...])
+  }
+
   /// The latest question of the person's, checked as `askAssistant` checks it.
   public static func question(in messages: [TasksAssistantMessage]) throws -> String {
     guard let question = messages.last(where: { $0.role == .user })?.text, !JSText.trim(question).isEmpty else {

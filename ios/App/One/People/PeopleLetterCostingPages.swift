@@ -326,6 +326,8 @@ struct PeLettersPage: View {
 }
 
 private struct PeLettersView: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
@@ -334,6 +336,8 @@ private struct PeLettersView: View {
   @State private var query = ""
   /// Letters ticked on To print (`selected`).
   @State private var selected: Set<String> = []
+  /// How many pages were over the shell's first when this one opened (a link's `?tab=` is for the top one).
+  @State private var depth: Int?
 
   var body: some View {
     let one = model.one
@@ -393,6 +397,23 @@ private struct PeLettersView: View {
         }
       }
     }
+    // `?tab=`: opened on a tab, as the web's address names it.
+    .onAppear {
+      if depth == nil { depth = router.path.count }
+      takeTab()
+    }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in
+      // Only while it is the page on top.
+      if router.path.count == depth { takeTab() }
+    }
+  }
+
+  private func takeTab() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath)?["tab"],
+      ["print", "drafts", "issued", "void"].contains(asked)
+    else { return }
+    selected = []
+    tab = asked
   }
 
   private func tabCounts(_ letters: [JSONValue]) -> [String: Int] {
@@ -602,6 +623,8 @@ struct PeLetterTemplatesPage: View {
 }
 
 private struct PeLetterTemplatesView: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   /// A template being made (`templatePath('new')`), not saved yet.
@@ -655,6 +678,19 @@ private struct PeLetterTemplatesView: View {
         }
       }
     }
+    // `/people/letters/templates/new?kind=` (read as `?new=1&kind=`): a new template of that kind.
+    .onAppear { takeNew() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeNew() }
+  }
+
+  /// `LETTER_KINDS.includes(kind) ? kind : 'custom'`, where the person may make one.
+  private func takeNew() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), asked["new"] != nil else { return }
+    let one = model.one
+    guard one.pePeopleSettings.letters && PwKinds.can(PwKinds.templates) && PwLetters.canDraft(one.pwLink)
+    else { return }
+    let kind = asked["kind"].flatMap { PwLetters.kinds.contains($0) ? $0 : nil } ?? "custom"
+    creating = Rec(PwLetters.newTemplate(companyId: one.companyId ?? "", kind: kind))
   }
 }
 

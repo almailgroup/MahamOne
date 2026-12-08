@@ -151,25 +151,34 @@ enum TasksAssistantService {
   }
 
   /// `buildSnapshot()`: every open task the person can see (the whole
-  /// team's for a manager, their own for a member) and the dashboard's
-  /// counts; offline, the copy kept on this iPhone.
+  /// team's for a manager, their own for a member), the dashboard's counts,
+  /// the live projects (newest first) and the team. Offline, Today's and
+  /// Home's last full reads, as those pages show them; without them, no
+  /// answer (the website's "can't be reached"), never figures made from only
+  /// the person's own tasks.
   static func snapshot(_ model: AppModel, now: Date) async throws -> TasksAssistantSnapshot {
     let store = model.tasks
     guard let me = store.me else { throw MahamError.notInTasks }
     let zone = TimeZone.current
-    var open = TaskFilter.pending.apply(store.myTasks, now: now, zone: zone)
-    var counts = TaskCounts(tasks: store.myTasks, now: now, zone: zone)
+    let open: [TaskItem]
+    let counts: TaskCounts
     if let repo = store.repository {
       do {
         async let page = repo.openTasks()
         async let counted = repo.counts(zone: zone)
         (open, counts) = try await (page.tasks, counted)
       } catch MahamError.offline {
-        // The kept copy stands.
+        guard let today = store.pageCopies.today, let home = store.pageCopies.home else { throw MahamError.offline }
+        open = today.open
+        counts = home.counts
       }
+    } else {
+      open = TaskFilter.pending.apply(store.myTasks, now: now, zone: zone)
+      counts = TaskCounts(tasks: store.myTasks, now: now, zone: zone)
     }
+    let projects = store.projects.sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     return TasksAssistantSnapshot.build(
-      viewer: me, open: open, counts: counts, projects: store.projects, team: store.team,
+      viewer: me, open: open, counts: counts, projects: projects, team: store.team,
       locale: LanguageStore.shared.isArabic ? .ar : .en, zone: zone, now: now)
   }
 
@@ -316,12 +325,7 @@ struct TasksAssistantPanel: View {
         .lineLimit(1...6)
         .focused($typing)
         .submitLabel(.send)
-        .onSubmit { chat.send(chat.draft, model: model) }
-        .onChange(of: chat.draft) { _, text in
-          if text.count > TasksAssistant.maxQuestionLength {
-            chat.draft = String(text.prefix(TasksAssistant.maxQuestionLength))
-          }
-        }
+        .onChange(of: chat.draft) { before, text in draftChanged(from: before, to: text) }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .accessibilityLabel(Text(tt("assistant.ask")))
@@ -343,6 +347,20 @@ struct TasksAssistantPanel: View {
     .padding(.horizontal, 12)
     .padding(.top, 12)
     .padding(.bottom, 8)
+  }
+
+  /// Return sends, as Enter does on the website (a line break pasted in
+  /// stays, and the keyboard's correction of the last word goes with it);
+  /// and no more than 2,000 characters, counted as the website's
+  /// `maxLength` counts them. A box of several lines types Return as a line
+  /// break, so `onSubmit` never comes: this is the only way it sends.
+  private func draftChanged(from before: String, to text: String) {
+    if let question = TasksAssistant.returnPressed(before: before, after: text) {
+      chat.draft = question
+      chat.send(question, model: model)
+    } else if text.utf16.count > TasksAssistant.maxQuestionLength {
+      chat.draft = TasksNoteLimits.clip(text, to: TasksAssistant.maxQuestionLength)
+    }
   }
 }
 

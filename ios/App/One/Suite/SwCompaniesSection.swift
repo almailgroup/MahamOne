@@ -169,6 +169,8 @@ struct SwCompaniesSection: View {
 /// Joining with an invitation link (src/pages/account/invite.tsx): the link
 /// pasted here, what it invites to, and Accept, in the app.
 struct SwJoinCard: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -204,6 +206,14 @@ struct SwJoinCard: View {
         }
       }
     }
+    // `/invite/:token` followed in the app (read as `?invite=`): its link, ready to open.
+    .onAppear { takeInvite() }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeInvite() }
+  }
+
+  private func takeInvite() {
+    guard let invite = ListChipRequest.shared.takeQuery(page: pagePath)?["invite"] else { return }
+    link = "\(InviteLinks.base)#/invite/\(invite)"
   }
 
   @ViewBuilder

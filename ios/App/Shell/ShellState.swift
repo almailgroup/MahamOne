@@ -41,10 +41,37 @@ final class ShellRouter {
   }
 
   /// A web address followed from a page ("/invoices/abc"); a list's
-  /// `?status=` opens it on that chip.
+  /// `?status=` opens it on that chip, a new record's `?client=` fills it in (`LinkIntents`).
   func push(path: String) {
+    // Another company's page replaces those of the company left, once any
+    // changes on screen are kept or let go (a company switch drops them).
+    if otherCompany(of: path) != nil {
+      guarded { [weak self] in self?.go(path: path) }
+      return
+    }
     ListChipRequest.shared.ask(path)
+    LinkIntents.hand(path)
     push(Route(path: path))
+  }
+
+  /// `?company=` (`CompanyOfLink`: a pay run's approval email, an email of Updates): that company
+  /// opens first when this iPhone has it, as the web's `openInCompany`; else the page opens in the
+  /// company on screen. Whether another company opened.
+  @discardableResult
+  private func showCompany(of path: String) -> Bool {
+    guard let company = otherCompany(of: path) else { return false }
+    let model = AppModel.shared
+    model.business.select(company)
+    model.confirm(t("{company} is open now.", ["company": ShellCompany.displayName(of: company, profile: nil)]))
+    return true
+  }
+
+  /// The company a link's `?company=` names, when it is another one this iPhone has.
+  private func otherCompany(of path: String) -> Company? {
+    let model = AppModel.shared
+    guard let wanted = Route.queryItems(Route.pageAddress(path))["company"], wanted != model.business.company?.id
+    else { return nil }
+    return model.business.companies.first(where: { $0.id == wanted })
   }
 
   /// The tab bar, the drawer, the launcher and search: the page replaces
@@ -58,9 +85,23 @@ final class ShellRouter {
     }
   }
 
-  func go(path: String) {
-    ListChipRequest.shared.ask(path)
-    go(Route(path: path))
+  func go(path address: String) {
+    let switched = showCompany(of: address)
+    ListChipRequest.shared.ask(address)
+    let route = Route(path: address)
+    // Only a page that opens afresh takes what its address hands it.
+    if route != current || switched { LinkIntents.hand(address) }
+    guard switched else {
+      go(route)
+      return
+    }
+    // In the other company the page opens afresh, even the one on screen:
+    // nothing of the company left (a form's draft) stays.
+    rootGeneration += 1
+    withAnimation(WebMotion.page) {
+      root = route
+      path = []
+    }
   }
 
   /// Something asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,

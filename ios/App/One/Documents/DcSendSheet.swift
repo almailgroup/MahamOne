@@ -87,7 +87,11 @@ struct DcSendButtons: View {
   var body: some View {
     let status = DocRules.displayStatus(doc)
     if DcSend.emailed.contains(type) {
-      WebButton(t("Send"), icon: .send, variant: .outline, size: .sm, loading: state.loading) {
+      // A draft's main step is Send; once out of drafts the web's menu says "Send by email".
+      WebButton(
+        doc.str("status") == "draft" ? t("Send") : t("Send by email"), icon: .send, variant: .outline, size: .sm,
+        loading: state.loading
+      ) {
         open(.email(reminder: false))
       }
     }
@@ -114,7 +118,8 @@ struct DcSendButtons: View {
       defer { state.loading = false }
       do {
         var current = doc
-        if mode != .email(reminder: true), DcRules.waitsForNumber(company: model.one.company, doc), DcWrite.edits(model) {
+        // Never sent without its number: someone who may only view is refused here, as on the web.
+        if mode != .email(reminder: true), DcRules.waitsForNumber(company: model.one.company, doc) {
           try await DcActionRunner(model: model, router: router, state: DcActionState(), type: type, doc: doc).markSent()
           current = model.one.record(.documents, doc.rid) ?? doc
         }
@@ -157,12 +162,14 @@ struct DcSendSheets: ViewModifier {
           model.toast = Toast(kind: .success, message: t("Email text copied"))
         }
         WebButton(t("Cancel"), variant: .outline) { state.mode = nil }
-        WebButton(t("Share PDF"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
+        WebButton(t("Share PDF…"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
+        // Off while an address isn't one, as the web's.
         WebButton(t("Email with PDF"), icon: .mail, loading: state.busy == "mail") { email() }
+          .disabled(invalidText != nil)
       }
       .webDialog(
-        isPresented: whatsappShown, title: t("Share on WhatsApp"),
-        description: t("Send a short message with the amount, due date and payment link.")
+        isPresented: whatsappShown, title: t("Share {number} on WhatsApp", ["number": doc?.str("number") ?? ""]),
+        description: t("Opens WhatsApp with the message ready to send.")
       ) {
         whatsappFields
       } footer: {
@@ -171,7 +178,7 @@ struct DcSendSheets: ViewModifier {
           model.toast = Toast(kind: .success, message: t("Message copied"))
         }
         WebButton(t("Cancel"), variant: .outline) { state.mode = nil }
-        WebButton(t("Share PDF"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
+        WebButton(t("Share PDF…"), icon: .share2, variant: .outline, loading: state.busy == "share") { share() }
         WebButton(t("Open WhatsApp"), icon: .messageCircle) { openWhatsApp() }
       }
   }
@@ -187,22 +194,23 @@ struct DcSendSheets: ViewModifier {
   }
 
   private var emailTitle: String {
-    reminder ? t("Send payment reminder") : t("Send {document}", ["document": t(type.singular).lowercased()])
+    reminder ? t("Send a payment reminder") : t("Send {number}", ["number": doc?.str("number") ?? ""])
   }
 
-  private var emailDescription: String {
-    reminder ? t("A friendly reminder with the amount due.") : t("The PDF is attached to the email.")
-  }
+  /// The web says its PDF is downloaded to attach by hand; here Mail attaches it, reminders too.
+  private var emailDescription: String { t("The PDF is attached to the email.") }
 
   private var invalid: [String] { DcSend.recipients(state.to).filter { !DcSend.isValidEmail($0) } }
 
+  /// "Check: {emails}", every address that isn't one.
+  private var invalidText: String? {
+    invalid.isEmpty ? nil : t("Check: {emails}", ["emails": invalid.joined(separator: ", ")])
+  }
+
   @ViewBuilder private var emailFields: some View {
     @Bindable var state = state
-    Field(
-      t("To"), hint: t("Separate several addresses with commas."),
-      error: invalid.isEmpty ? nil : t("Check the email address: {address}", ["address": invalid[0]])
-    ) {
-      TextInput(text: $state.to, keyboard: .emailAddress, contentType: .emailAddress)
+    Field(t("To"), hint: t("Separate several addresses with commas."), error: invalidText) {
+      TextInput(text: $state.to, placeholder: "client@example.com", keyboard: .emailAddress, contentType: .emailAddress)
         .environment(\.layoutDirection, .leftToRight)
     }
     // The contact's other people with an email, added with a tap.
@@ -238,21 +246,26 @@ struct DcSendSheets: ViewModifier {
   @ViewBuilder private var markSentSwitch: some View {
     @Bindable var state = state
     if doc?.str("status") == "draft" && DcWrite.edits(model) {
-      Switch(t("Mark as sent"), isOn: $state.markAsSent)
+      Switch(
+        t("Mark as sent"),
+        description: state.markAsSent
+          ? t("Moves the document out of drafts.")
+          : t("The PDF stays a draft: a DRAFT watermark, without the signature and stamp."),
+        isOn: $state.markAsSent)
     }
   }
 
   private func email() {
     guard let doc, state.busy == nil else { return }
-    guard invalid.isEmpty else {
-      model.toast = Toast(kind: .error, message: t("Check the email address: {address}", ["address": invalid[0]]))
+    if let invalidText {
+      model.toast = Toast(kind: .error, message: invalidText)
       return
     }
     let recipients = DcSend.recipients(state.to)
     withPdf("mail") { url in
       guard MFMailComposeViewController.canSendMail() else {
         // No Mail account on this iPhone: the share sheet has every other way.
-        Presenter.share(url, text: state.body) { done in
+        Presenter.share(url, text: state.body, subject: state.subject) { done in
           if done { note(via: t("share"), recipients: recipients, doc: doc) }
         }
         return
@@ -271,19 +284,17 @@ struct DcSendSheets: ViewModifier {
 
   @ViewBuilder private var whatsappFields: some View {
     @Bindable var state = state
-    Field(
-      t("Phone"),
-      hint: DcSend.whatsappNumber(state.phone) == nil
-        ? t("No number: WhatsApp asks who to send it to.") : nil
-    ) {
-      TextInput(text: $state.phone, keyboard: .phonePad, contentType: .telephoneNumber)
+    Field(t("Mobile number"), hint: phoneHint) {
+      TextInput(text: $state.phone, placeholder: "+965 5XXX XXXX", keyboard: .phonePad, contentType: .telephoneNumber)
         .environment(\.layoutDirection, .leftToRight)
     }
-    Field(t("Language")) {
+    Field(t("Language of the message")) {
+      // Each language named in itself, as on the web.
       Segmented(
         selection: languageBinding,
         options: [
-          SegmentOption("both", t("Both")), SegmentOption("en", t("English")), SegmentOption("ar", t("Arabic")),
+          SegmentOption("both", t("English and Arabic")), SegmentOption("en", "English"),
+          SegmentOption("ar", "العربية"),
         ])
     }
     if let expired = expiredLinkText {
@@ -291,6 +302,14 @@ struct DcSendSheets: ViewModifier {
     }
     Field(t("Message")) { DcTextArea(text: $state.text, lines: 8) }
     markSentSwitch
+  }
+
+  /// Who the chat opens with: the Kuwaiti number as written there, else "+" and the digits.
+  private var phoneHint: String {
+    guard let number = DcSend.whatsappNumber(state.phone) else {
+      return t("No number: WhatsApp asks who to send it to.")
+    }
+    return t("Opens a chat with {number}.", ["number": Kuwait.normalizeKuwaitPhone(state.phone) ?? "+\(number)"])
   }
 
   /// `isLinkExpired(doc.paymentLink, today())`: the invoice's own payment
@@ -330,8 +349,10 @@ struct DcSendSheets: ViewModifier {
     let text = state.mode == .whatsapp ? state.text : state.body
     let whatsapp = state.mode == .whatsapp
     let recipients = whatsapp ? [] : DcSend.recipients(state.to)
+    // The email's subject goes with it (`navigator.share({ title: subject })`); WhatsApp's message has none.
+    let subject = whatsapp ? "" : state.subject
     withPdf("share") { url in
-      Presenter.share(url, text: text) { done in
+      Presenter.share(url, text: text, subject: subject) { done in
         if done { note(via: t("share"), recipients: recipients, doc: doc, shared: whatsapp) }
       }
     }
@@ -452,9 +473,15 @@ enum Presenter {
     top?.present(controller, animated: true)
   }
 
-  /// The share sheet with the file (and the message); `done(true)` when it went somewhere.
-  static func share(_ url: URL, text: String, done: @escaping @MainActor (Bool) -> Void) {
-    let items: [Any] = text.isEmpty ? [url] : [url, text]
+  /// The share sheet with the file (and the message, and an email's subject as
+  /// `navigator.share({ title })` gives it); `done(true)` when it went somewhere.
+  static func share(_ url: URL, text: String, subject: String = "", done: @escaping @MainActor (Bool) -> Void) {
+    var items: [Any] = [url]
+    if !text.isEmpty && !subject.isEmpty {
+      items.append(SubjectText(text: text, subject: subject))
+    } else if !text.isEmpty {
+      items.append(text)
+    }
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
     // UIKit calls it on the main thread.
     controller.completionWithItemsHandler = { _, completed, _, _ in
@@ -481,4 +508,29 @@ enum Presenter {
       done(result == .sent)
     }
   }
+}
+
+/// A shared message with the subject Mail and other email apps put on it.
+/// Only constants: the share sheet may ask from any thread.
+private final class SubjectText: NSObject, UIActivityItemSource {
+  let text: String
+  let subject: String
+
+  init(text: String, subject: String) {
+    self.text = text
+    self.subject = subject
+    super.init()
+  }
+
+  nonisolated func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+    text
+  }
+
+  nonisolated func activityViewController(
+    _ activityViewController: UIActivityViewController, itemForActivityType activityType: UIActivity.ActivityType?
+  ) -> Any? { text }
+
+  nonisolated func activityViewController(
+    _ activityViewController: UIActivityViewController, subjectForActivityType activityType: UIActivity.ActivityType?
+  ) -> String { subject }
 }

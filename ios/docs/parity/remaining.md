@@ -104,6 +104,18 @@ the waiting view and the register's links as the website's, Add security cheque 
 tab, the cheque layouts page linking to Payment details, and a cheque that can't be printed still
 showing its leaf on screen with the reason, as the website's page does.
 
+A review of sending on 8 December 2026 found the emails (template, placeholders, recipients), the
+WhatsApp messages and numbers, the PDF and its file name, the log lines, Mark as sent, reminders,
+receipts and statements the website's (the texts come from the website's own code), and closed: a
+draft numbered when issued now refused to a view-only member before it goes out, as the website
+refuses it (it went out without its number), the dialogs' titles and words ("Send {number}", "Send a
+payment reminder", "Share {number} on WhatsApp", the mobile number with "Opens a chat with…", each
+language named in itself, every wrong address listed), "Send by email" once out of drafts, what Mark
+as sent does said under it, the email button off while an address is wrong, and the email's subject
+kept when its PDF is shared. Different on purpose: Mail attaches the PDF (the website downloads it to
+attach by hand), so the dialog says so, and an email is logged once Mail sends it rather than when
+it opens.
+
 ## Inventory
 
 A second audit on 30 November 2026 compared the stock calculations line by line (average cost,
@@ -259,6 +271,19 @@ with notes and each row's nationality, job and masked Civil ID, and a products i
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
 
+An audit of the website's addresses on 8 December 2026 checked every route and its query against
+where the app opens it when a link inside the app (Ask AI, Updates, search, approvals, reports,
+dashboards, Maham Tasks) names it. It closed: a report's account, dates and item kept from a link;
+Inventory's and Letters' tabs; a contact's document type and a vendor's expenses; a cheque layout's
+bank; a new record filled in from its address (client, method, vendor, kind, warehouse, employee,
+bill); print views opening the page they are printed from; /people/costing/new and a new letter
+template's address; the website's sign-in, password, companies and invitation addresses leading to
+the matching place in the app; a link naming another company on this iPhone opening it there first
+(after asking about changes not saved); and ids decoded as the website's router decodes them.
+Still different: a mahamone.com link tapped outside the app (Mail, Messages) opens Safari, because
+the app doesn't own those links yet (it needs the Associated Domains capability on the App ID and a
+file on the website, an owner's decision); `mahamone://` links open the app.
+
 Still not in the app:
 
 - The company type list offers this company's own types only (the website also offers types
@@ -367,6 +392,17 @@ missing or reduced:
   started's bar and its links to Profile's cards, and Waiting on's project line, count and error.
   Different on purpose: a long press on a row still offers Move due date (the website's rows show
   only the button).
+- A review of My List, search and Maham AI the same day closed: sharing refused to anyone but the
+  owner (and sharing not set up) said in the website's words, a note that can't be read saying so
+  with Try again (it spun forever), live updates once a list is shared, a one-line title, a double
+  tap adding one line, the search box on an empty My List, the share sheet's names, emails, "you" and
+  order; search's task results naming their project (an archived one's too) and status, an emoji
+  searched, the theme switch and Sign out among its actions, a comment's task that is gone opening All
+  tasks, people and projects in the website's order; and Maham AI offline answering from Today's and
+  Home's last full copies (never counts made from only one's own tasks), Return sending, and its
+  2,000 characters counted as the website counts them. Different on purpose: a line's Remove button
+  stands in for Backspace on an empty line, and New task is hidden in search for members who can't
+  create tasks.
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

@@ -20,6 +20,7 @@ enum PeopleArea {
     case .employees: AnyView(PeEmployeesPage())
     case .employee(let id): AnyView(PeEmployeePage(id: id))
     case .settlement(let employeeId): AnyView(PeSettlementPage(employeeId: employeeId))
+    case .settlementSheet(let id): AnyView(PeSettlementSheetPage(id: id))
     case .payroll: AnyView(PePayrollPage())
     case .payRun(let id): AnyView(PePayRunPage(id: id))
     case .leave: AnyView(PeLeavePage())

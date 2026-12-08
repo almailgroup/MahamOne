@@ -51,6 +51,30 @@ import Testing
     #expect(note.matches("  "))
   }
 
+  @Test("sharing and saving refuse in the website's words")
+  func refusals() async throws {
+    func repo(_ status: Int, _ body: String) -> (TasksRepository, FakeTransport) {
+      let fake = FakeTransport { _ in .init(status: status, body: body) }
+      let auth = AuthService(config: testConfig, transport: fake, store: MemorySessionStore(signedInSession()))
+      return (TasksRepository(db: DatabaseClient(auth: auth, transport: fake)), fake)
+    }
+    let (notOwner, _) = repo(403, #"{"code":"42501","message":"new row violates row-level security policy"}"#)
+    await #expect(throws: TasksActionError("action.onlyOwnerShares")) {
+      try await notOwner.shareNote(noteId: "n", with: "u2", by: "u1")
+    }
+    let (notSetUp, _) = repo(404, #"{"code":"PGRST205","message":"Could not find the table"}"#)
+    await #expect(throws: TasksActionError("action.sharingNotSetUp")) {
+      try await notSetUp.shareNote(noteId: "n", with: "u2", by: "u1")
+    }
+    let (already, _) = repo(409, #"{"code":"23505","message":"duplicate key"}"#)
+    try await already.shareNote(noteId: "n", with: "u2", by: "u1")
+    let (saving, fake) = repo(200, "[]")
+    await #expect(throws: TasksActionError("action.titleUnder200")) {
+      try await saving.saveNote(id: "n", title: String(repeating: "a", count: 201), body: "")
+    }
+    #expect(fake.sent.isEmpty)
+  }
+
   @Test("text is cut by the website's count, never inside an emoji")
   func clip() {
     #expect(TasksNoteLimits.clip("hello", to: 10) == "hello")

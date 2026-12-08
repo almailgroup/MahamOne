@@ -780,3 +780,27 @@ enum AssistantBoard {
     #expect(TasksAssistantText.blocks("•not a bullet") == [.paragraph("•not a bullet")])
   }
 }
+
+@Suite struct TasksAssistantReturnTests {
+  @Test("Return at the end, in the middle or over a selection sends the question as it was")
+  func plainReturn() {
+    #expect(TasksAssistant.returnPressed(before: "What is late?", after: "What is late?\n") == "What is late?")
+    #expect(TasksAssistant.returnPressed(before: "ab", after: "a\nb") == "ab")
+    #expect(TasksAssistant.returnPressed(before: "hello world", after: "hello \n") == "hello world")
+    #expect(TasksAssistant.returnPressed(before: "a\n", after: "a\n\n") == "a\n")
+  }
+
+  @Test("Return with the keyboard's correction of the last word sends the corrected words")
+  func correctedReturn() {
+    #expect(TasksAssistant.returnPressed(before: "dont", after: "don't\n") == "don't")
+    #expect(TasksAssistant.returnPressed(before: "fix teh", after: "fix the\n") == "fix the")
+  }
+
+  @Test("typing, a paste with a line break inside, and deleting don't send")
+  func notReturn() {
+    #expect(TasksAssistant.returnPressed(before: "a", after: "ab") == nil)
+    #expect(TasksAssistant.returnPressed(before: "a", after: "ax\ny") == nil)
+    #expect(TasksAssistant.returnPressed(before: "a\nb", after: "ab") == nil)
+    #expect(TasksAssistant.returnPressed(before: "", after: "x\ny\n") == nil)
+  }
+}

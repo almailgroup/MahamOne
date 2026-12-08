@@ -8,6 +8,8 @@ import SwiftUI
 /// its stock movements report (`/reports/stock-movements?item=`), as the
 /// web's row does.
 struct InvInventoryPage: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -17,6 +19,8 @@ struct InvInventoryPage: View {
   @State private var shown = 50
   @State private var warehouseDraft: IwWarehouseDraft?
   @State private var rebuilding = false
+  /// How many pages were over the shell's first when this one opened (a link's `?tab=` is for the top one).
+  @State private var depth: Int?
 
   var body: some View {
     let one = model.one
@@ -40,6 +44,23 @@ struct InvInventoryPage: View {
     // `prepareInventory(company.id)`: a company with no warehouse yet gets
     // its main store when Inventory opens, as on the website.
     .task(id: "\(model.one.companyId ?? "")|\(model.one.phase == .ready)") { await prepare() }
+    // `?tab=`: opened on a tab (`/inventory?tab=history` after an import, `?tab=landed-costs`).
+    .onAppear {
+      if depth == nil { depth = router.path.count }
+      takeTab()
+    }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in
+      // Only while it is the page on top.
+      if router.path.count == depth { takeTab() }
+    }
+  }
+
+  /// `TABS.includes(params.get('tab'))`: the tab the address asked for, once.
+  private func takeTab() {
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath)?["tab"],
+      ["stock", "history", "warehouses", "landed-costs"].contains(asked)
+    else { return }
+    tab = asked
   }
 
   // MARK: Header
