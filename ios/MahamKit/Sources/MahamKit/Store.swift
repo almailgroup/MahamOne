@@ -93,14 +93,23 @@ public struct TodaySnapshot: Codable, Sendable, Equatable {
   public var todayCount: Int
   public var doneTodayCount: Int
   public var signedIn: Bool
+  /// Whose day it is: a saved day is shown only while the same person is signed in (several
+  /// people can use one iPhone). None on a day saved before this was kept: never shown again.
+  public var userId: String?
 
-  public init(plan: DayPlan, now: Date = Date(), signedIn: Bool = true) {
+  public init(plan: DayPlan, now: Date = Date(), signedIn: Bool = true, userId: String? = nil) {
     updatedAt = now
     items = plan.focus.prefix(8).map { Item($0, now: now) }
     overdueCount = plan.overdue.count
     todayCount = plan.today.count
     doneTodayCount = plan.doneToday.count
     self.signedIn = signedIn
+    self.userId = userId
+  }
+
+  /// This day, for `userId` (the person signed in now, nil when nobody is): it when it is theirs.
+  public func belongs(to userId: String?) -> Bool {
+    signedIn && userId != nil && self.userId == userId
   }
 
   public static let signedOut = TodaySnapshot(

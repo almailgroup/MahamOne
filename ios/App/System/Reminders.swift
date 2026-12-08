@@ -40,7 +40,10 @@ enum Reminders {
     UNUserNotificationCenter.current().setNotificationCategories([category])
   }
 
-  static func schedule(_ tasks: [TaskItem]) async {
+  /// Whose reminder it is (`userInfo`): its buttons and its tap do nothing for anyone else.
+  static let userKey = "userId"
+
+  static func schedule(_ tasks: [TaskItem], userId: String?) async {
     let center = UNUserNotificationCenter.current()
     let settings = await center.notificationSettings()
     guard [.authorized, .provisional, .ephemeral].contains(settings.authorizationStatus) else { return }
@@ -64,26 +67,38 @@ enum Reminders {
       .sorted { $0.1 < $1.1 }
       .prefix(50)
     for (task, date) in due {
-      try? await center.add(request(for: task.id, title: task.title, at: date))
+      try? await center.add(request(for: task.id, title: task.title, at: date, userId: userId))
     }
   }
 
-  /// Again in an hour (the Snooze button).
-  static func snooze(taskId: String, title: String) async {
-    let request = request(for: taskId, title: title, at: Date().addingTimeInterval(3600), snoozed: true)
+  /// Again in an hour (the Snooze button): only while the reminder's person is signed in and
+  /// reminders are on.
+  static func snooze(taskId: String, title: String, userId: String?) async {
+    guard Preferences.reminders, await isForCurrentUser(userId) else { return }
+    let request = request(
+      for: taskId, title: title, at: Date().addingTimeInterval(3600), userId: userId, snoozed: true)
     try? await UNUserNotificationCenter.current().add(request)
   }
 
+  /// Whether a reminder made for `owner` is for whoever is signed in all the way now. One made
+  /// before reminders carried their person (`owner` nil) is taken as theirs.
+  nonisolated static func isForCurrentUser(_ owner: String?) async -> Bool {
+    guard let session = await AppServices.shared?.auth.currentSession, session.complete else { return false }
+    return owner == nil || owner == session.user.id
+  }
+
+  /// Every reminder of ours, waiting or already in Notification Center.
   static func removeAll() async {
     let center = UNUserNotificationCenter.current()
-    let ours = await center.pendingNotificationRequests().map(\.identifier).filter {
-      $0.hasPrefix(prefix) || $0.hasPrefix(snoozedPrefix)
-    }
-    center.removePendingNotificationRequests(withIdentifiers: ours)
+    func ours(_ id: String) -> Bool { id.hasPrefix(prefix) || id.hasPrefix(snoozedPrefix) }
+    let pending = await center.pendingNotificationRequests().map(\.identifier).filter(ours)
+    center.removePendingNotificationRequests(withIdentifiers: pending)
+    let shown = await center.deliveredNotifications().map(\.request.identifier).filter(ours)
+    center.removeDeliveredNotifications(withIdentifiers: shown)
   }
 
   private static func request(
-    for taskId: String, title: String, at date: Date, snoozed: Bool = false
+    for taskId: String, title: String, at date: Date, userId: String?, snoozed: Bool = false
   ) -> UNNotificationRequest {
     let content = UNMutableNotificationContent()
     content.title = String(localized: "Task due")
@@ -92,7 +107,9 @@ enum Reminders {
     content.categoryIdentifier = category
     content.threadIdentifier = "tasks"
     content.targetContentIdentifier = taskId
-    content.userInfo = ["link": DeepLink.task(taskId).url.absoluteString, "taskId": taskId, "title": title]
+    var info: [String: String] = ["link": DeepLink.task(taskId).url.absoluteString, "taskId": taskId, "title": title]
+    if let userId { info[userKey] = userId }
+    content.userInfo = info
     let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date)
     let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
     return UNNotificationRequest(

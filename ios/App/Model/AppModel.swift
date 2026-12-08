@@ -167,11 +167,15 @@ final class AppModel {
       return
     }
     guard let saved = await services.auth.currentSession else {
+      // The session ended while the app was closed (it expired, or a widget found it revoked):
+      // what the last account left here goes, as signing out takes it. Not before the iPhone's
+      // first unlock, when the session can't be read yet either.
+      if UIApplication.shared.isProtectedDataAvailable { forgetAccount(services) }
       phase = .signedOut
       return
     }
     session = saved
-    if saved.user.verifiedTOTP != nil, !saved.signedInWithSecondStep {
+    if !saved.complete {
       phase = .secondStep
       return
     }
@@ -312,16 +316,23 @@ final class AppModel {
     // signs in here again (never opened for anyone else).
     if let userId { await one.signOut(userId: userId) } else { await one.shutDown() }
     await services?.auth.signOut()
-    services?.cache.clear()
+    if let services { forgetAccount(services) }
+    session = nil
+    keptSent = false
+    selectedTab = .home
+    phase = .signedOut
+  }
+
+  /// What was loaded or given to iOS for the account signed in last, gone: its cached tasks and
+  /// companies, files opened, Spotlight, reminders, the widgets' day and a link waiting to open.
+  private func forgetAccount(_ services: AppServices) {
+    services.cache.clear()
     // Payslips, papers and cost sheets opened here don't wait for the next person.
     AppFiles.clear()
     tasks.reset()
     business.reset()
     SystemSync.signedOut()
-    session = nil
-    keptSent = false
-    selectedTab = .home
-    phase = .signedOut
+    pendingLink = nil
   }
 
   // MARK: The lock
@@ -410,6 +421,8 @@ final class AppModel {
   // MARK: Going places
 
   func open(_ link: DeepLink) {
+    // Signed out: a link from a widget or a reminder left from before isn't kept for whoever signs in.
+    guard phase != .signedOut else { return }
     switch link {
     case .today, .newTask, .task, .project: selectedTab = .tasks
     case .invoice, .client: selectedTab = .business

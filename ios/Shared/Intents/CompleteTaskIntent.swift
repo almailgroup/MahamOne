@@ -46,7 +46,8 @@ struct CompleteTaskIntent: AppIntent {
   /// The same rule as the app's TasksStore.complete.
   private static func complete(_ id: String) async throws {
     guard let services = AppServices.shared else { throw MahamIntentError.notConfigured }
-    guard await services.auth.currentSession != nil else { throw MahamIntentError.notSignedIn }
+    // Before two-step sign-in's code, nothing is done for the account.
+    guard await services.auth.currentSession?.complete == true else { throw MahamIntentError.notSignedIn }
     let repo = services.tasks
     guard let task = try await repo.task(id: id) else { throw MahamIntentError.taskNotFound }
     guard !task.isDone else { return }

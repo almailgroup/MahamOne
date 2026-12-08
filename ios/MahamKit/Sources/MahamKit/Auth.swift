@@ -25,6 +25,10 @@ public struct AuthSession: Codable, Equatable, Sendable {
 
   public var signedInWithSecondStep: Bool { assuranceLevel == "aal2" }
 
+  /// Signed in all the way: two-step sign-in, when it is on, finished too. A session saved
+  /// between the password and the code is not yet the person's (nothing of theirs is shown).
+  public var complete: Bool { user.verifiedTOTP == nil || signedInWithSecondStep }
+
   /// Within a minute of expiring, or past it.
   public func needsRefresh(now: Date = Date()) -> Bool {
     expiresAt.timeIntervalSince(now) < 60

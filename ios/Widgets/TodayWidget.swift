@@ -32,21 +32,24 @@ struct TodayEntry: TimelineEntry {
 /// timeline, then again in half an hour (the app also reloads the widgets
 /// whenever your tasks change).
 struct TodayProvider: TimelineProvider {
+  /// Drawn redacted while the real day is fetched: the made-up day, never a saved one (it may be
+  /// someone else's who signed in here before).
   func placeholder(in context: Context) -> TodayEntry {
-    var snapshot = TodayProvider.sample
-    if let cached = TodayLoader.cached(), cached.signedIn, !cached.items.isEmpty {
-      snapshot = cached
-    }
-    return TodayEntry(date: Date(), snapshot: snapshot, isPlaceholder: true)
+    TodayEntry(date: Date(), snapshot: TodayProvider.sample, isPlaceholder: true)
   }
 
   func getSnapshot(in context: Context, completion: @escaping (TodayEntry) -> Void) {
-    let cached = TodayLoader.cached()
-    if context.isPreview, cached?.signedIn != true {
-      // The widget gallery: show what the widget looks like with tasks in it.
-      completion(TodayEntry(date: Date(), snapshot: TodayProvider.sample))
-    } else {
-      completion(TodayEntry(date: Date(), snapshot: cached ?? .signedOut))
+    let reply = WidgetReply(completion)
+    let preview = context.isPreview
+    Task {
+      let user = await TodayLoader.currentUserId()
+      let cached = TodayLoader.cached(for: user)
+      if preview, cached == nil {
+        // The widget gallery: show what the widget looks like with tasks in it.
+        reply.send(TodayEntry(date: Date(), snapshot: TodayProvider.sample))
+      } else {
+        reply.send(TodayEntry(date: Date(), snapshot: cached ?? .signedOut))
+      }
     }
   }
 
@@ -60,10 +63,12 @@ struct TodayProvider: TimelineProvider {
     }
   }
 
-  /// The network, unless the app or a checkmark saved a snapshot a moment ago.
+  /// The network, unless a checkmark on the widget fetched the same person's day a moment ago
+  /// (it reloads the widgets right after). The app's changes are in its own cache, which the
+  /// widgets can't read: they always fetch.
   static func fresh() async -> TodaySnapshot {
-    if let cached = TodayLoader.cached(), cached.signedIn,
-      Date().timeIntervalSince(cached.updatedAt) < 60
+    let user = await TodayLoader.currentUserId()
+    if let cached = TodayLoader.cached(for: user), Date().timeIntervalSince(cached.updatedAt) < 5
     {
       return cached
     }
