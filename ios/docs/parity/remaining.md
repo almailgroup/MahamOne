@@ -272,6 +272,18 @@ with notes and each row's nationality, job and masked Civil ID, and a products i
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
 
+An audit of who may see and do what, role by role and limit by limit, on 8 December 2026 found
+nothing the app shows or allows that the website hides or refuses. It found the website (and the
+app's Books dashboard) showing an admin or accountant whose People the owner turned off what the
+cloud still sends them: Recent activity's lines about loans, settlements and employees' papers, and
+employees' and confidential papers in Compliance, the dashboard's renewals, Files, a customer's
+papers and a quote's costing row. Both now leave those out wherever People doesn't open (the
+website was changed and deployed the same day). Still to decide: a payroll journal's reference
+names the employee and amount ("Loan to …", "Final settlement – …") in Books' journals, ledger and
+reports, which such a member still sees on both (hiding them would change balances; the names could
+be left out for them instead), and the bell's feed comes from the server with private entries
+(nameless) counted for them too (a change to the server's notification feed).
+
 An audit of the website's addresses on 8 December 2026 checked every route and its query against
 where the app opens it when a link inside the app (Ask AI, Updates, search, approvals, reports,
 dashboards, Maham Tasks) names it. It closed: a report's account, dates and item kept from a link;
