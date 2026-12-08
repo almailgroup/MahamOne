@@ -194,9 +194,9 @@ website saves 25 at a time, so a refusal part-way keeps the first batches).
 
 Still not in the app:
 
-- Templates' preview shows the saved design, not changes not yet saved (the website previews
-  those too), and the company type list offers this company's own types only (the website also
-  offers types other companies on the device made).
+- The company type list offers this company's own types only (the website also offers types
+  other companies on the device made). Since 8 December 2026 a template's preview shows the
+  design form's changes not yet saved, as the website's does.
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a

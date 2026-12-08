@@ -65,10 +65,20 @@ struct SwCompanyEditor<Fields: View>: View {
   /// The draft as it is saved, from the draft and the company as it is saved now.
   let change: (JSONValue, JSONValue?) throws -> JSONValue
   let fields: (Binding<JSONValue>) -> Fields
+  /// Told the draft as it changes (see `onDraft`).
+  private var draftChanged: ((JSONValue) -> Void)?
   @Environment(AppModel.self) private var model
   @State private var draft: JSONValue = .null
   @State private var base: JSONValue = .null
   @State private var saving = false
+
+  /// The draft as it is changed, for a page that also shows it elsewhere (the templates page's
+  /// previews are made from `draft`, changes not yet saved too).
+  func onDraft(_ action: @escaping (JSONValue) -> Void) -> Self {
+    var copy = self
+    copy.draftChanged = action
+    return copy
+  }
 
   init(
     change: @escaping (JSONValue) throws -> JSONValue = { $0 },
@@ -108,6 +118,7 @@ struct SwCompanyEditor<Fields: View>: View {
     .onDisappear { SwUnsaved.shared.dirty = false }
     // The language or company switch asks first too.
     .unsavedChanges(editable && dirty)
+    .onChange(of: draft, initial: true) { _, now in draftChanged?(now) }
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == .null {
         base = latest
