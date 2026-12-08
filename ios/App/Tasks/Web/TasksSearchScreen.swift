@@ -302,7 +302,16 @@ struct TasksSearchScreen: View {
       // `/tasks?filter=all&task=<id>`: the task, or All tasks when it can't be found.
       Task {
         do {
-          if let task = try await model.tasks.task(id) { router.open(task) } else { router.go(.tasks(.all)) }
+          let found = try await model.tasks.repository?.task(id: id)
+          if let found { router.open(found) } else { router.go(.tasks(.all)) }
+        } catch MahamError.offline {
+          // Offline, one's own task opens from the kept copy; anyone else's
+          // can't be told gone, so it says there's no connection.
+          if let mine = model.tasks.myTasks.first(where: { $0.id == id }) {
+            router.open(mine)
+          } else {
+            model.show(MahamError.offline)
+          }
         } catch {
           model.show(error)
         }

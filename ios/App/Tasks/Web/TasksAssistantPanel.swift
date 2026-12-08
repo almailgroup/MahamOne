@@ -325,7 +325,6 @@ struct TasksAssistantPanel: View {
         .lineLimit(1...6)
         .focused($typing)
         .submitLabel(.send)
-        .onSubmit { chat.send(chat.draft, model: model) }
         .onChange(of: chat.draft) { before, text in draftChanged(from: before, to: text) }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -351,13 +350,14 @@ struct TasksAssistantPanel: View {
   }
 
   /// Return sends, as Enter does on the website (a line break pasted in
-  /// stays); and no more than 2,000 characters, counted as the website's
-  /// `maxLength` counts them.
+  /// stays, and the keyboard's correction of the last word goes with it);
+  /// and no more than 2,000 characters, counted as the website's
+  /// `maxLength` counts them. A box of several lines types Return as a line
+  /// break, so `onSubmit` never comes: this is the only way it sends.
   private func draftChanged(from before: String, to text: String) {
-    let breaks = { (words: String) in words.filter(\.isNewline).count }
-    if text.utf16.count == before.utf16.count + 1 && breaks(text) == breaks(before) + 1 {
-      chat.draft = before
-      chat.send(before, model: model)
+    if let question = TasksAssistant.returnPressed(before: before, after: text) {
+      chat.draft = question
+      chat.send(question, model: model)
     } else if text.utf16.count > TasksAssistant.maxQuestionLength {
       chat.draft = TasksNoteLimits.clip(text, to: TasksAssistant.maxQuestionLength)
     }
