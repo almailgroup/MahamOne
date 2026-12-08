@@ -126,6 +126,8 @@ CASES=(
   "cheque-print-light-en|~100|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
   "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
   "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
+  "inventory-history-link-light-en|~3|Inventory opened by the address /inventory?tab=history, on its History tab|$P -MahamRoute /inventory?tab=history -MahamScheme light -MahamLanguage en"
+  "letter-template-link-light-en|~3|The address of a new letter template: the templates page with the New template form open|$P -MahamRoute /people/letters/templates/new?kind=salary_certificate -MahamScheme light -MahamLanguage en"
   "cheque-layouts-light-en|~90|Cheque layouts edited: the web's leaf with a sample cheque, then the measurements|$P -MahamRoute /cheques/layouts -MahamScheme light -MahamLanguage en"
   "cheque-test-light-en|~100|The Burgan Bank layout's test print, with this printer's nudges|$P -MahamRoute /cheques/test-print?bank=BRGN -MahamScheme light -MahamLanguage en"
   "import-light-en||Import data: the kinds of spreadsheet, the file, the columns|$P -MahamRoute /settings/import -MahamScheme light -MahamLanguage en"
