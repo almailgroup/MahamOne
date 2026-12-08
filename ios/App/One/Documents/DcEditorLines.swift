@@ -139,6 +139,8 @@ struct DcLinesCard: View {
       .padding(.horizontal, 16)
       .padding(.bottom, 16)
     }
+    // Any change to the lines clears "Add at least one item." (the web's `onChange` of the lines).
+    .onChange(of: doc.list("items")) { _, _ in errors["items"] = nil }
   }
 
   private var description: String {
@@ -519,7 +521,8 @@ struct DcLineCard: View {
     let format = model.one.format
     let amount = context.type.isPurchase ? product.num("costPrice") : product.num("unitPrice")
     return Format.isolateAmount(
-      Format.unitPrice(amount, currency: format.currency, locale: format.locale, display: format.display),
+      // `formatUnitPrice(amount, doc.currency, locale)`: in the document's currency, as a code.
+      Format.unitPrice(amount, currency: context.currency, locale: format.locale),
       locale: format.locale)
   }
 

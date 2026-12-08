@@ -117,7 +117,7 @@ extension SuiteState {
     case .app(let app):
       rememberApp(app.id)
       department = .one
-      router.go(path: app.home)
+      router.open(path: app.home)
     case .tasks:
       department = .tasks
     }
@@ -198,7 +198,7 @@ struct AppSwitcherPanel: View {
         Haptics.play(.tap)
         dismissPanel()
         suite.department = .one
-        router.go(.home)
+        router.open(.home)
       } label: {
         HStack(spacing: 10) {
           IconView(.house, size: 16).foregroundStyle(palette.slate(400))

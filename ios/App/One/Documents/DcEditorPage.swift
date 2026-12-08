@@ -95,6 +95,8 @@ struct DcEditorPage: View {
       ) {
         Field(t("Reason"), error: reasonError) {
           DcTextArea(text: $reason, lines: 3)
+            // `maxLength={1000}` (reason-dialog.tsx).
+            .onChange(of: reason) { _, typed in if typed.count > 1000 { reason = String(typed.prefix(1000)) } }
         }
       } footer: {
         WebButton(t("Cancel"), variant: .outline) { asking = nil }

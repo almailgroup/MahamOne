@@ -72,7 +72,7 @@ struct TabBar: View {
     return Button {
       Haptics.play(.selection)
       close(haptic: nil)
-      router.go(path: link.to)
+      router.open(path: link.to)
     } label: {
       TabItem(icon: link.icon, label: t(link.label))
         .foregroundStyle(active ? palette.primary(700) : palette.slate(600))

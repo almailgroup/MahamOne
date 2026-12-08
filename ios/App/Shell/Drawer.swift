@@ -37,7 +37,7 @@ struct Drawer: View {
           DrawerCurrentApp(app: app) {
             Haptics.play(.selection)
             closeHere()
-            router.go(path: app.home)
+            router.open(path: app.home)
           }
           .padding(.bottom, 8)
           DrawerNavigation(app: app, onNavigate: closeHere)
@@ -113,7 +113,7 @@ struct Drawer: View {
 
   private func go(_ route: Route) {
     closeHere()
-    router.go(route)
+    router.open(route)
   }
 
   /// Closes the drawer from one of its own controls (which played its haptic).
@@ -328,7 +328,7 @@ struct DrawerNavigation: View {
 
   private func go(_ path: String) {
     onNavigate()
-    router.go(path: path)
+    router.open(path: path)
   }
 
   // MARK: Open and closed groups, remembered on this iPhone

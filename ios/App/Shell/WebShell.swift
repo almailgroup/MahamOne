@@ -11,6 +11,8 @@ struct WebShell: View {
   @State private var router = ShellRouter()
   @State private var suite = SuiteState()
   @State private var chrome = ShellChrome()
+  /// "Discard unsaved changes?" before the shell opens another page over a form with changes.
+  @State private var leaveConfirm: AwConfirm?
 
   var body: some View {
     ZStack {
@@ -63,6 +65,18 @@ struct WebShell: View {
     .environment(chrome)
     // Date fields in the company's format and order (`company.dateFormat`, `fmt.locale`).
     .environment(\.dateFieldFormat, DateFieldFormat(format: model.one.format.dateFormat, locale: model.one.format.locale))
+    // The shell asked to open a page over changes not saved yet (`useUnsavedGuard`).
+    .onChange(of: router.asking) { _, _ in
+      if let target = router.askingTarget {
+        leaveConfirm = AwUnsaved.confirm { [router] in router.discardAndOpen(target.route, path: target.path) }
+      } else {
+        leaveConfirm = nil
+      }
+    }
+    .onChange(of: leaveConfirm == nil) { _, closed in
+      if closed, router.asking != nil { router.keepEditing() }
+    }
+    .awConfirm($leaveConfirm)
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
       chrome.keyboardVisible = true
     }
@@ -133,11 +147,11 @@ struct WebShell: View {
     case .invoice(let id):
       model.pendingLink = nil
       suite.department = .one
-      router.go(.salesDocument(.invoice, id: id))
+      router.open(.salesDocument(.invoice, id: id))
     case .client(let id):
       model.pendingLink = nil
       suite.department = .one
-      router.go(.contact(.customer, id: id))
+      router.open(.contact(.customer, id: id))
     }
   }
 }
@@ -290,7 +304,7 @@ private struct OneShell: View {
           Spacer(minLength: 0)
           TabBar(
             app: app, groups: groups, createOpen: $createOpen,
-            onChoose: { action in router.go(path: action.to) },
+            onChoose: { action in router.open(path: action.to) },
             onSearch: { searchOpen = true }, onMore: { open(drawer: true) })
         }
         .zIndex(2)

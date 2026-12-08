@@ -25,7 +25,7 @@ struct TopBar: View {
       if !narrow {
         Button {
           Haptics.play(.tap)
-          router.go(.home)
+          router.open(.home)
         } label: {
           Image("SuiteMark")
             .resizable()
@@ -166,7 +166,7 @@ private struct UpdatesBell: View {
     WebButton(
       icon: .bell, label: unread > 0 ? tp(unread, "Updates: {count} unread", "Updates: {count} unread") : t("Updates"),
       variant: .ghost
-    ) { router.go(.notifications) }
+    ) { router.open(.notifications) }
     .overlay(alignment: .topTrailing) {
       if unread > 0 {
         Text(verbatim: unread > 99 ? "99+" : String(unread))
