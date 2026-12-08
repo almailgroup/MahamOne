@@ -1271,7 +1271,7 @@ private struct SuVehicleRow: View {
 
   /// "Toyota Hilux 2022".
   private var about: String {
-    let year = vehicle.number("year").map { String(Int($0)) }
+    let year = vehicle.number("year").map { String($0.wholeCount) }
     return suJoin([vehicle.str("make"), vehicle.str("model"), year], " ")
   }
 

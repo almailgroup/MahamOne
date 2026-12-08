@@ -200,8 +200,8 @@ public enum DcDocuments {
 
   /// A number of days as `addDays` takes it (fractions cut).
   static func days(_ value: JSONValue?) -> Int {
-    guard let n = value?.double, n.isFinite else { return 0 }
-    return Int(n.rounded(.towardZero))
+    guard let n = value?.double else { return 0 }
+    return n.wholeCount
   }
 
   // MARK: Payments and totals

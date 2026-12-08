@@ -172,7 +172,11 @@ a company whose server has no owner's limits judged by the role (as the website)
 Company and Company type filters, each row's company type and ties sorted by company, and the
 Kuwaiti staff card's settings button. Since 8 December 2026 all companies also remembers its
 filters (company, company type, department, category and view; never the search) between visits,
-on the iPhone as the website does in the browser.
+on the iPhone as the website does in the browser. The same day an employees import, in the app
+and on the website, was made to stop at an employee changed on another device after the file was
+checked (instead of writing the file's copy over the change) and to skip one deleted meanwhile; in
+the app one import runs at a time, even from the Import page opened again, and opening another
+company stops it.
 
 A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
 to see salaries, costings or a letter's private fields, and costing figures, quotes and letter

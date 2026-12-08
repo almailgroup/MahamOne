@@ -872,7 +872,7 @@ private struct PeCostingsView: View {
                 let costing = record.raw
                 // The website's columns: the customer, the headcount, the
                 // quote it made, when it last changed, the sell price and status.
-                let headcount = costing.list("posts").reduce(0) { $0 + Int($1.num("headcount")) }
+                let headcount = costing.list("posts").reduce(0) { $0 + $1.num("headcount").wholeCount }
                 let quote = costing.text("quoteId").flatMap { one.record(.documents, $0) }
                 PeLineRow(
                   title: costing.str("name"),

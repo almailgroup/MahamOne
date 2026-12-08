@@ -607,7 +607,7 @@ public enum InventoryWrites {
   public static func itemCodesCover(_ ctx: WriteContext, period: String, last: Int) -> CounterRequest? {
     guard let company = ctx.get("companies", ctx.companyId) else { return nil }
     let rule = itemCodeRule(company)
-    guard rule.period?.string == period, rule.next.isFinite else { return nil }
+    guard rule.period?.string == period, rule.next.isFinite, abs(rule.next) < 1e15 else { return nil }
     let used = Int(rule.next) - 1
     return used > last ? CounterRequest(kind: "product", date: ctx.today, min: used) : nil
   }

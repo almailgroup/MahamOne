@@ -105,7 +105,9 @@ public enum ImportXlsx {
             let n = number(v)
             if !n.isFinite {
               value = v
-            } else if dateStyles.contains(Int(exactly: number(cell.attribute("s") ?? "0")) ?? -1) {
+            } else if abs(n) < 1e8, dateStyles.contains(Int(exactly: number(cell.attribute("s") ?? "0")) ?? -1) {
+              // Excel's last date is serial 2,958,465: a longer number in a date cell (an ID typed
+              // there) is read as the number it is.
               value = serialToISODate(n, date1904: date1904)
             } else {
               value = formatNumber(n)

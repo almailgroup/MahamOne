@@ -277,7 +277,10 @@ extension PwPayroll {
     count: Int, lastPeriod: String
   )? {
     guard amount > 0, instalment > 0 else { return nil }
-    let count = Int(PwM.round(amount / instalment, 6).rounded(.up))
+    // Past 100,000 instalments (8,000 years) a typing slip, not a loan: no schedule rather than a stop.
+    let ratio = PwM.round(amount / instalment, 6).rounded(.up)
+    guard ratio.isFinite, ratio <= 100_000 else { return nil }
+    let count = Int(ratio)
     guard count > 0 else { return nil }
     return (count, PwPay.addPeriods(firstPeriod, count - 1))
   }

@@ -396,12 +396,13 @@ enum AcLedger {
   }
 
   /// Minor units, half away from zero.
+  /// Kept within ±2^53 (`Money.boundedMinor`): a mistyped huge amount can't overflow a sum of lines.
   static func minor(_ value: Decimal, _ places: Int = 0) -> Int {
-    Int(Money.toMinor(value, places))
+    Int(Money.boundedMinor(Money.toMinor(value, places)))
   }
 
   static func minor(_ value: Double, _ places: Int) -> Int {
-    Int(Money.toMinor(value, places))
+    Int(Money.boundedMinor(Money.toMinor(value, places)))
   }
 
   /// Company-currency value of one unit of the record's currency (`rateOf`).

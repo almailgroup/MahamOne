@@ -209,7 +209,7 @@ enum PeCosting {
     -> PePricedPost
   {
     let p = basis.precision
-    let headcount = max(1, Int(PeMoney.jsRound(raw.number("headcount") ?? 1)))
+    let headcount = max(1, PeMoney.jsRound(raw.number("headcount") ?? 1).wholeCount)
     let hours = PeMoney.round(clamp(raw.num("hoursPerDay"), 1, 24), 2)
     let days = PeMoney.round(clamp(raw.num("daysPerMonth"), 1, 31), 2)
     let basic = PeMoney.round(max(0, raw.num("basic")), p)

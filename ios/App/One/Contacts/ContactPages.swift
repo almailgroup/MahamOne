@@ -961,7 +961,7 @@ struct CtContactDetailsCard: View {
     if let civilId = contact.text("civilId") { blocks.append(CtDetailBlock(t("Civil ID"), [civilId])) }
     let terms = contact.number("paymentTermsDays") ?? data.company?.obj("defaults")?.number("paymentTermsDays")
     if let terms {
-      blocks.append(CtDetailBlock(t("Payment terms"), [tp(Int(terms), "{count} day", "{count} days")]))
+      blocks.append(CtDetailBlock(t("Payment terms"), [tp(terms.wholeCount, "{count} day", "{count} days")]))
     }
     if data.kind == .customer {
       let limit = contact.number("creditLimit").map { data.format.money($0) } ?? t("No credit limit")

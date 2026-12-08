@@ -35,8 +35,6 @@ struct SwImportPage: View {
   @State private var result: ImportResult?
   @State private var importing = false
   @State private var busy = false
-  /// Employees saved so far, while an employees file is imported (`EmployeeImportProgress`).
-  @State private var progress: EmployeeImportProgress?
   @State private var confirming: SwImportConfirm?
   /// Each file read, so the same file chosen again (corrected) is planned again.
   @State private var fileRevision = 0
@@ -54,7 +52,13 @@ struct SwImportPage: View {
     let warehouseId: String
     let revision: Int
     let fileRevision: Int
+    /// Not planned again while this page imports (each batch changes the copy); once when it ends.
+    let busy: Bool
   }
+
+  /// Employees saved so far, while an employees file is imported (`EmployeeImportProgress`), from
+  /// this page or one left meanwhile.
+  private var progress: EmployeeImportProgress? { model.employeeImport }
 
   private static let kinds: [(kind: ImportKind, title: String, text: String, icon: Icon)] = [
     (.contacts, "Customers and vendors", "Names in English and Arabic, contact details, addresses and what they owe.", .users),
@@ -85,7 +89,7 @@ struct SwImportPage: View {
       } else if let plan, file != nil, let mapping {
         if kind == .employees {
           SwEmployeeImportPreview(
-            plan: plan, updateExisting: $updateExisting, busy: busy, progress: progress,
+            plan: plan, updateExisting: $updateExisting, busy: busy || progress != nil, progress: progress,
             residencyColumn: mapping["residencyExpiry"].flatMap { index in
               let headers = file?.rows.first ?? []
               return index < headers.count ? headers[index] : nil
@@ -124,7 +128,7 @@ struct SwImportPage: View {
       kind: kind, contactType: contactType.rawValue, documentType: documentType.rawValue, asOf: asOf,
       dateFormat: dateFormat.rawValue, fileName: file?.name ?? "", rows: file?.rows.count ?? 0,
       mapping: used, updateExisting: updateExisting, warehouseId: warehouseId, revision: model.one.revision,
-      fileRevision: fileRevision)
+      fileRevision: fileRevision, busy: busy)
   }
 
   /// Staff and viewers: the stock columns are never read.
@@ -445,6 +449,7 @@ struct SwImportPage: View {
   // MARK: Checking
 
   private func replan() {
+    if busy { return }
     guard let file, let used else {
       plan = nil
       return
@@ -639,10 +644,12 @@ struct SwImportPage: View {
     let one = model.one
     let kind = self.kind
     let options = self.options
+    // One employees import at a time, even from a page opened again meanwhile.
+    if kind == .employees && model.employeeImport != nil { return }
     busy = true
     defer {
       busy = false
-      progress = nil
+      if kind == .employees { model.employeeImport = nil }
     }
     do {
       if kind == .employees {
@@ -700,8 +707,16 @@ struct SwImportPage: View {
       throw SyncWriteError.refused("This company is still being downloaded. Try again in a moment.")
     }
     let plan = try planned.get()
-    return try await ImportWrites.commitEmployees(plan, link: one.pwLink, progress: { progress = $0 }) { transaction in
-      try await one.write(transaction)
+    // Each batch goes to the company the import started in: another company opened meanwhile stops it.
+    let companyId = one.companyId
+    let model = self.model
+    return try await ImportWrites.commitEmployees(plan, link: one.pwLink, progress: { model.employeeImport = $0 }) {
+      transaction in
+      guard one.companyId == companyId else {
+        throw SyncWriteError.refused(
+          "Another company was opened, so the import stopped. The employees saved before it stay saved.")
+      }
+      return try await one.write(transaction)
     }
   }
 
@@ -985,6 +1000,7 @@ private struct SwEmployeeImportPreview: View {
             t("Update existing employees"),
             description: t("Employees already here (same employee number or Civil ID) get the details in the file."),
             isOn: $updateExisting)
+          .disabled(busy)
         }
         if let blocked {
           Text(blocked).font(.web(14)).foregroundStyle(palette.slate(500))

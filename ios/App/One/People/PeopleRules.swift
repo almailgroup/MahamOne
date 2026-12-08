@@ -340,7 +340,7 @@ struct PeLeavePolicy: Sendable {
       guard let from = row.text("from") else { return nil }
       return PeAnnualDays(from: from, days: row.num("days"))
     }
-    firstYearMonths = Int(raw.number("firstYearMonths") ?? 9)
+    firstYearMonths = (raw.number("firstYearMonths") ?? 9).wholeCount
     let cap = raw.number("carryForwardMax")
     carryForwardMax = cap.flatMap { $0 > 0 ? $0 : nil }
     counting = raw.str("counting") == "calendar" ? "calendar" : "working"
@@ -378,7 +378,7 @@ struct PePayrollSettings {
   var pifss: [PeRates] { raw?["pifss"]?.array.map { list in list.map { PeRates($0) } } ?? [PeRates.law] }
   var gcc: [PeRates] { (raw?.list("gcc") ?? []).map { PeRates($0) } }
   var minimumWage: Double { raw?.number("minimumWage") ?? 75 }
-  var payDay: Int { Int(raw?.number("payDay") ?? 31) }
+  var payDay: Int { (raw?.number("payDay") ?? 31).wholeCount }
   var bankAccountId: String? { raw?.text("bankAccountId") }
   var accounts: [String: String] {
     var out: [String: String] = [:]
@@ -406,7 +406,7 @@ struct PePeopleSettings {
   var kuwaitizationTarget: Double? { raw?.number("kuwaitizationTarget").flatMap { $0 > 0 ? $0 : nil } }
   var eosDailyDivisor: Double { raw?.number("eosDailyDivisor") ?? 26 }
   var reminderDays: [Int] { PeCompliance.normalizeReminderDays(raw?["reminderDays"]) }
-  var pifssDueDay: Int { Int(raw?.number("pifssDueDay") ?? 15) }
+  var pifssDueDay: Int { (raw?.number("pifssDueDay") ?? 15).wholeCount }
   var departments: [PeDepartment] {
     (raw?.list("departments") ?? []).compactMap { item in
       let id = item.str("id").trimmingCharacters(in: .whitespaces)

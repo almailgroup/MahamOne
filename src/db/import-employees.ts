@@ -771,6 +771,9 @@ export async function commitEmployeeImport(
   let added = 0;
   let updated = 0;
   let documents = 0;
+  // The employees already here this import has saved (a second row naming one isn't a change
+  // made somewhere else).
+  const updatedIds = new Set<ID>();
   onProgress?.({ done: 0, total: records.length });
   for (let start = 0; start < records.length; start += BATCH_SIZE) {
     const batch = records.slice(start, start + BATCH_SIZE);
@@ -786,6 +789,21 @@ export async function commitEmployeeImport(
               .equals([companyId, record.employee.number])
               .first();
             if (twin) continue;
+          }
+          // The file was planned before the first batch: an employee deleted since is not brought
+          // back, and one changed since (on another device) is not overwritten with the planned copy.
+          if (record.existing) {
+            const now = await db.employees.get(record.employee.id);
+            if (!now) continue;
+            if (!updatedIds.has(now.id) && now.updatedAt !== record.existing.updatedAt) {
+              throw new EmployeeImportError(
+                t(
+                  '{name} was changed somewhere else during the import, so it stopped there. The employees before them are saved; check the file and import it again.',
+                  { name: now.name },
+                ),
+              );
+            }
+            updatedIds.add(now.id);
           }
           let saved = await saveEmployee(record.employee, { log: false });
           // The file names them: its leave balance replaces the one they had.

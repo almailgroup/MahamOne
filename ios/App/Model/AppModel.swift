@@ -65,6 +65,9 @@ final class AppModel {
   var toast: Toast?
   /// The file being fetched to open (`openFile`).
   var openingFile: String?
+  /// An employees file being imported, batch by batch: kept here (not on the page) so the Import
+  /// page opened again meanwhile shows it and can't start a second import of the same people.
+  var employeeImport: EmployeeImportProgress?
 
   /// Face ID when the app comes back after a while.
   var lockEnabled: Bool {

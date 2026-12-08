@@ -290,14 +290,28 @@ enum SwCompanyTypes {
 private struct SwProfileEditor: View {
   @Environment(AppModel.self) private var model
   @State private var others: [JSONValue] = []
+  /// The same list, read when Save is tapped: the save bar keeps the closure it was shown with,
+  /// which may be from before the other companies were read.
+  @State private var known = SwKnownCompanies()
 
   var body: some View {
     let others = self.others
-    SwCompanyEditor(changeFromSaved: { draft, saved in try SwProfileChange.tidy(draft, saved: saved, others: others) }) {
+    let known = self.known
+    SwCompanyEditor(changeFromSaved: { draft, saved in try SwProfileChange.tidy(draft, saved: saved, others: known.list) }) {
       SwProfileFields(draft: $0, others: others)
     }
-    .task(id: model.one.companyId) { self.others = await SwCompanyTypes.others(model) }
+    .task(id: model.one.companyId) {
+      let list = await SwCompanyTypes.others(model)
+      known.list = list
+      self.others = list
+    }
   }
+}
+
+/// The account's other companies on this iPhone, as last read (`SwProfileEditor`).
+@MainActor
+private final class SwKnownCompanies {
+  var list: [JSONValue] = []
 }
 
 enum SwProfileChange {

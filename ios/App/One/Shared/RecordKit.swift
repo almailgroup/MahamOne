@@ -695,13 +695,3 @@ func statusBadge(_ status: String) -> Badge {
   return Badge(status: meta == .unknown && !status.isEmpty ? StatusMeta(label: status.capitalized, tone: .gray) : meta)
 }
 
-extension Double {
-  /// `Math.trunc(x)` as a count of days, months or the like: past ±100,000
-  /// it stays at ±100,000 (beyond every date, as the website's larger figure
-  /// is) and something not a number is 0, so a stored figure too large for
-  /// a whole number never stops the app.
-  var wholeCount: Int {
-    guard isFinite else { return 0 }
-    return Int(Swift.min(100_000, Swift.max(-100_000, rounded(.towardZero))))
-  }
-}

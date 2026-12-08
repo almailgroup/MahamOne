@@ -575,7 +575,7 @@ extension ImportWrites {
     progress?(EmployeeImportProgress(done: 0, total: records.count))
     for start in stride(from: 0, to: records.count, by: employeeBatch) {
       let batch = records[start..<min(records.count, start + employeeBatch)]
-      tally.add(try saveEmployees(ctx, batch))
+      tally.add(try saveEmployees(ctx, batch, before: tally.updatedIds))
       progress?(EmployeeImportProgress(done: min(records.count, start + batch.count), total: records.count))
     }
     logEmployeeImport(ctx, tally)
@@ -599,7 +599,8 @@ extension ImportWrites {
     progress?(EmployeeImportProgress(done: 0, total: records.count))
     for start in stride(from: 0, to: records.count, by: employeeBatch) {
       let batch = records[start..<min(records.count, start + employeeBatch)]
-      tally.add(try await save { ctx in try saveEmployees(ctx, batch) })
+      let before = tally.updatedIds
+      tally.add(try await save { ctx in try saveEmployees(ctx, batch, before: before) })
       progress?(EmployeeImportProgress(done: min(records.count, start + batch.count), total: records.count))
     }
     let saved = tally
@@ -625,7 +626,9 @@ extension ImportWrites {
   }
 
   /// One batch's transaction: its employees saved through `ctx`; what it added, updated and recorded.
-  static func saveEmployees(_ ctx: WriteContext, _ batch: ArraySlice<EmployeeRecord>) throws -> EmployeeImportTally {
+  static func saveEmployees(
+    _ ctx: WriteContext, _ batch: ArraySlice<EmployeeRecord>, before: Set<String> = []
+  ) throws -> EmployeeImportTally {
     var tally = EmployeeImportTally()
     for record in batch {
       // An employee that arrived meanwhile (from another device) is not added twice.
@@ -635,6 +638,20 @@ extension ImportWrites {
           $0["companyId"]?.string == ctx.companyId && $0["number"]?.string == number
         }
         if twin { continue }
+      }
+      // The plan was made before the first batch: an employee deleted since is not brought back,
+      // and one changed since (on another device) is not overwritten with the planned copy.
+      if let existing = record.existing {
+        let id = record.employee["id"]?.string ?? ""
+        guard let now = ctx.get("employees", id) else { continue }
+        if !before.contains(id) && !tally.updatedIds.contains(id)
+          && now["updatedAt"]?.string != existing["updatedAt"]?.string
+        {
+          throw WriteFailure(
+            "{name} was changed somewhere else during the import, so it stopped there. The employees before them are saved; check the file and import it again.",
+            ["name": now["name"]?.string ?? ""])
+        }
+        tally.updatedIds.insert(id)
       }
       var saved = try PwEmployees.save(ctx, record.employee, log: false)
       // The file names them: its leave balance replaces the one they had.

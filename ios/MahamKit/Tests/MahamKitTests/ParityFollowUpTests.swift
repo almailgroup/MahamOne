@@ -156,6 +156,76 @@ struct ParityFollowUpTests {
     #expect(store.writes == 0)
   }
 
+  /// The file's employees saved in one go, as a first import.
+  static func importAll(_ store: Store, _ rows: [[String]]) throws {
+    _ = try store.write { ctx in
+      let plan = try ImportWrites.planEmployees(
+        ctx, rows: rows, mapping: ImportColumns.guess(.employees, headers: rows[0], rows: rows),
+        options: ImportOptions(asOf: "2026-12-01", today: "2026-12-01"))
+      return try ImportWrites.commitEmployees(ctx, plan)
+    }
+  }
+
+  static func updatePlan(_ store: Store, _ rows: [[String]]) throws -> ImportPlan {
+    try ImportWrites.planEmployees(
+      store.context(), rows: rows, mapping: ImportColumns.guess(.employees, headers: rows[0], rows: rows),
+      options: ImportOptions(asOf: "2026-12-01", updateExisting: true, today: "2026-12-01"))
+  }
+
+  @MainActor
+  @Test("an employee changed elsewhere during the import stops it there; one deleted meanwhile isn't brought back")
+  func changedElsewhereStops() async throws {
+    let file = Self.employeesFile(60)
+    let store = Store(file.records)
+    try Self.importAll(store, file.rows)
+    var renamed = [file.rows[0]]
+    for row in file.rows.dropFirst() { renamed.append([row[0], row[1].replacingOccurrences(of: "Test", with: "Renamed")]) }
+    let plan = try Self.updatePlan(store, renamed)
+    #expect(plan.employees?.update == 60)
+    func id(_ number: String) -> String { store.employees.first { $0["number"]?.string == number }?["id"]?.string ?? "" }
+    let gone = id("E005")
+    let changed = id("E030")
+    // Deleted on another device after the plan was made.
+    store.tables["employees"]?[gone] = nil
+    var reported: [Int] = []
+    await #expect(
+      throws: WriteFailure(
+        "{name} was changed somewhere else during the import, so it stopped there. The employees before them are saved; check the file and import it again.",
+        ["name": "Changed Elsewhere"])
+    ) {
+      try await ImportWrites.commitEmployees(plan, progress: { reported.append($0.done) }) { transaction in
+        let tally = try store.write(transaction)
+        // Another device renames E030 once the first batch is saved.
+        if case .object(var fields)? = store.tables["employees"]?[changed], fields["name"] != .string("Changed Elsewhere") {
+          fields["name"] = .string("Changed Elsewhere")
+          fields["updatedAt"] = .string("2026-12-08T10:00:00.000Z")
+          store.tables["employees"]?[changed] = .object(fields)
+        }
+        return tally
+      }
+    }
+    #expect(reported == [0, 25])
+    #expect(store.employees.count == 59)
+    #expect(store.tables["employees"]?[gone] == nil)
+    #expect(store.tables["employees"]?[changed]?["name"]?.string == "Changed Elsewhere")
+    #expect(store.employees.first { $0["number"]?.string == "E001" }?["name"]?.string == "Renamed Employee 1")
+    #expect(store.employees.first { $0["number"]?.string == "E026" }?["name"]?.string == "Test Employee 26")
+    #expect(store.importEntries == 1)
+  }
+
+  @MainActor
+  @Test("two rows naming the same employee (by number, then by Civil ID) both save")
+  func sameEmployeeTwice() async throws {
+    let header = ["Employee Number", "Name", "Civil ID"]
+    let store = Store(Self.employeesFile(1).records)
+    try Self.importAll(store, [header, ["E001", "Test Employee 1", "285010112345"]])
+    let plan = try Self.updatePlan(store, [header, ["E001", "Renamed Once", ""], ["", "Renamed Twice", "285010112345"]])
+    #expect(plan.employees?.update == 2)
+    let result = try await ImportWrites.commitEmployees(plan) { try store.write($0) }
+    #expect(result.updated == 2)
+    #expect(store.employees.count == 1)
+  }
+
   // MARK: All companies' filters
 
   static let categories = ["kuwaiti", "gcc", "expat", "stateless", "domestic"]
