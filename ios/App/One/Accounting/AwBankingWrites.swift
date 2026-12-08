@@ -452,7 +452,7 @@ private struct AwMatchDialog: ViewModifier {
           placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"))
       }
       Field(t("Tax included")) {
-        DcTaxPicker(taxes: $taxes, rates: DcOptions.taxRates(one), placeholder: t("None"))
+        DcTaxPicker(taxes: $taxes, rates: DcOptions.taxRates(one), placeholder: t("No tax"))
       }
     } else if recipe == "transfer" {
       let money = moneyAccounts(line)

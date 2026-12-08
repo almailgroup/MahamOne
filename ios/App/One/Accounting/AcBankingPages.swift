@@ -316,9 +316,16 @@ struct AcBankAccountPage: View {
         ])
     } rows: {
       if all.isEmpty {
+        // The web's empty state offers Import statement, to those who may import.
+        let canImport = AwWrite.statementLines && AwAccess(model, suite).accounting
         WebEmptyState(
           icon: .fileUp, title: t("No statement yet"),
-          description: t("Import an Excel, CSV or OFX statement from your online banking to match it to your books."))
+          description: t("Import an Excel, CSV or OFX statement from your online banking to match it to your books.")
+        ) {
+          if canImport {
+            WebButton(t("Import statement"), icon: .fileUp) { importing = account.raw }
+          }
+        }
       } else {
         let shown = tab == "matched" ? lists.matched : tab == "ignored" ? lists.ignored : lists.match
         if shown.isEmpty {
