@@ -271,6 +271,19 @@ with notes and each row's nationality, job and masked Civil ID, and a products i
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
 
+An audit of the website's addresses on 8 December 2026 checked every route and its query against
+where the app opens it when a link inside the app (Ask AI, Updates, search, approvals, reports,
+dashboards, Maham Tasks) names it. It closed: a report's account, dates and item kept from a link;
+Inventory's and Letters' tabs; a contact's document type and a vendor's expenses; a cheque layout's
+bank; a new record filled in from its address (client, method, vendor, kind, warehouse, employee,
+bill); print views opening the page they are printed from; /people/costing/new and a new letter
+template's address; the website's sign-in, password, companies and invitation addresses leading to
+the matching place in the app; a link naming another company on this iPhone opening it there first
+(after asking about changes not saved); and ids decoded as the website's router decodes them.
+Still different: a mahamone.com link tapped outside the app (Mail, Messages) opens Safari, because
+the app doesn't own those links yet (it needs the Associated Domains capability on the App ID and a
+file on the website, an owner's decision); `mahamone://` links open the app.
+
 Still not in the app:
 
 - The company type list offers this company's own types only (the website also offers types
