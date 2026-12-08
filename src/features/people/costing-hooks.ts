@@ -14,6 +14,7 @@ import { costingSettingsOf, type CostingBasis } from '@/lib/hr/costing';
 import { useCompany } from '@/app/company';
 import { useCloudLink } from '@/cloud/hooks';
 import type { CloudLink } from '@/cloud/types';
+import { useAppAccess } from '@/suite/current-app';
 import { usePeopleSettings } from './hooks';
 
 /**
@@ -126,14 +127,16 @@ export function useCostingBasis(): CostingBasis | undefined {
 
 /**
  * The manpower costing a quote was made from, for someone who sees costings
- * (owners, admins and accountants); null for anyone else, or when it is gone.
+ * (owners, admins and accountants) and opens People (not where the owner
+ * turned it off for them); null for anyone else, or when it is gone.
  */
 export function useQuoteCosting(
   costingId: ID | null | undefined,
 ): Pick<StaffingCosting, 'id' | 'name'> | null | undefined {
   const company = useCompany();
   const link = useCloudLink(company.id);
-  const sees = canSeeCostings(link);
+  const people = useAppAccess().people !== 'none';
+  const sees = canSeeCostings(link) && people;
   return useLiveQuery(async () => {
     if (!costingId || !sees) return null;
     const found = await db.staffingCostings.get(costingId);

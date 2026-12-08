@@ -22,6 +22,7 @@ import {
 import { openStoredAttachment } from '@/features/purchases/attachments';
 import { textMatches } from '@/features/search/normalize';
 import { useRoleView } from '@/features/cloud/role-gates';
+import { useAppAccess } from '@/suite/current-app';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, EmptyState, PageHeader, Spinner } from '@/components/ui/misc';
 import { Input, Select } from '@/components/ui/form';
@@ -35,18 +36,21 @@ const KINDS = Object.keys(FILE_OWNER_LABELS) as FileOwnerKind[];
  * scanned bills and receipts to register papers and personnel files, found
  * by name, by what they are kept with and its number, in English or Arabic.
  * It works offline; a file kept only in the cloud is downloaded when opened.
- * Staff and viewers don't get employees' files or confidential papers.
+ * Staff and viewers don't get employees' files or confidential papers, and
+ * nobody the owner turned People off for is shown them (the cloud sends them
+ * to admins and accountants whatever the owner's limits).
  * Shown once the document finder is switched on (Compliance → Settings).
  */
 export default function FilesPage() {
   const company = useCompany();
   const view = useRoleView();
+  const people = useAppAccess().people !== 'none';
   // Nothing until the role is known: people's files must not flash up.
   if (!view.known) return null;
   if (!fileFinderOn(company)) {
     return <FinderOff canSwitch={!view.peopleHidden && !view.readOnly.readOnly} />;
   }
-  return <FileFinder people={!view.peopleHidden} />;
+  return <FileFinder people={people} />;
 }
 
 function FinderOff({ canSwitch }: { canSwitch: boolean }) {

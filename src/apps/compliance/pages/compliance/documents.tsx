@@ -26,9 +26,8 @@ import {
   type RegisterEntry,
 } from '@/lib/compliance';
 import { today } from '@/lib/dates';
-import { useRoleView } from '@/features/cloud/role-gates';
 import { useEmployees } from '@/features/people/hooks';
-import { useRegister, useRegisterExtras } from '@/features/renewals/hooks';
+import { useRegister, useRegisterExtras, useSeesPeople } from '@/features/renewals/hooks';
 import { ComplianceHeader } from '@/features/renewals/compliance-header';
 import {
   daysText,
@@ -59,9 +58,10 @@ export default function DocumentsRegisterPage() {
   const company = useCompany();
   const { readOnly } = useReadOnly();
   const fmt = useFormat();
+  // Without People, an employee's papers and confidential ones are not in it.
   const register = useRegister();
   const employees = useEmployees();
-  const { peopleHidden } = useRoleView();
+  const people = useSeesPeople();
   const { on: extras } = useRegisterExtras();
   const [params, setParams] = useSearchParams();
   const [chosen, setStatus] = useState<StatusFilter>('all');
@@ -86,26 +86,22 @@ export default function DocumentsRegisterPage() {
   );
   const rows = useMemo(() => {
     if (!register) return [];
-    return (
-      register.entries
-        // Never on a staff or viewer's device; left out should one be there.
-        .filter((entry) => !(peopleHidden && entry.confidential))
-        .map((entry) => ({
-          entry,
-          info: expiryStatus(entry.expiryDate, entry.reminderDays, on),
-          owner: entryOwner(entry, byEmployee, company, names),
-          title: entryTitle(entry),
-          purpose: purposeName(company.documentPurposes, entry.purposeId),
-          files: entry.recordId ? (register.files.get(entry.recordId) ?? 0) : null,
-          newCopy: register.newCopies.get(entry.key) ?? null,
-        }))
-        .sort(
-          (a, b) =>
-            (a.entry.expiryDate ?? '9999').localeCompare(b.entry.expiryDate ?? '9999') ||
-            a.title.localeCompare(b.title),
-        )
-    );
-  }, [register, byEmployee, company, names, on, peopleHidden]);
+    return register.entries
+      .map((entry) => ({
+        entry,
+        info: expiryStatus(entry.expiryDate, entry.reminderDays, on),
+        owner: entryOwner(entry, byEmployee, company, names),
+        title: entryTitle(entry),
+        purpose: purposeName(company.documentPurposes, entry.purposeId),
+        files: entry.recordId ? (register.files.get(entry.recordId) ?? 0) : null,
+        newCopy: register.newCopies.get(entry.key) ?? null,
+      }))
+      .sort(
+        (a, b) =>
+          (a.entry.expiryDate ?? '9999').localeCompare(b.entry.expiryDate ?? '9999') ||
+          a.title.localeCompare(b.title),
+      );
+  }, [register, byEmployee, company, names, on]);
 
   const archived = useMemo(() => (register?.documents ?? []).filter((d) => d.archived), [register]);
 
@@ -129,8 +125,8 @@ export default function DocumentsRegisterPage() {
   };
 
   const count = (s: ExpiryStatus) => rows.filter((r) => r.info.status === s).length;
-  // Drivers without a valid licence: employees' data, never for staff or viewers.
-  const checksDrivers = register.drivingLicences && !peopleHidden;
+  // Drivers without a valid licence: employees' data, only for those who open People.
+  const checksDrivers = register.drivingLicences && people;
   const drivers = checksDrivers ? register.missing : [];
   // Stored documents without a scan (an employee's own papers are scanned on their page).
   const withoutFile = rows.filter((r) => r.files === 0).length;

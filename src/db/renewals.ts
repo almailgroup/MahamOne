@@ -60,6 +60,7 @@ import { addDaysISO, today } from '@/lib/dates';
 import { currencyPrecision, round } from '@/lib/money';
 import { newId } from '@/lib/ids';
 import { linkHasFeature } from '@/cloud/features';
+import { isPrivateRecord } from '@/cloud/roles';
 import { normalizeSearch } from '@/features/search/normalize';
 import { msg, t } from '@/i18n';
 
@@ -654,14 +655,38 @@ export interface Register {
   files: Map<ID, number>;
 }
 
-/** Every tracked document of a company: register records and employees' papers. */
-export async function loadRegister(companyId: ID): Promise<Register> {
-  const [employees, documents, settings, vehicles] = await Promise.all([
-    db.employees.where('companyId').equals(companyId).toArray(),
+/**
+ * The register's records someone is shown: without People (`people` false:
+ * the owner turned it off for them, or their role doesn't see it), none an
+ * employee owns and none marked confidential (`isPrivateRecord`), as search
+ * and Home leave them out. The cloud sends them to admins and accountants
+ * whatever the owner's limits.
+ */
+export function papersShown(
+  documents: ComplianceDocument[],
+  people: boolean,
+): ComplianceDocument[] {
+  return people
+    ? documents
+    : documents.filter((d) => !isPrivateRecord('complianceDocuments', { ...d }));
+}
+
+/**
+ * Every tracked document of a company: register records and employees'
+ * papers. Without `people`, employees (their papers, drivers without a
+ * licence) and private records are left out (`papersShown`).
+ */
+export async function loadRegister(
+  companyId: ID,
+  { people = true }: { people?: boolean } = {},
+): Promise<Register> {
+  const [employees, stored, settings, vehicles] = await Promise.all([
+    people ? db.employees.where('companyId').equals(companyId).toArray() : [],
     db.complianceDocuments.where('companyId').equals(companyId).toArray(),
     getPeopleSettings(companyId),
     db.vehicles.where('companyId').equals(companyId).toArray(),
   ]);
+  const documents = papersShown(stored, people);
   // The owners of the files only, from the index: their content is never read.
   const owners = documents.length
     ? ((await db.attachments
@@ -800,15 +825,17 @@ export async function statutoryContext(company: Company): Promise<StatutoryConte
  * The compliance calendar from `from` for `days` days: statutory deadlines
  * and expiring documents, plus what is overdue (deadlines since the company
  * started using the app, at most a year back, and expired documents).
+ * Without `people`, no employee's paper and no confidential one (`loadRegister`).
  */
 export async function upcomingCompliance(
   company: Company,
   from: ISODate,
   days: number,
+  { people = true }: { people?: boolean } = {},
 ): Promise<ComplianceItem[]> {
   const [ctx, register, marks] = await Promise.all([
     statutoryContext(company),
-    loadRegister(company.id),
+    loadRegister(company.id, { people }),
     db.complianceMarks.where('companyId').equals(company.id).toArray(),
   ]);
   return complianceCalendar({

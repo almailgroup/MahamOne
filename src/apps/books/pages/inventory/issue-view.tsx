@@ -6,7 +6,7 @@ import { db } from '@/db/db';
 import { voidStockIssue } from '@/db/stock-issues';
 import { useCompany, useFormat } from '@/app/company';
 import { useCloudLink } from '@/cloud/hooks';
-import { canSeePeople } from '@/cloud/roles';
+import { useAppAccess } from '@/suite/current-app';
 import { currentLanguage, t } from '@/i18n';
 import { localName } from '@/i18n/names';
 import { Button } from '@/components/ui/button';
@@ -37,6 +37,8 @@ export default function StockIssueView() {
   const confirm = useConfirm();
   const row = rows?.find((r) => r.id === id);
   const names = useMemberNames(company.id, link, Boolean(row));
+  // The employee's page only for those who open People.
+  const seesPeople = useAppAccess().people !== 'none';
   const ar = currentLanguage() === 'ar';
 
   if (!rows || !warehouses || !access || link === undefined) {
@@ -66,7 +68,6 @@ export default function StockIssueView() {
   const state = ISSUE_STATES[row.state];
   const kept = row.state === 'posted' || row.state === 'void';
   const warehouse = warehouses.find((w) => w.id === issue.warehouseId);
-  const seesPeople = !link || canSeePeople(link.role);
   const voidIssue = async () => {
     const ok = await confirm({
       title: t('Void {number}?', { number: issue.number }),

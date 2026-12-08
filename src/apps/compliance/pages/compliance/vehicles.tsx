@@ -17,9 +17,8 @@ import type { ComplianceDocument, Vehicle } from '@/db/types';
 import { useCompany, useFormat } from '@/app/company';
 import { expiryStatus, recordEntry, type RegisterEntry } from '@/lib/compliance';
 import { today } from '@/lib/dates';
-import { useRoleView } from '@/features/cloud/role-gates';
 import { useEmployees, usePeopleSettings } from '@/features/people/hooks';
-import { useRegister, useRegisterExtras } from '@/features/renewals/hooks';
+import { useRegister, useRegisterExtras, useSeesPeople } from '@/features/renewals/hooks';
 import { ComplianceHeader } from '@/features/renewals/compliance-header';
 import { entryTitle, ExpiryBadge, vehicleLabel } from '@/features/renewals/display';
 import { DocumentDialog } from '@/features/renewals/document-dialog';
@@ -43,8 +42,10 @@ export default function VehiclesPage() {
   const fmt = useFormat();
   const confirm = useConfirm();
   const { readOnly } = useReadOnly();
-  const { peopleHidden } = useRoleView();
+  // Drivers are employees: named only for those who open People.
+  const people = useSeesPeople();
   const { on: extras, cloudReady, checking } = useRegisterExtras();
+  // Without People, confidential papers are not in it.
   const register = useRegister();
   const employees = useEmployees();
   const settings = usePeopleSettings();
@@ -59,14 +60,14 @@ export default function VehiclesPage() {
   const papers = useMemo(() => {
     const map = new Map<string, ComplianceDocument[]>();
     for (const doc of register?.documents ?? []) {
-      if (!doc.vehicleId || doc.archived || (peopleHidden && doc.confidential)) continue;
+      if (!doc.vehicleId || doc.archived) continue;
       map.set(doc.vehicleId, [...(map.get(doc.vehicleId) ?? []), doc]);
     }
     for (const docs of map.values()) {
       docs.sort((a, b) => (a.expiryDate ?? '9999').localeCompare(b.expiryDate ?? '9999'));
     }
     return map;
-  }, [register, peopleHidden]);
+  }, [register]);
 
   if (!register || !employees) return <Spinner className="py-24" label={t('Loading…')} />;
 
@@ -260,7 +261,7 @@ export default function VehiclesPage() {
                         <p className="text-xs text-slate-500">
                           {[
                             about,
-                            !peopleHidden && driver
+                            people && driver
                               ? t('Driver: {name}', { name: localName(driver) })
                               : '',
                           ]

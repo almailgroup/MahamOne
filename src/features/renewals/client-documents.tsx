@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { Lock, Paperclip, Pencil, Plus } from 'lucide-react';
 import { db } from '@/db/db';
 import { getPeopleSettings } from '@/db/people';
-import { createComplianceDocument } from '@/db/renewals';
+import { createComplianceDocument, papersShown } from '@/db/renewals';
 import type { Client, ComplianceDocument } from '@/db/types';
 import { useCompany, useFormat } from '@/app/company';
 import {
@@ -23,17 +23,19 @@ import { Badge, Card, CardHeader } from '@/components/ui/misc';
 import { t, tp } from '@/i18n';
 import { DocumentDialog } from './document-dialog';
 import { ExpiryBadge, entryTitle } from './display';
-import { useRegisterExtras } from './hooks';
+import { useRegisterExtras, useSeesPeople } from './hooks';
 
 /**
  * A customer's contracts and papers in the register (their clientId), on
  * the customer's page, with the register's extras. Those who work in
  * Compliance add and edit them here; everyone else opens the register.
+ * Confidential ones only for those who open People (`papersShown`).
  */
 export function ClientDocuments({ client }: { client: Client }) {
   const company = useCompany();
   const fmt = useFormat();
   const view = useRoleView();
+  const people = useSeesPeople();
   const { on: extras } = useRegisterExtras();
   const employees = useEmployees();
   const docs = useLiveQuery(
@@ -63,10 +65,8 @@ export function ClientDocuments({ client }: { client: Client }) {
   const canChange =
     !view.readOnly.readOnly && canEdit(appAccess('compliance', view.role, view.known));
   const on = today();
-  const listed = docs
-    .filter(
-      (d) => d.companyId === company.id && !d.archived && !(view.peopleHidden && d.confidential),
-    )
+  const listed = papersShown(docs, people)
+    .filter((d) => d.companyId === company.id && !d.archived)
     .sort((a, b) => (a.expiryDate ?? '9999').localeCompare(b.expiryDate ?? '9999'));
 
   const add = () =>

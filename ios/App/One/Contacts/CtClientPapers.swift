@@ -47,11 +47,12 @@ struct CtClientPapers: View {
   }
 
   /// The customer's papers not archived, the first to expire first;
-  /// confidential ones never for staff and viewers, by their role alone
-  /// (`view.peopleHidden`, as the website's list). An employee's paper is
+  /// confidential ones only for someone who opens People (`useSeesPeople`,
+  /// as the website's list): never for staff and viewers, nor for an admin or
+  /// accountant the owner turned People off for. An employee's paper is
   /// never kept with a customer; should one be, it is kept from them too.
   private func papers(_ register: SuRegister) -> [SuDocumentRow] {
-    let peopleHidden = !Roles.canSeePeople(model.business.company?.role)
+    let peopleHidden = !OwnerLimits.opensPeople(model)
     let companyId = register.company?.rid
     let clients = [client.rid: client]
     let today = DocRules.today
