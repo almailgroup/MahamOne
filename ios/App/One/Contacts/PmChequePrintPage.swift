@@ -346,6 +346,12 @@ struct PmChequePrintPage: View {
   }
 
   private func render(_ payment: JSONValue) async {
+    // One render at a time on the shared page: a newer one (the cheque crossed meanwhile) waits,
+    // and an older one's leaf is never kept under the newer key (`guard` below).
+    await PrintRenderer.shared.serially { await renderNow(payment) }
+  }
+
+  private func renderNow(_ payment: JSONValue) async {
     let one = model.one
     let saved = one.records(.chequeLayouts).filter { $0.str("companyId") == one.companyId ?? "" }
     let layout = PmChequePrint.layoutFor(
@@ -357,8 +363,8 @@ struct PmChequePrintPage: View {
     let printingOn = one.company?["chequePrinting"]?.bool == true
     let edits = PmUI.payments && PmUI.edits(model)
     let refusal = PmChequePrint.printRefusal(payment)
+    let key = renderKey(payment)
     do {
-      let key = renderKey(payment)
       // Blocked before the leaf is measured (printing off, view only, a refusal): only its leaf is drawn.
       let refused = layout != nil && (!printingOn || !edits || refusal != nil)
       var url = try await leafPDF(face: refused, name: name, overrides: overrides)
@@ -368,13 +374,14 @@ struct PmChequePrintPage: View {
       if !refused, !prints, found.layout != nil {
         url = try await leafPDF(face: true, name: name, overrides: overrides)
       }
-      // Another render started meanwhile (the cheque crossed, a layout saved): its leaf is the one kept.
-      guard !Task.isCancelled, key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
+      // Another render asked for meanwhile (the cheque crossed, a layout saved): its leaf is the one kept.
+      guard key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
       info = found
       preview = (key, url, prints)
       failed = nil
     } catch {
-      if Task.isCancelled { return }
+      // A render no longer wanted says nothing.
+      guard key == renderKey(model.one.record(.payments, id) ?? payment) else { return }
       failed = DcPdf.message(error)
     }
   }

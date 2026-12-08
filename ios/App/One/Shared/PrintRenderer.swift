@@ -14,6 +14,22 @@ import WebKit
 final class PrintRenderer {
   static let shared = PrintRenderer()
 
+  /// The last of the renders run one after another (`serially`).
+  private var lastTurn: Task<Void, Never>?
+
+  /// Runs `work` once every render started before it is done: they share this hidden page (its
+  /// records, its page and its print settings), so steps of two renders never interleave and a
+  /// preview never shows another render's leaf.
+  func serially(_ work: @escaping @MainActor () async -> Void) async {
+    let before = lastTurn
+    let turn = Task { @MainActor in
+      await before?.value
+      await work()
+    }
+    lastTurn = turn
+    await turn.value
+  }
+
   private var webView: WKWebView?
   private var loading: Task<WKWebView, Error>?
   private let files = BundledFiles(folder: "PrintRenderer")
