@@ -5,11 +5,14 @@ import { draftDocument, saveDocument } from './documents';
 import { loadLedger } from './accounting';
 import { saveClient, setupCompany } from './records';
 import {
+  bankLinesRefusal,
   BankingError,
+  canChangeBankLines,
   createFromTransaction,
   importStatement,
   matchTransaction,
   saveTransfer,
+  type CreateAction,
 } from './banking';
 import { bookEntries, reconciliation, suggestMatches, matchKey } from '@/lib/banking/match';
 import { csvStatement, type StatementLine } from '@/lib/banking/statement';
@@ -17,6 +20,8 @@ import { rememberedFormat, statementLayout, statementTable } from '@/lib/banking
 import { readStatementFile } from '@/apps/books/features/banking/read-statement';
 import { statementCsv, statementWorkbook } from '@/test/bank-statements';
 import type { Company } from './types';
+import type { MemberPermissions, MemberRole } from '@/cloud/roles';
+import type { CloudLink } from '@/cloud/types';
 
 beforeEach(async () => {
   await db.delete();
@@ -264,5 +269,118 @@ describe('matching', () => {
       difference: 0,
       unmatched: 0,
     });
+  });
+});
+
+function cloudLink(
+  company: Company,
+  role: MemberRole,
+  extra: { permissions?: MemberPermissions; status?: CloudLink['status'] } = {},
+): CloudLink {
+  return {
+    companyId: company.id,
+    userId: 'user-1',
+    role,
+    status: 'ready',
+    cursor: 0,
+    name: company.name,
+    linkedAt: '2026-12-01T08:00:00.000Z',
+    lastSyncAt: null,
+    lastError: null,
+    lastErrorAt: null,
+    ...extra,
+  };
+}
+
+describe('who may change statement lines', () => {
+  it('follows the outbox: owners, admins and accountants, within the owner’s limits', async () => {
+    const { company } = await setup();
+    expect(bankLinesRefusal(null)).toBeNull();
+    for (const role of ['owner', 'admin', 'accountant'] as const) {
+      expect(bankLinesRefusal(cloudLink(company, role))).toBeNull();
+      expect(canChangeBankLines(cloudLink(company, role))).toBe(true);
+    }
+    expect(bankLinesRefusal(cloudLink(company, 'staff'))).toBe(
+      'Your role can’t make this change. Ask an owner, admin or accountant.',
+    );
+    expect(bankLinesRefusal(cloudLink(company, 'viewer'))).toBe(
+      'You can view this company but not change it.',
+    );
+    const limited = { permissions: { apps: { books: 'view' as const } } };
+    expect(bankLinesRefusal(cloudLink(company, 'accountant', limited))).toBe(
+      'The owner has made this app view only for you. Ask the owner if you need to change it.',
+    );
+    // The owner's limits are never on the owner.
+    expect(bankLinesRefusal(cloudLink(company, 'owner', limited))).toBeNull();
+    expect(bankLinesRefusal(cloudLink(company, 'admin', { status: 'removed' }))).toMatch(
+      /no longer shared with you/,
+    );
+    expect(canChangeBankLines(cloudLink(company, 'staff'))).toBe(false);
+    // Not known yet: nothing is offered.
+    expect(canChangeBankLines(undefined)).toBe(false);
+    expect(canChangeBankLines(null)).toBe(true);
+  });
+
+  it('records nothing for someone who may not match the line', async () => {
+    const { company, bank, cash, expense } = await setup();
+    const inv = await invoice(company, 1200);
+    await importStatement(
+      company.id,
+      bank.id,
+      [
+        line('2026-10-02', 1200, `BRIGHTSIDE ${inv.number}`),
+        line('2026-10-03', -45.6, 'OFFICE SUPPLIES'),
+        line('2026-10-04', -200, 'CASH WITHDRAWAL'),
+      ],
+      '',
+    );
+    const [received, spent, withdrawal] = await db.bankTransactions.orderBy('date').toArray();
+    const attempts: [string, CreateAction][] = [
+      [received.id, { kind: 'document', documentId: inv.id }],
+      [spent.id, { kind: 'expense', accountId: expense.id, taxes: [], vendorId: null }],
+      [withdrawal.id, { kind: 'transfer', otherAccountId: cash.id }],
+      [withdrawal.id, { kind: 'account', accountId: cash.id }],
+    ];
+    const counts = async () => ({
+      payments: await db.payments.count(),
+      expenses: await db.expenses.count(),
+      journals: await db.journals.count(),
+      activities: await db.activities.count(),
+    });
+    const before = await counts();
+    const links = [
+      [cloudLink(company, 'staff'), 'Your role can’t make this change.'],
+      [cloudLink(company, 'viewer'), 'You can view this company but not change it.'],
+      [
+        cloudLink(company, 'admin', { permissions: { apps: { books: 'view' } } }),
+        'The owner has made this app view only for you.',
+      ],
+    ] as const;
+    for (const [link, words] of links) {
+      await db.syncState.put(link);
+      await db.outbox.clear();
+      for (const [id, action] of attempts) {
+        const attempt = createFromTransaction(id, action);
+        await expect(attempt).rejects.toThrow(BankingError);
+        await expect(attempt).rejects.toThrow(words);
+      }
+      // Turned away before anything was saved: no payment, expense or
+      // journal without its match, and nothing waiting to go to the cloud.
+      expect(await counts()).toEqual(before);
+      expect(await db.outbox.count()).toBe(0);
+      expect((await db.bankTransactions.toArray()).every((tx) => tx.match === null)).toBe(true);
+      expect((await db.documents.get(inv.id))?.status).toBe('sent');
+    }
+
+    // An accountant records and matches as before.
+    await db.syncState.put(cloudLink(company, 'accountant'));
+    await createFromTransaction(spent.id, {
+      kind: 'expense',
+      accountId: expense.id,
+      taxes: [],
+      vendorId: null,
+    });
+    expect(await db.expenses.count()).toBe(before.expenses + 1);
+    expect((await db.bankTransactions.get(spent.id))?.match).toMatchObject({ source: 'expense' });
   });
 });

@@ -15,13 +15,46 @@ import type {
   TaxLine,
 } from './types';
 import { fingerprints, type StatementLine } from '@/lib/banking/statement';
-import { sameData } from '@/cloud/roles';
+import { canWriteRecord, limitBlocksWrite, sameData } from '@/cloud/roles';
+import type { CloudLink } from '@/cloud/types';
 import { newId } from '@/lib/ids';
 import { currencyPrecision, round } from '@/lib/money';
 import { msg, t } from '@/i18n';
 import { localName } from '@/i18n/names';
 
 export class BankingError extends Error {}
+
+/**
+ * Why the person may not change the company's statement lines (import them,
+ * match, record, ignore or delete them), or null when they may: the rule the
+ * outbox applies to bank transactions (refuseByRole in cloud/outbox.ts), in
+ * its words. Owners, admins and accountants, unless the owner made Maham
+ * Books view only for them (or gave no access); anyone at all in a company
+ * kept on this device only (no link).
+ */
+export function bankLinesRefusal(link: CloudLink | null): string | null {
+  if (!link) return null;
+  if (link.status === 'removed') {
+    return t(
+      'This company is no longer shared with you. Keep it as a company on this device or remove it.',
+    );
+  }
+  if (link.role === 'viewer') return t('You can view this company but not change it.');
+  if (limitBlocksWrite(link.role, link.permissions, 'bankTransactions', {})) {
+    return t(
+      'The owner has made this app view only for you. Ask the owner if you need to change it.',
+    );
+  }
+  if (!canWriteRecord(link.role, 'bankTransactions', {})) {
+    return t('Your role can’t make this change. Ask an owner, admin or accountant.');
+  }
+  return null;
+}
+
+/** Whether the person may change statement lines; false while the link is still being read. */
+export function canChangeBankLines(link: CloudLink | null | undefined): boolean {
+  return link !== undefined && bankLinesRefusal(link) === null;
+}
 
 /**
  * Adds statement lines to a bank account, skipping lines already imported
@@ -180,6 +213,11 @@ export type CreateAction =
 export async function createFromTransaction(id: ID, action: CreateAction): Promise<BankMatch> {
   const tx = await db.bankTransactions.get(id);
   if (!tx) throw new BankingError(t('Statement line not found.'));
+  // The payment, expense or journal is saved before the line is matched, in
+  // a transaction of its own: someone who may not match the line is turned
+  // away before anything is saved, not left with an entry and no match.
+  const refusal = bankLinesRefusal((await db.syncState.get(tx.companyId)) ?? null);
+  if (refusal) throw new BankingError(refusal);
   const company = await db.companies.get(tx.companyId);
   if (!company) throw new Error(t('Company not found'));
   const amount = Math.abs(tx.amount);
