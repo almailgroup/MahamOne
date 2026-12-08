@@ -138,15 +138,26 @@ extension SyncEngine {
   /// right: a channel that can't join (no connection, a server that doesn't
   /// publish the signal) says nothing to the person, and the minute's sync
   /// brings changes in.
-  public func listenForSignals(on client: RealtimeClient) async {
+  ///
+  /// With `catchUp` (listening again after the app was away), the join
+  /// itself counts as a signal, for what changed while nothing was heard;
+  /// a join again after the socket dropped always does. The first join when
+  /// the company opens doesn't: its opening sync is under way.
+  public func listenForSignals(on client: RealtimeClient, catchUp: Bool = false) async {
     guard !closed else { return }
     let channel = Self.signalChannel(company: companyId)
     let events = await client.subscribe(channel.name, tables: channel.tables)
+    var joinedBefore = false
     for await event in events {
-      // Joining, or being cut off, asks for nothing (nor does the web's):
-      // the sync on the way back into view, or the minute's, catches up.
-      guard case .change(let change) = event, change.table == "sync_signals" else { continue }
-      cloudSignalled()
+      switch event {
+      case .subscribed:
+        if catchUp || joinedBefore { cloudSignalled() }
+        joinedBefore = true
+      case .change(let change) where change.table == "sync_signals":
+        cloudSignalled()
+      default:
+        continue
+      }
     }
   }
 

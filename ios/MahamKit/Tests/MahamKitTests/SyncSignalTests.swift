@@ -86,6 +86,39 @@ struct SyncSignalTests {
     await client.stop()
   }
 
+  @Test("listening again after the app was away: the join itself catches up; the first join doesn't")
+  func catchUpOnJoin() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    let clock = ManualClock()
+    let engine = try await engine(cloud, clock: clock)
+    let before = await engine.syncsFinished
+    await engine.start()
+    #expect(await eventually { await engine.syncsFinished == before + 1 })
+    // The company's first join: its opening sync is done, no other.
+    let wire = FakeWire()
+    let opening = try client(wire)
+    let first = try await listen(engine, on: opening, wire: wire)
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await engine.signalsHeard == 0)
+    first.cancel()
+    await opening.stop()
+    // Back from the background: a teammate changed something meanwhile.
+    cloud.seed(CO, "clients", record("c-away", ["name": "While away"]))
+    let wire2 = FakeWire()
+    let back = try client(wire2)
+    let again = Task { await engine.listenForSignals(on: back, catchUp: true) }
+    let join = try #require(await sent(wire2) { $0.event == "phx_join" })
+    wire2.feed(RealtimeMessage(topic: join.topic, event: "phx_reply", payload: ["status": "ok", "response": [:]], ref: join.ref))
+    #expect(await eventually { await engine.signalsHeard == 1 })
+    #expect(await eventually { clock.pending.contains(0.5) })
+    clock.advance(0.5)
+    #expect(await eventually { await engine.syncsFinished == before + 2 })
+    #expect(engine.mirror.record("clients", "c-away")?["name"] == "While away")
+    again.cancel()
+    await back.stop()
+  }
+
   @Test("a signal syncs half a second later; signals that come together make one sync")
   func signals() async throws {
     let cloud = FakeCloud()

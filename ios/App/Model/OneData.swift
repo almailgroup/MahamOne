@@ -79,6 +79,8 @@ final class OneData {
   /// view (`hearSignals`).
   @ObservationIgnored private var signalClient: RealtimeClient?
   @ObservationIgnored private var signals: Task<Void, Never>?
+  /// When the connection last came back (`networkBecameAvailable`).
+  @ObservationIgnored private var lastReconnect: Date?
   /// Sending what the account's other kept copies still owe (`sendKept`).
   @ObservationIgnored private var keptPass: Task<Void, Never>?
   /// The company whose kept copy is being sent now, and its engine.
@@ -336,7 +338,8 @@ final class OneData {
     if away { await engine.appWentToBackground() }
     await engine.start()
     guard token == generation else { return }
-    hearSignals()
+    // Its opening sync is under way: the first join asks for no other.
+    hearSignals(catchUp: false)
   }
 
   /// The socket the open company's signals come on: Supabase Realtime of
@@ -367,9 +370,9 @@ final class OneData {
   /// the app is in view: the channel is put down in the background and when
   /// the company closes or the person signs out (`close`), and joined again
   /// on the way back, whose sync brings in what was missed meanwhile.
-  private func hearSignals() {
+  private func hearSignals(catchUp: Bool = true) {
     guard signals == nil, !away, !stopped, let engine, let signalClient else { return }
-    signals = Task { await engine.listenForSignals(on: signalClient) }
+    signals = Task { await engine.listenForSignals(on: signalClient, catchUp: catchUp) }
   }
 
   /// Leaves the channel; the socket closes with nothing else on it.
@@ -742,14 +745,20 @@ final class OneData {
     Task { await engine.appCameToForeground() }
   }
 
-  /// The connection came back (the web's `online` event): a sync now, as
-  /// the website's, which doesn't wait for the page to be in view; and the
-  /// signals' socket, if it was waiting to try again, tries now. A company
-  /// that failed to open is tried again, while in view (coming back to the
-  /// app tries it otherwise).
+  /// The connection came back (the web's `online` event), with the app in
+  /// view: a sync now, and the signals' socket, if it was waiting to try
+  /// again, tries now. A company that failed to open is tried again.
   func networkBecameAvailable() {
+    // Only in view: a wake in the background (a refresh, a reminder's
+    // button) is for the tasks, and coming back into view syncs anyway. And
+    // at most once in 10 seconds, so a network that keeps dropping doesn't
+    // undo the engine's growing waits.
+    guard !away else { return }
+    let now = Date()
+    if let last = lastReconnect, now.timeIntervalSince(last) < 10 { return }
+    lastReconnect = now
     guard let engine else {
-      if !away { retry() }
+      retry()
       return
     }
     if signals != nil, let client = signalClient { Task { await client.reconnectNow() } }
