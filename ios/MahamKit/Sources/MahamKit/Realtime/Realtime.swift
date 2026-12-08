@@ -172,9 +172,12 @@ public actor RealtimeClient {
   /// Waits between tries to connect (realtime-js's 1, 2, 5, 10 seconds),
   /// then every 30 seconds while it still can't.
   static let retryWaits: [Int] = [1, 2, 5, 10, 30]
+  /// How long a join holds before its rejoin waits start again from 1 second.
+  static let steadyAfter: Duration = .seconds(30)
+
   /// A channel refused or cut off is joined again after this long, the
   /// `tries`-th time in a row (realtime-js's `rejoinAfterMs`: 1, 2, 5, then
-  /// every 10 seconds), until a join is answered.
+  /// every 10 seconds), until a join holds (`steadyAfter`).
   static func rejoinWait(tries: Int) -> Duration {
     let waits: [Duration] = [.seconds(1), .seconds(2), .seconds(5)]
     return tries >= 1 && tries <= waits.count ? waits[tries - 1] : .seconds(10)
@@ -190,8 +193,12 @@ public actor RealtimeClient {
     var joined = false
     /// A join is on its way (the token is being had): not a second one.
     var joining = false
-    /// Joins tried again in a row since the last one answered (`rejoinWait`).
+    /// Joins tried again in a row (`rejoinWait`), counted until a join has
+    /// held a while (`steadyAfter`): one answered and then closed at once
+    /// counts on, so a server that keeps doing so isn't asked every second.
     var rejoins = 0
+    /// When the last join was answered.
+    var joinedAt: ContinuousClock.Instant?
     var presence = RealtimePresence()
     /// What this connection last said about itself, said again after a rejoin.
     var tracked: JSONValue?
@@ -464,7 +471,7 @@ public actor RealtimeClient {
       channel.joined = true
       // A join answered: the connection works, so the next drop starts the waits again.
       failures = 0
-      channel.rejoins = 0
+      channel.joinedAt = .now
       channel.yield(.subscribed)
       if let tracked = channel.tracked {
         Task {
@@ -494,6 +501,9 @@ public actor RealtimeClient {
       // Joined again shortly; the socket itself may be fine.
       let wasJoined = channel.joined
       channel.joined = false
+      // Held a while: its waits start again; closed soon after joining, they grow.
+      if let at = channel.joinedAt, ContinuousClock.now - at >= Self.steadyAfter { channel.rejoins = 0 }
+      channel.joinedAt = nil
       if wasJoined { channel.yield(.unsubscribed) }
       rejoinLater(channel)
     default:

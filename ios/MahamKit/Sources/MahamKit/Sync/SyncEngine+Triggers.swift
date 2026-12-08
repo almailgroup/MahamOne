@@ -28,18 +28,23 @@ extension SyncEngine {
     Task { await self.refreshMembership() }
   }
 
-  /// The minute's sync, a minute from now.
+  /// The minute's sync, a minute after the last full one (a minute from now
+  /// at the start): the cadence the web's interval keeps, so a moment away
+  /// doesn't push the next sync further off.
   private func startTicking() {
     tickTask?.cancel()
     let interval = config.interval
     let clock = config.clock
+    let first = lastAll.map { max(0, $0 + interval - clock.now()) } ?? interval
     tickTask = Task { [weak self] in
+      var wait = first
       while !Task.isCancelled {
         do {
-          try await clock.sleep(seconds: interval)
+          try await clock.sleep(seconds: wait)
         } catch {
           return
         }
+        wait = interval
         guard let self, await self.tick() else { return }
       }
     }

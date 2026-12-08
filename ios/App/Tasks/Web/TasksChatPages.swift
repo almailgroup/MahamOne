@@ -4,11 +4,16 @@ import SwiftUI
 // Team chat (team-chat.tsx) and Messages (components/messages/*) as the
 // website shows them on a phone. They read when they open, when the app
 // comes back and when their live channel is joined (again); the website then
-// relies on that channel alone. Here they also read again every few seconds,
-// but only while the channel isn't joined (no socket, or it dropped).
+// relies on that channel alone. Here they also read again every few seconds
+// while the channel isn't joined (no socket, or it dropped), and once a
+// minute while it is.
 
 /// How often an open chat reads again while its live channel isn't joined.
 private let chatRefresh: Duration = .seconds(5)
+/// How often a page reads again while its live channel is joined: only in
+/// case the channel stopped bringing changes without saying so (its table
+/// feed failed on the server, or a message slipped in as it joined).
+private let joinedRefresh: Duration = .seconds(60)
 /// How often the list of conversations reads again while the bell's live
 /// channel (which a new message rings) isn't joined.
 private let conversationsRefresh: Duration = .seconds(15)
@@ -355,13 +360,13 @@ struct TasksChatPage: View {
       }
     }
     // Read on opening, on coming back and once joined (what was missed);
-    // again every few seconds only while the live channel isn't joined.
+    // again every few seconds while the live channel isn't joined, and once
+    // a minute while it is.
     .task(id: "\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
-        if joined { return }
-        try? await Task.sleep(for: chatRefresh)
+        try? await Task.sleep(for: joined ? joinedRefresh : chatRefresh)
       }
     }
     // Live (team-chat.tsx's channel): new and removed messages at once, who
@@ -539,13 +544,13 @@ struct TasksMessagesPage: View {
     }
     // Read on opening, on coming back and once the bell's live channel is
     // joined (what was missed); while it is, a message to this person rings
-    // it and the list reads again (below); while it isn't, every 15 seconds.
+    // it and the list reads again (below), and once a minute; while it isn't,
+    // every 15 seconds.
     .task(id: "\(router.reloadTick)-\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
-        if joined { return }
-        try? await Task.sleep(for: conversationsRefresh)
+        try? await Task.sleep(for: joined ? joinedRefresh : conversationsRefresh)
       }
     }
     .task(id: scenePhase != .background ? me : "") {
@@ -786,13 +791,13 @@ struct TasksThreadPage: View {
       }
     }
     // Read on opening, on coming back and once joined (what was missed);
-    // again every few seconds only while the live channel isn't joined.
+    // again every few seconds while the live channel isn't joined, and once
+    // a minute while it is.
     .task(id: "\(scenePhase == .active)-\(joined)") {
       guard scenePhase == .active else { return }
       while !Task.isCancelled {
         await load()
-        if joined { return }
-        try? await Task.sleep(for: chatRefresh)
+        try? await Task.sleep(for: joined ? joinedRefresh : chatRefresh)
       }
     }
     // Live (direct-thread.tsx's channel): messages as they are sent or

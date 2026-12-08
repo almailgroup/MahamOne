@@ -24,7 +24,9 @@ enum IntentAccess {
     default:
       throw MahamIntentError.notSignedIn
     }
-    if model.tasks.me == nil { await model.tasks.refresh() }
+    // Not read since this launch (a copy from the cache, or nothing): read
+    // now, so Siri and Shortcuts work from the tasks as they are.
+    if !model.tasks.loadedOnce { await model.tasks.refresh() }
     if model.tasks.notInTasks { throw MahamIntentError.notInTasks }
     return model
   }
