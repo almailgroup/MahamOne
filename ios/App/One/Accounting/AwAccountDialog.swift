@@ -155,8 +155,11 @@ private struct AwAccountDialog: ViewModifier {
   private var bankDetails: some View {
     Text(t("Bank details")).font(.web(14, .medium))
     Field(t("IBAN"), hint: ibanHint, error: ibanValid ? nil : t("This IBAN is not valid. Check it against a bank statement."), optional: true) {
-      TextInput(text: ibanBinding, placeholder: "KW81 CBKU 0000 0000 0000 1234 5601 01")
-        .environment(\.layoutDirection, .leftToRight)
+      TextInput(
+        text: ibanBinding, placeholder: "KW81 CBKU 0000 0000 0000 1234 5601 01",
+        onFocusChange: { typing in if !typing { tidyIban() } }
+      )
+      .environment(\.layoutDirection, .leftToRight)
     }
     Field(t("Bank"), optional: true) {
       TextInput(text: bankText("institution"))
@@ -243,6 +246,19 @@ private struct AwAccountDialog: ViewModifier {
         }
         if bank.str("bic").isEmpty { setBank("bic", found.swift) }
       })
+  }
+
+  /// Leaving the IBAN (`tidyIban`): a valid one in groups of four, and the bank and SWIFT code
+  /// a Kuwaiti one names, where they are empty.
+  private func tidyIban() {
+    let compact = iban
+    guard !compact.isEmpty, ibanValid else { return }
+    setBank("iban", Kuwait.formatIban(compact))
+    guard let found = Kuwait.bankFromIban(compact) else { return }
+    if bank.str("institution").isEmpty {
+      setBank("institution", LanguageStore.shared.isArabic ? found.name.ar : found.name.en)
+    }
+    if bank.str("bic").isEmpty { setBank("bic", found.swift) }
   }
 
   // MARK: Saving

@@ -115,7 +115,14 @@ struct AwAssetFormPage: View {
       AwAssetForm(initial: initial, isNew: existing == nil)
         .id(initial.rid + initial.str("updatedAt"))
     } else {
-      RecordDetailPage(record: nil, title: t("New asset")) { EmptyView() }
+      // An asset to edit that isn't there: the web's `This asset could not be found.`
+      RecordDetailPage(record: nil, title: t("New asset"), notFound: id == nil ? nil : RecordNotFound.fixedAsset) {
+        EmptyView()
+      } actions: {
+        EmptyView()
+      } content: {
+        EmptyView()
+      }
     }
   }
 
@@ -160,7 +167,7 @@ struct AwAssetForm: View {
     WebPage(spacing: 16) {
       PageHeader(
         isNew ? t("New asset") : t("Edit {name}", ["name": localName(initial)]), breadcrumb: t("Fixed assets"),
-        onBreadcrumb: { leave() }
+        onBreadcrumb: { leave(or: .assets) }
       )
       .padding(.bottom, -16)
       detailsCard
@@ -170,7 +177,7 @@ struct AwAssetForm: View {
       AwAssetPreview(asset: asset)
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { leave() }
+      WebButton(t("Cancel"), variant: .outline) { leave(or: cancelPage) }
       WebButton(t("Save asset"), loading: saving) { save() }
     }
     // Changes not saved yet: the language or company switch asks first.
@@ -446,11 +453,16 @@ struct AwAssetForm: View {
 
   // MARK: Saving
 
-  private func leave() {
+  /// Where Cancel goes when nothing is under the form: the register, or the asset being edited.
+  private var cancelPage: Route { isNew ? .assets : .asset(id: initial.rid) }
+
+  /// Cancel and the breadcrumb: back to the page under the form, or — opened from the + menu,
+  /// nothing under it — to `page` (the register; the asset, for Cancel on an edit).
+  private func leave(or page: Route) {
     if asset != initial || files.dirty {
-      confirm = AwUnsaved.confirm { router.back() }
+      confirm = AwUnsaved.confirm { router.back(or: page) }
     } else {
-      router.back()
+      router.back(or: page)
     }
   }
 
@@ -475,8 +487,8 @@ struct AwAssetForm: View {
         model.confirm(t("Asset {number} saved", ["number": saved.str("number")]))
       }
       if router.path.isEmpty {
-        // Opened from the + menu: the saved asset (or the register) takes the form's place.
-        router.go(created ? .asset(id: saved.rid) : .assets)
+        // Opened on its own (the + menu): the saved asset takes the form's place (`/assets/:id`).
+        router.go(.asset(id: saved.rid))
       } else {
         router.back()
         if created { router.push(.asset(id: saved.rid)) }

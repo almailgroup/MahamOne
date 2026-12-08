@@ -82,6 +82,10 @@ struct AwJournalEditor: View {
         isNew ? t("New journal") : t("Journal {number}", ["number": initial.str("number")]),
         breadcrumb: t("Manual journals"), onBreadcrumb: { leave() }
       ) {
+        // An editable journal the app made (a transfer): its kind, as the web's title shows it.
+        if let kind = AcJournalKind.of(initial) {
+          Badge(t(kind.label), tone: kind.tone)
+        }
         if !isNew {
           WebButton(t("Delete"), icon: .trash2, variant: .ghost, size: .sm) { askDelete() }
         }
@@ -252,11 +256,12 @@ struct AwJournalEditor: View {
 
   private var dirty: Bool { current(status: initial.str("status")) != initial }
 
+  /// The breadcrumb: back to the page under the editor, or — opened from the + menu — to the journals.
   private func leave() {
     if dirty {
-      confirm = AwUnsaved.confirm { router.back() }
+      confirm = AwUnsaved.confirm { router.back(or: .journals) }
     } else {
-      router.back()
+      router.back(or: .journals)
     }
   }
 
@@ -271,8 +276,8 @@ struct AwJournalEditor: View {
       model.confirm(
         status == "posted"
           ? t("Journal {number} posted", ["number": number]) : t("Journal {number} saved as draft", ["number": number]))
-      // Opened from the + menu (the form is the root): the journals take its place.
-      if router.path.isEmpty { router.go(.journals) } else { router.back() }
+      // Always the manual journals, as the web's `navigate('/journals')`, wherever it was opened from.
+      router.leave(to: .journals)
     }
   }
 

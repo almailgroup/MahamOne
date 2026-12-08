@@ -178,9 +178,13 @@ enum CtRecurring {
 struct CtRecurringListPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// A row's Edit, and its menu's confirmations.
+  @State private var editing: Rec?
+  @State private var confirm: DcConfirm?
 
   var body: some View {
     let profiles = self.profiles
+    let loading = profiles.isEmpty && (!model.one.hasData || isDownloading)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(
         t("Recurring invoices"),
@@ -193,7 +197,7 @@ struct CtRecurringListPage: View {
       }
       if profiles.isEmpty {
         Card {
-          if !model.one.hasData || isDownloading {
+          if loading {
             DataLoadingRow()
           } else {
             WebEmptyState(
@@ -209,11 +213,14 @@ struct CtRecurringListPage: View {
       } else {
         ListCard {
           ForEach(profiles.map(Rec.init)) { record in
-            CtRecurringRow(profile: record.raw)
+            CtRecurringRow(profile: record.raw, onEdit: { editing = record }, confirm: $confirm)
           }
         }
       }
+      if !loading { CtRecurringFootnote() }
     }
+    .dcConfirm($confirm)
+    .pmRecurringEditing($editing)
     // What is due is created as the app opens, once its copy has caught up
     // with the team (PmRecurringOnOpen.swift), as the web's layout does: not
     // here, where the copy may not have synced yet.
@@ -240,14 +247,49 @@ struct CtRecurringListPage: View {
   }
 }
 
-/// A profile in the list: its name and status; client · schedule · left ·
-/// issued; a closed-period warning; the total and the next date.
-struct CtRecurringRow: View {
-  let profile: JSONValue
-  @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
+/// The list's footnote: when due invoices are made.
+private struct CtRecurringFootnote: View {
+  @Environment(\.palette) private var palette
 
   var body: some View {
+    Text(
+      t(
+        "Due invoices are created automatically whenever you open the app. Because everything runs in your browser, invoices for a period are created the next time you open it."
+      )
+    )
+    .font(.web(14))
+    .foregroundStyle(palette.slate(500))
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.top, 16)
+  }
+}
+
+/// A profile in the list: its name and status; client · schedule · left ·
+/// issued; a closed-period warning; the total and the next date; and, for
+/// those who may change it, its `…` menu.
+struct CtRecurringRow: View {
+  let profile: JSONValue
+  let onEdit: () -> Void
+  @Binding var confirm: DcConfirm?
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    if PmUI.recurring && PmUI.edits(model) {
+      HStack(spacing: 0) {
+        row
+        PmRecurringMenu(profile: profile, onEdit: onEdit, confirm: $confirm, inList: true)
+          .padding(.trailing, 8)
+      }
+      .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+    } else {
+      row
+    }
+  }
+
+  @ViewBuilder
+  private var row: some View {
     let one = model.one
     let format = one.format
     let next = profile.text("nextIssueDate")
@@ -293,7 +335,7 @@ struct CtRecurringPage: View {
     let client = one.contactName(clientId)
     RecordDetailPage(
       record: profile, title: profile.map { CtRecurring.title($0, one: one) } ?? "",
-      subtitle: client.isEmpty ? nil : client, breadcrumb: t("Recurring invoices")
+      subtitle: client.isEmpty ? nil : client, breadcrumb: t("Recurring invoices"), notFound: Self.notFound
     ) {
       if let profile { CtRecurring.badge(profile.str("status")) }
     } actions: {
@@ -325,12 +367,12 @@ struct CtRecurringPage: View {
       }
     }
     .dcConfirm($confirm)
-    .sheet(item: $editing) { record in
-      PmRecurringSheet(profile: model.one.record(.recurring, record.id) ?? record.raw)
-        .environment(model)
-        .environment(router)
-        .webTheme()
-    }
+    .pmRecurringEditing($editing)
+  }
+
+  /// `This recurring invoice could not be found.` (editor.tsx), with a link back to the list.
+  private static var notFound: RecordNotFound {
+    RecordNotFound(message: t("This recurring invoice could not be found."), back: t("Back"), route: .recurring)
   }
 
   /// "Monthly · Next invoice 01/12/2026".
