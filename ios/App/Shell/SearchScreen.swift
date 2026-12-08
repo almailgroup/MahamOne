@@ -15,6 +15,8 @@ import SwiftUI
 /// "Cancel" is a Liquid Glass button.
 struct SearchScreen: View {
   let onClose: () -> Void
+  /// An item picked: its dialog opens over the items' list (`onOpenItem`).
+  let onOpenItem: (String) -> Void
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
   @Environment(AppModel.self) private var model
@@ -319,6 +321,12 @@ struct SearchScreen: View {
       if let file = model.one.record(.attachments, String(entry.key.dropFirst("file:".count))) {
         model.openFile(file)
       }
+      return
+    }
+    if entry.kind == .item {
+      // Items have no page of their own: the list opens, and the item's dialog over it.
+      router.go(path: entry.to)
+      onOpenItem(String(entry.key.dropFirst("item:".count)))
       return
     }
     // An app opens with its own menu, even on a page the last app shares.

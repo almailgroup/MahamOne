@@ -5,9 +5,10 @@ import SwiftUI
 /// the start edge, `min(320, width − 48)` wide, on `shell` with 24pt end
 /// corners. At the top, fixed: the Maham One logo (home), the theme and
 /// close buttons (Liquid Glass). Under it everything scrolls as one: the
-/// company, the apps, then the open app's pages and its settings. The
-/// signed-in person stays at the bottom. What closes it from inside plays
-/// its own haptic; a tap on the backdrop is felt as it goes.
+/// company, the apps, the open app (a link to its home), then its pages
+/// and its settings. The signed-in person stays at the bottom. What closes
+/// it from inside plays its own haptic; a tap on the backdrop is felt as
+/// it goes.
 struct Drawer: View {
   let onClose: () -> Void
   @Environment(SuiteState.self) private var suite
@@ -33,9 +34,10 @@ struct Drawer: View {
           AppTiles(onNavigate: closeHere)
             .padding(.bottom, 24)
 
-          HStack(spacing: 8) {
-            DrawerCaption(app.title(arabic: LanguageStore.shared.isArabic), bottom: 0)
-            if app.preview { Pill(t("Beta")) }
+          DrawerCurrentApp(app: app) {
+            Haptics.play(.selection)
+            closeHere()
+            router.go(path: app.home)
           }
           .padding(.bottom, 8)
           DrawerNavigation(app: app, onNavigate: closeHere)
@@ -121,7 +123,37 @@ struct Drawer: View {
   }
 }
 
-/// A heading of the menu ("APPS", the open app's name): 12pt, 600,
+/// The open app at the top of its pages (`CurrentApp` in
+/// `src/suite/switcher.tsx`): its icon on its colour (28pt), its name
+/// (14pt, 600, slate-800) and "Beta" for a first version; a tap opens the
+/// app's home. Pressed, it fills slate-100 (12pt radius).
+struct DrawerCurrentApp: View {
+  let app: SuiteApp
+  let action: () -> Void
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    Button(action: action) {
+      HStack(spacing: 10) {
+        AppMark(icon: app.icon, tone: app.tone, size: .small)
+        Text(app.title(arabic: LanguageStore.shared.isArabic))
+          .font(.web(14, .semibold))
+          .foregroundStyle(palette.slate(800))
+          .lineLimit(1)
+        if app.preview { Pill(t("Beta")) }
+        Spacer(minLength: 0)
+      }
+      .padding(.horizontal, 8)
+      .padding(.vertical, 6)
+      .frame(minHeight: 44)
+      .contentShape(shape)
+    }
+    .buttonStyle(PressedFill(radius: WebRadius.lg, color: .slate(100)))
+  }
+}
+
+/// A heading of the menu ("APPS"): 12pt, 600,
 /// slate-500, upper case and a little spaced in English.
 struct DrawerCaption: View {
   let text: String

@@ -228,9 +228,14 @@ struct AppGateView<Content: View>: View {
     if id == .people, case .off = notice, !Roles.canSeePeople(suite.role) { return nil }
     // In the split layout Books' pages are also Maham Sales' and Maham
     // Inventory's: named as the app around them when its limit is the same.
+    // Otherwise by the app whose gate they are behind on the web, as the
+    // classic layout names it (`appById(app)`): Books' pages opened from
+    // CRM (a quote, a customer, a sales order) are Maham Books' there.
     let current = suite.currentApp(path: path)
-    let sameLimit = Roles.limitApp(of: Roles.App(current.id)) == Roles.limitApp(of: Roles.App(id))
-    let named = sameLimit ? current : suite.app(id)
+    let gate = Roles.limitApp(of: Roles.App(id))
+    let sameLimit = Roles.limitApp(of: Roles.App(current.id)) == gate
+    let gateApp = SuiteManifests.classic.first { Roles.limitApp(of: Roles.App($0.id)) == gate }
+    let named = sameLimit ? current : (gateApp ?? suite.app(id))
     return (notice, named.title(arabic: LanguageStore.shared.isArabic))
   }
 
