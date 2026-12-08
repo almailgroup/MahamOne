@@ -119,7 +119,7 @@ struct PmPaymentFormPage: View {
           Card {
             WebEmptyState(icon: .ban, title: t("This payment is void and can no longer be changed.")) {
               WebButton(t("Open the payment"), variant: .outline) {
-                router.back()
+                router.back(or: .payments(direction))
               }
             }
           }
@@ -358,9 +358,9 @@ struct PmPaymentFormPage: View {
       confirm = DcConfirm(
         title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
         confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
-      ) { router.back() }
+      ) { [router, direction] in router.back(or: .payments(direction)) }
     } else {
-      router.back()
+      router.back(or: .payments(direction))
     }
   }
 
@@ -489,13 +489,17 @@ struct PmPaymentFormPage: View {
       model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
       asking = nil
       original = payment
-      router.back()
       if let id {
-        let page = Route.payment(direction, id: id)
-        if router.current != page { router.push(page) }
+        router.leaveForm(for: Route.payment(direction, id: id))
       } else {
         // The cheque register's list of cheques waiting for confirmation.
-        router.push(path: "/cheques?tab=\(direction == .made ? "issued" : "received")&filter=pending")
+        let waiting = "/cheques?tab=\(direction == .made ? "issued" : "received")&filter=pending"
+        if router.path.isEmpty {
+          router.go(path: waiting)
+        } else {
+          router.back()
+          router.push(path: waiting)
+        }
       }
     } catch {
       PmUI.fail(model, error)
@@ -504,9 +508,7 @@ struct PmPaymentFormPage: View {
 
   /// The payment's own page.
   private func finish(_ savedId: String) {
-    let page = Route.payment(direction, id: savedId)
-    router.back()
-    if router.current != page { router.push(page) }
+    router.leaveForm(for: Route.payment(direction, id: savedId))
   }
 }
 

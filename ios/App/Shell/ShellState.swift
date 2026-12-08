@@ -138,6 +138,17 @@ final class ShellRouter {
     if path.isEmpty { go(list) } else { path.removeLast() }
   }
 
+  /// A form saved: its record's page takes its place (pushed over the page it was opened from;
+  /// opened from the + menu, in its place, so the saved form doesn't stay underneath).
+  func leaveForm(for page: Route) {
+    if path.isEmpty {
+      go(page)
+    } else {
+      path.removeLast()
+      if current != page { push(page) }
+    }
+  }
+
   /// After a record is deleted (`navigate(base)`): its list, never the
   /// page it was on, nor a "not found" one when it was opened on its own.
   func leave(to list: Route) {

@@ -54,7 +54,7 @@ struct PwCostingEditor: View {
   private func editor(_ costing: JSONValue) -> some View {
     let value = Binding<PwDraft>(get: { draft ?? PwDraft(costing) }, set: { draft = $0 })
     PageHeader(
-      costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { router.back() }
+      costing.text("name") ?? t("New costing"), breadcrumb: t("Manpower costing"), onBreadcrumb: { router.back(or: .costings) }
     ) {
       if id != nil {
         WebButton(t("Cost sheet"), icon: .fileDown, variant: .outline, loading: busy == "sheet") {

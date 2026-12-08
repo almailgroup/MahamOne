@@ -284,7 +284,8 @@ struct DcEditorPage: View {
       model.confirm(t("Sent for approval"))
       asking = nil
       original = doc
-      router.back()
+      // `navigate(document)`: the document's page (in the form's place when opened from the + menu).
+      if let doc { router.leaveForm(for: DcWrite.viewRoute(doc)) } else { router.back(or: DcWrite.listRoute(type)) }
     } catch {
       DcWrite.fail(model, error)
     }
@@ -297,9 +298,9 @@ struct DcEditorPage: View {
       confirm = DcConfirm(
         title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
         confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
-      ) { router.back() }
+      ) { [router, type] in router.back(or: DcWrite.listRoute(type)) }
     } else {
-      router.back()
+      router.back(or: DcWrite.listRoute(type))
     }
   }
 
@@ -434,9 +435,7 @@ struct DcEditorPage: View {
 
   /// Back to the document's own page.
   private func finish(_ saved: JSONValue) {
-    let page = DcWrite.viewRoute(saved)
-    router.back()
-    if router.current != page { router.push(page) }
+    router.leaveForm(for: DcWrite.viewRoute(saved))
   }
 }
 

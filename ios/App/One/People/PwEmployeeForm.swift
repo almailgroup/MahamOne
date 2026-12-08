@@ -88,13 +88,13 @@ struct PwEmployeeFormPage: View {
   /// Back, asking first when something was changed.
   private func leave() {
     guard draft.fields != opened || files.dirty else {
-      router.back()
+      router.back(or: .employees)
       return
     }
     confirm = DcConfirm(
       title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
       confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
-    ) { router.back() }
+    ) { [router] in router.back(or: .employees) }
   }
 
   private var title: String {

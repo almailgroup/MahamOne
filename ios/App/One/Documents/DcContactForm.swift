@@ -151,9 +151,9 @@ struct DcContactFormPage: View {
       confirm = DcConfirm(
         title: t("Discard unsaved changes?"), description: t("You have changes that have not been saved yet."),
         confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true
-      ) { router.back() }
+      ) { [router, kind] in router.back(or: .contacts(kind)) }
     } else {
-      router.back()
+      router.back(or: .contacts(kind))
     }
   }
 
@@ -172,9 +172,7 @@ struct DcContactFormPage: View {
       let saved = try await model.one.write { ctx in try DcRecords.saveClient(ctx, input) }
       model.confirm(t("{name} saved", ["name": saved.str("name")]))
       original = self.contact
-      let page = Route.contact(kind, id: saved.rid)
-      router.back()
-      if router.current != page { router.push(page) }
+      router.leaveForm(for: Route.contact(kind, id: saved.rid))
     } catch {
       DcWrite.fail(model, error)
     }
