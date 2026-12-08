@@ -179,9 +179,10 @@ private struct PeOverviewView: View {
               name: group.displayName.isEmpty ? t("No department") : group.displayName,
               count: format.count(group.count), share: Double(group.count) / Double(max(1, biggest))
             ) {
-              // `/people/directory?department=<name>`: the directory opens on that department.
-              let name = group.name.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? group.name
-              router.push(path: "/people/directory?department=\(name)")
+              // `/people/directory?department=<name>`: the directory opens on that department
+              // ("No department" too, and a name in Arabic, handed over as it is).
+              PeDirectoryRequest.shared.department = group.name
+              router.push(.directory)
             }
           }
         }
@@ -302,6 +303,14 @@ private struct PeShortcut: View {
 
 // MARK: - Directory
 
+/// The department the directory opens on (`?department=`), handed over by the Overview's rows;
+/// "" is "No department".
+@MainActor
+final class PeDirectoryRequest {
+  static let shared = PeDirectoryRequest()
+  var department: String?
+}
+
 /// `/people/directory`: who works here and how to reach them, a card per person.
 struct PeDirectoryPage: View {
   var body: some View {
@@ -351,14 +360,12 @@ private struct PeDirectoryView: View {
       }
     }
     // `?department=`: opened on a department (the Overview's rows).
-    .onAppear { takeDepartment() }
-    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeDepartment() }
-  }
-
-  private func takeDepartment() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["department"]
-    else { return }
-    department = wanted
+    .onAppear {
+      if let asked = PeDirectoryRequest.shared.department {
+        PeDirectoryRequest.shared.department = nil
+        department = asked
+      }
+    }
   }
 
   private func departmentOptions(_ groups: [PeDepartmentCount]) -> [SelectOption<String>] {
@@ -536,7 +543,7 @@ private struct PeAllCompaniesView: View {
     let departments = Array(Set(employees.map(\.employee.department).filter { !$0.isEmpty })).sorted {
       $0.localizedCompare($1) == .orderedAscending
     }
-    let shown = filtered(employees)
+    let shown = filtered(employees, among: companies)
     WebPage(refresh: { await refresh() }) {
       PageHeader(
         t("All companies"),
@@ -748,9 +755,13 @@ private struct PeAllCompaniesView: View {
   }
 
   /// `findEmployees`: the view, category and department chosen, and every word typed.
-  private func filtered(_ employees: [(company: PeGroupCompany, employee: PeEmployee)]) -> [(
-    company: PeGroupCompany, employee: PeEmployee
-  )] {
+  private func filtered(
+    _ employees: [(company: PeGroupCompany, employee: PeEmployee)], among companies: [PeGroupCompany]
+  ) -> [(company: PeGroupCompany, employee: PeEmployee)] {
+    // A company or type chosen that is no longer listed (switched off since) is "all", as the web's.
+    let companyId = companies.contains { $0.id == self.companyId } ? self.companyId : ""
+    let types = Set(companies.compactMap(Self.typeId))
+    let typeId = types.contains(self.typeId) ? self.typeId : ""
     // `normalizeSearch`: Arabic letters in any form, as the website finds them.
     let words = SearchNormalize.normalize(query).split(separator: " ").map(String.init)
     return employees.filter { item in

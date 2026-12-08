@@ -445,6 +445,9 @@ private struct PeEmployeeView: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var tab = "overview"
+  /// How deep in the pushed pages this page is: an employee page under another one (the same
+  /// person, opened again from an issue) leaves the asked-for tab to the page on top.
+  @State private var depth: Int?
 
   var body: some View {
     let one = model.one
@@ -466,8 +469,14 @@ private struct PeEmployeeView: View {
       }
     }
     // `?tab=`: opened on a tab (Leave, Loans and a pay run's names).
-    .onAppear { takeTab() }
-    .onChange(of: ListChipRequest.shared.serial) { _, _ in takeTab() }
+    .onAppear {
+      if depth == nil { depth = router.path.count }
+      takeTab()
+    }
+    .onChange(of: ListChipRequest.shared.serial) { _, _ in
+      // Only while it is the page on top.
+      if router.path.count == depth { takeTab() }
+    }
   }
 
   private func takeTab() {

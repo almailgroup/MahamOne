@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Observation
 
 /// Whether the iPhone has a network path right now (the web's
 /// `navigator.onLine`), kept up to date by one path monitor for the app.
