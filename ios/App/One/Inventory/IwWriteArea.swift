@@ -109,6 +109,14 @@ enum IwIntent {
   private static var issueWarehouse: String?
   private static var landedBill: String?
 
+  /// Nothing waiting: a link followed starts from what its own address hands over.
+  static func clear() {
+    itemKind = nil
+    pendingEntry = nil
+    issueWarehouse = nil
+    landedBill = nil
+  }
+
   static func newItem(kind: String) { itemKind = kind }
   static func takeItemKind() -> String {
     defer { itemKind = nil }

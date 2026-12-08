@@ -14,6 +14,14 @@ import MahamKit
 @MainActor
 enum LinkIntents {
   static func hand(_ given: String) {
+    // What an earlier link handed over and no form took (its page was locked
+    // or off) must not fill the next new record opened some other way.
+    NewIntent.clear()
+    IwIntent.clear()
+    AwAssetDraft.source = nil
+    SuTemplatesPage.opening = nil
+    PeDirectoryRequest.shared.department = nil
+    SwImportRequest.kind = nil
     let path = Route.pageAddress(given)
     let asked = Route.queryItems(path)
     switch Route(path: path) {

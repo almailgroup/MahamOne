@@ -386,6 +386,14 @@ extension Route {
   /// password is changed in Your account, the companies and an invitation
   /// are in Settings → Companies. Any other address is itself.
   static func pageAddress(_ raw: String) -> String {
+    let page = pageAddressOnly(raw)
+    // A link's `?company=` stays with the page it leads to (`otherCompany`).
+    guard page != raw, let company = queryItems(raw)["company"], queryItems(page)["company"] == nil else { return page }
+    let encoded = company.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? company
+    return page + (page.contains("?") ? "&" : "?") + "company=" + encoded
+  }
+
+  private static func pageAddressOnly(_ raw: String) -> String {
     let s = PathMatch.pathOnly(raw).split(separator: "/").map(String.init)
     let query = Route.query(raw)
     guard let first = s.first else { return raw }

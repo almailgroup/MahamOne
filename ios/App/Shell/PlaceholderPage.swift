@@ -8,6 +8,9 @@ struct RouteView: View {
 
   var body: some View {
     AppGateView(route: route) { page }
+      // Each page knows its own address, so a link's query (`?tab=`, `?open=`)
+      // is taken by the page it names, never by one left underneath.
+      .environment(\.pagePath, route.path)
   }
 
   @ViewBuilder
@@ -68,4 +71,9 @@ struct NotFoundPage: View {
       }
     }
   }
+}
+
+extension EnvironmentValues {
+  /// The address of the shell page a view is on (`Route.path`), "" outside one.
+  @Entry var pagePath = ""
 }

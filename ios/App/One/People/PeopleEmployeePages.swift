@@ -440,6 +440,8 @@ struct PeEmployeePage: View {
 }
 
 private struct PeEmployeeView: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -480,7 +482,7 @@ private struct PeEmployeeView: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let wanted = asked["tab"],
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), let wanted = asked["tab"],
       tabs.contains(where: { $0.value == wanted })
     else { return }
     tab = wanted

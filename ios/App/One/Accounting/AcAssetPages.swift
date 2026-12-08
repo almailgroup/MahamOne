@@ -9,6 +9,8 @@ import SwiftUI
 
 /// `/assets`: the fixed asset register and the monthly depreciation runs.
 struct AcAssetsPage: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite: SuiteState?
@@ -117,7 +119,7 @@ struct AcAssetsPage: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), asked["tab"] == "runs" else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), asked["tab"] == "runs" else { return }
     tab = "runs"
   }
 

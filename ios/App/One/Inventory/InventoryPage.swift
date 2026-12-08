@@ -8,6 +8,8 @@ import SwiftUI
 /// its stock movements report (`/reports/stock-movements?item=`), as the
 /// web's row does.
 struct InvInventoryPage: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -55,7 +57,7 @@ struct InvInventoryPage: View {
 
   /// `TABS.includes(params.get('tab'))`: the tab the address asked for, once.
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath)?["tab"],
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath)?["tab"],
       ["stock", "history", "warehouses", "landed-costs"].contains(asked)
     else { return }
     tab = asked

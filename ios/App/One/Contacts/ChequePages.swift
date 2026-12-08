@@ -14,6 +14,8 @@ struct CtMaturity {
 
 /// `/cheques`: Cheques received / Cheques issued / Security cheques.
 struct CtChequesPage: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -270,7 +272,7 @@ struct CtChequesPage: View {
   /// `?filter=pending` is the waiting view, over Open. `?q=` searches, among the security cheques
   /// held unless `&all=1` (one no longer held is found under All).
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath) else { return }
     let named = asked["tab"] ?? ""
     tab = ["received", "issued", "security"].contains(named) ? named : "received"
     let chosen = asked["filter"] ?? ""

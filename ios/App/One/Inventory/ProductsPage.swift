@@ -14,6 +14,8 @@ enum InvProductsRequest {
 /// description and taxes, its price per unit and what is on hand. A tap
 /// opens the item, read only.
 struct InvProductsPage: View {
+  /// This page's own address: a link's query is taken only when it names this page.
+  @Environment(\.pagePath) private var pagePath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -93,7 +95,7 @@ struct InvProductsPage: View {
 
   /// `?filter=low` (search's "Low stock") and `?q=` on opening, once.
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath) else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath) else { return }
     if asked["filter"] == "low" { kindFilter = "low" }
     if let words = asked["q"] { query = words }
   }

@@ -38,6 +38,15 @@ enum NewIntent {
     self.letterKind = letterKind
   }
 
+  /// Nothing waiting: a link followed starts from what its own address hands over.
+  static func clear() {
+    client = nil
+    method = nil
+    items = []
+    employee = nil
+    letterKind = nil
+  }
+
   static func takeEmployee() -> String? {
     defer { employee = nil }
     return employee

@@ -85,13 +85,23 @@ final class ShellRouter {
     }
   }
 
-  func go(path: String) {
-    showCompany(of: path)
-    ListChipRequest.shared.ask(path)
-    let route = Route(path: path)
+  func go(path address: String) {
+    let switched = showCompany(of: address)
+    ListChipRequest.shared.ask(address)
+    let route = Route(path: address)
     // Only a page that opens afresh takes what its address hands it.
-    if route != current { LinkIntents.hand(path) }
-    go(route)
+    if route != current || switched { LinkIntents.hand(address) }
+    guard switched else {
+      go(route)
+      return
+    }
+    // In the other company the page opens afresh, even the one on screen:
+    // nothing of the company left (a form's draft) stays.
+    rootGeneration += 1
+    withAnimation(WebMotion.page) {
+      root = route
+      path = []
+    }
   }
 
   /// Something asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,
