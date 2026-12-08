@@ -104,6 +104,18 @@ the waiting view and the register's links as the website's, Add security cheque 
 tab, the cheque layouts page linking to Payment details, and a cheque that can't be printed still
 showing its leaf on screen with the reason, as the website's page does.
 
+A review of sending on 8 December 2026 found the emails (template, placeholders, recipients), the
+WhatsApp messages and numbers, the PDF and its file name, the log lines, Mark as sent, reminders,
+receipts and statements the website's (the texts come from the website's own code), and closed: a
+draft numbered when issued now refused to a view-only member before it goes out, as the website
+refuses it (it went out without its number), the dialogs' titles and words ("Send {number}", "Send a
+payment reminder", "Share {number} on WhatsApp", the mobile number with "Opens a chat with…", each
+language named in itself, every wrong address listed), "Send by email" once out of drafts, what Mark
+as sent does said under it, the email button off while an address is wrong, and the email's subject
+kept when its PDF is shared. Different on purpose: Mail attaches the PDF (the website downloads it to
+attach by hand), so the dialog says so, and an email is logged once Mail sends it rather than when
+it opens.
+
 ## Inventory
 
 A second audit on 30 November 2026 compared the stock calculations line by line (average cost,
