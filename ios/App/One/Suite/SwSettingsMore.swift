@@ -12,16 +12,80 @@ import SwiftUI
 /// finder. The reminders and drivers' licences are People's settings.
 struct SwComplianceSettings: View {
   @Environment(AppModel.self) private var model
+  @Environment(\.palette) private var palette
   @State private var extras = false
   @State private var finder = false
   @State private var purposes: [JSONValue] = []
   @State private var base: SwComplianceValues?
   @State private var saving = false
 
+  /// `canChange`: the roles that change Compliance (owners, admins and
+  /// accountants), by the role alone as on the website. Staff and viewers
+  /// only look at it, so they see the settings as words.
+  private var canChange: Bool {
+    SwAccess(model).edits && OwnerLimits.roleAccess(.compliance, model.business.company?.role).canEdit
+  }
+
   var body: some View {
+    if canChange {
+      editor
+    } else {
+      switchedCard
+    }
+  }
+
+  /// For those who don't change them (`ComplianceSettingsPage`): who does,
+  /// and each switch as on or off.
+  private var switchedCard: some View {
+    let company = model.one.company
+    let role = model.business.company?.role
+    let finderOn = company?["fileFinder"] == .bool(true)
+    let extrasOn = company?["registerExtras"] == .bool(true)
+    var rows: [(label: String, on: Bool)] = [
+      (label: t("Find files and papers"), on: finderOn),
+      (label: t("Contracts, customers and vehicles"), on: extrasOn),
+    ]
+    // Kept with the People settings, which don't reach those who don't see People.
+    if Roles.canSeePeople(role) {
+      rows.append((label: t("Check drivers’ licences"), on: model.one.pePeopleSettings.drivingLicences))
+    }
+    let shown = rows
+    return SwSettingsCard(
+      t("Compliance and files"),
+      description: t(
+        "Reminders and deadlines, drivers’ licences, contracts, customers’ papers and vehicles in the register, and the Files page with files and papers in search, for Books too."
+      )
+    ) {
+      if role == .viewer {
+        Text(t("You can view this company but not change it.")).font(.web(14)).foregroundStyle(palette.slate(500))
+      } else if role != nil {
+        Text(t("Owners, admins and accountants change the compliance settings."))
+          .font(.web(14))
+          .foregroundStyle(palette.slate(500))
+      }
+      VStack(spacing: 0) {
+        ForEach(shown.indices, id: \.self) { index in
+          let row = shown[index]
+          HStack(spacing: 16) {
+            Text(row.label).font(.web(14)).foregroundStyle(palette.slate(700))
+            Spacer(minLength: 8)
+            Text(row.on ? t("Switched on") : t("Switched off"))
+              .font(.web(14, row.on ? .medium : .regular))
+              .foregroundStyle(row.on ? palette[.emerald(700)] : palette.slate(500))
+          }
+          .padding(.vertical, 8)
+          .overlay(alignment: .top) {
+            if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+          }
+        }
+      }
+    }
+  }
+
+  private var editor: some View {
     let company = model.one.company
     let editable = SwAccess(model).edits && SwAccess.can(.companies, .activities)
-    SwSettingsCard(
+    return SwSettingsCard(
       t("Compliance and files"),
       description: t(
         "Reminders and deadlines, drivers’ licences, contracts, customers’ papers and vehicles in the register, and the Files page with files and papers in search, for Books too."
