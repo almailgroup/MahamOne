@@ -272,6 +272,14 @@ with notes and each row's nationality, job and masked Civil ID, and a products i
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
 
+Also since 8 December 2026: VoiceOver reads every field by its label, as the website's labels name
+its inputs, and icon-only controls by the website's names; and the iPhone no longer downloads the
+company's invoices, clients, employees and papers a second time outside the sync (an older path did
+so on every refresh, and kept employee records on the iPhone for an admin or accountant the owner
+had closed People to). Still to decide: a backup made by such a member (on the website or the
+iPhone) still holds the payroll and people records the cloud sends them; leaving them out would make
+a backup they restore incomplete.
+
 Since 8 December 2026 the iPhone syncs Maham One when the website's does: also when the connection
 comes back (with the app in view) and half a second after the cloud's signal that the open company
 changed (the website's `company:<id>` channel), so a teammate's change shows within a second or so,
