@@ -3,8 +3,9 @@ import SwiftUI
 
 /// Maham One's home, `/` (`src/suite/home/index.tsx`): the greeting, the
 /// company and the date, the launcher (each app with its line: "3 overdue
-/// invoices", "12 employees"), Needs attention and At a glance. Sections
-/// are 20pt apart. Pulling down syncs again.
+/// invoices", "12 employees"), then Needs attention, Approval requests and
+/// At a glance, in the web's order on a phone. Sections are 20pt apart.
+/// Pulling down syncs again.
 struct HomePage: View {
   @Environment(AppModel.self) private var model
   @Environment(SuiteState.self) private var suite
@@ -39,7 +40,6 @@ struct HomePage: View {
         .foregroundStyle(palette.slate(500))
       }
       Launcher(stats: HomeStats.lines(model.one, suite: suite))
-      HomeApprovalsCard()
       let books = suite.access(.books).canOpen
       let compliance = suite.access(.compliance).canOpen
       if books || compliance {
@@ -47,6 +47,8 @@ struct HomePage: View {
           alerts: HomeAlerts.collect(
             model.one, books: books, compliance: compliance, people: suite.opensPeople))
       }
+      // The web's column beside Needs attention: Approval requests, then At a glance.
+      HomeApprovalsCard()
       if books {
         AtAGlanceCard()
       }

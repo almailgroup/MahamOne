@@ -163,8 +163,35 @@ struct AcDashboardPage: View {
   @State private var prefs: DashboardPrefs?
 
   var body: some View {
+    let format = model.one.format
+    // `if (!data || !cash) return <Spinner …/>` (dashboard.tsx): nothing of
+    // the dashboard until the company's records are here, never zeros, "All
+    // caught up" or the setup steps of a company still downloading.
+    let loading = suLoading(model, empty: true)
+    WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
+      VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
+          Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
+        }
+        if !loading {
+          AcLayoutPicker()
+        }
+      }
+      if loading {
+        SuLoadingCard()
+      } else {
+        dashboard(format)
+      }
+    }
+  }
+
+  /// The cards, in the web's order on a phone (its `order-1`, `order-2`,
+  /// `order-3`): the payroll note and the four key figures, then "Finish
+  /// setting up", then the rest.
+  @ViewBuilder
+  private func dashboard(_ format: CompanyFormat) -> some View {
     let one = model.one
-    let format = one.format
     let overview = AcOverviewLayout.isOverview(one)
     let books = one.acBooks
     let range =
@@ -173,31 +200,22 @@ struct AcDashboardPage: View {
         (prefs ?? AcOverviewSection.load(one.companyId ?? "")).period, now: AcDate.today,
         yearEnd: FiscalYearEnd(month: books.fiscalYearEnd.month, day: books.fiscalYearEnd.day)) : nil
     let figures = AcDashboardFigures.build(one, spans: range?.months)
-    WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
-      VStack(alignment: .leading, spacing: 12) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
-          Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
-        }
-        AcLayoutPicker()
-      }
-      AcSetupChecklist()
-      AcPayrollNote()
-      keyFigures(figures, format: format)
-      if overview {
-        AcOverviewSection(figures: figures, prefs: $prefs)
-      } else {
-        AcReceivablesCard(figures: figures)
-      }
-      AcAttentionCard(figures: figures)
-      AcChequesCard(figures: figures)
-      AcDeadlinesCard()
-      // Only for those who may open Maham People: never staff or viewers.
-      AcPayrollCard()
-      AcLowStockCard()
-      AcInvoicedCard(figures: figures, period: range?.period)
-      AcActivityCard()
+    AcPayrollNote()
+    keyFigures(figures, format: format)
+    AcSetupChecklist()
+    if overview {
+      AcOverviewSection(figures: figures, prefs: $prefs)
+    } else {
+      AcReceivablesCard(figures: figures)
     }
+    AcAttentionCard(figures: figures)
+    AcChequesCard(figures: figures)
+    AcDeadlinesCard()
+    // Only for those who may open Maham People: never staff or viewers.
+    AcPayrollCard()
+    AcLowStockCard()
+    AcInvoicedCard(figures: figures, period: range?.period)
+    AcActivityCard()
   }
 
   private func subtitle(_ format: CompanyFormat) -> String {
@@ -677,7 +695,8 @@ struct AcLowStockCard: View {
           description: low.isEmpty
             ? t("Every item is above its reorder level.")
             : tp(low.count, "{count} item to reorder", "{count} items to reorder"),
-          link: low.isEmpty ? nil : t("View"), onLink: { router.push(.report("low-stock")) })
+          // `/products?filter=low`: the Items list on its Low stock filter.
+          link: low.isEmpty ? nil : t("View"), onLink: { router.push(path: "/products?filter=low") })
         if !low.isEmpty {
           VStack(spacing: 0) {
             ForEach(low.prefix(3).indices, id: \.self) { index in
@@ -710,6 +729,7 @@ struct AcInvoicedCard: View {
   /// The overview's period; nil in the classic layout.
   var period: DashboardPeriod?
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -726,7 +746,15 @@ struct AcInvoicedCard: View {
           title: period != nil
             ? t("No invoices in this period")
             : tp(12, "No invoices in the last {count} month", "No invoices in the last {count} months"),
-          description: t("Your monthly sales and the payments you collect will show here."))
+          description: t("Your monthly sales and the payments you collect will show here.")
+        ) {
+          // `/invoices/new`, for those who may create invoices (as the invoices list's New invoice).
+          if DcWrite.documents && DcWrite.edits(model) {
+            WebButton(t("New invoice"), icon: .plus, variant: .outline, size: .sm) {
+              router.push(.newSalesDocument(.invoice))
+            }
+          }
+        }
       } else {
         VStack(alignment: .leading, spacing: 12) {
           HStack(spacing: 16) {
