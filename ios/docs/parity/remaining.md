@@ -379,6 +379,17 @@ missing or reduced:
   started's bar and its links to Profile's cards, and Waiting on's project line, count and error.
   Different on purpose: a long press on a row still offers Move due date (the website's rows show
   only the button).
+- A review of My List, search and Maham AI the same day closed: sharing refused to anyone but the
+  owner (and sharing not set up) said in the website's words, a note that can't be read saying so
+  with Try again (it spun forever), live updates once a list is shared, a one-line title, a double
+  tap adding one line, the search box on an empty My List, the share sheet's names, emails, "you" and
+  order; search's task results naming their project (an archived one's too) and status, an emoji
+  searched, the theme switch and Sign out among its actions, a comment's task that is gone opening All
+  tasks, people and projects in the website's order; and Maham AI offline answering from Today's and
+  Home's last full copies (never counts made from only one's own tasks), Return sending, and its
+  2,000 characters counted as the website counts them. Different on purpose: a line's Remove button
+  stands in for Backspace on an empty line, and New task is hidden in search for members who can't
+  create tasks.
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
