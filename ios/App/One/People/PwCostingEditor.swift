@@ -30,6 +30,8 @@ struct PwCostingEditor: View {
 
   var body: some View {
     content.onAppear(perform: start)
+      // `useUnsavedGuard(draft !== null && busy === null)` (costing/editor.tsx).
+      .unsavedChanges(draft != nil && busy == nil)
   }
 
   @ViewBuilder

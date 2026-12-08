@@ -474,8 +474,13 @@ struct AwAssetForm: View {
       } else {
         model.confirm(t("Asset {number} saved", ["number": saved.str("number")]))
       }
-      router.back()
-      if created { router.push(.asset(id: saved.rid)) }
+      if router.path.isEmpty {
+        // Opened from the + menu: the saved asset (or the register) takes the form's place.
+        router.go(created ? .asset(id: saved.rid) : .assets)
+      } else {
+        router.back()
+        if created { router.push(.asset(id: saved.rid)) }
+      }
     }
   }
 }

@@ -271,7 +271,8 @@ struct AwJournalEditor: View {
       model.confirm(
         status == "posted"
           ? t("Journal {number} posted", ["number": number]) : t("Journal {number} saved as draft", ["number": number]))
-      router.back()
+      // Opened from the + menu (the form is the root): the journals take its place.
+      if router.path.isEmpty { router.go(.journals) } else { router.back() }
     }
   }
 

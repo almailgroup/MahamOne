@@ -115,11 +115,15 @@ extension SuiteState {
   func open(_ entry: SwitcherEntry, router: ShellRouter) {
     switch entry {
     case .app(let app):
-      rememberApp(app.id)
-      department = .one
-      router.open(path: app.home)
+      // The app is remembered only once it opens (Keep editing leaves the menu as it was).
+      router.guarded { [self, router] in
+        rememberApp(app.id)
+        department = .one
+        router.open(path: app.home)
+      }
     case .tasks:
-      department = .tasks
+      // Maham Tasks replaces the page, and a form with changes on it: asked about first.
+      router.guarded { [self] in department = .tasks }
     }
   }
 }
