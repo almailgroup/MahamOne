@@ -80,7 +80,13 @@ prompt and account codes, receivables and payables with their aging bar and red 
 on an empty Invoiced vs collected, Home's cards in the website's order, and a stock item opening its
 movements. Different on purpose: Inventory's buttons are hidden from view-only members (as New is
 elsewhere), and a company link to another Maham website is left out (nothing in the app opens the
-website).
+website). A second review of Banking that day found every posting, balance, match and import the
+website's, and closed Import statement on an account with no statement, value dates in the import's
+preview, the statement file types and "No tax"; it also found the website showing statement lines'
+actions to people who may not use them (a staff member's Record and match saved the entry and then
+failed to match), fixed on the website the same day. Only in the app: typing statement lines in
+(Add statement lines). Still different: a bank account that isn't there shows the app's general
+Not found, and the page's Banking link goes back rather than always to Banking.
 
 ## Inventory
 
@@ -166,6 +172,13 @@ choosing a password), the sign-in service's refusals in the website's words and 
 checked before anything is sent, and the commercial licence number in any country. Different on
 purpose: the Face ID lock (the website has none) replaces the screen, so a form open when the app
 locks starts again; and Maham One asks for an authenticator code, as Maham Tasks' website does.
+A review of the split app layout on 8 December 2026 found the apps, menus, home pages and where records
+open the website's, and closed: Team's role card, the owner's limits and links naming Sales, Books and
+Inventory when split, a product found in search opening itself, the app in use following layout and
+access changes, the open app's name in the menu opening its home, the app grids' columns and names,
+CRM's Books pages naming Maham Books when view only, each company's last layout kept until its data
+opens, and Search in the +'s place for those who can't create. Different on purpose: the app's
+switcher also offers Maham Tasks (the website's has no entry for it; the app has no other way in).
 Still to decide: "Forgot your password?" from the app sends an email whose link the website can't
 finish (it keeps a secret in the browser that asked), so a reset works only when asked for on the
 website, until the reset email carries a code the app can take (a change to the sign-in service's
@@ -330,6 +343,14 @@ missing or reduced:
   banner, the progress card, the withdraw message, milestones on the chart scrolling to their card
   with lane names pinned, an empty project keeping its filters, and the edit form's limits and
   problems shown in place.
+- A review of General, Today and Home the same day closed: General without a progress line;
+  offline, the website's dark bar with what is waiting to send, and each page's last full copy or
+  No connection, never counts made from only one's own tasks; Status on board cards, reschedule on
+  Today's rows and General's list for managers, follow-ups as the website draws them, board lists'
+  "+" and "Add task", filters kept on an empty page, Home's lists, progress and workload, Getting
+  started's bar and its links to Profile's cards, and Waiting on's project line, count and error.
+  Different on purpose: a long press on a row still offers Move due date (the website's rows show
+  only the button).
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
