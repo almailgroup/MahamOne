@@ -23,12 +23,13 @@ struct TasksWaitingPanel: View {
           HStack(spacing: 8) {
             Text(tt("dependency.title")).font(.web(15, .semibold)).foregroundStyle(palette.slate(900))
             if !links.waitingOn.isEmpty {
+              // Plain grey either way, as the website's.
               Text(
                 links.openCount == 0
                   ? tt("dependency.allDone") : tt("dependency.openCount", ["n": String(links.openCount)])
               )
-              .font(.web(12))
-              .foregroundStyle(links.openCount == 0 ? palette[.emerald(700)] : palette[.amber(700)])
+              .font(.web(12, tabular: true))
+              .foregroundStyle(palette.slate(500))
             }
           }
           ForEach(links.waitingOn) { ref in row(ref, removable: manages) }
@@ -42,7 +43,11 @@ struct TasksWaitingPanel: View {
                 } label: {
                   HStack(spacing: 8) {
                     TasksStatusBadge(status: found.status)
-                    Text(found.title).font(.web(14)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                    // Its title, and where it lives: its project, or General.
+                    VStack(alignment: .leading, spacing: 0) {
+                      Text(found.title).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                      Text(place(found)).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+                    }
                     Spacer(minLength: 0)
                     IconView(.plus, size: 14).foregroundStyle(palette.primary(600))
                   }
@@ -94,9 +99,24 @@ struct TasksWaitingPanel: View {
     }
   }
 
+  /// The project's name; General for none; "Project" for one not in the list (archived).
+  private func place(_ found: TaskItem) -> String {
+    guard let id = found.projectId else { return tt("common.general") }
+    return model.tasks.project(id)?.name ?? tt("common.project")
+  }
+
   private func load() async {
     guard let repo = model.tasks.repository else { return }
-    links = (try? await repo.dependencies(of: task.id)) ?? nil
+    do {
+      links = try await repo.dependencies(of: task.id)
+    } catch is CancellationError {
+      // The task closed, or a newer read took over.
+    } catch MahamError.offline {
+      // No connection: the offline bar says so; a task opened from the copy kept here has no links to show.
+    } catch {
+      // waiting-panel.tsx's `load`: the website's toast.
+      model.toast = Toast(kind: .error, message: tt("common.somethingWrong"))
+    }
   }
 
   private func search() async {

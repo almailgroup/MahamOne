@@ -41,4 +41,18 @@ import Testing
     #expect(counts.todo == 3 && counts.inProgress == 1 && counts.inReview == 1)
     #expect(counts.overdue == 2 && counts.dueToday == 2)
   }
+
+  /// Home's last full read is kept on the iPhone: the counts and the
+  /// workload come back from the cache as the database gave them.
+  @Test func keepsHomesFiguresThroughTheCache() throws {
+    let counts = TaskCounts(tasks: tasks, now: now, zone: zone)
+    let backCounts = try MahamJSON.decoder().decode(TaskCounts.self, from: MahamJSON.encoder().encode(counts))
+    #expect(backCounts == counts)
+    let json = Data(#"[{"user_id":"u1","open":4,"done":2,"overdue":1}]"#.utf8)
+    let workload = try MahamJSON.decoder().decode([TasksWorkload].self, from: json)
+    let backWorkload = try MahamJSON.decoder().decode(
+      [TasksWorkload].self, from: MahamJSON.encoder().encode(workload))
+    #expect(backWorkload == workload)
+    #expect(backWorkload.first?.userId == "u1" && backWorkload.first?.overdue == 1)
+  }
 }

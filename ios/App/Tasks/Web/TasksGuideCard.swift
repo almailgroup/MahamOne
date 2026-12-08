@@ -10,9 +10,9 @@ final class TasksGuideAsk {
   var asked = false
 }
 
-/// "Getting started" (getting-started.tsx): the steps for the person's role,
-/// each done by what is true or ticked on this iPhone, until all are done or
-/// the guide is hidden.
+/// "Getting started" (getting-started.tsx): the steps for the person's role
+/// under a bar of how many are done, each done by what is true or by
+/// following its button, until all are done or the guide is hidden.
 struct TasksGuideCard: View {
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
@@ -36,14 +36,29 @@ struct TasksGuideCard: View {
     // A stack, not a Group: an empty Group never appears, and its task would never run.
     VStack(spacing: 0) {
       if !hidden && (done < items.count || TasksGuideAsk.shared.asked) {
+        let progress = tt("guide.progress", ["done": String(done), "total": String(items.count)])
         Card {
-          CardHeader(
-            tt("guide.title"),
-            description: tt("guide.intro.\(role.rawValue)") + " "
-              + tt("guide.progress", ["done": String(done), "total": String(items.count)])
-          ) {
+          CardHeader(tt("guide.title"), description: tt("guide.intro.\(role.rawValue)")) {
             WebButton(icon: .x, label: tt("guide.hide")) { hide() }
           }
+          // The bar of the steps done, and the words under it.
+          VStack(alignment: .leading, spacing: 6) {
+            GeometryReader { proxy in
+              ZStack(alignment: .leading) {
+                Capsule().fill(palette.slate(100))
+                Capsule().fill(palette.primarySolid)
+                  .frame(width: items.isEmpty ? 0 : proxy.size.width * CGFloat(done) / CGFloat(items.count))
+              }
+            }
+            .frame(height: 8)
+            .accessibilityElement()
+            .accessibilityLabel(Text(progress))
+            Text(progress)
+              .font(.web(12, .medium, tabular: true))
+              .foregroundStyle(palette.slate(500))
+              .accessibilityHidden(true)
+          }
+          .padding([.horizontal, .top], 16)
           VStack(alignment: .leading, spacing: 12) {
             ForEach(items, id: \.step) { item in row(item) }
           }
@@ -59,16 +74,13 @@ struct TasksGuideCard: View {
   private func row(_ item: TasksGuide.Item) -> some View {
     let step = item.step.rawValue
     return HStack(alignment: .top, spacing: 10) {
-      Button {
-        Haptics.play(item.done ? .change : .success)
-        toggle(step)
-      } label: {
-        IconView(item.done ? .circleCheck : .circle, size: 20)
-          .foregroundStyle(item.done ? palette[.emerald(600)] : palette.slate(400))
-          .frame(width: 32, height: 32)
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(Text(item.done ? tt("guide.done") : tt("guide.toDo")))
+      // Done or not, as a mark: a step is done by what is true or by
+      // following its button, never by ticking the mark (getting-started.tsx).
+      IconView(item.done ? .circleCheck : .circle, size: 20)
+        .foregroundStyle(item.done ? palette[.emerald(600)] : palette.slate(400))
+        .frame(width: 32, height: 32)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(item.done ? tt("guide.done") : tt("guide.toDo")))
       VStack(alignment: .leading, spacing: 4) {
         Text(tt("guide.\(step).title"))
           .font(.web(14, .semibold))
@@ -91,7 +103,15 @@ struct TasksGuideCard: View {
 
   private func action(_ step: TasksGuide.Step) -> (() -> Void)? {
     switch step {
-    case .telegram, .twoStep: { router.go(.profile) }
+    // `/profile#reminders` and `/profile#two-step`: Profile, opened on that card.
+    case .telegram: {
+      TasksProfilePage.jumpToReminders = true
+      router.go(.profile)
+    }
+    case .twoStep: {
+      TasksProfilePage.jumpToTwoStep = true
+      router.go(.profile)
+    }
     case .team: { router.go(.team) }
     case .holidays: { router.go(.settings) }
     case .flow: { router.go(.tasks(.pending)) }
@@ -113,11 +133,6 @@ struct TasksGuideCard: View {
     if !hidden, let repo = model.tasks.repository {
       telegramLinked = (try? await repo.reminderPrefs(userId: userId))?.telegramChatId != nil
     }
-  }
-
-  private func toggle(_ step: String) {
-    if ticked.contains(step) { ticked.remove(step) } else { ticked.insert(step) }
-    store()
   }
 
   private func tick(_ step: String) {

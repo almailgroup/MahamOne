@@ -37,6 +37,12 @@ final class TasksStore {
   private(set) var outbox: [TasksOutboxItem] = []
   private static let outboxKey = "almail-outbox-v1"
   private var flushing = false
+  /// Today, Home and General as last read in full: everyone's work the
+  /// viewer can see, not only their own. Kept with the copy on this iPhone,
+  /// so that without a connection these pages show it again, as it was,
+  /// rather than figures made from only the viewer's own tasks.
+  private(set) var pageCopies = TasksPageCopies()
+  private static let pageCopiesKey = "tasks-pages"
 
   private let services: AppServices?
   /// Live updates (Supabase Realtime): one socket, opened when a page first listens.
@@ -46,6 +52,11 @@ final class TasksStore {
     self.services = services
     loadCache()
     loadOutbox()
+    pageCopies = services?.cache.load(TasksPageCopies.self, as: Self.pageCopiesKey) ?? TasksPageCopies()
+    #if DEBUG
+      // Preview mode never reaches the network: its sample board, the copy kept here, is everyone's work.
+      if PreviewMode.isOn { pageCopies = Self.previewCopies(myTasks) }
+    #endif
   }
 
   private var repo: TasksRepository? { services?.tasks }
@@ -181,6 +192,7 @@ final class TasksStore {
     unreadTotal = nil
     holidays = []
     labels = []
+    pageCopies = TasksPageCopies()
     loadedOnce = false
   }
 
@@ -476,6 +488,54 @@ final class TasksStore {
     SystemSync.badge(unreadCount)
   }
 
+  // MARK: The pages' last full read
+
+  /// Today as just read in full.
+  func remember(today: TasksPageCopies.Today) {
+    guard me != nil else { return }
+    pageCopies.today = today
+    savePageCopies()
+  }
+
+  /// Home as just read in full.
+  func remember(home: TasksPageCopies.Home) {
+    guard me != nil else { return }
+    pageCopies.home = home
+    savePageCopies()
+  }
+
+  /// General's tasks and follow-ups as just read in full.
+  func remember(general: TasksPageCopies.General) {
+    guard me != nil else { return }
+    pageCopies.general = general
+    savePageCopies()
+  }
+
+  private func savePageCopies() {
+    services?.cache.save(pageCopies, as: Self.pageCopiesKey)
+  }
+
+  #if DEBUG
+    /// Preview mode's pages, made from its sample board as each page reads them.
+    private static func previewCopies(_ kept: [TaskItem], now: Date = Date()) -> TasksPageCopies {
+      let follow = kept.filter { $0.status != .done && $0.followUpAt != nil }
+        .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
+      let today = TasksPageCopies.Today(
+        open: TaskFilter.pending.apply(kept, now: now, zone: .current),
+        doneToday: kept.filter {
+          $0.status == .done && ($0.updatedAt.map { TasksWorkWeek.gregorian.isDate($0, inSameDayAs: now) } ?? false)
+        },
+        followUps: follow)
+      let home = TasksPageCopies.Home(
+        counts: TaskCounts(tasks: kept, now: now, zone: .current),
+        mine: Array(TaskFilter.pending.apply(kept, now: now, zone: .current).prefix(6)),
+        late: Array(TaskFilter.overdue.apply(kept, now: now, zone: .current).prefix(6)), workload: [])
+      let general = TasksPageCopies.General(
+        tasks: kept.filter { $0.projectId == nil }, followUps: follow.filter { $0.projectId == nil })
+      return TasksPageCopies(today: today, home: home, general: general)
+    }
+  #endif
+
   // MARK: Keeping the copy
 
   private func upsert(_ task: TaskItem) {
@@ -518,4 +578,30 @@ final class TasksStore {
     team = cached.team
     notifications = cached.notifications
   }
+}
+
+/// Today, Home and General as last read in full (`TasksStore.pageCopies`):
+/// what each page read, everyone's work the viewer can see.
+struct TasksPageCopies: Codable, Sendable {
+  struct Today: Codable, Sendable {
+    var open: [TaskItem]
+    var doneToday: [TaskItem]
+    var followUps: [TaskItem]
+  }
+
+  struct Home: Codable, Sendable {
+    var counts: TaskCounts
+    var mine: [TaskItem]
+    var late: [TaskItem]
+    var workload: [TasksWorkload]
+  }
+
+  struct General: Codable, Sendable {
+    var tasks: [TaskItem]
+    var followUps: [TaskItem]
+  }
+
+  var today: Today?
+  var home: Home?
+  var general: General?
 }

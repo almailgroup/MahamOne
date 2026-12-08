@@ -162,6 +162,21 @@ struct TasksTaskCard: View {
   /// Home's lists (`taskHref`): a tap opens where the task lives, its
   /// project's board or General, not the task itself.
   var opensWhereItLives = false
+  /// The board's card (task-card.tsx): no line saying where it belongs, the
+  /// priority without its word, the people (two at most) at the end of the
+  /// meta row with the "Status →" button that moves it without a drag.
+  var board = false
+  /// The line saying where it belongs (General, or its project).
+  var showsPlace = true
+  /// The people beside the title (a Today row leaves them out on a phone).
+  var showsPeople = true
+  /// The reschedule button beside the title (`RescheduleMenu compact`, a manager's).
+  var reschedules = false
+  /// With a selection, the box is a button of its own and a tap on the card
+  /// still opens the task (task-table.tsx's phone cards: always tickable).
+  var ticksApart = false
+  /// The long-press menu offers only the due date's moves (a Today row offers nothing else).
+  var menuOnlyDueDate = false
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -182,8 +197,10 @@ struct TasksTaskCard: View {
     // As it will be once a change kept offline is sent (`withPending`).
     let task = TasksOutbox.applied([self.task], model.tasks.outbox).first ?? self.task
     if swipeable {
-      // Not while choosing, as the long-press menu with the same moves is not.
-      let actions = selection == nil ? TasksSwipe.actions(for: task, can: model.tasks.can) : TasksSwipe.Actions()
+      // Not while choosing (the long-press menu with the same moves is not
+      // there either), unless the box is apart from the card.
+      let actions =
+        selection == nil || ticksApart ? TasksSwipe.actions(for: task, can: model.tasks.can) : TasksSwipe.Actions()
       card(task)
         // The slide is a physical distance, so it is applied left to right
         // and the card's own layout keeps the page's direction (as the
@@ -225,111 +242,171 @@ struct TasksTaskCard: View {
     Rectangle().fill(palette.slate(100)).frame(height: 1)
   }
 
+  /// The card: what it says is drawn over a plain button that is the whole
+  /// card (task-table.tsx's overlay button), so the controls on it (the
+  /// box, the reschedule and status buttons) take their own taps.
   private func card(_ task: TaskItem) -> some View {
     let waiting = model.tasks.waitingToSend.contains(task.id)
     let project = model.tasks.project(task.projectId)
     let people = model.tasks.assignees(of: task)
     let late = TasksWhen.overdue(task)
     let chosen = selection?.wrappedValue.contains(task.id) ?? false
-    return Button {
-      // The lift that ends a swipe is not a tap on the card.
-      if sideways == true || Date().timeIntervalSince(swipedAt) < 0.4 { return }
-      if let selection {
-        Haptics.play(.selection)
-        if chosen { selection.wrappedValue.remove(task.id) } else { selection.wrappedValue.insert(task.id) }
-      } else if opensWhereItLives {
-        Haptics.play(.tap)
-        router.push(task.projectId.map { .project($0) } ?? .general)
-      } else {
-        Haptics.play(.tap)
-        router.open(task)
-      }
-    } label: {
-      VStack(alignment: .leading, spacing: 6) {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-          if selection != nil {
+    let labels = task.labelIds.compactMap { model.tasks.label($0) }
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        if let selection {
+          if ticksApart {
+            Button {
+              tick(selection, chosen)
+            } label: {
+              IconView(chosen ? .checkSquare : .square, size: 18)
+                .foregroundStyle(chosen ? palette.primary(600) : palette.slate(400))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(-13)
+            .accessibilityLabel(Text(tt("table.selectTask", ["title": task.title])))
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+          } else {
             IconView(chosen ? .checkSquare : .square, size: 18)
               .foregroundStyle(chosen ? palette.primary(600) : palette.slate(400))
               .accessibilityHidden(true)
-          }
-          Text(task.title)
-            .font(.web(14, .medium))
-            .foregroundStyle(task.status == .done ? palette.slate(500) : palette.slate(900))
-            .strikethrough(task.status == .done)
-            .multilineTextAlignment(.leading)
-            .lineLimit(3)
-            .frame(maxWidth: .infinity, alignment: .leading)
-          if !people.isEmpty {
-            AvatarStack(people: Array(people.prefix(3)), size: 20)
+              .allowsHitTesting(false)
           }
         }
-        // A project not in the list (archived) is "Project", never "General".
+        Text(task.title)
+          .font(.web(14, .medium))
+          .foregroundStyle(task.status == .done ? palette.slate(500) : palette.slate(900))
+          .strikethrough(task.status == .done)
+          .multilineTextAlignment(.leading)
+          .lineLimit(3)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .allowsHitTesting(false)
+          // The card's button says it.
+          .accessibilityHidden(true)
+        if showsPeople && !board && !people.isEmpty {
+          AvatarStack(people: Array(people.prefix(3)), size: 20).allowsHitTesting(false)
+        }
+        if reschedules {
+          TasksRescheduleButton(task: task)
+            .padding(.vertical, -6)
+            .padding(.trailing, -6)
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 5 }
+        }
+      }
+      // A project not in the list (archived) is "Project", never "General".
+      if showsPlace && !board {
         Text(project?.name ?? (task.projectId == nil ? tt("common.general") : tt("common.project")))
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
           .lineLimit(1)
-        let labels = task.labelIds.compactMap { model.tasks.label($0) }
-        if !labels.isEmpty {
-          FlowLayout(spacing: 4, lineSpacing: 4) {
-            ForEach(labels) { label in TasksLabelPill(label: label) }
-          }
-        }
-        FlowLayout(spacing: 8, lineSpacing: 6) {
-          if !hidesStatus { TasksStatusBadge(status: task.status) }
-          TasksPriorityBars(priority: task.priority, showsLabel: true)
-          if let due = task.dueAt {
-            HStack(spacing: 4) {
-              IconView(.calendarDays, size: 12)
-              Text(TasksWhen.dateTime(due))
-            }
-            .font(.web(12, late ? .medium : .regular))
-            .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
-          }
-          if task.repeatEvery != nil {
-            IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
-              .accessibilityLabel(Text(tt("task.repeats")))
-          }
-          // ChecklistProgressBadge: the steps done of all.
-          if task.stepsTotal > 0 {
-            HStack(spacing: 4) {
-              IconView(.listChecks, size: 12)
-              Text("\(task.stepsDone)/\(task.stepsTotal)")
-            }
-            .font(.web(12, tabular: true))
-            .foregroundStyle(task.stepsDone == task.stepsTotal ? palette.slate(800) : palette.slate(500))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(
-              Text(tt("checklist.progress", ["done": String(task.stepsDone), "total": String(task.stepsTotal)])))
-          }
-          // WaitingBadge: it waits on open tasks.
-          if task.waitingOn > 0 && task.status != .done {
-            HStack(spacing: 4) {
-              IconView(.hourglass, size: 12)
-              Text(tt("dependency.waiting"))
-            }
-            .font(.web(12))
-            .foregroundStyle(palette.slate(500))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(ttn("dependency.waitingOnCount", task.waitingOn)))
-          }
-          if showsAge, let created = task.createdAt {
-            TasksAgeBadge(since: created)
-          }
-          if waiting {
-            Badge(tt("outbox.waiting"), tone: .amber)
-          }
-        }
+          .allowsHitTesting(false)
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .contentShape(Rectangle())
+      if !labels.isEmpty {
+        FlowLayout(spacing: 4, lineSpacing: 4) {
+          ForEach(labels) { label in TasksLabelPill(label: label) }
+        }
+        .allowsHitTesting(false)
+      }
+      if board {
+        HStack(spacing: 8) {
+          meta(task, late: late, waiting: waiting)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .allowsHitTesting(false)
+          if !people.isEmpty {
+            TasksAssigneeStack(people: people, limit: 2).allowsHitTesting(false)
+          }
+          TasksStatusMoveButton(task: task).padding(.vertical, -6)
+        }
+      } else {
+        meta(task, late: late, waiting: waiting).allowsHitTesting(false)
+      }
     }
-    .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background {
+      Button {
+        // The lift that ends a swipe is not a tap on the card.
+        if sideways == true || Date().timeIntervalSince(swipedAt) < 0.4 { return }
+        if let selection, !ticksApart {
+          tick(selection, chosen)
+        } else if opensWhereItLives {
+          Haptics.play(.tap)
+          router.push(task.projectId.map { .project($0) } ?? .general)
+        } else {
+          Haptics.play(.tap)
+          router.open(task)
+        }
+      } label: {
+        Color.clear.contentShape(Rectangle())
+      }
+      .buttonStyle(PressedFill(radius: 0, color: .slate(50)))
+      .accessibilityLabel(Text(task.title))
+      .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
     // Opaque on a list that swipes, unlike a clear row: what a swipe reveals sits beneath.
     .background(chosen ? palette.primary(50) : swipeable ? palette.surface : Color.clear)
-    .contextMenu { if selection == nil { TasksTaskMenu(task: task) } }
-    .accessibilityAddTraits(chosen ? .isSelected : [])
+    .contextMenu {
+      if selection == nil || ticksApart { TasksTaskMenu(task: task, onlyDueDate: menuOnlyDueDate) }
+    }
+  }
+
+  /// The box ticked or unticked.
+  private func tick(_ selection: Binding<Set<String>>, _ chosen: Bool) {
+    Haptics.play(.selection)
+    if chosen { selection.wrappedValue.remove(task.id) } else { selection.wrappedValue.insert(task.id) }
+  }
+
+  /// The meta row: the status (unless the list says it), the priority (its
+  /// word but on the board), the due date, and what else the task carries.
+  private func meta(_ task: TaskItem, late: Bool, waiting: Bool) -> some View {
+    FlowLayout(spacing: 8, lineSpacing: 6) {
+      if !hidesStatus { TasksStatusBadge(status: task.status) }
+      TasksPriorityBars(priority: task.priority, showsLabel: !board)
+      if let due = task.dueAt {
+        HStack(spacing: 4) {
+          IconView(.calendarDays, size: 12)
+          Text(TasksWhen.dateTime(due))
+        }
+        .font(.web(12, late ? .medium : .regular))
+        .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
+      }
+      if task.repeatEvery != nil {
+        IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
+          .accessibilityLabel(Text(tt("task.repeats")))
+      }
+      // ChecklistProgressBadge: the steps done of all.
+      if task.stepsTotal > 0 {
+        HStack(spacing: 4) {
+          IconView(.listChecks, size: 12)
+          Text("\(task.stepsDone)/\(task.stepsTotal)")
+        }
+        .font(.web(12, tabular: true))
+        .foregroundStyle(task.stepsDone == task.stepsTotal ? palette.slate(800) : palette.slate(500))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+          Text(tt("checklist.progress", ["done": String(task.stepsDone), "total": String(task.stepsTotal)])))
+      }
+      // WaitingBadge: it waits on open tasks.
+      if task.waitingOn > 0 && task.status != .done {
+        HStack(spacing: 4) {
+          IconView(.hourglass, size: 12)
+          Text(tt("dependency.waiting"))
+        }
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(ttn("dependency.waitingOnCount", task.waitingOn)))
+      }
+      if showsAge, let created = task.createdAt {
+        TasksAgeBadge(since: created)
+      }
+      if waiting {
+        Badge(tt("outbox.waiting"), tone: .amber)
+      }
+    }
   }
 
   // MARK: The swipe (swipe-card.tsx)
@@ -395,12 +472,15 @@ struct TasksTaskCard: View {
 /// the next working day (a manager's), and Delete (a manager's).
 struct TasksTaskMenu: View {
   let task: TaskItem
+  /// Only the due date's moves: where the website's row offers nothing else
+  /// (a Today row has only its reschedule button).
+  var onlyDueDate = false
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
 
   var body: some View {
     let can = model.tasks.can
-    if let next = can.forward(task) {
+    if !onlyDueDate, let next = can.forward(task) {
       Button {
         Task { await TasksTaskActions.move(task, to: next, model: model, router: router) }
       } label: {
@@ -409,7 +489,7 @@ struct TasksTaskMenu: View {
     }
     // "Move to" any status the person may (status-move-menu.tsx).
     let others = TaskStatus.allCases.filter { can.canChangeStatus(task, to: $0) }
-    if !others.isEmpty {
+    if !onlyDueDate && !others.isEmpty {
       Menu {
         ForEach(others, id: \.self) { status in
           Button(tt("status.\(status.rawValue)")) {
@@ -423,31 +503,12 @@ struct TasksTaskMenu: View {
     // The due date's quick moves (reschedule-menu.tsx).
     if can.canPutOff(task) {
       Menu {
-        let now = Date()
-        // `quickDateOptions(i18n, holidays)`: "Later today" too, at any hour.
-        ForEach(TasksQuickDate.options(includeToday: true), id: \.self) { choice in
-          Button(tt(choice.key)) {
-            Task {
-              await TasksTaskActions.reschedule(
-                task, to: choice.value(now: now, holidays: model.tasks.holidayDays), model: model, router: router)
-            }
-          }
-        }
-        Divider()
-        // Any other day and time, in a sheet over the page: a menu closes
-        // as soon as something in it is chosen.
-        Button(tt("resched.pick")) { router.pickDue(for: task) }
-        // A repeating task needs its date (`tasks_repeat_needs_due_check`).
-        if task.dueAt != nil && task.repeatEvery == nil {
-          Button(tt("resched.clear"), role: .destructive) {
-            Task { await TasksTaskActions.reschedule(task, to: nil, model: model, router: router) }
-          }
-        }
+        TasksRescheduleChoices(task: task)
       } label: {
         Label(tt("resched.moveDueDate"), systemImage: "calendar")
       }
     }
-    if can.canDelete {
+    if !onlyDueDate && can.canDelete {
       Button(role: .destructive) {
         Task { await delete() }
       } label: {
@@ -466,6 +527,133 @@ struct TasksTaskMenu: View {
     } catch {
       model.show(error)
     }
+  }
+}
+
+/// The due date's moves (reschedule-menu.tsx): the quick days, any other day
+/// and time, and clearing it; for the long-press menu and the reschedule button.
+struct TasksRescheduleChoices: View {
+  let task: TaskItem
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+
+  var body: some View {
+    let now = Date()
+    // `quickDateOptions(i18n, holidays)`: "Later today" too, at any hour.
+    ForEach(TasksQuickDate.options(includeToday: true), id: \.self) { choice in
+      Button(tt(choice.key)) {
+        Task {
+          await TasksTaskActions.reschedule(
+            task, to: choice.value(now: now, holidays: model.tasks.holidayDays), model: model, router: router)
+        }
+      }
+    }
+    Divider()
+    // Any other day and time, in a sheet over the page: a menu closes
+    // as soon as something in it is chosen.
+    Button(tt("resched.pick")) { router.pickDue(for: task) }
+    // A repeating task needs its date (`tasks_repeat_needs_due_check`).
+    if task.dueAt != nil && task.repeatEvery == nil {
+      Button(tt("resched.clear"), role: .destructive) {
+        Task { await TasksTaskActions.reschedule(task, to: nil, model: model, router: router) }
+      }
+    }
+  }
+}
+
+/// The reschedule button on a row (`RescheduleMenu compact`): an outlined
+/// calendar-clock button opening "Move due date" and its choices. A
+/// manager's, on Today's rows, the List view's cards and the follow-ups.
+struct TasksRescheduleButton: View {
+  let task: TaskItem
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Menu {
+      Section(tt("resched.moveDueDate")) {
+        TasksRescheduleChoices(task: task)
+      }
+    } label: {
+      IconView(.calendarClock, size: 16)
+        .foregroundStyle(palette.slate(700))
+        .frame(width: 32, height: 32)
+        .glassButtonLabel()
+        .frame(width: 44, height: 44)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(tt("resched.label")))
+  }
+}
+
+/// "Status →" on a board card (status-move-menu.tsx): its status as a
+/// button, and "Move to" each status, the current one ticked and those the
+/// person may not choose greyed out, so a card moves without a drag.
+struct TasksStatusMoveButton: View {
+  let task: TaskItem
+  @Environment(AppModel.self) private var model
+  @Environment(TasksRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let can = model.tasks.can
+    let current = tt("status.\(task.status.rawValue)")
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    Menu {
+      Section(tt("task.moveTo")) {
+        ForEach(TaskStatus.allCases, id: \.self) { status in
+          Button {
+            guard status != task.status else { return }
+            Task { await TasksTaskActions.move(task, to: status, model: model, router: router) }
+          } label: {
+            if status == task.status {
+              Label(tt("status.\(status.rawValue)"), systemImage: "checkmark")
+            } else {
+              Text(tt("status.\(status.rawValue)"))
+            }
+          }
+          .disabled(status != task.status && !can.canChangeStatus(task, to: status))
+        }
+      }
+    } label: {
+      HStack(spacing: 4) {
+        Text(current).lineLimit(1)
+        IconView(.moveRight, size: 12).foregroundStyle(palette.slate(400))
+      }
+      .font(.web(12, .medium))
+      .foregroundStyle(palette.slate(700))
+      .padding(.horizontal, 12)
+      .frame(height: 32)
+      .background(palette.surface, in: shape)
+      .overlay(shape.strokeBorder(palette.slate(300), lineWidth: 1))
+      .boxShadow(WebShadow.xs, in: shape)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .accessibilityLabel(Text(tt("task.statusMoveLabel", ["status": current])))
+  }
+}
+
+/// `AssigneeStack`: the first faces (`limit`), overlapping, and "+n" for the rest.
+struct TasksAssigneeStack: View {
+  let people: [TasksProfile]
+  var limit = 3
+  var size: CGFloat = 20
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let shown = Array(people.prefix(limit))
+    HStack(spacing: -size * 0.3) {
+      ForEach(shown) { AvatarView(profile: $0, size: size) }
+      if people.count > shown.count {
+        Text(verbatim: "+\(people.count - shown.count)")
+          .font(.web(9, .medium))
+          .foregroundStyle(palette.slate(600))
+          .frame(width: size, height: size)
+          .background(palette.slate(100), in: Circle())
+      }
+    }
+    .accessibilityElement()
+    .accessibilityLabel(Text(people.map(\.displayName).formatted(.list(type: .and))))
   }
 }
 
@@ -567,7 +755,8 @@ enum TasksUndoDelete {
 }
 
 /// A card of tasks with a heading and its count (`Section` of the Today
-/// page): "— nothing" when empty, "See all" to the whole list.
+/// page): "— nothing" when empty (its count, 0, when there are no words for
+/// that), "See all" to the whole list.
 struct TasksSectionCard: View {
   let title: String
   let tasks: [TaskItem]
@@ -585,6 +774,14 @@ struct TasksSectionCard: View {
   var showsAge = false
   /// Home's lists: a card opens its project's board or General (`taskHref`).
   var opensWhereItLives = false
+  /// The board: its cards are the board's (task-card.tsx), with "Status →".
+  var board = false
+  /// The board: the "+" in the list's header, for those who may add to it.
+  var onAdd: (() -> Void)?
+  /// Today's rows (today-view.tsx's `TodayRow`): no faces on a phone, a
+  /// manager's reschedule button, and a long press that offers only that.
+  var todayRows = false
+  @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
   /// The card a dragged one is over.
@@ -595,7 +792,7 @@ struct TasksSectionCard: View {
     VStack(alignment: .leading, spacing: 0) {
       HStack(spacing: 8) {
         Text(title).font(.web(16, .semibold)).foregroundStyle(palette.slate(900))
-        Text(tasks.isEmpty ? "— \(empty ?? "")" : String(tasks.count))
+        Text(tasks.isEmpty && empty != nil ? "— \(empty ?? "")" : String(tasks.count))
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
           .lineLimit(1)
@@ -603,12 +800,17 @@ struct TasksSectionCard: View {
         if let seeAll, !tasks.isEmpty {
           WebButton(tt("card.seeAll"), variant: .ghost, size: .sm) { router.go(seeAll) }
         }
+        if let onAdd {
+          WebButton(icon: .plus, label: tt("kanban.addTo", ["column": title]), variant: .ghost, size: .iconSmall) {
+            onAdd()
+          }
+        }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       ForEach(tasks) { task in
         if draggable {
-          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge)
+          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge, board: board)
             .draggable(task.id) {
               Text(task.title)
                 .font(.web(14, .medium))
@@ -637,7 +839,10 @@ struct TasksSectionCard: View {
               }
             }
         } else {
-          TasksTaskCard(task: task, hidesStatus: hidesStatus, showsAge: showsAge, opensWhereItLives: opensWhereItLives)
+          TasksTaskCard(
+            task: task, hidesStatus: hidesStatus, showsAge: showsAge, opensWhereItLives: opensWhereItLives,
+            board: board, showsPeople: !todayRows, reschedules: todayRows && model.tasks.can.manages,
+            menuOnlyDueDate: todayRows)
         }
       }
     }
