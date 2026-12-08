@@ -54,6 +54,7 @@ struct SwTemplateDesignFields: View {
               .foregroundStyle(palette.slate(700))
               .environment(\.layoutDirection, .leftToRight)
           }
+          .modifier(SwColourAccessibility(hex: design.accent))
         }
         Field(t("Logo size")) {
           Select(

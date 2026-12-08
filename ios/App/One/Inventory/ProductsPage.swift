@@ -135,6 +135,7 @@ struct InvProductsPage: View {
       Segmented(selection: $scope, options: viewOptions(inventory))
       Select(selection: $kindFilter, options: kindOptions(inventory, format: format))
       TextInput(text: $query, placeholder: t("Search…"), leadingIcon: .search)
+        .accessibilityLabel(Text(t("Search products")))
     } rows: {
       if !picked.isEmpty {
         selectionBar(picked)

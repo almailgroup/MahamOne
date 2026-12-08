@@ -464,6 +464,7 @@ struct TasksTaskPage: View {
               Text(TasksWhen.dateTime(due))
                 .font(.web(14))
                 .foregroundStyle(TasksWhen.overdue(task) ? palette[.amber(700)] : palette.slate(800))
+                .accessibilityLabel(Text(TasksWhen.dueSpoken(due, late: TasksWhen.overdue(task))))
               // `RepeatBadge` beside the date: a repeating task says how often.
               if let every = task.repeatEvery {
                 HStack(spacing: 4) {
@@ -544,6 +545,9 @@ struct TasksTaskPage: View {
           }
           .buttonStyle(.plain)
           .disabled(!can.canTick(task))
+          // checklist-panel.tsx's checkbox: named by the step, ticked when done.
+          .accessibilityLabel(Text(step.content))
+          .accessibilityAddTraits(step.done ? .isSelected : [])
           Text(step.content)
             .font(.web(14))
             .foregroundStyle(step.done ? palette.slate(400) : palette.slate(800))
@@ -752,6 +756,8 @@ struct TasksTaskPage: View {
           .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette.slate(200)))
         }
         TextField(tt("comment.placeholder"), text: $commentText, axis: .vertical)
+          // comment-thread.tsx's `aria-label`; the placeholder stays the prompt.
+          .accessibilityLabel(Text(tt("comment.new")))
           .font(.web(14))
           .lineLimit(2...6)
           .padding(.horizontal, 12)
@@ -903,6 +909,8 @@ struct TasksTaskPage: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    // The tint says it is the one in force ("No date" on a task without one).
+    .accessibilityAddTraits(active ? .isSelected : [])
   }
 
   // MARK: Reading and writing

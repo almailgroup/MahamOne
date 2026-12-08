@@ -203,6 +203,8 @@ struct DueLabel: View {
     Label(date.relativeDue, systemImage: late ? "exclamationmark.circle" : "calendar")
       .font(.caption.weight(.medium))
       .foregroundStyle(late ? .red : .secondary)
+      // Late is more than the red, as the widgets say it.
+      .accessibilityLabel(late ? Text("Overdue, \(date.relativeDue)") : Text(date.relativeDue))
   }
 }
 

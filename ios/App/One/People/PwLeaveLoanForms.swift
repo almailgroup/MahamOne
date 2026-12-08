@@ -601,6 +601,8 @@ private struct PwOpeningsSheet: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      // `Disclosure`'s `aria-expanded`, as the drawer's groups say it.
+      .accessibilityValue(Text(open.wrappedValue ? t("Open") : t("Closed")))
       if open.wrappedValue {
         VStack(alignment: .leading, spacing: 0) { content() }
       }

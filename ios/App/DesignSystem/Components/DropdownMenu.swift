@@ -146,6 +146,8 @@ struct DropdownItem<Trailing: View>: View {
     }
     .buttonStyle(PressedFill(radius: WebRadius.sm, color: danger ? .red(50) : .slate(100)))
     .opacity(isEnabled ? 1 : 0.5)
+    // The ticked row of a list (the tick is hidden from VoiceOver): selected.
+    .accessibilityAddTraits(reservesIcon && icon == .check ? .isSelected : [])
   }
 }
 

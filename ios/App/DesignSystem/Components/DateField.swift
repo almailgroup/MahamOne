@@ -221,6 +221,11 @@ struct DateField: View {
     self.placeholder = placeholder
   }
 
+  /// The placeholder: the one given, or the format's own.
+  private var shownPlaceholder: String {
+    placeholder ?? DateInput.placeholder(fieldFormat.format, locale: fieldFormat.locale)
+  }
+
   /// `formatFieldDate`: "03/10/2026", "10/03/2026" or "3 Oct 2026", as the company writes dates.
   private var shownValue: String { DateInput.fieldText(value, format: fieldFormat.format, locale: fieldFormat.locale) }
 
@@ -233,10 +238,11 @@ struct DateField: View {
     HStack(spacing: 0) {
       ZStack(alignment: .leading) {
         if text.isEmpty {
-          Text(placeholder ?? DateInput.placeholder(fieldFormat.format, locale: fieldFormat.locale))
-            .foregroundStyle(palette.slate(400)).allowsHitTesting(false)
+          Text(shownPlaceholder)
+            .foregroundStyle(palette.slate(400)).allowsHitTesting(false).accessibilityHidden(true)
         }
         TextField("", text: $text)
+          .fieldAccessibilityLabel(shownPlaceholder)
           .keyboardType(.numbersAndPunctuation)
           .focused($focused)
           .submitLabel(.done)

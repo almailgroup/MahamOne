@@ -231,9 +231,8 @@ struct CtPaymentRow: View {
   private var trailing: some View {
     HStack(spacing: 6) {
       if files {
-        IconView(.paperclip, size: 14)
+        IconView(.paperclip, size: 14, label: t("Files attached"))
           .foregroundStyle(palette.slate(400))
-          .accessibilityLabel(t("Files attached"))
       }
       CtPaymentAmount(
         text: format.money(payment.num("amount"), payment.text("currency")), voided: payment.flag("voided"))

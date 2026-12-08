@@ -186,6 +186,7 @@ struct SwTextArea: View {
     TextField("", text: $text, axis: .vertical)
       .lineLimit(lines...max(lines, 12))
       .focused($focused)
+      .fieldAccessibilityLabel()
       .padding(.horizontal, 12)
       .padding(.vertical, 10)
       .modifier(InputChrome(focused: focused))

@@ -313,6 +313,7 @@ struct DcDesignCard: View {
                 .foregroundStyle(palette.slate(700))
                 .environment(\.layoutDirection, .leftToRight)
             }
+            .modifier(SwColourAccessibility(hex: accent))
             if doc.text("accentColor") != nil {
               WebButton(
                 icon: .rotateCcw, label: t("Use the default colour"), variant: .ghost, size: .iconSmall
@@ -527,7 +528,9 @@ struct DcHeaderCard: View {
   private var dueField: some View {
     Field(type.validity ? t("Valid until") : t("Due date")) {
       VStack(spacing: 8) {
+        // The web's terms select has a name of its own; the date takes the field's.
         Select(selection: termsBinding, options: termsOptions)
+          .environment(\.fieldLabel, type.validity ? t("Validity") : t("Payment terms"))
         DateField(value: $doc.dcDate("dueDate"))
       }
     }

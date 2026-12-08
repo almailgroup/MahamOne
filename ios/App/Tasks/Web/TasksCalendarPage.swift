@@ -308,8 +308,7 @@ private struct TasksCalendarDayRow: View {
         FlowLayout(spacing: 8, lineSpacing: 4) {
           if let due = task.dueAt { dueDate(due, late: TasksWhen.overdue(task)) }
           if task.repeatEvery != nil {
-            IconView(.repeat, size: 12).foregroundStyle(palette.slate(400))
-              .accessibilityLabel(Text(tt("task.repeats")))
+            IconView(.repeat, size: 12, label: tt("task.repeats")).foregroundStyle(palette.slate(400))
           }
           // ChecklistProgressBadge: the steps done of all.
           if task.stepsTotal > 0 {
@@ -368,6 +367,6 @@ private struct TasksCalendarDayRow: View {
     .background(late ? palette[.amber(50)] : Color.clear, in: Capsule())
     .overlay(Capsule().strokeBorder(late ? palette[.amber(200)] : Color.clear))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(late ? "\(TasksWhen.dateTime(due)) \(tt("meta.overdueSr"))" : TasksWhen.dateTime(due)))
+    .accessibilityLabel(Text(TasksWhen.dueSpoken(due, late: late)))
   }
 }

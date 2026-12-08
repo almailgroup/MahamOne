@@ -295,6 +295,8 @@ struct TasksProjectStatusCard: View {
                 .contentShape(Rectangle())
               }
               .buttonStyle(.plain)
+              // `aria-expanded`, as the drawer's groups say it.
+              .accessibilityValue(Text(showsEarlier ? t("Open") : t("Closed")))
               if showsEarlier {
                 ForEach(earlier) { update in entry(update) }
               }
@@ -333,6 +335,8 @@ struct TasksProjectStatusCard: View {
           } label: {
             IconView(.moreHorizontal, size: 16).foregroundStyle(palette.slate(500)).frame(width: 32, height: 32)
           }
+          // The website's button is "Withdraw", the one thing this menu does.
+          .accessibilityLabel(Text(tt("health.withdraw")))
         }
       }
       Text(update.body).font(.web(14)).foregroundStyle(palette.slate(800)).textSelection(.enabled)

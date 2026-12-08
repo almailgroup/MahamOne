@@ -5,11 +5,63 @@ private struct FieldInvalidKey: EnvironmentKey {
   static let defaultValue = false
 }
 
+private struct FieldLabelKey: EnvironmentKey {
+  static let defaultValue: String? = nil
+}
+
 extension EnvironmentValues {
   /// Set by a `Field` with an error: its control draws the red border.
   var fieldInvalid: Bool {
     get { self[FieldInvalidKey.self] }
     set { self[FieldInvalidKey.self] = newValue }
+  }
+
+  /// Set by a `Field`: its label, which names its control for VoiceOver as
+  /// the web's `<label htmlFor>` names the input.
+  var fieldLabel: String? {
+    get { self[FieldLabelKey.self] }
+    set { self[FieldLabelKey.self] = newValue }
+  }
+}
+
+/// A text field's VoiceOver name: its `Field`'s label, or else the
+/// placeholder drawn over it; with both, the placeholder follows as the hint.
+private struct FieldAccessibilityLabel: ViewModifier {
+  let placeholder: String
+  @Environment(\.fieldLabel) private var fieldLabel
+
+  func body(content: Content) -> some View {
+    let label = fieldLabel ?? ""
+    content
+      .accessibilityLabel(Text(label.isEmpty ? placeholder : label))
+      .accessibilityHint(Text(label.isEmpty || label == placeholder ? "" : placeholder))
+  }
+}
+
+/// A picker's VoiceOver name in a `Field`: the field's label, with what is
+/// chosen as its value; outside a field it keeps its own (what it shows).
+private struct FieldAccessibilityValue: ViewModifier {
+  let value: String
+  @Environment(\.fieldLabel) private var fieldLabel
+
+  func body(content: Content) -> some View {
+    if let fieldLabel, !fieldLabel.isEmpty {
+      content.accessibilityLabel(Text(fieldLabel)).accessibilityValue(Text(value))
+    } else {
+      content
+    }
+  }
+}
+
+extension View {
+  /// Names a text field for VoiceOver: its `Field`'s label, else `placeholder`.
+  func fieldAccessibilityLabel(_ placeholder: String = "") -> some View {
+    modifier(FieldAccessibilityLabel(placeholder: placeholder))
+  }
+
+  /// Names a picker for VoiceOver: its `Field`'s label, with `value` (what it shows) as the value.
+  func fieldAccessibilityValue(_ value: String) -> some View {
+    modifier(FieldAccessibilityValue(value: value))
   }
 }
 
@@ -45,7 +97,7 @@ struct Field<Content: View>: View {
           }
         }
       }
-      content.environment(\.fieldInvalid, error != nil)
+      content.environment(\.fieldInvalid, error != nil).environment(\.fieldLabel, label)
       if let error {
         Text(error).font(.web(12)).foregroundStyle(palette[.red(600)])
       } else if let hint {
@@ -135,10 +187,12 @@ struct TextInput: View {
             .foregroundStyle(palette.slate(400))
             .lineLimit(1)
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
         field
-          // The placeholder is drawn above, so VoiceOver gets it as the name.
-          .accessibilityLabel(Text(placeholder))
+          // The placeholder is drawn above, so VoiceOver gets the field's
+          // label (`Field`) or the placeholder as the name.
+          .fieldAccessibilityLabel(placeholder)
           .focused($focused)
           .keyboardType(keyboard)
           .textContentType(contentType)
@@ -216,6 +270,7 @@ struct Select<Value: Hashable>: View {
     .menuIndicator(.hidden)
     .menuStyle(.button)
     .buttonStyle(.plain)
+    .fieldAccessibilityValue(current ?? placeholder)
   }
 
   private var current: String? {

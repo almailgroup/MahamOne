@@ -343,6 +343,7 @@ private struct PeDirectoryView: View {
       } else {
         VStack(alignment: .leading, spacing: 8) {
           TextInput(text: $query, placeholder: t("Name, job, phone…"), leadingIcon: .search)
+            .accessibilityLabel(Text(t("Search the directory")))
           if groups.count > 1 {
             Select(selection: $department, options: departmentOptions(groups))
           }

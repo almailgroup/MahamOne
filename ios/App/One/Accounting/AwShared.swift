@@ -201,13 +201,13 @@ struct AwAmountField: View {
   var body: some View {
     ZStack(alignment: .trailing) {
       if text.isEmpty {
-        Text(placeholder).foregroundStyle(palette.slate(400)).allowsHitTesting(false)
+        Text(placeholder).foregroundStyle(palette.slate(400)).allowsHitTesting(false).accessibilityHidden(true)
       }
       TextField("", text: $text)
         .keyboardType(.decimalPad)
         .multilineTextAlignment(.trailing)
         .focused($focused)
-        .accessibilityLabel(Text(placeholder))
+        .fieldAccessibilityLabel(placeholder)
     }
     .font(.web(16, tabular: true))
     .padding(.horizontal, 12)
@@ -246,6 +246,7 @@ struct AwTextArea: View {
     TextField("", text: $text, axis: .vertical)
       .lineLimit(lines...max(lines, 12))
       .focused($focused)
+      .fieldAccessibilityLabel()
       .font(.web(16))
       .padding(.horizontal, 12)
       .padding(.vertical, 10)

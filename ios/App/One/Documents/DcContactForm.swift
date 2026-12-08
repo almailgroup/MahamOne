@@ -549,6 +549,7 @@ private struct DcNameInput: View {
 
   var body: some View {
     TextField("", text: $text)
+      .fieldAccessibilityLabel()
       .focused($focused)
       .padding(.horizontal, 12)
       .modifier(InputChrome(focused: focused))

@@ -253,6 +253,7 @@ struct PmMoneyAccountSelect: View {
       .menuIndicator(.hidden)
       .menuStyle(.button)
       .buttonStyle(.plain)
+      .fieldAccessibilityValue(choices.all.first { $0.value == selection }?.label ?? "")
     }
   }
 

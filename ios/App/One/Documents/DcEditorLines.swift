@@ -428,7 +428,8 @@ struct DcLineCard: View {
   private func miniField<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(label).font(.web(12, .medium)).foregroundStyle(palette.slate(500))
-      content()
+      // Names the control for VoiceOver, as a `Field`'s label does.
+      content().environment(\.fieldLabel, label)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
@@ -748,6 +749,7 @@ struct DcTaxPicker: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .fieldAccessibilityValue(summary)
     .dropdownPanel(isPresented: $open, alignment: .end, width: 240) {
       if options.isEmpty {
         Text(t("No tax rates yet. Add them in Settings → Taxes."))
@@ -1218,6 +1220,8 @@ private struct DcItemPicture: View {
     }
     .frame(width: 24, height: 24)
     .clipShape(RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
+    // Beside the item's name (the web's `alt=""`).
+    .accessibilityHidden(true)
     .task(id: id) {
       if let id { loaded = await AttachmentImages.load(model, id: id) }
     }

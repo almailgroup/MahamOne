@@ -650,6 +650,9 @@ struct TasksBrowserPage: View {
       .frame(minHeight: 44)
       .contentShape(Rectangle())
     }
+    // label-filter.tsx's `aria-label`, the label chosen as its value.
+    .accessibilityLabel(Text(tt("label.filter")))
+    .accessibilityValue(Text(labelId.flatMap { model.tasks.label($0)?.name } ?? ""))
   }
 
   /// `tasksToCsv`, shared from the iPhone: "<filter> Tasks-2026-11-29.csv".
@@ -1182,6 +1185,8 @@ private struct TasksHomeListCard: View {
             }
             .font(.web(12, late ? .medium : .regular))
             .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(TasksWhen.dueSpoken(due, late: late)))
           }
           TasksStatusBadge(status: task.status)
           if !people.isEmpty { TasksAssigneeStack(people: people, limit: 2) }
