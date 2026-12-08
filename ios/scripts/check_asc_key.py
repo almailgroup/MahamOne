@@ -26,17 +26,26 @@ def error(message: str) -> None:
 
 
 def get(path: str, token: str, method: str = "GET") -> tuple[int, dict]:
-    request = urllib.request.Request(
-        f"{API}{path}", method=method, headers={"Authorization": f"Bearer {token}"})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.status, json.load(response)
-    except urllib.error.HTTPError as failure:
+    """Apple's answer; a request that times out or can't connect is tried
+    three times, 15 then 30 seconds apart, before the error stands."""
+    for attempt in range(3):
+        request = urllib.request.Request(
+            f"{API}{path}", method=method, headers={"Authorization": f"Bearer {token}"})
         try:
-            body = json.load(failure)
-        except (ValueError, json.JSONDecodeError):
-            body = {}
-        return failure.code, body
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as failure:
+            try:
+                body = json.load(failure)
+            except (ValueError, json.JSONDecodeError):
+                body = {}
+            return failure.code, body
+        except (TimeoutError, urllib.error.URLError, OSError) as failure:
+            if attempt == 2:
+                raise
+            print(f"Apple didn't answer ({failure.__class__.__name__}); trying again.")
+            time.sleep(15 * (attempt + 1))
+    raise RuntimeError("unreachable")
 
 
 def make_token() -> str:
