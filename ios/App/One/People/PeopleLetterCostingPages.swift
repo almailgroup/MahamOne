@@ -89,7 +89,7 @@ struct PeLetterRows: View {
               ownerId: letter.str("employeeId"),
               emptyText: t("Once it is signed, keep a scan in the employee’s personnel file here."),
               editable: PwKinds.can(PwKinds.photo),
-              copyTag: SwCopyTag(docKey: "letter:\(letter.rid)", validUntil: nil))
+              copyTag: SwCopyTag(docKey: "letter:\(letter.rid)", validUntil: nil), asksBeforeRemoving: true)
           }
         }
         PwLetterStageBody(stage: stage, number: letter.str("number"), note: $note)

@@ -49,8 +49,12 @@ struct AttachmentEditor: View {
   var onTag: (@MainActor (JSONValue) -> Void)?
   /// Files added are marked as the copy of this (a letter's signed copy); only those are shown.
   var copyTag: SwCopyTag?
+  /// "Remove {name}?" before a file goes, as the web asks on an employee's files and a letter's
+  /// signed copy (bills, payments and assets remove theirs at once, as the web does).
+  var asksBeforeRemoving = false
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @State private var removing: JSONValue?
   @State private var photo: PhotosPickerItem?
   @State private var importing = false
   @State private var camera = false
@@ -85,7 +89,9 @@ struct AttachmentEditor: View {
           if canEdit {
             WebButton(
               icon: .x, label: t("Remove {name}", ["name": record.raw.str("name")]), variant: .ghost, size: .iconSmall
-            ) { remove(record.raw) }
+            ) {
+              if asksBeforeRemoving { removing = record.raw } else { remove(record.raw) }
+            }
             .padding(.trailing, 8)
           }
         }
@@ -107,6 +113,16 @@ struct AttachmentEditor: View {
           WebButton(t("Add a PDF"), icon: .fileText, variant: .outline, size: .sm) { importing = true }
         }
         .padding(16)
+      }
+    }
+    .pwConfirm(
+      Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+      title: t("Remove {name}?", ["name": removing?.str("name") ?? ""]), description: "",
+      confirmLabel: t("Remove"), danger: true
+    ) {
+      if let file = removing {
+        removing = nil
+        remove(file)
       }
     }
     .onChange(of: photo) { _, item in
@@ -171,7 +187,7 @@ struct AttachmentEditor: View {
     }
   }
 
-  /// `removeAttachment(id)`, as the web removes it (no question asked).
+  /// `removeAttachment(id)`, once asked where the web asks (`asksBeforeRemoving`).
   private func remove(_ file: JSONValue) {
     let id = file.rid
     Task { @MainActor in

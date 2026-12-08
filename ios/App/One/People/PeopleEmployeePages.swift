@@ -946,7 +946,7 @@ private struct PePersonnelFileCard: View {
     if let photo = employee.photoId { excluding.insert(photo) }
     return AttachmentEditor(
       ownerId: employee.id, emptyText: empty ? t("No files yet.") : nil, editable: PwKinds.can(PwKinds.employee),
-      excluding: excluding, describe: describe, onTag: onTag)
+      excluding: excluding, describe: describe, onTag: onTag, asksBeforeRemoving: true)
   }
 
   /// The employee's letters' numbers, for their signed copies.

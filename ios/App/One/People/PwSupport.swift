@@ -429,7 +429,7 @@ struct PwConfirm: ViewModifier {
   let action: () -> Void
 
   func body(content: Content) -> some View {
-    content.webDialog(isPresented: $isPresented, title: title, description: description) {
+    content.webDialog(isPresented: $isPresented, title: title, description: description.isEmpty ? nil : description) {
       EmptyView()
     } footer: {
       WebButton(cancelLabel ?? t("Cancel"), variant: .outline) { isPresented = false }

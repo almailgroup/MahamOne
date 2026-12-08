@@ -254,6 +254,7 @@ private struct OneShell: View {
             .id(ShellRootKey(route: router.root, generation: router.rootGeneration))
             .pageSwap()
         }
+        .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
         .navigationDestination(for: Route.self) { route in
           RouteView(route: route)
         }

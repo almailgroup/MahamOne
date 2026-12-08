@@ -58,3 +58,37 @@ extension AwUnsaved {
       confirmLabel: t("Discard changes"), cancelLabel: t("Keep editing"), danger: true, action: go)
   }
 }
+
+/// While a form holds changes not saved yet, the swipes that go back a page without asking (the
+/// edge swipe, and the swipe anywhere on the page) are off: going back then asks first, through
+/// the page's own Back and Cancel, as the web's `useUnsavedGuard` blocks leaving.
+struct BackSwipeLock: UIViewControllerRepresentable {
+  let locked: Bool
+
+  func makeUIViewController(context: Context) -> Controller { Controller() }
+
+  func updateUIViewController(_ controller: Controller, context: Context) {
+    controller.locked = locked
+    controller.apply()
+  }
+
+  final class Controller: UIViewController {
+    var locked = false
+
+    override func didMove(toParent parent: UIViewController?) {
+      super.didMove(toParent: parent)
+      apply()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+      super.viewDidAppear(animated)
+      apply()
+    }
+
+    func apply() {
+      guard let navigation = navigationController else { return }
+      navigation.interactivePopGestureRecognizer?.isEnabled = !locked
+      navigation.interactiveContentPopGestureRecognizer?.isEnabled = !locked
+    }
+  }
+}
