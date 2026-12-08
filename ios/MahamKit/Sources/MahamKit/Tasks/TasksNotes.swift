@@ -186,7 +186,7 @@ extension TasksRepository {
   @discardableResult
   public func saveNote(id: String, title: String, body: String) async throws -> Date? {
     let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard title.utf16.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleTooLong") }
+    guard title.utf16.count <= TasksNoteLimits.title else { throw TasksActionError("action.titleUnder200") }
     guard body.utf16.count <= TasksNoteLimits.body else { throw TasksActionError("action.noteTooLong") }
     struct Patch: Encodable {
       let title: String
@@ -272,8 +272,12 @@ extension TasksRepository {
       try await db.insert("personal_note_shares", schema: .tasks, New(note_id: noteId, user_id: userId, added_by: me))
     } catch MahamError.server(_, let code, _) where code == "23505" {
       // Already shared with them.
-    } catch MahamError.server(_, let code, _) where code == "42501" {
+    } catch MahamError.permission {
+      // 42501: the rules let only the owner add someone.
       throw TasksActionError("action.onlyOwnerShares")
+    } catch MahamError.server(_, let code, _) where code == "42P01" || code == "PGRST205" {
+      // The sharing table isn't on this database yet.
+      throw TasksActionError("action.sharingNotSetUp")
     }
   }
 

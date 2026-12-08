@@ -20,9 +20,13 @@ public struct TasksSearchHit: Sendable, Equatable, Identifiable {
 public struct TasksSearchResults: Sendable, Equatable {
   public var tasks: [TaskItem] = []
   public var more: [TasksSearchHit] = []
-  public init(tasks: [TaskItem] = [], more: [TasksSearchHit] = []) {
+  /// A found task's project name, by task id (`projectName`), read with it:
+  /// an archived project's too. None for a general task.
+  public var projectNames: [String: String] = [:]
+  public init(tasks: [TaskItem] = [], more: [TasksSearchHit] = [], projectNames: [String: String] = [:]) {
     self.tasks = tasks
     self.more = more
+    self.projectNames = projectNames
   }
 }
 
@@ -31,8 +35,9 @@ public enum TasksSearchText {
   /// `MIN_SEARCH_LENGTH`.
   public static let minLength = 2
 
+  /// `term.trim().length >= MIN_SEARCH_LENGTH`, counted as the website counts (UTF-16).
   public static func isSearchable(_ term: String) -> Bool {
-    term.trimmingCharacters(in: .whitespacesAndNewlines).count >= minLength
+    JSText.trim(term).utf16.count >= minLength
   }
 
   /// `likePattern` for PostgREST's URL grammar: `*` around the words, and
@@ -70,9 +75,10 @@ public enum TasksSearchText {
 }
 
 extension TasksRepository {
-  /// `searchEverything`: tasks (title or description, 8), and five each of
-  /// comments, files, team chat, private messages and notes. A part the
-  /// reader may not see (or that is not set up) is left out, not an error.
+  /// `searchEverything`: tasks (title or description, 8, with their
+  /// project's name), and five each of comments, files, team chat, private
+  /// messages and notes. A part the reader may not see (or that is not set
+  /// up) is left out, not an error.
   public func searchEverything(_ term: String) async -> TasksSearchResults {
     let needle = term.trimmingCharacters(in: .whitespacesAndNewlines)
     guard TasksSearchText.isSearchable(needle) else { return TasksSearchResults() }
@@ -113,12 +119,23 @@ extension TasksRepository {
       let title: String
       let body: String
     }
+    /// A task and its project's name (`project:projects!tasks_project_id_fkey(name)`).
+    struct TaskRow: Decodable {
+      let task: TaskItem
+      let projectName: String?
+      private enum Keys: String, CodingKey { case project }
+      private struct Project: Decodable { let name: String? }
+      init(from decoder: Decoder) throws {
+        task = try TaskItem(from: decoder)
+        projectName = try decoder.container(keyedBy: Keys.self).decodeIfPresent(Project.self, forKey: .project)?.name
+      }
+    }
 
     let recent: [Query] = [.order("created_at", ascending: false), .limit(5)]
-    async let tasks: [TaskItem] = (try? db.select(
+    async let tasks: [TaskRow] = (try? db.select(
       "tasks", schema: .tasks,
       [
-        .select(Self.taskColumns), .isNull("deleted_at"),
+        .select(Self.taskColumns + ",project:projects!tasks_project_id_fkey(name)"), .isNull("deleted_at"),
         .or("title.ilike.\(quoted),description.ilike.\(quoted)"), .order("updated_at", ascending: false), .limit(8),
       ])) ?? []
     async let comments: [CommentRow] = (try? db.select(
@@ -162,6 +179,11 @@ extension TasksRepository {
         kind: .note, rowId: row.id, label: title.isEmpty ? around(row.body) : title,
         hint: title.isEmpty ? "" : around(row.body), noteId: row.id)
     }
-    return TasksSearchResults(tasks: await tasks, more: more)
+    let found = await tasks
+    var projectNames: [String: String] = [:]
+    for row in found {
+      if let name = row.projectName { projectNames[row.task.id] = name }
+    }
+    return TasksSearchResults(tasks: found.map(\.task), more: more, projectNames: projectNames)
   }
 }

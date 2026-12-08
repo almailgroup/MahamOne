@@ -1,9 +1,9 @@
 import MahamKit
 import SwiftUI
 
-/// Maham Tasks' search (command-palette.tsx): pages, filters, actions and
-/// projects filter as you type; from two characters, tasks, comments, files
-/// and notes are searched too.
+/// Maham Tasks' search (command-palette.tsx): pages, filters, actions, people
+/// and projects filter as you type; from two characters, tasks, comments,
+/// files, the team chat, private messages and notes are searched too.
 struct TasksSearchScreen: View {
   let onClose: () -> Void
   @Environment(AppModel.self) private var model
@@ -12,6 +12,8 @@ struct TasksSearchScreen: View {
   @State private var query = ""
   @State private var results = TasksSearchResults()
   @State private var searching = false
+  /// "Sign out?", asked over the search as everywhere in the app.
+  @State private var signingOut = false
   @FocusState private var focused: Bool
 
   private enum Action {
@@ -26,6 +28,9 @@ struct TasksSearchScreen: View {
     case message(TasksProfile)
     /// The Getting started guide, back on the dashboard.
     case guide
+    /// Light or dark (`setTheme`).
+    case theme
+    case signOut
   }
 
   private struct Entry: Identifiable {
@@ -116,8 +121,9 @@ struct TasksSearchScreen: View {
       .scrollDismissesKeyboard(.interactively)
     }
     .background(palette.surface.ignoresSafeArea())
+    .signOutDialog(isPresented: $signingOut)
     .task { focused = true }
-    // Content search, 250ms after typing stops.
+    // Content search, 200ms after typing stops.
     .task(id: query) {
       let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
       guard TasksSearchText.isSearchable(term), let repo = model.tasks.repository else {
@@ -126,7 +132,7 @@ struct TasksSearchScreen: View {
         return
       }
       searching = true
-      try? await Task.sleep(for: .milliseconds(250))
+      try? await Task.sleep(for: .milliseconds(200))
       guard !Task.isCancelled else { return }
       let found = await repo.searchEverything(term)
       guard !Task.isCancelled else { return }
@@ -147,14 +153,20 @@ struct TasksSearchScreen: View {
     var actions: [Entry] = []
     if can.canCreate { actions.append(Entry(id: "a:task", title: tt("palette.newTask"), icon: .plus, action: .newTask)) }
     actions.append(Entry(id: "a:note", title: tt("palette.newNote"), icon: .stickyNote, action: .newNote))
+    // Whichever family the theme on screen is in.
+    let dark = palette.theme.scheme == .dark
+    actions.append(
+      Entry(
+        id: "a:theme", title: dark ? tt("shell.themeLight") : tt("shell.themeDark"), icon: .moon, action: .theme))
     actions.append(Entry(id: "a:guide", title: tt("palette.guide"), icon: .compass, action: .guide))
+    actions.append(Entry(id: "a:signout", title: tt("shell.signOut"), icon: .logOut, action: .signOut))
     var goTo = [
       Entry(id: "g:today", title: tt("nav.today"), icon: .sunrise, action: .page(.today)),
       Entry(id: "g:home", title: tt("nav.dashboard"), icon: .layoutDashboard, action: .page(.home)),
       Entry(id: "g:calendar", title: tt("nav.calendar"), icon: .calendarDays, action: .page(.calendar)),
       Entry(id: "g:general", title: tt("nav.general"), icon: .clipboardList, action: .page(.general)),
       Entry(id: "g:mylist", title: tt("nav.myList"), icon: .listChecks, action: .page(.myList)),
-      Entry(id: "g:all", title: tt("palette.allTasks"), icon: .listFilter, action: .page(.tasks(.all))),
+      Entry(id: "g:all", title: tt("palette.allTasks"), icon: .search, action: .page(.tasks(.all))),
       Entry(id: "g:team", title: tt("nav.team"), icon: .users, action: .page(.team)),
       Entry(id: "g:chat", title: tt("nav.chat"), icon: .messagesSquare, action: .page(.chat)),
       Entry(id: "g:messages", title: tt("nav.messages"), icon: .send, action: .page(.messages)),
@@ -167,28 +179,32 @@ struct TasksSearchScreen: View {
       goTo.append(Entry(id: "g:settings", title: tt("nav.settings"), icon: .settings, action: .page(.settings)))
     }
     let filters = [
-      Entry(id: "f:overdue", title: tt("palette.overdue"), icon: .clock, action: .page(.tasks(.overdue))),
-      Entry(id: "f:today", title: tt("palette.dueToday"), icon: .calendarDays, action: .page(.tasks(.dueToday))),
-      Entry(id: "f:review", title: tt("palette.inReview"), icon: .eye, action: .page(.tasks(.inReview))),
+      Entry(id: "f:overdue", title: tt("palette.overdue"), icon: .search, action: .page(.tasks(.overdue))),
+      Entry(id: "f:today", title: tt("palette.dueToday"), icon: .search, action: .page(.tasks(.dueToday))),
+      Entry(id: "f:review", title: tt("palette.inReview"), icon: .search, action: .page(.tasks(.inReview))),
     ]
     let me = model.tasks.me?.id
-    let people = model.tasks.team.filter { $0.id != me }
-      .sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
-      .map { person in
-        Entry(
-          id: "u:\(person.id)", title: person.displayName,
-          subtitle: person.jobTitle?.isEmpty == false ? person.jobTitle : person.email, icon: .messageSquare,
-          action: .message(person))
-      }
-    let projects = model.tasks.projects.filter { $0.archivedAt == nil }.map {
-      Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)), hint: $0.description)
+    // `listPeople`: everyone else, by full name as the server orders them;
+    // found by their job title or email too, which isn't shown.
+    let people: [Entry] = model.tasks.team.filter { $0.id != me }.map { person in
+      Entry(
+        id: "u:\(person.id)", title: person.displayName, icon: .messageSquare, action: .message(person),
+        hint: person.jobTitle?.isEmpty == false ? person.jobTitle : person.email)
     }
+    // `getProjects`: the live ones, newest first.
+    let projects: [Entry] = model.tasks.projects.filter { $0.archivedAt == nil }
+      .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+      .map {
+        Entry(id: "p:\($0.id)", title: $0.name, icon: .hash, action: .page(.project($0.id)), hint: $0.description)
+      }
     var groups: [ResultGroup] = []
     if !results.tasks.isEmpty {
-      var found = results.tasks.map { task in
-        Entry(
-          id: "t:\(task.id)", title: task.title,
-          subtitle: model.tasks.project(task.projectId)?.name ?? tt("palette.general"), icon: .checkSquare,
+      // "Freight · In Review": the project read with the task (an archived one's too), and its status.
+      var found: [Entry] = results.tasks.map { task in
+        let place: String = results.projectNames[task.id] ?? tt("palette.general")
+        let status: String = tt("status.\(task.status.rawValue)")
+        return Entry(
+          id: "t:\(task.id)", title: task.title, subtitle: "\(place) · \(status)", icon: .checkSquare,
           action: .task(task))
       }
       // Eight is a list; more than that is a search, and the Tasks page can
@@ -270,6 +286,10 @@ struct TasksSearchScreen: View {
 
   private func run(_ action: Action) {
     Haptics.play(.selection)
+    if case .signOut = action {
+      signingOut = true
+      return
+    }
     onClose()
     switch action {
     case .page(let page):
@@ -279,8 +299,13 @@ struct TasksSearchScreen: View {
     case .task(let task):
       router.open(task)
     case .openTask(let id):
+      // `/tasks?filter=all&task=<id>`: the task, or All tasks when it can't be found.
       Task {
-        if let task = try? await model.tasks.task(id) { router.open(task) }
+        do {
+          if let task = try await model.tasks.task(id) { router.open(task) } else { router.go(.tasks(.all)) }
+        } catch {
+          model.show(error)
+        }
       }
     case .note(let id):
       router.go(.myList)
@@ -306,6 +331,10 @@ struct TasksSearchScreen: View {
       TasksGuideAsk.shared.asked = true
       router.go(.home)
       router.reload()
+    case .theme:
+      ThemeStore.shared.mode = palette.theme.scheme == .dark ? .light : .dark
+    case .signOut:
+      break
     case .newNote:
       Task {
         guard let repo = model.tasks.repository, let me = model.tasks.me else { return }

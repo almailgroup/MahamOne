@@ -37,13 +37,13 @@ struct TasksMyListPage: View {
         } else {
           Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
         }
-      } else if notes.isEmpty {
-        WebEmptyState(icon: .stickyNote, title: tt("notes.none"), description: tt("notes.startOne")) {
-          WebButton(tt("notes.new"), icon: .plus, variant: .outline) { Task { await create() } }
-        }
       } else {
         TextInput(text: $query, placeholder: tt("notes.search"), leadingIcon: .search)
-        if shown.isEmpty {
+        if notes.isEmpty {
+          WebEmptyState(icon: .listChecks, title: tt("notes.none"), description: tt("notes.startOne")) {
+            WebButton(tt("notes.new"), icon: .plus, variant: .outline) { Task { await create() } }
+          }
+        } else if shown.isEmpty {
           WebEmptyState(
             icon: .search, title: tt("browser.noMatches"), description: tt("palette.noMatch", ["query": term]))
         } else {
@@ -69,6 +69,7 @@ struct TasksMyListPage: View {
     let mine = note.isMine(me)
     let preview = note.preview(allDone: tt("notes.allDone")) ?? tt("notes.noText")
     let ownerName = note.owner?.fullName ?? tt("notes.shared")
+    let title = note.title.trimmingCharacters(in: .whitespacesAndNewlines)
     return Button {
       Haptics.play(.tap)
       router.push(.note(note.id))
@@ -79,9 +80,9 @@ struct TasksMyListPage: View {
             if note.pinned {
               IconView(.pin, size: 12).foregroundStyle(palette.primary(600)).accessibilityHidden(true)
             }
-            Text(note.title.isEmpty ? tt("notes.new") : note.title)
+            Text(title.isEmpty ? tt("notes.new") : title)
               .font(.web(14, .medium))
-              .foregroundStyle(note.title.isEmpty ? palette.slate(500) : palette.slate(900))
+              .foregroundStyle(title.isEmpty ? palette.slate(500) : palette.slate(900))
               .lineLimit(1)
           }
           if mine ? !note.sharedWith.isEmpty : true {
@@ -161,6 +162,11 @@ struct TasksNotePage: View {
   @State private var inFlight: Task<Void, Never>?
   @State private var loaded = false
   @State private var gone = false
+  /// The note couldn't be read (and whether for want of a connection).
+  @State private var failed = false
+  @State private var offline = false
+  /// A line is being added: one at a time (`adding`).
+  @State private var adding = false
   @State private var sharing = false
   @State private var confirm: AwConfirm?
   @State private var focusLine: String?
@@ -176,7 +182,7 @@ struct TasksNotePage: View {
       } label: {
         HStack(spacing: 6) {
           IconView(.arrowLeft, size: 16).flipsForRightToLeftLayoutDirection(true)
-          Text(tt("notes.back"))
+          Text(tt("notes.notes"))
         }
         .font(.web(14, .medium))
         .foregroundStyle(palette.slate(600))
@@ -184,18 +190,25 @@ struct TasksNotePage: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
+      .accessibilityLabel(Text(tt("notes.back")))
       if gone {
         WebEmptyState(icon: .stickyNote, title: tt("notes.none"), description: tt("action.noteGone"))
       } else if !loaded {
-        Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+        if failed {
+          TasksNoteReadFailed(offline: offline) { Task { await load() } }
+        } else {
+          Spinner().frame(maxWidth: .infinity).padding(.vertical, 40)
+        }
       } else if let note {
         toolbar(note, me: me)
         editor
       }
     }
     .task { await load() }
-    .task(id: loaded ? me : "") {
-      guard loaded else { return }
+    // Live only while the list is shared (`enabled: shared`): from the
+    // first person added, until the last is removed.
+    .task(id: loaded && isShared(me) ? me : "") {
+      guard loaded, isShared(me) else { return }
       await follow(me: me)
     }
     // Autosave: 700ms after the title or body stop changing.
@@ -275,7 +288,10 @@ struct TasksNotePage: View {
         .foregroundStyle(palette.slate(900))
         .accessibilityLabel(Text(tt("notes.titleLabel")))
         .onChange(of: title) { _, next in
-          if next.utf16.count > TasksNoteLimits.title { title = TasksNoteLimits.clip(next, to: TasksNoteLimits.title) }
+          // One line, as the website's input: a line break typed or pasted goes.
+          let flat = next.filter { $0 != "\n" && $0 != "\r" && $0 != "\r\n" }
+          let kept = TasksNoteLimits.clip(flat, to: TasksNoteLimits.title)
+          if kept != next { title = kept }
         }
       VStack(alignment: .leading, spacing: 4) {
         ForEach($items) { $item in
@@ -298,6 +314,7 @@ struct TasksNotePage: View {
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .disabled(adding)
         if !items.isEmpty {
           Text(tt("common.doneOf", ["done": String(done), "total": String(items.count)]))
             .font(.web(12, tabular: true))
@@ -345,6 +362,12 @@ struct TasksNotePage: View {
     }
   }
 
+  /// Shared, so worth following: with someone else on it, or someone else's.
+  private func isShared(_ me: String) -> Bool {
+    guard let note else { return false }
+    return !note.sharedWith.isEmpty || note.userId != me
+  }
+
   private func load() async {
     guard let repo = model.tasks.repository else { return }
     do {
@@ -353,6 +376,7 @@ struct TasksNotePage: View {
         return
       }
       note = found
+      failed = false
       if !loaded {
         title = found.title
         bodyText = found.body
@@ -360,8 +384,16 @@ struct TasksNotePage: View {
         items = found.items
         loaded = true
       }
+    } catch is CancellationError {
+      // Left before it was read.
     } catch {
-      model.show(error)
+      // Said in place, with Try again, rather than a spinner that never ends.
+      if !loaded {
+        offline = (error as? MahamError) == .offline
+        failed = true
+      } else {
+        model.show(error)
+      }
     }
   }
 
@@ -404,7 +436,9 @@ struct TasksNotePage: View {
   /// A new line after `after` (at the end: the database orders by position),
   /// focused for typing.
   private func addLine(after: String?) async {
-    guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    guard !adding, let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    adding = true
+    defer { adding = false }
     do {
       let line = try await repo.addNoteItem(noteId: id, userId: me.id)
       items.append(line)
@@ -443,7 +477,7 @@ struct TasksNotePage: View {
     confirm = AwConfirm(
       title: tt("notes.deleteTitle"),
       description: tt("notes.deleteBody", ["title": title.isEmpty ? tt("notes.new") : title]),
-      confirmLabel: tt("notes.delete"), cancelLabel: tt("common.cancel"), danger: true
+      confirmLabel: tt("common.delete"), cancelLabel: tt("common.cancel"), danger: true
     ) {
       Task {
         guard let repo = model.tasks.repository else { return }
@@ -455,6 +489,21 @@ struct TasksNotePage: View {
           model.show(error)
         }
       }
+    }
+  }
+}
+
+/// A note that couldn't be read: no connection, or the error, with Try again.
+private struct TasksNoteReadFailed: View {
+  let offline: Bool
+  let retry: () -> Void
+
+  var body: some View {
+    WebEmptyState(
+      icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+      description: offline ? tt("offline.body") : tt("error.body")
+    ) {
+      WebButton(tt("error.retry"), variant: .outline, action: retry)
     }
   }
 }
@@ -592,16 +641,16 @@ struct TasksShareNoteSheet: View {
           Text(
             mine
               ? tt("share.ownerDesc")
-              : tt("share.guestDesc", ["name": note.owner?.fullName ?? tt("activity.someone")])
+              : tt("share.guestDesc", ["name": note.owner?.displayName ?? tt("common.someone")])
           )
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
           VStack(spacing: 0) {
             if let owner = note.owner ?? model.tasks.profile(note.userId) {
-              person(owner, badge: tt("share.owner"), removable: false)
+              person(owner, me: me, badge: tt("share.owner"), removable: false)
             }
             ForEach(shared) { profile in
-              person(profile, badge: nil, removable: mine)
+              person(profile, me: me, badge: nil, removable: mine)
                 .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
             }
           }
@@ -654,11 +703,19 @@ struct TasksShareNoteSheet: View {
     .onAppear { shared = note.sharedWith }
   }
 
-  private func person(_ profile: TasksProfile, badge: String?, removable: Bool) -> some View {
+  /// Their name ("you" for the reader), and under it "Owner" or their email.
+  private func person(_ profile: TasksProfile, me: String, badge: String?, removable: Bool) -> some View {
     HStack(spacing: 10) {
       AvatarView(profile: profile, size: 28)
-      Text(profile.displayName).font(.web(14)).foregroundStyle(palette.slate(900)).lineLimit(1)
-      if let badge { Badge(badge, tone: .slate) }
+      VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 6) {
+          Text(profile.displayName).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+          if profile.id == me {
+            Text(tt("common.you")).font(.web(12)).foregroundStyle(palette.slate(500))
+          }
+        }
+        Text(badge ?? profile.email).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+      }
       Spacer(minLength: 0)
       if removable {
         WebButton(icon: .x, label: tt("assign.remove", ["name": profile.displayName])) {
@@ -668,6 +725,7 @@ struct TasksShareNoteSheet: View {
       }
     }
     .padding(.horizontal, 12)
+    .padding(.vertical, 6)
     .frame(minHeight: 48)
   }
 
@@ -677,7 +735,9 @@ struct TasksShareNoteSheet: View {
     defer { busy = false }
     do {
       try await repo.shareNote(noteId: note.id, with: profile.id, by: me.id)
-      shared.append(profile)
+      if !shared.contains(where: { $0.id == profile.id }) { shared.append(profile) }
+      // In the website's order: by name, or email.
+      shared.sort { ($0.fullName ?? $0.email).localizedCompare($1.fullName ?? $1.email) == .orderedAscending }
       changed()
       Haptics.play(.success)
       model.confirm(tt("share.canSee", ["name": profile.displayName]))
