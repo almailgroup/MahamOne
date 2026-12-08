@@ -62,7 +62,16 @@ mark, payments, credits, approvals and buttons the website's, and closed the sum
 (a bill's and an order's own dates and the vendor's references, delivery dates on any document,
 "Received by" only while delivered, "Deposit requested", Paid at zero, "Confirmed" on sales orders,
 Voided only while void, Replaces and Replaced by as links), related documents saying how each is
-related, and a sales order's delivery badge.
+related, and a sales order's delivery badge. A review of the reports' pages on 8 December 2026
+closed: Reports opening on Profit and loss with the report select grouped by heading, the report
+language held from report to report (and the sales and purchases reports' dates and currency), a
+link's filters kept to the report it opened, retentions opening the contact's Retentions tab (with
+Release), landed-cost movements opening the landed cost, issues naming the team member who issued
+or confirmed when no name was kept, every currency in the sales reports, the issued items' filters
+sorted, Credit control's CSV buttons always there (off when empty), Export on an empty general
+ledger and once an item is chosen in stock movements, the stock value before the period, and the
+credit-limit bar on customer exposure. Different on purpose: the general ledger shows 200 lines at
+a time (an account cut there shows its closing balance once Show more brings the rest).
 
 ## Inventory
 
@@ -184,7 +193,22 @@ December 2026 of Team, the owner's limits, Approvals, Numbering, Payments, Items
 the account found who may change what, and every save, the website's; it closed "Discard unsaved
 changes?" before another section opens, landing home after leaving or deleting a company, a new
 full name used at once, the offline message of "Send me the email now", and the SWIFT code's 11
-characters. Still different: opening Team doesn't refresh this iPhone's copy of the person's own
+characters. A review of Backup and data, Invoice defaults, Accounting, Appearance, App layout,
+Change alerts and Labels on 8 December 2026 found the last four the website's, and closed: a backup
+asking before it leaves out cloud files that couldn't be downloaded or won't fit (and saying so once
+made), a backup already too large refused before anything is asked, Back up all companies going on
+past a company the cloud can't give now (naming it), the real reason a backup failed, the age
+warning on an old backup, Import data, the save bar pinned to the screen's bottom ("You have
+unsaved changes.", Discard, Save changes; View only for viewers, who may try changes as on the
+website), the paper sizes' full names, the defaults' hints, a two-line quote introduction, the
+Regional settings and Branding shortcuts (both open the company profile), the chart of accounts
+shown once (Kuwait's when no country is set), the lock-date note, the cards' order and days in the
+company's number style. Different on purpose: Back up all companies takes the other companies from
+the cloud (an iPhone keeps only those opened before, not kept up to date), and Protect my data has
+no meaning on an iPhone (the app's storage isn't cleared by the system). Still to decide: restoring
+a backup (only a merge into the open company could be safe; the website's "Replace everything"
+would overwrite the team's cloud data from a phone) and "Delete all data" (on an iPhone: remove
+this company's copy and sign out, the cloud untouched). Still different: opening Team doesn't refresh this iPhone's copy of the person's own
 limits (the next sync does). A review of the spreadsheet imports the same day found every
 file read, matched and written as the website's; it closed the open documents' preview naming the
 month (so a day and month read the wrong way round show), the employees' preview listing every row
