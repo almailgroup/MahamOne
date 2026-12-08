@@ -5,10 +5,11 @@ import Observation
 /// Every record of the company on screen, on this iPhone, as the web keeps
 /// them in the browser (`src/cloud/sync.ts`): the sync engine downloads the
 /// company once into a mirror on disk, then brings in what changes, every
-/// minute and when the app comes back. Pages read records from here, by
-/// kind, as raw JSON (typed views in `One/Records`); they redraw when
-/// `revision` moves. Nothing is written to the cloud from here yet: the
-/// engine's writable kinds are empty until each kind's rules match the web.
+/// minute while the app is in view and when it comes back. Pages read
+/// records from here, by kind, as raw JSON (typed views in `One/Records`);
+/// they redraw when `revision` moves. Nothing is written to the cloud from
+/// here yet: the engine's writable kinds are empty until each kind's rules
+/// match the web.
 @MainActor
 @Observable
 final class OneData {
@@ -69,6 +70,8 @@ final class OneData {
   /// Signing out (or the app's data shutting down) has begun: nothing is
   /// handed to the background any more (`sendLeft`).
   @ObservationIgnored private var stopped = false
+  /// The app is in the background: an engine's minute waits (`appWentToBackground`).
+  @ObservationIgnored private var away = false
   /// Sending what the account's other kept copies still owe (`sendKept`).
   @ObservationIgnored private var keptPass: Task<Void, Never>?
   /// The company whose kept copy is being sent now, and its engine.
@@ -321,6 +324,8 @@ final class OneData {
     invalidate()
     phase = opened.state.status == .downloading ? .downloading(done: 0, total: opened.state.total ?? 0) : .ready
     watch(opened, engine: engine, token: token)
+    // Opened while the app is away (woken in the background): one sync, the minute once it is back.
+    if away { await engine.appWentToBackground() }
     await engine.start()
   }
 
@@ -332,6 +337,16 @@ final class OneData {
   func narrow(to role: MemberRole, companyId id: String) {
     guard companyId == id, let engine, let mirror, Self.narrows(role, mirror.state.role) else { return }
     Task { try? await engine.applyRole(role) }
+  }
+
+  /// `notePermissions(companyId, mine)`: the owner's limits on the person as
+  /// the cloud just told them (Settings → Team asks for them), kept by the
+  /// copy at once rather than at the engine's next check, as the web's Team
+  /// page does: an app the owner just closed or made view only follows now.
+  /// Only for the copy of that company, kept for the account they were asked as.
+  func notePermissions(_ mine: MyPermissions, companyId id: String, userId: String) async {
+    guard companyId == id, let engine, let mirror, mirror.state.userId == userId else { return }
+    try? await engine.notePermissions(mine)
   }
 
   /// A role that doesn't see People where the copy's still does.
@@ -649,11 +664,28 @@ final class OneData {
 
   /// The app came back into view.
   func appBecameActive() async {
+    away = false
     guard let engine else {
       retry()
       return
     }
     await engine.appBecameActive()
+  }
+
+  /// The app went to the background: the engine's minute waits until it is
+  /// back, as the web's does while the page is hidden (a change made here
+  /// and the send before suspending still go).
+  func appWentToBackground() {
+    away = true
+    guard let engine else { return }
+    Task { await engine.appWentToBackground() }
+  }
+
+  /// The app is in view again, behind the lock too: the minute goes on.
+  func appCameToForeground() {
+    away = false
+    guard let engine else { return }
+    Task { await engine.appCameToForeground() }
   }
 
   /// Lets go of the company (another one opens, or signing out). Its engine

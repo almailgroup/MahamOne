@@ -201,8 +201,57 @@ struct RealtimeTests {
     #expect(await iterator.next() == .subscribed)
     wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "presence_state", payload: ["u2": ["metas": [["phx_ref": "r"]]]]))
     #expect(await iterator.next() == .presence(["u2": [[:]]]))
-    // Two heartbeats with no answer: the socket is closed and nobody is here.
+    // Two heartbeats with no answer: the socket is closed, nobody is here,
+    // and the channel is no longer joined.
     #expect(await iterator.next() == .presence([:]))
+    #expect(await iterator.next() == .unsubscribed)
     await client.stop()
+  }
+
+  @Test("a socket that drops says so on every joined channel")
+  func dropped() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { "t" }, connect: { _ in wire })
+    let events = await client.subscribe("tasks-live", tables: [RealtimeTable("tasks")])
+    var iterator = events.makeAsyncIterator()
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    wire.feed(RealtimeMessage(topic: "realtime:tasks-live", event: "phx_reply", payload: ["status": "ok"], ref: join.ref))
+    #expect(await iterator.next() == .subscribed)
+    wire.close()
+    #expect(await iterator.next() == .unsubscribed)
+    await client.stop()
+  }
+
+  @Test("a channel the server closes says so, and is joined again a second later")
+  func closedByServer() async throws {
+    let wire = FakeWire()
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { "t" }, connect: { _ in wire })
+    let events = await client.subscribe("team-chat", tables: [RealtimeTable("team_messages")])
+    var iterator = events.makeAsyncIterator()
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "phx_reply", payload: ["status": "ok"], ref: join.ref))
+    #expect(await iterator.next() == .subscribed)
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "phx_close", payload: [:], ref: join.ref))
+    #expect(await iterator.next() == .unsubscribed)
+    var rejoin: RealtimeMessage?
+    for _ in 0..<300 where rejoin == nil {
+      rejoin = wire.sent.filter { $0.event == "phx_join" }.dropFirst().first
+      if rejoin == nil { try await Task.sleep(for: .milliseconds(10)) }
+    }
+    let again = try #require(rejoin)
+    wire.feed(RealtimeMessage(topic: "realtime:team-chat", event: "phx_reply", payload: ["status": "ok"], ref: again.ref))
+    #expect(await iterator.next() == .subscribed)
+    await client.stop()
+  }
+
+  @Test("joins tried again wait 1, 2 and 5 seconds, then 10 (realtime-js's rejoinAfterMs)")
+  func rejoinWaits() {
+    #expect(RealtimeClient.rejoinWait(tries: 1) == .seconds(1))
+    #expect(RealtimeClient.rejoinWait(tries: 2) == .seconds(2))
+    #expect(RealtimeClient.rejoinWait(tries: 3) == .seconds(5))
+    #expect(RealtimeClient.rejoinWait(tries: 4) == .seconds(10))
+    #expect(RealtimeClient.rejoinWait(tries: 40) == .seconds(10))
   }
 }

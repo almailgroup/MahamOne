@@ -263,13 +263,26 @@ the cloud (an iPhone keeps only those opened before, not kept up to date), and P
 no meaning on an iPhone (the app's storage isn't cleared by the system). Still to decide: restoring
 a backup (only a merge into the open company could be safe; the website's "Replace everything"
 would overwrite the team's cloud data from a phone) and "Delete all data" (on an iPhone: remove
-this company's copy and sign out, the cloud untouched). Still different: opening Team doesn't refresh this iPhone's copy of the person's own
-limits (the next sync does). A review of the spreadsheet imports the same day found every
+this company's copy and sign out, the cloud untouched). Opening Team keeps the person's own limits
+it reads on this iPhone's copy at once, as the website's Team page does (before 8 December 2026 only
+the next sync did). A review of the spreadsheet imports the same day found every
 file read, matched and written as the website's; it closed the open documents' preview naming the
 month (so a day and month read the wrong way round show), the employees' preview listing every row
 with notes and each row's nationality, job and masked Civil ID, and a products import leaving the
 warehouses alone unless stock needs one. Still different: employees are saved in one go (the
 website saves 25 at a time, so a refusal part-way keeps the first batches).
+
+An audit of who may see and do what, role by role and limit by limit, on 8 December 2026 found
+nothing the app shows or allows that the website hides or refuses. It found the website (and the
+app's Books dashboard) showing an admin or accountant whose People the owner turned off what the
+cloud still sends them: Recent activity's lines about loans, settlements and employees' papers, and
+employees' and confidential papers in Compliance, the dashboard's renewals, Files, a customer's
+papers and a quote's costing row. Both now leave those out wherever People doesn't open (the
+website was changed and deployed the same day). Still to decide: a payroll journal's reference
+names the employee and amount ("Loan to …", "Final settlement – …") in Books' journals, ledger and
+reports, which such a member still sees on both (hiding them would change balances; the names could
+be left out for them instead), and the bell's feed comes from the server with private entries
+(nameless) counted for them too (a change to the server's notification feed).
 
 An audit of the website's addresses on 8 December 2026 checked every route and its query against
 where the app opens it when a link inside the app (Ask AI, Updates, search, approvals, reports,
@@ -329,9 +342,12 @@ missing or reduced:
 
 - Live updates come over the same realtime connection as the website's since 29 November 2026:
   team chat (new and removed messages, how many are online, who is typing), private messages
-  (and the other person typing), a task's comments, task lists and the bell. The pages still
-  read again every few seconds too. The chat's column of who is online (a wide-screen layout on
-  the website) is a tap away, on the "n online" line.
+  (and the other person typing), a task's comments, task lists and the bell. Since 8 December
+  2026 the chat, a conversation and the Messages list read again every few seconds only while
+  their channel isn't joined (the website reads them once and relies on the channel), and
+  read once when it is joined again; the channels are put down in the background and the page
+  on screen reads again on the way back. The chat's column of who is online (a wide-screen
+  layout on the website) is a tap away, on the "n online" line.
 - Since 29 November 2026 the app also has milestones, the project timeline, Waiting on (task
   dependencies), and the board's drag and drop: on a project's or the general board, a card
   dragged onto another status's list moves there (the phone lists stack by status, as the

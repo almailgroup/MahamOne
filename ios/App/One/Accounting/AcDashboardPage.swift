@@ -818,8 +818,25 @@ struct AcActivityCard: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
+  /// The six latest, newest first (`recentActivity`). For a reader who
+  /// doesn't open People, entries about payroll and people are left out
+  /// (`isPrivateRecord`), as search and Home leave them out: the cloud sends
+  /// them to admins and accountants whatever the owner's limits.
+  static func latest(_ one: OneData, people: Bool) -> [JSONValue] {
+    let newest = one.records(.activities).sorted { $0.str("at") > $1.str("at") }
+    guard !people else { return Array(newest.prefix(6)) }
+    func byId(_ kind: RecordKind) -> [String: JSONValue] {
+      var map: [String: JSONValue] = [:]
+      for record in one.records(kind) { map[record.rid] = record }
+      return map
+    }
+    let tables = ["complianceDocuments": byId(.complianceDocuments), "renewals": byId(.renewals)]
+    let lookup: Privacy.Lookup = { table, id in tables[table]?[id] }
+    return Array(newest.lazy.filter { !Privacy.isPrivateRecord("activities", $0, lookup: lookup) }.prefix(6))
+  }
+
   var body: some View {
-    let activity = model.one.records(.activities).sorted { $0.str("at") > $1.str("at") }.prefix(6)
+    let activity = Self.latest(model.one, people: OwnerLimits.opensPeople(model))
     Card {
       CardHeader(t("Recent activity"))
       if activity.isEmpty {

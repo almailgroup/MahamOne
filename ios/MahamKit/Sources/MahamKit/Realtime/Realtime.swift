@@ -10,8 +10,10 @@ import Foundation
 /// One socket for the app, any number of channels on it. What a channel
 /// hears arrives on its `events` stream; ending the stream (the view that
 /// listened goes away) leaves the channel. Nothing here is needed for the
-/// app to be right: the pages still read again on their own, so a socket
-/// that can't connect only makes them a little slower to show changes.
+/// app to be right: pages read when they open and when the app comes back,
+/// and those that read again every few seconds do so while their channel
+/// isn't joined (`unsubscribed` until `subscribed`), so a socket that can't
+/// connect only makes them a little slower to show changes.
 
 /// A message on the socket (Phoenix's JSON, `vsn=1.0.0`).
 public struct RealtimeMessage: Codable, Sendable, Equatable {
@@ -83,6 +85,11 @@ public struct RealtimeChange: Sendable, Equatable {
 public enum RealtimeEvent: Sendable, Equatable {
   /// Joined; changes and presence follow.
   case subscribed
+  /// No longer joined (the socket dropped, or the server closed the
+  /// channel): nothing is heard until `subscribed` comes again, and what
+  /// changed meanwhile is missed. A page that reads again on its own only
+  /// as a fallback does so until then.
+  case unsubscribed
   case change(RealtimeChange)
   /// Who is here: each person's key and what each of their connections
   /// said about itself (`track`), as `presenceState()` reads.
@@ -165,8 +172,16 @@ public actor RealtimeClient {
   /// Waits between tries to connect (realtime-js's 1, 2, 5, 10 seconds),
   /// then every 30 seconds while it still can't.
   static let retryWaits: [Int] = [1, 2, 5, 10, 30]
-  /// A channel refused or cut off is joined again after this long.
-  static let rejoinWait: Duration = .seconds(5)
+  /// How long a join holds before its rejoin waits start again from 1 second.
+  static let steadyAfter: Duration = .seconds(30)
+
+  /// A channel refused or cut off is joined again after this long, the
+  /// `tries`-th time in a row (realtime-js's `rejoinAfterMs`: 1, 2, 5, then
+  /// every 10 seconds), until a join holds (`steadyAfter`).
+  static func rejoinWait(tries: Int) -> Duration {
+    let waits: [Duration] = [.seconds(1), .seconds(2), .seconds(5)]
+    return tries >= 1 && tries <= waits.count ? waits[tries - 1] : .seconds(10)
+  }
 
   private final class Channel: @unchecked Sendable {
     let topic: String
@@ -178,6 +193,12 @@ public actor RealtimeClient {
     var joined = false
     /// A join is on its way (the token is being had): not a second one.
     var joining = false
+    /// Joins tried again in a row (`rejoinWait`), counted until a join has
+    /// held a while (`steadyAfter`): one answered and then closed at once
+    /// counts on, so a server that keeps doing so isn't asked every second.
+    var rejoins = 0
+    /// When the last join was answered.
+    var joinedAt: ContinuousClock.Instant?
     var presence = RealtimePresence()
     /// What this connection last said about itself, said again after a rejoin.
     var tracked: JSONValue?
@@ -347,12 +368,14 @@ public actor RealtimeClient {
           wire = nil
           connection += 1
           for channel in channels.values {
+            let wasJoined = channel.joined
             channel.joined = false
             if channel.presenceKey != nil {
               // Nobody is known to be here, or typing, while the socket is down.
               channel.presence = RealtimePresence()
               channel.yield(.presence([:]))
             }
+            if wasJoined { channel.yield(.unsubscribed) }
           }
         }
       }
@@ -412,8 +435,10 @@ public actor RealtimeClient {
   }
 
   private func rejoinLater(_ channel: Channel) {
+    channel.rejoins += 1
+    let wait = Self.rejoinWait(tries: channel.rejoins)
     Task {
-      try? await Task.sleep(for: Self.rejoinWait)
+      try? await Task.sleep(for: wait)
       await join(channel)
     }
   }
@@ -446,6 +471,7 @@ public actor RealtimeClient {
       channel.joined = true
       // A join answered: the connection works, so the next drop starts the waits again.
       failures = 0
+      channel.joinedAt = .now
       channel.yield(.subscribed)
       if let tracked = channel.tracked {
         Task {
@@ -473,7 +499,12 @@ public actor RealtimeClient {
       channel.yield(.presence(channel.presence.people))
     case "phx_error", "phx_close":
       // Joined again shortly; the socket itself may be fine.
+      let wasJoined = channel.joined
       channel.joined = false
+      // Held a while: its waits start again; closed soon after joining, they grow.
+      if let at = channel.joinedAt, ContinuousClock.now - at >= Self.steadyAfter { channel.rejoins = 0 }
+      channel.joinedAt = nil
+      if wasJoined { channel.yield(.unsubscribed) }
       rejoinLater(channel)
     default:
       break

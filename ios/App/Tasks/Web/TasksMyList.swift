@@ -151,7 +151,11 @@ struct TasksNotePage: View {
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
+  @Environment(\.scenePhase) private var scenePhase
   @State private var note: TasksNote?
+  /// The shared list's live channel was joined before: joined again (after
+  /// the app was away, or the socket dropped), the list is read again.
+  @State private var joinedBefore = false
   @State private var title = ""
   @State private var bodyText = ""
   @State private var items: [TasksNoteItem] = []
@@ -206,9 +210,10 @@ struct TasksNotePage: View {
     }
     .task { await load() }
     // Live only while the list is shared (`enabled: shared`): from the
-    // first person added, until the last is removed.
-    .task(id: loaded && isShared(me) ? me : "") {
-      guard loaded, isShared(me) else { return }
+    // first person added, until the last is removed; put down in the
+    // background, as the shell's channels are.
+    .task(id: loaded && isShared(me) && scenePhase != .background ? me : "") {
+      guard loaded, isShared(me), scenePhase != .background else { return }
       await follow(me: me)
     }
     // Autosave: 700ms after the title or body stop changing.
@@ -350,7 +355,15 @@ struct TasksNotePage: View {
         RealtimeTable("personal_notes", event: "UPDATE", filter: "id=eq.\(id)"),
       ])
     for await event in events {
-      guard case .change = event, let fresh = try? await repo.note(id: id) else { continue }
+      if case .subscribed = event {
+        // Joined again: what teammates changed meanwhile.
+        let again = joinedBefore
+        joinedBefore = true
+        guard again else { continue }
+      } else {
+        guard case .change = event else { continue }
+      }
+      guard let fresh = try? await repo.note(id: id) else { continue }
       self.note = fresh
       // Lines: the server's; the row being typed in keeps its own text (its guard).
       items = fresh.items

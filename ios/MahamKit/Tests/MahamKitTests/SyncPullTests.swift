@@ -275,6 +275,44 @@ struct SyncPullTests {
     #expect(SyncEngine.asksLimitsFirst(mirror.state.permissionsAt) == false)
   }
 
+  /// Settings → Team reads the person's own limits (`my_permissions`) and
+  /// the copy keeps them at once (`notePermissions`, as the web's Team page):
+  /// an app the owner just closed or made view only follows before the
+  /// engine's next check, in the gates and in the write rules.
+  @Test("the owner's limits read on the Team page hold at once, before the next sync")
+  func limitsNotedFromTeam() async throws {
+    let cloud = FakeCloud()
+    seedCompany(cloud)
+    cloud.set { $0.features = ["tables_v16", "super_admin"] }
+    cloud.addMember(CO, ACCOUNTANT, .accountant)
+    let engine = try await downloadedEngine(cloud, user: ACCOUNTANT, role: .accountant)
+    let mirror = engine.mirror
+    #expect(Roles.opensPeople(.accountant, copy: mirror.state))
+    let asked = cloud.calls.filter { $0 == "\(ACCOUNTANT) myPermissions" }.count
+    // The owner closes Maham People and makes Books view only; the Team page reads it.
+    try await engine.notePermissions(
+      MyPermissions(apps: ["people": "none", "books": "view"], approver: true, seniorRolesOwnerOnly: true))
+    #expect(mirror.state.permissions == ["people": "none", "books": "view"])
+    #expect(mirror.state.approver == true)
+    #expect(mirror.state.seniorRolesOwnerOnly == true)
+    #expect(Roles.limitsKnown(.accountant, copy: mirror.state))
+    #expect(!Roles.opensPeople(.accountant, copy: mirror.state))
+    #expect(
+      Roles.heldLimits(.accountant, copy: mirror.state) == Roles.Permissions(apps: [.people: .noAccess, .books: .view]))
+    // Books' records and People's are refused from now on, with the web's words.
+    let words = "The owner has made this app view only for you. Ask the owner if you need to change it."
+    let records: [(table: String, record: JSONValue)] = [
+      ("clients", ["id": "c9", "companyId": .string(CO)]), ("employees", ["id": "e9"]),
+    ]
+    for item in records {
+      let refusal = OutboxRules().refusal(
+        state: mirror.state, table: item.table, before: nil, after: item.record, lookup: { _, _ in nil })
+      #expect(refusal == words)
+    }
+    // Nothing more was asked of the cloud for it.
+    #expect(cloud.calls.filter { $0 == "\(ACCOUNTANT) myPermissions" }.count == asked)
+  }
+
   @Test("cheque leaves a change from another device takes away are logged once, to destroy")
   func lostChequeLeaves() async throws {
     let cloud = FakeCloud()

@@ -80,10 +80,10 @@ struct TasksAgeBadge: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    // The website's clock ticks every second; past the first hour the badge
-    // only changes by the hour, so a minute is plenty.
-    let young = Date().timeIntervalSince(since) < 3600
-    TimelineView(.periodic(from: .now, by: young ? 1 : 60)) { context in
+    // The website's clock ticks every second; the badge is redrawn only when
+    // its words change: each second in the first minute, then on the minute
+    // to the hour, then on the hour.
+    TimelineView(TasksAgeSchedule(since: since)) { context in
       let age = TasksAge.compact(from: since, now: context.date)
       let short = tt(age.key, ["n": String(age.n)])
       HStack(spacing: 4) {
@@ -101,6 +101,20 @@ struct TasksAgeBadge: View {
           tt(
             "card.openFor",
             ["elapsed": TasksAge.elapsed(from: since, now: context.date), "created": TasksWhen.dateTime(since)])))
+    }
+  }
+}
+
+/// The moments a card's age says something new (`TasksAge.nextChange`).
+private struct TasksAgeSchedule: TimelineSchedule {
+  let since: Date
+
+  func entries(from startDate: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+    var next = startDate
+    return AnyIterator {
+      let current = next
+      next = TasksAge.nextChange(from: since, after: current)
+      return current
     }
   }
 }
