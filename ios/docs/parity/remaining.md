@@ -71,7 +71,16 @@ or confirmed when no name was kept, every currency in the sales reports, the iss
 sorted, Credit control's CSV buttons always there (off when empty), Export on an empty general
 ledger and once an item is chosen in stock movements, the stock value before the period, and the
 credit-limit bar on customer exposure. Different on purpose: the general ledger shows 200 lines at
-a time (an account cut there shows its closing balance once Show more brings the rest).
+a time (an account cut there shows its closing balance once Show more brings the rest). A review
+of Home, the dashboard and the Inventory overview the same day closed: the dashboard waiting for the
+company's data before drawing, low stock opening Products filtered to low stock, the key figures
+before Finish setting up, the Overview's cash flow (opening and closing cash, the month-end line),
+income and expense's empty state, top expenses without the extra link and total, the watchlist's
+prompt and account codes, receivables and payables with their aging bar and red overdue, New invoice
+on an empty Invoiced vs collected, Home's cards in the website's order, and a stock item opening its
+movements. Different on purpose: Inventory's buttons are hidden from view-only members (as New is
+elsewhere), and a company link to another Maham website is left out (nothing in the app opens the
+website).
 
 ## Inventory
 
