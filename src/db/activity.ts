@@ -2,7 +2,7 @@ import { db } from './db';
 import { activityAuthor } from './author';
 import type { Activity, ActivityEntity, ID, ISODate } from './types';
 import { newId } from '@/lib/ids';
-import { isPrivateRecord, renewedDocumentId } from '@/cloud/roles';
+import { isPrivateRecord } from '@/cloud/roles';
 import { currentLanguage, interpolate, t, type Vars } from '@/i18n';
 
 /**
@@ -132,23 +132,13 @@ export async function recentActivity(
     .between([companyId, ''], [companyId, '\uffff'])
     .reverse();
   if (!hidePrivate) return newest.limit(limit).toArray();
-  const candidates = await newest.limit(limit * 10).toArray();
-  // What a compliance entry is about decides (a renewal, through its document).
-  const about = [
-    ...new Set(candidates.filter((a) => a.entity === 'compliance').map((a) => a.entityId)),
-  ];
-  const renewals = (await db.renewals.bulkGet(about)).filter((r) => r !== undefined);
-  const documentIds = [
-    ...new Set([
-      ...about,
-      ...renewals
-        .map((r) => renewedDocumentId(r as unknown as Record<string, unknown>))
-        .filter((id) => id !== null),
-    ]),
-  ];
-  const documents = (await db.complianceDocuments.bulkGet(documentIds)).filter(
-    (d) => d !== undefined,
-  );
+  // What a compliance entry is about decides (a renewal, through its
+  // document): the company's are looked up, then entries are left out before
+  // the limit counts them, however many private ones came last.
+  const [renewals, documents] = await Promise.all([
+    db.renewals.where('companyId').equals(companyId).toArray(),
+    db.complianceDocuments.where('companyId').equals(companyId).toArray(),
+  ]);
   const rows = {
     renewals: new Map(renewals.map((r) => [r.id, r as unknown as Record<string, unknown>])),
     complianceDocuments: new Map(
@@ -157,7 +147,8 @@ export async function recentActivity(
   };
   const lookup = (table: string, id: string) =>
     table === 'renewals' || table === 'complianceDocuments' ? rows[table].get(id) : undefined;
-  return candidates
+  return newest
     .filter((a) => !isPrivateRecord('activities', a as unknown as Record<string, unknown>, lookup))
-    .slice(0, limit);
+    .limit(limit)
+    .toArray();
 }

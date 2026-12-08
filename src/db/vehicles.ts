@@ -197,16 +197,20 @@ export function unlinkedVehicles(
 /**
  * Links each vehicle paper of the register to its vehicle by the plate or
  * name it has, adding a vehicle for each plate that isn't on the list yet.
+ * With `only`, just those papers (the ones the person was shown and asked
+ * about: none they may not see).
  */
 export async function linkVehiclePapers(
   companyId: ID,
+  { only }: { only?: ReadonlySet<ID> } = {},
 ): Promise<{ vehicles: number; papers: number }> {
   return db.transaction('rw', TABLES(), async () => {
     await assertCloudHasVehicles(companyId);
-    const [documents, vehicles] = await Promise.all([
+    const [stored, vehicles] = await Promise.all([
       db.complianceDocuments.where('companyId').equals(companyId).toArray(),
       db.vehicles.where('companyId').equals(companyId).toArray(),
     ]);
+    const documents = only ? stored.filter((d) => only.has(d.id)) : stored;
     let added = 0;
     let papers = 0;
     const stamp = nowStamp();

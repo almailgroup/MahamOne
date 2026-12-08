@@ -304,7 +304,10 @@ export function DocumentDialog({
                 <Segmented
                   value={draft.ownerType}
                   onChange={setOwner}
-                  options={OWNERS.map((o) => ({ value: o, label: t(OWNER_LABELS[o]) }))}
+                  options={OWNERS.filter(
+                    // An employee's paper only where People opens for the person.
+                    (o) => people || o !== 'employee' || draft.ownerType === 'employee',
+                  ).map((o) => ({ value: o, label: t(OWNER_LABELS[o]) }))}
                 />
               </div>
             </div>
