@@ -222,12 +222,7 @@ private struct TaskRowActions: ViewModifier {
       }
     }
 
-    if let url = model.taskWebLink(task) {
-      ShareLink(item: url, subject: Text(task.title)) {
-        Label("Share link", systemImage: "square.and.arrow.up")
-      }
-    }
-
+    // No "Share link": nothing in the app opens or shares the website's addresses.
     if can.canDelete {
       Divider()
       Button("Delete", systemImage: "trash", role: .destructive) { confirmingDelete = true }

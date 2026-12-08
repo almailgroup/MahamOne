@@ -14,13 +14,22 @@ struct TasksProjectTimeline: View {
   /// Every task of the project, for the progress.
   let allTasks: [TaskItem]
   let canPlan: Bool
+  /// A milestone tapped on the chart: the page brings its card into view.
+  let onShowMilestone: (String) -> Void
   @Environment(AppModel.self) private var model
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
   /// nil until read; `available` false on a database without milestones.
   @State private var milestones: [TasksMilestone]?
   @State private var available = true
+  /// They could not be read (and weren't before): said, with Try again,
+  /// rather than "No milestones yet" and Add milestone.
+  @State private var failed = false
+  @State private var offline = false
   @State private var adding = false
+
+  /// A milestone's card on the page (the website's `milestone-<id>`), to scroll to.
+  nonisolated static func cardId(_ id: String) -> String { "milestone-\(id)" }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -34,52 +43,72 @@ struct TasksProjectTimeline: View {
           .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
           .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette.slate(200)))
       }
-      if available && canPlan {
-        if adding {
-          TasksMilestoneForm(projectId: projectId, milestone: nil) { changed in
-            adding = false
-            if changed { Task { await load() } }
-          }
-        } else {
-          HStack {
-            Spacer(minLength: 0)
-            WebButton(tt("milestone.add"), icon: .flag, variant: .outline, size: .sm) { adding = true }
-          }
-        }
-      }
-      let list = milestones ?? []
-      let layout = TasksTimeline.layout(milestones: list, tasks: tasks)
-      if !layout.lanes.isEmpty {
-        TasksTimelineChart(layout: layout)
-      }
-      if milestones == nil && available {
-        Spinner().frame(maxWidth: .infinity).padding(.vertical, 24)
-      } else if available && list.isEmpty {
+      if failed {
         WebEmptyState(
-          icon: .flag, title: tt("milestone.emptyTitle"),
-          description: canPlan ? tt("milestone.emptyPlanner") : tt("milestone.emptyMember")
-        ) { EmptyView() }
-      }
-      if !list.isEmpty {
-        VStack(alignment: .leading, spacing: 12) {
-          ForEach(TasksTimeline.sorted(list)) { milestone in
-            TasksMilestoneCard(
-              projectId: projectId, milestone: milestone,
-              tasks: TasksTimeline.ordered(tasks.filter { $0.milestoneId == milestone.id }),
-              progress: TasksTimeline.progress(milestone.id, tasks: allTasks),
-              canPlan: canPlan
-            ) {
-              Task { await load() }
-            }
+          icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+          description: offline ? tt("offline.body") : tt("error.body")
+        ) {
+          WebButton(tt("error.retry"), variant: .outline) {
+            failed = false
+            Task { await load() }
           }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(tt("milestone.listLabel")))
-        let loose = TasksTimeline.loose(tasks, milestones: list)
-        if !loose.isEmpty { looseBox(loose) }
+        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous).strokeBorder(palette.slate(200)))
+      } else {
+        milestonesView
       }
     }
     .task(id: "\(projectId)-\(router.reloadTick)") { await load() }
+  }
+
+  /// Add milestone, the chart, the milestones' cards and the work under none.
+  @ViewBuilder private var milestonesView: some View {
+    if available && canPlan {
+      if adding {
+        TasksMilestoneForm(projectId: projectId, milestone: nil) { changed in
+          adding = false
+          if changed { Task { await load() } }
+        }
+      } else {
+        HStack {
+          Spacer(minLength: 0)
+          WebButton(tt("milestone.add"), icon: .flag, variant: .outline, size: .sm) { adding = true }
+        }
+      }
+    }
+    let list = milestones ?? []
+    let layout = TasksTimeline.layout(milestones: list, tasks: tasks)
+    if !layout.lanes.isEmpty {
+      TasksTimelineChart(layout: layout, onShowMilestone: onShowMilestone)
+    }
+    if milestones == nil && available {
+      Spinner().frame(maxWidth: .infinity).padding(.vertical, 24)
+    } else if available && list.isEmpty {
+      WebEmptyState(
+        icon: .flag, title: tt("milestone.emptyTitle"),
+        description: canPlan ? tt("milestone.emptyPlanner") : tt("milestone.emptyMember")
+      ) { EmptyView() }
+    }
+    if !list.isEmpty {
+      VStack(alignment: .leading, spacing: 12) {
+        ForEach(TasksTimeline.sorted(list)) { milestone in
+          TasksMilestoneCard(
+            projectId: projectId, milestone: milestone,
+            tasks: TasksTimeline.ordered(tasks.filter { $0.milestoneId == milestone.id }),
+            progress: TasksTimeline.progress(milestone.id, tasks: allTasks),
+            canPlan: canPlan
+          ) {
+            Task { await load() }
+          }
+          .id(Self.cardId(milestone.id))
+        }
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityLabel(Text(tt("milestone.listLabel")))
+      let loose = TasksTimeline.loose(tasks, milestones: list)
+      if !loose.isEmpty { looseBox(loose) }
+    }
   }
 
   /// "Not under a milestone": open work that counts towards none.
@@ -119,11 +148,15 @@ struct TasksProjectTimeline: View {
         milestones = []
         available = false
       }
+      failed = false
     } catch is CancellationError {
       // A newer load took over.
     } catch {
-      // Offline or refused: the timeline still shows when the work is due.
-      if milestones == nil { milestones = [] }
+      // Not read: said, never "none yet" with Add milestone. Ones read before stay.
+      if milestones == nil {
+        offline = (error as? MahamError) == .offline
+        failed = true
+      }
     }
   }
 }
@@ -137,10 +170,11 @@ struct TasksProjectTimeline: View {
 /// in words.
 struct TasksTimelineChart: View {
   let layout: TasksTimeline.Layout
+  /// A milestone's mark tapped: its card is shown (timeline-chart.tsx's `onShowMilestone`).
+  var onShowMilestone: (String) -> Void = { _ in }
   @Environment(TasksRouter.self) private var router
   @Environment(\.palette) private var palette
   @Environment(\.layoutDirection) private var direction
-  @State private var shown: String?
 
   private static let weekWidth: CGFloat = 68
   private static let monthWidth: CGFloat = 104
@@ -187,6 +221,11 @@ struct TasksTimelineChart: View {
         // Open on today rather than on the far past.
         .defaultScrollAnchor(UnitPoint(x: anchor(layout.today - (layout.grain == .week ? 0.05 : 0.08)), y: 0))
         .environment(\.layoutDirection, .leftToRight)
+        // Each lane's name, held at the start edge while the chart scrolls
+        // under it (`sticky start-0`): over the plot, not in it.
+        .overlay(alignment: .topLeading) {
+          laneNames(width: min(proxy.size.width, 260))
+        }
       }
       .frame(height: chartHeight + 8)
     }
@@ -248,43 +287,58 @@ struct TasksTimelineChart: View {
     }
   }
 
+  /// The lanes' names, in the page's direction at its start edge, each over
+  /// its lane's bar: outside the scrolled plot, so they stay put.
+  private func laneNames(width: CGFloat) -> some View {
+    ZStack(alignment: .topLeading) {
+      ForEach(Array(layout.lanes.enumerated()), id: \.offset) { index, lane in
+        laneName(lane)
+          .frame(maxWidth: width, alignment: .leading)
+          .offset(y: Self.tickHeight + CGFloat(index) * (Self.labelHeight + 4 + Self.laneHeight + Self.laneGap))
+      }
+    }
+    // Drags go through to the chart beneath.
+    .allowsHitTesting(false)
+  }
+
+  private func laneName(_ lane: TasksTimeline.Lane) -> some View {
+    let late = lane.state == .late
+    return HStack(spacing: 6) {
+      Text(lane.milestone?.title ?? tt("timeline.loose"))
+        .font(.web(12, .medium))
+        .foregroundStyle(palette.slate(700))
+        .lineLimit(1)
+      if let milestone = lane.milestone {
+        Text(TasksWhen.calendarDay(milestone.dueOn, weekday: true))
+          .font(.web(12, late ? .semibold : .regular, tabular: true))
+          .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
+          .fixedSize()
+      }
+    }
+  }
+
   private func laneView(_ lane: TasksTimeline.Lane, width: CGFloat) -> some View {
     func x(_ fraction: Double) -> CGFloat { CGFloat(anchor(fraction)) * width }
-    let late = lane.state == .late
-    let name = lane.milestone?.title ?? tt("timeline.loose")
-    let rtl = direction == .rightToLeft
-    return ZStack(alignment: .topLeading) {
-      HStack(spacing: 6) {
-        Text(name).font(.web(12, .medium)).foregroundStyle(palette.slate(700)).lineLimit(1)
-        if let milestone = lane.milestone {
-          Text(TasksWhen.calendarDay(milestone.dueOn, weekday: true))
-            .font(.web(12, late ? .semibold : .regular, tabular: true))
-            .foregroundStyle(late ? palette[.amber(700)] : palette.slate(500))
-        }
+    // Its name is drawn over the chart (`laneNames`), in the room left above the bar.
+    return ZStack(alignment: .leading) {
+      Capsule().fill(palette.slate(100).opacity(0.7)).frame(width: width, height: Self.laneHeight)
+      let from = min(x(lane.from), x(lane.to))
+      let span = abs(x(lane.to) - x(lane.from))
+      if span > 0 {
+        Capsule()
+          .fill(lane.milestone == nil ? palette.slate(200).opacity(0.7) : palette.slate(300).opacity(0.7))
+          .frame(width: span, height: 10)
+          .offset(x: from)
       }
-      .environment(\.layoutDirection, direction)
-      .frame(width: min(width, 260), alignment: rtl ? .trailing : .leading)
-      .offset(x: rtl ? width - min(width, 260) : 0)
-      ZStack(alignment: .leading) {
-        Capsule().fill(palette.slate(100).opacity(0.7)).frame(width: width, height: Self.laneHeight)
-        let from = min(x(lane.from), x(lane.to))
-        let span = abs(x(lane.to) - x(lane.from))
-        if span > 0 {
-          Capsule()
-            .fill(lane.milestone == nil ? palette.slate(200).opacity(0.7) : palette.slate(300).opacity(0.7))
-            .frame(width: span, height: 10)
-            .offset(x: from)
-        }
-        ForEach(lane.points, id: \.task.id) { point in
-          dot(point).offset(x: x(point.at) - 14)
-        }
-        if let milestone = lane.milestone {
-          marker(milestone, state: lane.state).offset(x: x(lane.to) - 16)
-        }
+      ForEach(lane.points, id: \.task.id) { point in
+        dot(point).offset(x: x(point.at) - 14)
       }
-      .frame(width: width, height: Self.laneHeight, alignment: .leading)
-      .offset(y: Self.labelHeight + 4)
+      if let milestone = lane.milestone {
+        marker(milestone, state: lane.state).offset(x: x(lane.to) - 16)
+      }
     }
+    .frame(width: width, height: Self.laneHeight, alignment: .leading)
+    .offset(y: Self.labelHeight + 4)
   }
 
   private func dot(_ point: TasksTimeline.Point) -> some View {
@@ -316,7 +370,7 @@ struct TasksTimelineChart: View {
     let date = TasksWhen.calendarDay(milestone.dueOn, weekday: true)
     return Button {
       Haptics.play(.tap)
-      shown = milestone.id
+      onShowMilestone(milestone.id)
     } label: {
       ZStack {
         Circle()
@@ -338,18 +392,6 @@ struct TasksTimelineChart: View {
         tt(
           reached ? "timeline.milestoneReached" : late ? "timeline.milestoneLate" : "timeline.milestoneDue",
           ["title": milestone.title, "date": date])))
-    .popover(
-      isPresented: Binding(get: { shown == milestone.id }, set: { if !$0 { shown = nil } }),
-      arrowEdge: .bottom
-    ) {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(milestone.title).font(.web(13, .semibold)).foregroundStyle(palette.slate(900))
-        Text(date).font(.web(12)).foregroundStyle(palette.slate(500))
-      }
-      .padding(12)
-      .environment(\.layoutDirection, direction)
-      .presentationCompactAdaptation(.popover)
-    }
   }
 }
 

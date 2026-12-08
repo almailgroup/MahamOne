@@ -84,17 +84,6 @@ enum TaskDates {
   }
 }
 
-extension AppModel {
-  /// The task's page on the Maham Tasks website: `…/tasks?task=<id>`.
-  func taskWebLink(_ task: TaskItem) -> URL? {
-    guard let base = services?.config.tasksWebURL,
-      var parts = URLComponents(url: base.appending(path: "tasks"), resolvingAgainstBaseURL: false)
-    else { return nil }
-    parts.queryItems = [URLQueryItem(name: "task", value: task.id)]
-    return parts.url
-  }
-}
-
 extension TasksStore {
   /// A status picked from a menu, under the website's rules: Done goes
   /// through `complete` (In Review when Done is a manager's to give), and

@@ -2,6 +2,8 @@ import MahamKit
 import SwiftUI
 
 /// "New project" and "Edit project" (project-dialog.tsx): its name and what it is for.
+/// Typing stops at the fields' limits (`maxLength`); a problem shows under
+/// its field and in the form, as the website's dialog shows them, not as a toast.
 struct TasksProjectSheet: View {
   /// nil: a new project.
   let project: TasksProject?
@@ -12,6 +14,9 @@ struct TasksProjectSheet: View {
   @State private var name = ""
   @State private var words = ""
   @State private var saving = false
+  /// `FormError` and each field's `FieldError` (message keys by field: "name", "description").
+  @State private var formError: String?
+  @State private var fieldErrors: [String: String] = [:]
 
   var body: some View {
     NavigationStack {
@@ -20,10 +25,11 @@ struct TasksProjectSheet: View {
           Text(project == nil ? tt("project.newDesc") : tt("project.editDesc"))
             .font(.web(14))
             .foregroundStyle(palette.slate(500))
-          Field(tt("project.name")) {
+          if let formError { AwFormError(text: formError) }
+          Field(tt("project.name"), error: fieldErrors["name"].map { tt($0) }) {
             TextInput(text: $name, placeholder: tt("project.namePlaceholder"))
           }
-          Field(tt("task.description")) {
+          Field(tt("task.description"), error: fieldErrors["description"].map { tt($0) }) {
             TextField(tt("project.descPlaceholder"), text: $words, axis: .vertical)
               .font(.web(15))
               .lineLimit(3...8)
@@ -31,10 +37,10 @@ struct TasksProjectSheet: View {
               .padding(.vertical, 10)
               .modifier(InputChrome(focused: false))
           }
+          // Not held back for a blank name: Save then says what is missing, as the website's does.
           WebButton(project == nil ? tt("project.create") : tt("task.saveChanges"), loading: saving) {
             Task { await save() }
           }
-          .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(20)
@@ -51,10 +57,29 @@ struct TasksProjectSheet: View {
       name = project?.name ?? ""
       words = project?.description ?? ""
     }
+    // The inputs' `maxLength` (120 and 2000): typing stops there.
+    .onChange(of: name) { _, typed in
+      if typed.utf16.count > TasksProjectForm.nameLimit {
+        name = TasksNoteLimits.clip(typed, to: TasksProjectForm.nameLimit)
+      }
+    }
+    .onChange(of: words) { _, typed in
+      if typed.utf16.count > TasksProjectForm.descriptionLimit {
+        words = TasksNoteLimits.clip(typed, to: TasksProjectForm.descriptionLimit)
+      }
+    }
   }
 
   private func save() async {
     guard let repo = model.tasks.repository, let me = model.tasks.me, !saving else { return }
+    // `projectSchema` first: "Check the fields below." and each field's problem under it.
+    let problems = TasksProjectForm.problems(name: name, description: words)
+    fieldErrors = problems
+    guard problems.isEmpty else {
+      formError = tt("action.checkFields")
+      return
+    }
+    formError = nil
     saving = true
     defer { saving = false }
     do {
@@ -72,12 +97,16 @@ struct TasksProjectSheet: View {
       Haptics.play(.success)
       dismiss()
     } catch {
-      model.show(error)
+      // The database's answer in the form (`FormError`), as the website's dialog keeps it.
+      formError = model.message(for: error)
     }
   }
 }
 
-/// "Project members": who can see it; a manager adds and removes people.
+/// "Project members" (project-members.tsx): who can see it, by name, each
+/// with their job title (or email); a manager adds and removes people.
+/// Members that could not be read are said to be, with Try again, and no one
+/// is offered to add: an empty list would put the whole team under "Add someone".
 struct TasksMembersSheet: View {
   let projectId: String
   @Environment(AppModel.self) private var model
@@ -85,6 +114,10 @@ struct TasksMembersSheet: View {
   @Environment(\.palette) private var palette
   @State private var members: [TasksProfile] = []
   @State private var loaded = false
+  @State private var failed = false
+  @State private var offline = false
+  /// The person being added or removed.
+  @State private var pending: String?
 
   var body: some View {
     let manages = model.tasks.can.manages
@@ -95,42 +128,69 @@ struct TasksMembersSheet: View {
           Text(tt("members.onlyThese") + " " + (manages ? tt("members.autoAdded") : tt("members.askManager")))
             .font(.web(13))
             .foregroundStyle(palette.slate(500))
-          if loaded && members.isEmpty {
-            Text(tt("members.nobody")).font(.web(14)).foregroundStyle(palette.slate(500))
-          }
-          ForEach(members) { person in
-            HStack(spacing: 10) {
-              AvatarView(profile: person, size: 28)
-              Text(person.displayName).font(.web(14)).foregroundStyle(palette.slate(900))
-              Spacer(minLength: 0)
-              if manages {
-                WebButton(icon: .x, label: tt("assign.remove", ["name": person.displayName])) {
-                  Task { await remove(person) }
+          if !loaded {
+            if failed {
+              WebEmptyState(
+                icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+                description: offline ? tt("offline.body") : tt("error.body")
+              ) {
+                WebButton(tt("error.retry"), variant: .outline) {
+                  failed = false
+                  Task { await load() }
+                }
+              }
+            } else {
+              Spinner().frame(maxWidth: .infinity).padding(.vertical, 24)
+            }
+          } else {
+            if members.isEmpty {
+              Text(tt("members.nobody")).font(.web(14)).foregroundStyle(palette.slate(500))
+            }
+            ForEach(members) { person in
+              HStack(spacing: 10) {
+                AvatarView(profile: person, size: 28)
+                VStack(alignment: .leading, spacing: 0) {
+                  Text(person.displayName).font(.web(14, .medium)).foregroundStyle(palette.slate(900)).lineLimit(1)
+                  Text(person.jobTitle ?? person.email).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if manages {
+                  WebButton(
+                    icon: .userMinus, label: tt("assign.remove", ["name": person.displayName]),
+                    loading: pending == person.id
+                  ) {
+                    Task { await remove(person) }
+                  }
                 }
               }
             }
-          }
-          if manages {
-            Divider()
-            Text(tt("members.addSomeone")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-            if others.isEmpty {
-              Text(tt("members.everyone")).font(.web(13)).foregroundStyle(palette.slate(500))
-            }
-            ForEach(others) { person in
-              Button {
-                Task { await add(person) }
-              } label: {
-                HStack(spacing: 10) {
-                  AvatarView(profile: person, size: 28)
-                  Text(person.displayName).font(.web(14)).foregroundStyle(palette.slate(900))
-                  Spacer(minLength: 0)
-                  IconView(.userPlus, size: 16).foregroundStyle(palette.primary(600))
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
+            if manages {
+              Divider()
+              Text(tt("members.addSomeone")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
+              if others.isEmpty {
+                Text(tt("members.everyone")).font(.web(13)).foregroundStyle(palette.slate(500))
               }
-              .buttonStyle(.plain)
-              .accessibilityHint(Text(tt("members.addTo")))
+              ForEach(others) { person in
+                Button {
+                  Task { await add(person) }
+                } label: {
+                  HStack(spacing: 10) {
+                    AvatarView(profile: person, size: 28)
+                    Text(person.displayName).font(.web(14)).foregroundStyle(palette.slate(900))
+                    Spacer(minLength: 0)
+                    if pending == person.id {
+                      SpinningIcon(size: 16).foregroundStyle(palette.slate(500))
+                    } else {
+                      IconView(.userPlus, size: 16).foregroundStyle(palette.primary(600))
+                    }
+                  }
+                  .frame(minHeight: 44)
+                  .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(pending == person.id)
+                .accessibilityHint(Text(tt("members.addTo")))
+              }
             }
           }
         }
@@ -147,17 +207,31 @@ struct TasksMembersSheet: View {
     .task { await load() }
   }
 
+  /// The members, by name (`getProjectMembers`); not read, it says so.
   private func load() async {
-    guard let repo = model.tasks.repository else { return }
-    members = (try? await repo.projectMembers(projectId)) ?? members
-    loaded = true
+    guard let repo = model.tasks.repository else {
+      failed = true
+      return
+    }
+    do {
+      members = try await repo.projectMembers(projectId)
+      failed = false
+      loaded = true
+    } catch is CancellationError {
+      // The sheet went away.
+    } catch {
+      offline = (error as? MahamError) == .offline
+      failed = true
+    }
   }
 
   private func add(_ person: TasksProfile) async {
-    guard let repo = model.tasks.repository, let me = model.tasks.me else { return }
+    guard let repo = model.tasks.repository, let me = model.tasks.me, loaded else { return }
+    pending = person.id
+    defer { pending = nil }
     do {
       try await repo.addProjectMember(projectId, userId: person.id, by: me.id)
-      members.append(person)
+      members = TasksProfile.byName(members + [person])
       Haptics.play(.success)
       model.confirm(tt("members.canSee", ["name": person.displayName]))
     } catch {
@@ -167,6 +241,8 @@ struct TasksMembersSheet: View {
 
   private func remove(_ person: TasksProfile) async {
     guard let repo = model.tasks.repository else { return }
+    pending = person.id
+    defer { pending = nil }
     do {
       try await repo.removeProjectMember(projectId, userId: person.id)
       members.removeAll { $0.id == person.id }
@@ -225,7 +301,8 @@ struct TasksProjectStatusCard: View {
             }
           } else {
             Text(tt("health.none")).font(.web(13)).foregroundStyle(palette.slate(500))
-            if can.manages {
+            // Only to those who may post one: not on an archived project (`canPost`).
+            if can.manages && project.archivedAt == nil {
               Text(tt("health.noneHint")).font(.web(12)).foregroundStyle(palette.slate(500))
             }
           }
@@ -245,9 +322,7 @@ struct TasksProjectStatusCard: View {
     let mine = update.authorId == model.tasks.me?.id
     return VStack(alignment: .leading, spacing: 6) {
       HStack(spacing: 8) {
-        Badge(
-          tt("health.\(update.status)"),
-          tone: update.status == "off_track" ? .red : update.status == "at_risk" ? .amber : .green)
+        TasksStatusPill(status: update.status)
         Text(tt("health.by", ["name": update.author?.name ?? "—", "when": TasksWhen.relative(update.createdAt)]))
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
@@ -282,6 +357,41 @@ struct TasksProjectStatusCard: View {
       model.confirm(tt("health.withdrawn"))
     } catch {
       model.show(error)
+    }
+  }
+}
+
+/// A project status's pill (project-status.tsx's `StatusPill`), with its dot.
+/// On track is grey on purpose: amber is kept for late and urgent work; At
+/// risk is that (amber on its surface), and Off track more of it (solid amber).
+struct TasksStatusPill: View {
+  /// "on_track", "at_risk" or "off_track".
+  let status: String
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let colors = self.colors
+    HStack(spacing: 6) {
+      Circle().fill(colors.dot).frame(width: 6, height: 6).accessibilityHidden(true)
+      Text(tt("health.\(status)"))
+    }
+    .font(.web(12, .medium))
+    .lineLimit(1)
+    .fixedSize()
+    .foregroundStyle(colors.text)
+    .padding(.horizontal, 8)
+    .padding(.vertical, 2)
+    .background(colors.fill, in: Capsule())
+    .border(colors.ring, in: Capsule())
+  }
+
+  /// `--warning` is amber-700, its surface amber-50 and border amber-200;
+  /// `text-background` is the page's colour on a phone.
+  private var colors: (fill: Color, text: Color, ring: Color, dot: Color) {
+    switch status {
+    case "off_track": (palette[.amber(700)], palette.page, palette[.amber(700)], palette.page)
+    case "at_risk": (palette[.amber(50)], palette[.amber(700)], palette[.amber(200)], palette[.amber(700)])
+    default: (palette.slate(100), palette.slate(700), palette.slate(500).opacity(0.1), palette.slate(400))
     }
   }
 }

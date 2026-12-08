@@ -67,7 +67,8 @@ struct TaskDetailView: View {
       if let stored, stored != task { task = stored }
     }
     .userActivity(ActivityType.task, isActive: !missing) { activity in
-      activity.describe(task: task, config: model.services?.config)
+      // No config: no website address for Handoff to open.
+      activity.describe(task: task, config: nil)
     }
     .sheet(isPresented: $showingEditor) {
       TaskEditorView(editing: task, onSaved: { saved in task = saved })
@@ -78,7 +79,7 @@ struct TaskDetailView: View {
     .sheet(isPresented: $showingCalendar) {
       TaskCalendarEditor(
         title: task.title, start: task.dueAt ?? TaskDates.nextHour(after: Date()),
-        notes: task.description, url: model.taskWebLink(task)
+        notes: task.description
       ) { saved in
         showingCalendar = false
         if saved { model.confirm(String(localized: "Added to your calendar.")) }
@@ -291,14 +292,7 @@ struct TaskDetailView: View {
         .frame(maxWidth: .infinity)
     }
     .buttonStyle(.glass)
-
-    if let url = model.taskWebLink(task) {
-      ShareLink(item: url, subject: Text(task.title)) {
-        Label("Share", systemImage: "square.and.arrow.up")
-          .frame(maxWidth: .infinity)
-      }
-      .buttonStyle(.glass)
-    }
+    // No Share: nothing in the app opens or shares the website's addresses.
   }
 
   @ViewBuilder
@@ -350,12 +344,6 @@ struct TaskDetailView: View {
       Menu("More", systemImage: "ellipsis") {
         if can.canReschedule {
           Button("Change due date", systemImage: "calendar") { showingReschedule = true }
-        }
-        if let url = model.taskWebLink(task) {
-          Button("Copy link", systemImage: "link") {
-            UIPasteboard.general.url = url
-            model.confirm(String(localized: "Link copied."))
-          }
         }
         if can.canDelete {
           Divider()
