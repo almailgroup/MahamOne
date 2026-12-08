@@ -2,8 +2,8 @@ import MahamKit
 import SwiftUI
 
 // `/reports` and `/reports/:report` (src/apps/books/pages/reports/index.tsx,
-// financial.tsx and the report document of features/reports): the reports
-// by group, and each report with the web's period choices, read only.
+// financial.tsx and the report document of features/reports): each report
+// chosen from the reports by group, with the web's period choices, read only.
 
 /// The reports the web lists, by group (`GROUPS`).
 enum AcReportList {
@@ -45,6 +45,9 @@ enum AcReportList {
 
   static var ids: [String] { groups.flatMap { $0.items.map { $0.id } } }
 
+  /// `SALES`: aging, totals per contact and payments, for sales and purchases, and the tax summary.
+  static let sales = ["aging", "tax", "sales", "payments", "payables", "purchases", "payments-made"]
+
   static func label(_ id: String) -> String {
     for group in groups {
       if let item = group.items.first(where: { $0.id == id }) { return item.label }
@@ -66,37 +69,11 @@ enum AcReportList {
   }
 }
 
-/// `/reports`: every report, by group.
+/// `/reports` (`report = 'profit-and-loss'`): Profit and loss straight away,
+/// with the report select above it, as the web opens it.
 struct AcReportsPage: View {
-  @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
-
   var body: some View {
-    WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
-      AcReportsHeader()
-      ForEach(AcReportList.groups.indices, id: \.self) { index in
-        groupCard(index)
-      }
-    }
-  }
-
-  private func groupCard(_ index: Int) -> some View {
-    let group = AcReportList.groups[index]
-    return ListCard {
-      Text(t(group.title).uppercased())
-        .font(.web(12, .semibold))
-        .tracking(0.3)
-        .foregroundStyle(palette.slate(500))
-    } rows: {
-      ForEach(group.items.indices, id: \.self) { item in
-        ListRow(title: t(group.items[item].label)) {
-          IconView(.chevronRight, size: 16).foregroundStyle(palette.slate(400))
-        } action: {
-          router.push(.report(group.items[item].id))
-        }
-      }
-    }
+    AcReportPage(name: "profit-and-loss")
   }
 }
 
@@ -112,32 +89,93 @@ struct AcReportsHeader: View {
   }
 }
 
-/// `/reports/:report`: the report chosen from a select, as on a phone.
+/// `/reports` and `/reports/:report`: the report chosen from a select, as on
+/// a phone. A link's filters (`?account=`, `?item=`) apply to the report it
+/// opened; another report chosen opens without them, as the web navigates
+/// to `/reports/<id>` with no query. While the page is open the report
+/// language holds from report to report (`ReportLanguageProvider`), and the
+/// sales and purchases reports share their dates and currency (one
+/// `SalesReports` for all of them).
 struct AcReportPage: View {
   @State private var current: String
-  private let params: [String: String]
+  @State private var params: [String: String]
+  /// The language the reports are read, printed and exported in: English, Arabic or both.
+  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
   @Environment(AppModel.self) private var model
 
   init(name: String) {
     let parsed = AcReportList.parse(name)
     _current = State(initialValue: AcReportList.ids.contains(parsed.id) ? parsed.id : "profit-and-loss")
-    params = parsed.params
+    _params = State(initialValue: parsed.params)
   }
 
   var body: some View {
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       AcReportsHeader()
-      Select(selection: $current, options: options)
-      AcReportContent(id: current, params: params).id(current)
+      AcReportPicker(selection: choice)
+      AcReportContent(id: current, params: params, language: $language)
+        // The sales and purchases reports are one: their dates and currency carry over.
+        .id(AcReportList.sales.contains(current) ? "sales" : current)
     }
   }
 
-  private var options: [SelectOption<String>] {
-    var out: [SelectOption<String>] = []
-    for group in AcReportList.groups {
-      for item in group.items { out.append(SelectOption(item.id, t(item.label))) }
+  /// Another report: opened without the filters of the link this page was opened with.
+  private var choice: Binding<String> {
+    Binding(
+      get: { current },
+      set: { picked in
+        guard picked != current else { return }
+        params = [:]
+        current = picked
+      })
+  }
+}
+
+/// The report select (`<Select>` with an `<optgroup>` per group): the
+/// reports under their group's heading, the chosen one checked.
+struct AcReportPicker: View {
+  @Binding var selection: String
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Menu {
+      ForEach(AcReportList.groups.indices, id: \.self) { index in
+        let group = AcReportList.groups[index]
+        Section(t(group.title)) {
+          ForEach(group.items.indices, id: \.self) { item in
+            option(group.items[item].id, label: t(group.items[item].label))
+          }
+        }
+      }
+    } label: {
+      HStack(spacing: 8) {
+        Text(t(AcReportList.label(selection)))
+          .foregroundStyle(palette.slate(900))
+          .lineLimit(1)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        IconView(.chevronDown, size: 16).foregroundStyle(palette.slate(400))
+      }
+      .padding(.horizontal, 12)
+      .modifier(InputChrome(focused: false))
+      .contentShape(Rectangle())
     }
-    return out
+    .menuIndicator(.hidden)
+    .menuStyle(.button)
+    .buttonStyle(.plain)
+    .accessibilityLabel(Text(t("Report")))
+  }
+
+  /// One report: checked when it is the one shown; a new choice plays the selection haptic.
+  private func option(_ id: String, label: String) -> some View {
+    Toggle(
+      label,
+      isOn: Binding(
+        get: { selection == id },
+        set: { on in
+          guard on, selection != id else { return }
+          Haptics.play(.selection)
+          selection = id
+        }))
   }
 }
 
@@ -145,18 +183,20 @@ struct AcReportPage: View {
 struct AcReportContent: View {
   let id: String
   let params: [String: String]
+  /// The page's report language (`ReportLanguageProvider`).
+  @Binding var language: String
 
   var body: some View {
     if let statement = AcStatementId(rawValue: id) {
       AcPayrollNote()
-      AcStatementReport(id: statement)
+      AcStatementReport(id: statement, language: $language)
     } else if id == "general-ledger" {
       AcPayrollNote()
-      AcGeneralLedgerReport(params: params)
+      AcGeneralLedgerReport(params: params, language: $language)
     } else if id == "auditor-pack" {
       AcPayrollNote()
-      AcAuditorPack()
-    } else if ["aging", "tax", "sales", "payments", "payables", "purchases", "payments-made"].contains(id) {
+      AcAuditorPack(language: $language)
+    } else if AcReportList.sales.contains(id) {
       AcSalesReport(report: id)
     } else if ["statements", "exposure", "retentions"].contains(id) {
       AcReceivablesReport(report: id)
@@ -179,8 +219,9 @@ struct AcStatementReport: View {
   @State private var asOfCustom = AcDate.today
   @State private var compare = true
   @State private var detail = false
-  /// The language the report prints in (`ReportLanguageToggle`): English, Arabic or both.
-  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  /// The language the report prints in (`ReportLanguageToggle`): English, Arabic or
+  /// both, the page's (`ReportLanguageProvider`).
+  @Binding var language: String
 
   var body: some View {
     let one = model.one
@@ -692,13 +733,15 @@ struct AcGeneralLedgerReport: View {
   @State private var preset: String
   @State private var custom: AcRange
   @State private var limit = 200
-  /// The language the report is read and exported in: English, Arabic or both.
-  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  /// The language the report is read and exported in: English, Arabic or
+  /// both, the page's (`ReportLanguageProvider`).
+  @Binding private var language: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
-  init(params: [String: String]) {
+  init(params: [String: String], language: Binding<String>) {
+    _language = language
     _accountId = State(initialValue: params["account"])
     if let from = params["from"], let to = params["to"] {
       _preset = State(initialValue: "custom")
@@ -727,10 +770,9 @@ struct AcGeneralLedgerReport: View {
           searchPlaceholder: t("Search accounts…"))
         AcRangePicker(preset: $preset, custom: $custom, options: AcPeriods.statement)
         AcReportLanguagePicker(language: $language)
-        if !activity.isEmpty {
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(ledgerCsv(activity, shown: shown, texts: texts))
-          }
+        // Always there, as the web's `ExportButton`: with no movements, the headings alone.
+        WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
+          CsvExport.share(ledgerCsv(activity, shown: shown, texts: texts))
         }
       }
       AcProblemsNotice(problems: books.problems)
@@ -872,6 +914,9 @@ struct AcGeneralLedgerReport: View {
     ForEach(0..<item.count, id: \.self) { index in
       lineRow(activity.lines[index].line, balance: activity.lines[index].balance, primary: primary)
     }
+    // Every account shown in full ends with its closing balance, as on the
+    // web; only the one the page of lines cuts waits for "Show more", just
+    // below it, so the closing never comes before lines not yet shown.
     if item.count == activity.lines.count {
       HStack(alignment: .firstTextBaseline, spacing: 8) {
         Text(primary.t("Closing balance")).font(.web(14, .medium))

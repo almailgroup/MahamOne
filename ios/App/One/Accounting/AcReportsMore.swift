@@ -40,7 +40,11 @@ struct AcSalesReport: View {
           if kind != "aging" {
             AcRangePicker(preset: $preset, custom: $custom, options: rangeOptions)
           }
-          Select(selection: currencyBinding(format), options: currencyOptions(format))
+          // `CurrencySelect`: every currency, by code and name, searchable.
+          Combobox(
+            selection: currencyBinding(format),
+            options: DcOptions.currencies().map { ComboOption(value: $0.value, label: $0.label) },
+            searchPlaceholder: t("Search currencies…"))
           WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
             CsvExport.share(csv(code, range: range))
           }
@@ -117,17 +121,10 @@ struct AcSalesReport: View {
     AcReports.rangePresets + [("custom", "Custom…")]
   }
 
-  private func currencyBinding(_ format: CompanyFormat) -> Binding<String> {
-    Binding(get: { currency ?? format.currency }, set: { currency = $0 })
-  }
-
-  /// The company currency and every currency the documents and payments use.
-  private func currencyOptions(_ format: CompanyFormat) -> [SelectOption<String>] {
-    var codes = [format.currency]
-    for record in model.one.records(.documents) + model.one.records(.payments) {
-      if let code = record.text("currency"), !codes.contains(code) { codes.append(code) }
-    }
-    return codes.map { SelectOption($0, $0) }
+  private func currencyBinding(_ format: CompanyFormat) -> Binding<String?> {
+    Binding(
+      get: { currency ?? format.currency },
+      set: { picked in if let picked, !picked.isEmpty { currency = picked } })
   }
 
   private func money(_ value: Double, _ code: String, _ format: CompanyFormat) -> String {
@@ -426,15 +423,16 @@ struct AcReceivablesReport: View {
           ]
         )
         .accessibilityLabel(Text(t("Statement language")))
-        if !rows.isEmpty {
-          FlowLayout(spacing: 8) {
-            WebButton(t("Download all as one PDF"), icon: .download, size: .sm, loading: downloading) {
-              Task { await downloadAll(rows, range: range) }
-            }
-            WebButton(t("Export CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
-              CsvExport.share(statementsCsv(rows, range: range))
-            }
+        // Always there, as on the web; with no client to show, nothing to make.
+        FlowLayout(spacing: 8) {
+          WebButton(t("Download all as one PDF"), icon: .download, size: .sm, loading: downloading) {
+            Task { await downloadAll(rows, range: range) }
           }
+          .disabled(rows.isEmpty)
+          WebButton(t("CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+            CsvExport.share(statementsCsv(rows, range: range))
+          }
+          .disabled(rows.isEmpty)
         }
       }
     }
@@ -568,11 +566,10 @@ struct AcReceivablesReport: View {
         Text(t("What each client owes, plus cheques they gave that have not cleared yet."))
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
-        if !rows.isEmpty {
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(exposureCsv(rows))
-          }
+        WebButton(t("CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+          CsvExport.share(exposureCsv(rows))
         }
+        .disabled(rows.isEmpty)
       }
       .padding(16)
     }
@@ -669,6 +666,11 @@ struct AcReceivablesReport: View {
         Text(limitText(p, m))
           .font(.web(12, tabular: true))
           .foregroundStyle(palette.slate(600))
+        // `CreditBar`: the exposure against the limit, amber near it and red above it.
+        if let limit = p.limit {
+          CtCreditBar(share: limit > 0 ? Double(p.exposure) / Double(limit) : (p.exposure > 0 ? 2 : 0))
+            .padding(.vertical, 4)
+        }
         Text("\(t("Overdue")) \(m(p.overdue))")
           .font(.web(12, p.overdue > 0 ? .medium : .regular, tabular: true))
           .foregroundStyle(p.overdue > 0 ? palette[.red(600)] : palette.slate(500))
@@ -709,11 +711,10 @@ struct AcReceivablesReport: View {
           selection: $side,
           options: [SegmentOption("customer", t("Held by clients")), SegmentOption("vendor", t("Held from vendors"))],
           small: true)
-        if !rows.isEmpty {
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(retentionsCsv(rows))
-          }
+        WebButton(t("CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+          CsvExport.share(retentionsCsv(rows))
         }
+        .disabled(rows.isEmpty)
       }
     }
     ForEach(Self.bands.indices, id: \.self) { index in
@@ -791,6 +792,9 @@ struct AcReceivablesReport: View {
     return CsvExport(name: "Retentions \(AcDate.today)", headers: headers, rows: lines)
   }
 
+  /// A retention held: the contact opens on its Retentions tab, the number
+  /// opens the document, and Release opens the Retentions tab, where it is
+  /// released (`${base}/${id}?tab=retentions`).
   private func retentionRow(
     _ row: (client: JSONValue, doc: JSONValue, held: Double, age: Int, status: String), format: CompanyFormat
   ) -> some View {
@@ -799,27 +803,52 @@ struct AcReceivablesReport: View {
     if let percent = row.doc.number("retentionPercent"), percent != 0 { details.append(format.percent(percent)) }
     details.append(t(AcRetentions.kindLabel(kind)))
     let age = row.age > 0 ? tp(row.age, "{count} day", "{count} days") : t("Today")
-    return AcTapRow(action: documentAction(row.doc)) {
+    let retentionsTab = Route.contact(side == "vendor" ? .vendor : .customer, id: row.client.rid).path + "?tab=retentions"
+    return AcTapRow(action: nil) {
       VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline) {
-          Text(localName(row.client)).font(.web(16, .medium)).foregroundStyle(palette.slate(900))
-            .frame(maxWidth: .infinity, alignment: .leading)
+          rowLink(localName(row.client), font: .web(16, .medium), color: palette.slate(900)) {
+            router.push(path: retentionsTab)
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
           Text(format.money(row.held, row.doc.text("currency")))
             .font(.web(14, .semibold, tabular: true))
             .foregroundStyle(palette.slate(900))
             .environment(\.layoutDirection, .leftToRight)
         }
-        Text("\(row.doc.str("number")) · \(details.joined(separator: " · "))")
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+          if let open = documentAction(row.doc) {
+            rowLink(row.doc.str("number"), font: .web(12, .medium), color: palette.primary(700), action: open)
+          } else {
+            Text(row.doc.str("number")).font(.web(12)).foregroundStyle(palette.slate(700))
+          }
+          Text("· \(details.joined(separator: " · "))")
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+        }
         HStack(spacing: 8) {
           Text(age).font(.web(12)).foregroundStyle(palette.slate(500))
           Badge(status: AcRetentions.statusMeta(row.status))
+          Spacer(minLength: 8)
+          rowLink(t("Release"), font: .web(14, .medium), color: palette.primary(700)) {
+            router.push(path: retentionsTab)
+          }
         }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
     }
+  }
+
+  /// A link inside a row (`<Link>`): its words, opening a page.
+  private func rowLink(_ text: String, font: Font, color: Color, action: @escaping () -> Void) -> some View {
+    Button {
+      Haptics.play(.tap)
+      action()
+    } label: {
+      Text(text).font(font).foregroundStyle(color).multilineTextAlignment(.leading)
+    }
+    .buttonStyle(.plain)
   }
 }
 
@@ -837,6 +866,8 @@ struct AcInventoryReport: View {
   @State private var from = ""
   @State private var to = ""
   @State private var employeeId: String?
+  /// The team's names by account (`useMemberNames`), for who issued and confirmed an issue.
+  @State private var names: [String: String] = [:]
 
   init(report: String, params: [String: String]) {
     self.report = report
@@ -1071,7 +1102,8 @@ struct AcInventoryReport: View {
       )
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
-      if let item, !rows.shown.isEmpty {
+      // Once an item is chosen (`onExport={item ? exportCsv : undefined}`).
+      if let item {
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(movementsCsv(item, rows: rows.shown))
         }
@@ -1081,8 +1113,11 @@ struct AcInventoryReport: View {
         AcCardText(t("No movements in this period."), centered: true)
       } else {
         if let opening = rows.opening {
+          // The quantity on hand before the period, and its value for all warehouses.
           ListRow(
-            title: t("Balance before"), subtitle: format.date(from),
+            title: t("Balance before"),
+            subtitle: warehouseId.isEmpty
+              ? "\(format.date(from)) · \(t("Stock value")) \(format.acMoney(opening.value))" : format.date(from),
             amount: "\(format.quantity(opening.quantity))\(unit)")
         }
         ForEach(rows.shown.indices, id: \.self) { index in
@@ -1178,15 +1213,17 @@ struct AcInventoryReport: View {
       action: { movementLink(m) })
   }
 
+  /// `movementLink`: the page of what a movement came from. A landed cost
+  /// opens itself, not the bill with its charges (its `documentId`).
   private func movementLink(_ m: JSONValue) {
-    if let doc = m.text("documentId").flatMap({ model.one.record(.documents, $0) }), let route = AcLinks.document(doc) {
+    if m.str("sourceType") == "landed_cost" {
+      router.push(.landedCost(id: m.str("sourceId")))
+    } else if let doc = m.text("documentId").flatMap({ model.one.record(.documents, $0) }), let route = AcLinks.document(doc) {
       router.push(route)
     } else if m.str("sourceType") == "issue" {
       router.push(.stockIssue(id: m.str("sourceId")))
     } else if m.str("sourceType") == "opening" || m.str("sourceType") == "adjustment" || m.str("sourceType") == "transfer" {
       router.push(.stockEntry(id: m.str("sourceId")))
-    } else if m.str("sourceType") == "landed_cost" {
-      router.push(.landedCost(id: m.str("sourceId")))
     }
   }
 
@@ -1316,6 +1353,12 @@ struct AcInventoryReport: View {
         dateRange
       }
     }
+    // Who issued and confirmed each, by their account when no name was kept;
+    // asked only when there are issues.
+    .task(id: "\(model.one.companyId ?? "")/\(model.one.records(.stockIssues).isEmpty)") {
+      guard !model.one.records(.stockIssues).isEmpty else { return }
+      names = await SuMemberNames.names(model)
+    }
     ListCard {
       if rows.isEmpty {
         WebEmptyState(
@@ -1352,11 +1395,26 @@ struct AcInventoryReport: View {
         .text(row.issue.str("date")), .text(row.issue.str("number")), .text(recipient?.str("number") ?? ""),
         .text(pick(recipient, "name")), .text(pick(recipient, "jobTitle")), .text(pick(row.line, "name")),
         .number(row.line.num("quantity")), .text(row.line.str("unit")),
-        .text(warehouseName(row.issue.str("warehouseId"))), .text(row.issue.str("issuedByName")),
-        .text(row.issue.str("approvedByName")),
+        .text(warehouseName(row.issue.str("warehouseId"))), .text(issuer(row.issue)), .text(approver(row.issue)),
       ]
     }
     return CsvExport(name: "issued-items", headers: headers, rows: lines)
+  }
+
+  /// `issuer`: the name kept on the issue, else the team member's for the account.
+  private func issuer(_ issue: JSONValue) -> String {
+    memberName(kept: issue.text("issuedByName"), id: issue.text("issuedBy"))
+  }
+
+  /// `approver`: who confirmed the issue, the same way.
+  private func approver(_ issue: JSONValue) -> String {
+    memberName(kept: issue.text("approvedByName"), id: issue.text("approvedBy"))
+  }
+
+  private func memberName(kept: String?, id: String?) -> String {
+    if let kept { return kept }
+    guard let id else { return "" }
+    return names[id] ?? ""
   }
 
   private func issuedRows(_ kept: [JSONValue]) -> [(issue: JSONValue, line: JSONValue)] {
@@ -1385,39 +1443,53 @@ struct AcInventoryReport: View {
     return title.isEmpty ? name : "\(name) (\(title))"
   }
 
+  /// The employees of the issues themselves (`people`: the latest record of
+  /// each), by name.
   private func employeeOptions(_ kept: [JSONValue]) -> [ComboOption] {
-    var seen = Set<String>()
-    var options = [ComboOption(value: "", label: t("All employees"))]
+    var order: [String] = []
+    var people: [String: JSONValue] = [:]
     for issue in kept {
       guard let recipient = issue.obj("recipient") else { continue }
       let id = recipient.str("employeeId")
-      if seen.contains(id) { continue }
-      seen.insert(id)
-      options.append(ComboOption(value: id, label: person(recipient), detail: recipient.text("number")))
+      if people[id] == nil { order.append(id) }
+      people[id] = recipient
     }
-    return options
+    let sorted = order.compactMap { people[$0] }
+      .sorted { AcText.compare($0.str("name"), $1.str("name")) == .orderedAscending }
+    return [ComboOption(value: "", label: t("All employees"))]
+      + sorted.map { recipient in
+        ComboOption(
+          value: recipient.str("employeeId"), label: person(recipient), detail: recipient.text("number"),
+          keywords: "\(recipient.str("name")) \(recipient.str("nameAr")) \(recipient.str("number"))")
+      }
   }
 
+  /// The items of the issues themselves (`things`: the latest line of each), by name.
   private func itemOptions(_ kept: [JSONValue]) -> [ComboOption] {
-    var seen = Set<String>()
-    var options = [ComboOption(value: "", label: t("All items"))]
-    let arabic = LanguageStore.shared.isArabic
+    var order: [String] = []
+    var things: [String: JSONValue] = [:]
     for issue in kept {
-      for line in issue.list("lines") where !seen.contains(line.str("productId")) {
-        seen.insert(line.str("productId"))
-        options.append(
-          ComboOption(value: line.str("productId"), label: (arabic ? line.text("nameAr") : nil) ?? line.str("name")))
+      for line in issue.list("lines") {
+        let id = line.str("productId")
+        if things[id] == nil { order.append(id) }
+        things[id] = line
       }
     }
-    return options
+    let arabic = LanguageStore.shared.isArabic
+    let sorted = order.compactMap { things[$0] }
+      .sorted { AcText.compare($0.str("name"), $1.str("name")) == .orderedAscending }
+    return [ComboOption(value: "", label: t("All items"))]
+      + sorted.map { line in
+        ComboOption(value: line.str("productId"), label: (arabic ? line.text("nameAr") : nil) ?? line.str("name"))
+      }
   }
 
   private func issuedRow(_ issue: JSONValue, _ line: JSONValue, format: CompanyFormat) -> some View {
     let arabic = LanguageStore.shared.isArabic
     let name = (arabic ? line.text("nameAr") : nil) ?? line.str("name")
     var details = [format.date(issue.text("date")), issue.str("number"), warehouseName(issue.str("warehouseId"))]
-    let issuer = issue.text("issuedByName") ?? ""
-    if !issuer.isEmpty { details.append(issuer) }
+    let issuedBy = issuer(issue)
+    if !issuedBy.isEmpty { details.append(issuedBy) }
     return ListRow(
       title: person(issue.obj("recipient")),
       subtitle: "\(name) · " + details.filter { !$0.isEmpty }.joined(separator: " · "),
@@ -1434,8 +1506,9 @@ struct AcAuditorPack: View {
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
   @State private var chosen: String?
-  /// The pack's language (`ReportLanguageToggle`): English, Arabic or both.
-  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  /// The pack's language (`ReportLanguageToggle`): English, Arabic or both,
+  /// the page's (`ReportLanguageProvider`).
+  @Binding var language: String
   @State private var busy = false
 
   /// `PRINTED`: the statements Print financial statements prints.
