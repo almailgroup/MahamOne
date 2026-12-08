@@ -133,6 +133,9 @@ def main() -> int:
     apple = {"Authorization": f"Bearer {token}"}
     fields = urllib.parse.quote("certificateType,certificateContent,expirationDate")
     status, body = request(f"{APPLE}/certificates?limit=200&fields[certificates]={fields}", apple)
+    if status == 0:
+        print("::warning::Apple didn't answer; the tidy-up of old development certificates waits for the next run.")
+        return 0
     if status != 200:
         print(f"::error::App Store Connect answered {status} when listing certificates.")
         return 1
