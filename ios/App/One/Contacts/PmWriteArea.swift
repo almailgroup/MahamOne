@@ -153,7 +153,7 @@ enum PmUI {
 
   /// `MoneyAccountSelect` for an expense: the default, then bank, cash and
   /// cards, and accounts the owner or a loan paid from.
-  static func moneyAccounts(_ one: OneData, chosen: String) -> [SelectOption<String>] {
+  static func moneyAccounts(_ one: OneData, chosen: String) -> PmMoneyAccounts {
     let accounts = self.accounts(one)
     let listed = { (a: JSONValue) in !a.flag("archived") || a.rid == chosen }
     let money = accounts.filter { a in
@@ -171,7 +171,9 @@ enum PmUI {
     let roles = self.roles(accounts)
     let auto = accounts.first { $0.rid == roles["bank"] }
     let first = auto.map { t("{name} (default)", ["name": localName($0)]) } ?? t("Default account")
-    return [SelectOption("", first)] + (money + owner).map { SelectOption($0.rid, accountLabel($0)) }
+    return PmMoneyAccounts(
+      first: SelectOption("", first), money: money.map { SelectOption($0.rid, accountLabel($0)) },
+      owner: owner.map { SelectOption($0.rid, accountLabel($0)) })
   }
 
   /// The methods to offer (`MethodSelect`): cash left out where the business may not take it.
@@ -206,6 +208,72 @@ enum PmUI {
         "number": payment.obj("cheque")?.str("number") ?? "",
         "amount": format.money(payment.num("amount"), payment.text("currency")),
       ])
+  }
+}
+
+/// What an expense can be paid from (`MoneyAccountSelect`): the default,
+/// the bank, cash and card accounts, and those the owner or a loan paid from.
+struct PmMoneyAccounts {
+  let first: SelectOption<String>
+  let money: [SelectOption<String>]
+  let owner: [SelectOption<String>]
+
+  var all: [SelectOption<String>] { [first] + money + owner }
+}
+
+/// `MoneyAccountSelect`: the accounts under "Bank, cash and cards" and "Paid
+/// by the owner or a loan" (its `<optgroup>`s) once there are both; the
+/// chosen one checked, a new choice playing the selection haptic.
+struct PmMoneyAccountSelect: View {
+  @Binding var selection: String
+  let choices: PmMoneyAccounts
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    if choices.owner.isEmpty {
+      Select(selection: $selection, options: choices.all)
+    } else {
+      Menu {
+        option(choices.first)
+        Section(t("Bank, cash and cards")) {
+          ForEach(choices.money) { option($0) }
+        }
+        Section(t("Paid by the owner or a loan")) {
+          ForEach(choices.owner) { option($0) }
+        }
+      } label: {
+        label
+      }
+      .menuIndicator(.hidden)
+      .menuStyle(.button)
+      .buttonStyle(.plain)
+    }
+  }
+
+  /// The field: the account chosen, and the chevron.
+  private var label: some View {
+    HStack(spacing: 8) {
+      Text(choices.all.first { $0.value == selection }?.label ?? "")
+        .foregroundStyle(palette.slate(900))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      IconView(.chevronDown, size: 16).foregroundStyle(palette.slate(400))
+    }
+    .padding(.horizontal, 12)
+    .modifier(InputChrome(focused: false))
+    .contentShape(Rectangle())
+  }
+
+  private func option(_ option: SelectOption<String>) -> some View {
+    Toggle(
+      option.label,
+      isOn: Binding(
+        get: { selection == option.value },
+        set: { on in
+          guard on, selection != option.value else { return }
+          Haptics.play(.selection)
+          selection = option.value
+        }))
   }
 }
 
@@ -267,8 +335,9 @@ struct PmChequeFields: View {
       Field(t("Bank")) {
         PmBankSelect(value: $cheque.dcString("bank"))
       }
+      // Cleared, the cheque is saved with the payment's date (`cheque.date || input.date`).
       Field(t("Cheque date"), hint: dateHint) {
-        DateField(value: $cheque.dcString("date"), required: true)
+        DateField(value: $cheque.dcString("date"))
       }
       Field(direction == "out" ? t("Pay to") : t("Drawer")) {
         DcTextField(
@@ -292,7 +361,8 @@ struct PmChequeFields: View {
   }
 
   private var dateHint: String {
-    let days = ISODates.daysBetween(paymentDate, cheque.str("date")) ?? 0
+    let date = cheque.str("date")
+    let days = date.isEmpty ? 0 : ISODates.daysBetween(paymentDate, date) ?? 0
     return days > 0
       ? tp(days, "Post-dated by {count} day", "Post-dated by {count} days") : t("The date written on the cheque.")
   }

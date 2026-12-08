@@ -1,43 +1,38 @@
 import MahamKit
 import SwiftUI
 
-/// The client page's credit hold (`toggleHold` of clients/detail.tsx):
-/// putting a client on hold asks first; lifting it doesn't. Saved through
-/// the port of the web's `setCreditHold`, which logs it.
-struct DcCreditHoldButton: View {
-  let contact: JSONValue
-  @Environment(AppModel.self) private var model
-  @State private var confirm: DcConfirm?
-  @State private var busy = false
-
-  init(contact: JSONValue) {
-    self.contact = contact
+/// The client page's credit hold (`toggleHold` of clients/detail.tsx), an
+/// item of its More menu: "Put on credit hold" asks first; "Lift credit
+/// hold" doesn't. Saved through the port of the web's `setCreditHold`,
+/// which logs it.
+@MainActor
+enum DcCreditHold {
+  /// The menu item's words.
+  static func title(_ contact: JSONValue) -> String {
+    contact.flag("creditHold") ? t("Lift credit hold") : t("Put on credit hold")
   }
 
-  var body: some View {
-    let held = contact.flag("creditHold")
-    WebButton(
-      held ? t("Lift credit hold") : t("Put on credit hold"), icon: held ? Icon.lockOpen : Icon.lock, variant: .outline,
-      size: .sm, loading: busy
-    ) {
-      if held {
-        toggle(false)
-      } else {
-        confirm = DcConfirm(
-          title: t("Put {name} on credit hold?", ["name": contact.str("name")]),
-          description: t("New invoices and sales orders for them need an override until the hold is lifted."),
-          confirmLabel: t("Put on hold"), danger: true
-        ) { toggle(true) }
-      }
-    }
-    .dcConfirm($confirm)
+  /// `CircleCheck` to lift the hold, `Ban` to put one on.
+  static func icon(_ contact: JSONValue) -> Icon {
+    contact.flag("creditHold") ? Icon.circleCheck : Icon.ban
   }
 
-  private func toggle(_ hold: Bool) {
+  /// Lifts the hold at once; putting one on returns the question asked first.
+  static func toggle(_ contact: JSONValue, model: AppModel) -> DcConfirm? {
     let id = contact.rid
-    busy = true
+    if contact.flag("creditHold") {
+      save(id, hold: false, model: model)
+      return nil
+    }
+    return DcConfirm(
+      title: t("Put {name} on credit hold?", ["name": contact.str("name")]),
+      description: t("New invoices and sales orders for them need an override until the hold is lifted."),
+      confirmLabel: t("Put on hold"), danger: true
+    ) { save(id, hold: true, model: model) }
+  }
+
+  private static func save(_ id: String, hold: Bool, model: AppModel) {
     Task {
-      defer { busy = false }
       do {
         try await model.one.write { ctx in DcRecords.setCreditHold(ctx, clientId: id, hold: hold) }
         model.confirm(hold ? t("Credit hold on") : t("Credit hold lifted"))

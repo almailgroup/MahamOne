@@ -5,8 +5,9 @@ import SwiftUI
 // (src/features/renewals/client-documents.tsx `ClientDocuments`): the
 // register's papers kept with the customer (their clientId), with the
 // register's extras. Those who work in Compliance add and edit them in the
-// register's own form; everyone else opens them read only, their files in
-// the iPhone's viewer.
+// register's own form; everyone else opens them in Compliance's register
+// (`/compliance/documents?doc=`), which shows its locked page to those
+// Compliance is closed to.
 
 /// "Contracts and papers": each paper with its type, number and expiry,
 /// its files and whether it is still valid; Add document for those who
@@ -15,9 +16,8 @@ struct CtClientPapers: View {
   let client: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(SuiteState.self) private var suite: SuiteState?
+  @Environment(ShellRouter.self) private var router
   @State private var editing: SwDocDraft?
-  @State private var shown: SuDocumentRow?
-  @State private var shownOpen = false
 
   var body: some View {
     let register = SuRegister(model.one)
@@ -37,11 +37,6 @@ struct CtClientPapers: View {
         }
       }
       .swDocumentDialog($editing, model: model)
-      .webDialog(isPresented: $shownOpen, title: shown?.title ?? "") {
-        if let shown {
-          SuDocumentDetail(row: shown, format: model.one.format)
-        }
-      }
     }
   }
 
@@ -52,16 +47,17 @@ struct CtClientPapers: View {
   }
 
   /// The customer's papers not archived, the first to expire first;
-  /// confidential ones never for staff and viewers, nor for a member the
-  /// owner closed Maham People to (the register's own gate).
+  /// confidential ones never for staff and viewers, by their role alone
+  /// (`view.peopleHidden`, as the website's list). An employee's paper is
+  /// never kept with a customer; should one be, it is kept from them too.
   private func papers(_ register: SuRegister) -> [SuDocumentRow] {
-    let gate = SuPaperGate(model)
+    let peopleHidden = !Roles.canSeePeople(model.business.company?.role)
     let companyId = register.company?.rid
     let clients = [client.rid: client]
     let today = DocRules.today
     let docs = register.documents.filter { doc in
       doc.str("clientId") == client.rid && (companyId == nil || doc.str("companyId") == companyId)
-        && !doc.flag("archived") && gate.shows(document: doc)
+        && !doc.flag("archived") && !(peopleHidden && CtClientPapers.isPrivate(doc))
     }
     let rows = docs.map { doc in
       let entry = SuCompliance.recordEntry(doc, days: register.reminderDays, byType: register.reminderDaysByType)
@@ -84,13 +80,19 @@ struct CtClientPapers: View {
       ])
   }
 
-  /// The register's form for those who change it; the paper's details otherwise.
+  /// A confidential paper, or one of an employee's.
+  private static func isPrivate(_ doc: JSONValue) -> Bool {
+    doc["confidential"]?.bool == true || doc.str("ownerType") == "employee" || !doc.str("employeeId").isEmpty
+  }
+
+  /// The register's form for those who change it; otherwise the paper in
+  /// Compliance's register, as the website's link.
   private func open(_ row: SuDocumentRow, register: SuRegister) {
-    if canChange, let doc = register.documents.first(where: { $0.rid == row.entry.recordId }) {
+    guard let id = row.entry.recordId else { return }
+    if canChange, let doc = register.documents.first(where: { $0.rid == id }) {
       editing = SwDocDraft(doc, isNew: false)
     } else {
-      shown = row
-      shownOpen = true
+      router.push(path: "/compliance/documents?doc=\(id)")
     }
   }
 }

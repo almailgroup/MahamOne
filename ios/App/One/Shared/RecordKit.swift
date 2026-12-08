@@ -396,12 +396,15 @@ struct DataLoadingRow: View {
 /// A record's page (the web's view pages on a phone): the breadcrumb back to
 /// its list, the title with its badges, a line under it, the actions, then
 /// the cards. A record that isn't on this iPhone (deleted, or not yet
-/// downloaded) shows the web's "not found" state instead.
+/// downloaded) shows the web's "not found" state instead: the page's own
+/// (`notFound`) or the shared one.
 struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
   let record: JSONValue?
   let title: String
   var subtitle: String?
   var breadcrumb: String?
+  /// The page's own words and link back when the record isn't found; nil for the shared state.
+  var notFound: RecordNotFound?
   let badges: Badges
   let actions: Actions
   let content: Content
@@ -411,12 +414,14 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
 
   init(
     record: JSONValue?, title: String, subtitle: String? = nil, breadcrumb: String? = nil,
+    notFound: RecordNotFound? = nil,
     @ViewBuilder badges: () -> Badges, @ViewBuilder actions: () -> Actions, @ViewBuilder content: () -> Content
   ) {
     self.record = record
     self.title = title
     self.subtitle = subtitle
     self.breadcrumb = breadcrumb
+    self.notFound = notFound
     self.badges = badges()
     self.actions = actions()
     self.content = content()
@@ -426,11 +431,7 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       if record == nil {
         if model.one.hasData, model.one.phase == .ready {
-          Card {
-            WebEmptyState(
-              icon: .fileSearch, title: t("Not found"),
-              description: t("It may have been deleted, or it hasn't reached this device yet."))
-          }
+          missing
         } else {
           Card { DataLoadingRow() }
         }
@@ -472,6 +473,59 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
         .padding(.bottom, 8)
         content
       }
+    }
+  }
+
+  /// The page's own "not found", or the shared one.
+  @ViewBuilder private var missing: some View {
+    if let notFound {
+      RecordNotFoundCard(notFound: notFound)
+    } else {
+      Card {
+        WebEmptyState(
+          icon: .fileSearch, title: t("Not found"),
+          description: t("It may have been deleted, or it hasn't reached this device yet."))
+      }
+    }
+  }
+}
+
+/// A page's own "not found" (the web's contact pages): its sentence ("This
+/// client could not be found.") and the link back to its list.
+struct RecordNotFound {
+  let message: String
+  let back: String
+  let route: Route
+}
+
+/// The web's not-found card of a page (`Card className="p-10 text-center"`):
+/// the sentence in slate-600, then the link back in primary-700.
+struct RecordNotFoundCard: View {
+  let notFound: RecordNotFound
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Card {
+      VStack(spacing: 4) {
+        Text(notFound.message)
+          .font(.web(16))
+          .foregroundStyle(palette.slate(600))
+          .multilineTextAlignment(.center)
+        Button {
+          Haptics.play(.tap)
+          router.go(notFound.route)
+        } label: {
+          Text(notFound.back)
+            .font(.web(14, .medium))
+            .foregroundStyle(palette.primary(700))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+      .frame(maxWidth: .infinity)
+      .padding(40)
     }
   }
 }

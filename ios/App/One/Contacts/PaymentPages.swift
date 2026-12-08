@@ -58,6 +58,8 @@ struct CtPaymentListPage: View {
     let format = one.format
     let payments = self.payments
     let numbers = documentNumbers
+    // `withFiles`: the payments with a file attached, for the paperclip.
+    let withFiles = Set(one.records(.attachments).map { $0.str("ownerId") })
     CtListPage(
       title: copy.title, description: copy.description, records: payments.map(Rec.init),
       filter: .select(methodOptions(payments)), initial: "",
@@ -69,7 +71,9 @@ struct CtPaymentListPage: View {
       noMatch: t("No payments match."),
       export: { visible in csv(visible.map(\.raw), numbers: numbers) }
     ) { record in
-      CtPaymentRow(payment: record.raw, format: format, direction: direction, numbers: numbers)
+      CtPaymentRow(
+        payment: record.raw, format: format, direction: direction, numbers: numbers,
+        files: withFiles.contains(record.id))
     } footer: { visible in
       CtPaymentFooter(payments: visible.map(\.raw), format: format, label: copy.total)
     }
@@ -157,34 +161,82 @@ struct CtPaymentListPage: View {
 }
 
 /// A payment in the list: the contact; "number · date"; the method, cheque
-/// or reference and what it paid; the amount, its cheque's status (or what
-/// is not applied yet).
+/// or reference and what it paid; its cheque's status (or what is not
+/// applied yet); a paperclip when files are attached, and the amount, struck
+/// through once void. `CtListRow`'s layout, with the web's `line-through`.
 struct CtPaymentRow: View {
   let payment: JSONValue
   let format: CompanyFormat
   let direction: PaymentDirection
   let numbers: [String: String]
+  /// A file is attached: a paperclip before the amount (`withFiles`).
+  var files = false
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
 
   var body: some View {
+    Button {
+      Haptics.play(.tap)
+      router.push(.payment(direction, id: payment.rid))
+    } label: {
+      HStack(alignment: .center, spacing: 12) {
+        texts.frame(maxWidth: .infinity, alignment: .leading)
+        trailing.fixedSize()
+      }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
+      .frame(minHeight: 56)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressedFill(radius: 0, color: .slate(100)))
+    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+  }
+
+  /// The contact, "number · date", the detail line and the badge.
+  private var texts: some View {
     let name = model.one.contactName(payment.text("clientId"))
+    let subtitle = "\(payment.str("number")) · \(format.date(payment.text("date")))"
+    return VStack(alignment: .leading, spacing: 2) {
+      Text(name.isEmpty ? "—" : name)
+        .font(.web(16, .medium))
+        .foregroundStyle(palette.slate(900))
+        .lineLimit(1)
+      Text(subtitle)
+        .font(.web(12))
+        .foregroundStyle(palette.slate(500))
+        .lineLimit(1)
+      if !detail.isEmpty {
+        Text(detail)
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+          .lineLimit(2)
+      }
+      FlowLayout(spacing: 4, lineSpacing: 4) { badge }
+        .padding(.top, 4)
+    }
+  }
+
+  @ViewBuilder private var badge: some View {
     let currency = payment.text("currency")
     let unapplied = payment.flag("voided") ? 0 : CtPayments.unapplied(payment)
-    let status = CtPayments.status(payment)
-    CtListRow(
-      title: name.isEmpty ? "—" : name,
-      subtitle: "\(payment.str("number")) · \(format.date(payment.text("date")))",
-      detail: detail,
-      amount: format.money(payment.num("amount"), currency), amountMuted: payment.flag("voided")
-    ) {
-      if let status {
-        Badge(status: status)
-      } else if unapplied > 0 {
-        Badge(t("{amount} unapplied", ["amount": format.money(unapplied, currency)]), tone: .amber)
+    if let status = CtPayments.status(payment) {
+      Badge(status: status)
+    } else if unapplied > 0 {
+      Badge(t("{amount} unapplied", ["amount": format.money(unapplied, currency)]), tone: .amber)
+    }
+  }
+
+  /// The paperclip and the amount.
+  private var trailing: some View {
+    HStack(spacing: 6) {
+      if files {
+        IconView(.paperclip, size: 14)
+          .foregroundStyle(palette.slate(400))
+          .accessibilityLabel(t("Files attached"))
       }
-    } action: {
-      router.push(.payment(direction, id: payment.rid))
+      CtPaymentAmount(
+        text: format.money(payment.num("amount"), payment.text("currency")), voided: payment.flag("voided"))
     }
   }
 
@@ -198,6 +250,23 @@ struct CtPaymentRow: View {
     let invoices = payment.list("documentIds").compactMap { $0.string.flatMap { numbers[$0] } }
     if !invoices.isEmpty { parts.append(invoices.joined(separator: ", ")) }
     return parts.joined(separator: " · ")
+  }
+}
+
+/// A payment's amount (14pt, tabular): slate-900 and semibold, or struck
+/// through in slate-500 once the payment is void (`line-through`).
+struct CtPaymentAmount: View {
+  let text: String
+  let voided: Bool
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Text(text)
+      .font(.web(14, voided ? .regular : .semibold, tabular: true))
+      .strikethrough(voided)
+      .foregroundStyle(voided ? palette.slate(500) : palette.slate(900))
+      .lineLimit(1)
+      .environment(\.layoutDirection, .leftToRight)
   }
 }
 
@@ -356,10 +425,7 @@ struct CtPaymentBody: View {
     let format = model.one.format
     let status = CtPayments.status(payment)
     if payment.flag("voided") {
-      CtNote(
-        .danger,
-        title: t("This payment is void: {reason}", ["reason": payment.text("voidReason") ?? t("Voided")]),
-        lines: voidLines)
+      CtVoidNotice(payment: payment)
     }
     CtPaymentChequeApprovals(paymentId: payment.rid)
     CtInfoCard(t("Details"), rows: detailRows(copy: copy, format: format))
@@ -419,14 +485,6 @@ struct CtPaymentBody: View {
   private var files: [JSONValue] {
     let id = payment.rid
     return model.one.records(.attachments).filter { $0.str("ownerId") == id }
-  }
-
-  private var voidLines: [String] {
-    var lines = [t("It no longer counts in the books or against the documents it paid.")]
-    if let other = payment.obj("cheque")?.text("replacedById"), let replacement = model.one.record(.payments, other) {
-      lines.append(t("Replaced by payment {payment}.", ["payment": replacement.str("number")]))
-    }
-    return lines
   }
 
   /// The account the money went into (or came from), as the ledger picks it:
@@ -520,16 +578,135 @@ struct CtPaymentBody: View {
   private func allocationRow(_ allocation: JSONValue, copy: CtPaymentCopy, format: CompanyFormat) -> some View {
     let doc = model.one.record(.documents, allocation.str("documentId"))
     let route = doc.flatMap { found in DocType(rawValue: found.str("type")).map { $0.route(found.rid) } }
-    return ListRow(
+    return CtAllocationRow(
       title: doc?.text("number") ?? copy.deletedDoc,
       subtitle: doc.map { format.date($0.text("issueDate")) },
-      amount: money(allocation.num("amount")),
+      amount: money(allocation.num("amount")), voided: payment.flag("voided"),
       action: opening(route))
   }
 
   private func opening(_ route: Route?) -> (() -> Void)? {
     guard let route else { return nil }
     return { router.push(route) }
+  }
+}
+
+/// A document a payment was applied to (`ListRow`'s layout): its number and
+/// date, opening it, and the amount, struck through once the payment is void.
+private struct CtAllocationRow: View {
+  let title: String
+  let subtitle: String?
+  let amount: String
+  let voided: Bool
+  let action: (() -> Void)?
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    Group {
+      if let action {
+        Button {
+          Haptics.play(.tap)
+          action()
+        } label: {
+          content
+        }
+        .buttonStyle(PressedFill(radius: 0, color: .slate(100)))
+      } else {
+        content
+      }
+    }
+    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+  }
+
+  private var content: some View {
+    HStack(spacing: 12) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title)
+          .font(.web(16, .medium))
+          .foregroundStyle(palette.slate(900))
+          .lineLimit(1)
+        if let subtitle {
+          Text(subtitle)
+            .font(.web(12))
+            .foregroundStyle(palette.slate(500))
+            .lineLimit(1)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      CtPaymentAmount(text: amount, voided: voided).fixedSize()
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .frame(minHeight: 56)
+    .contentShape(Rectangle())
+  }
+}
+
+/// A void payment's notice (`role="status"`): why, that it no longer counts,
+/// and the payment that replaced its cheque, its number opening it (the web's
+/// `<Link>` inside the sentence). `CtNote`'s danger look.
+private struct CtVoidNotice: View {
+  let payment: JSONValue
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  /// Stands for the payment's number in the translated sentence until it is put in.
+  private static let marker = "\u{E000}"
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
+    HStack(alignment: .top, spacing: 10) {
+      IconView(.triangleAlert, size: 20)
+        .foregroundStyle(palette[.red(500)])
+        .padding(.top, 1)
+      VStack(alignment: .leading, spacing: 4) {
+        Text(t("This payment is void: {reason}", ["reason": payment.text("voidReason") ?? t("Voided")]))
+          .font(.web(14, .medium))
+        Text(t("It no longer counts in the books or against the documents it paid.")).font(.web(14))
+        if let replacement {
+          replaced(replacement)
+        }
+      }
+      .foregroundStyle(palette[.red(900)])
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
+    .background(palette[.red(50)], in: shape)
+    .border(palette[.red(200)], in: shape)
+    .accessibilityElement(children: .contain)
+  }
+
+  /// The payment that replaced this one's cheque.
+  private var replacement: JSONValue? {
+    payment.obj("cheque")?.text("replacedById").flatMap { model.one.record(.payments, $0) }
+  }
+
+  /// "Replaced by payment PAY-0052.", the number underlined and opening it.
+  private func replaced(_ replacement: JSONValue) -> some View {
+    let parts = t("Replaced by payment {payment}.", ["payment": CtVoidNotice.marker])
+      .components(separatedBy: CtVoidNotice.marker)
+    var sentence = AttributedString(parts.first ?? "")
+    var number = AttributedString(replacement.str("number"))
+    number.link = URL(string: "maham-payment://replacement")
+    number.underlineStyle = Text.LineStyle.single
+    number.font = Font.web(14, .medium)
+    sentence += number
+    sentence += AttributedString(parts.dropFirst().joined(separator: CtVoidNotice.marker))
+    return Text(sentence)
+      .font(.web(14))
+      .fixedSize(horizontal: false, vertical: true)
+      .tint(palette[.red(900)])
+      .environment(\.openURL, OpenURLAction { url in follow(url, to: replacement) })
+  }
+
+  /// The replacement's page, in the app; any other address goes nowhere.
+  private func follow(_ url: URL, to replacement: JSONValue) -> OpenURLAction.Result {
+    guard url.scheme == "maham-payment" else { return .discarded }
+    Haptics.play(.tap)
+    router.push(.payment(CtPayments.direction(replacement), id: replacement.rid))
+    return .handled
   }
 }
 
