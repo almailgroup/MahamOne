@@ -167,7 +167,7 @@ CASES=(
   "tasks-timeline-dark-ar||Maham Tasks: a project's timeline in Arabic, dark|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme dark -MahamLanguage ar -MahamScroll 0.45"
   "tasks-timeline-cards-light-en||Maham Tasks: a project's milestone cards|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
-  "tasks-search-light-en||Maham Tasks: search, with the theme switch and Sign out among its actions|$P -MahamDepartment tasks -MahamOverlay search -MahamScheme light -MahamLanguage en"
+  "tasks-search-light-en|Search~2|Maham Tasks: search, with the theme switch and Sign out among its actions|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "tasks-assistant-light-en|Maham AI~2|Maham Tasks: the Maham AI panel|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "tasks-clock-light-en|#tasks-clock~2|Maham Tasks: the menu clock's date counter|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
   "tasks-clock-dark-ar|#tasks-clock~2|Maham Tasks: the menu clock's date counter, dark, Arabic|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme dark -MahamLanguage ar"
