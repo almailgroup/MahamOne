@@ -88,6 +88,22 @@ failed to match), fixed on the website the same day. Only in the app: typing sta
 (Add statement lines). Still different: a bank account that isn't there shows the app's general
 Not found, and the page's Banking link goes back rather than always to Banking.
 
+Reviews of payments, expenses, clients and vendors (build 51) found every saved amount, posting and
+allocation the website's, and closed: an old cheque switched away and back becoming a tracked
+cheque, cleared payment and cheque dates saved as the website saves them, pasted minus signs read
+as the website reads them, a new expense showing receipt, amount and category first with More
+details, an expense opening to editing with Delete and the voucher, voided payments struck through
+(on a contact's Payments tab too), a contact's contracts opened through Compliance with confidential
+ones hidden by role, credit hold in the More menu, the contact form's Default currency and 14-character
+Civil ID, and each page's own "could not be found" with its Back link. Reviews of accounting,
+recurring invoices and cheques (build 52) closed: forms opened from the + menu leaving to the page
+underneath or to their list (they did nothing before), a saved form giving way to its record, a
+recurring invoice or journal saved landing on its list, a transfer journal's badge, "Open the bill"
+on an asset bought on a bill, the register's long-press menu printing the cheque and its voucher,
+the waiting view and the register's links as the website's, Add security cheque on an empty Security
+tab, the cheque layouts page linking to Payment details, and a cheque that can't be printed still
+showing its leaf on screen with the reason, as the website's page does.
+
 ## Inventory
 
 A second audit on 30 November 2026 compared the stock calculations line by line (average cost,
