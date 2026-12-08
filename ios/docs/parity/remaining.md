@@ -195,7 +195,12 @@ on a document's form and saved with it; a new vehicle and a new purpose (named i
 Arabic) are added from that form; Done offers Undo; the vehicles page has the settings button,
 the cloud notice and the unlinked note as the website's; view-only members open papers'
 details; a link to one paper opens it; and reminder days too large for a whole number no longer
-stop the app. A review of Settings the same day closed: a template's Use no longer undone by the
+stop the app. A second review of Compliance on 8 December 2026 found its counts, lists,
+badges, renewals and who sees employee papers the website's, and closed: a paper with files made
+confidential from the iPhone (its files downloaded first, as the website does), the compliance
+settings changed only by owners, admins and accountants, a vehicle opened read-only for view-only
+members, calendar lines not opening anything, an employee's paper opening their edit form, Add in
+the empty pages, a link to a paper opening only a paper the lists show, and the website's wording. A review of Settings the same day closed: a template's Use no longer undone by the
 design form's Save, the default currency, the WAMD number written the Kuwaiti way, tax rates saved
 on leaving their fields, and the email templates' placeholders and Restore default. A review on 7
 December 2026 of Team, the owner's limits, Approvals, Numbering, Payments, Items, Links, Alerts and
@@ -317,6 +322,14 @@ missing or reduced:
   invites titled by name, "Set it up" opening Profile at two-step, and the team sorted by full
   name with nameless people last. Different on purpose: deleting a label or template closes its
   question at once (an iPhone alert can't wait), and a failure shows as a notice.
+- A review of a project's own page on 8 December 2026 found who may do what, archiving,
+  deleting, milestones and status updates the website's, and closed: a missing or hidden project
+  showing Not found (and an offline one No connection) instead of an empty board to add to, the
+  members read the website's second way and saying when they can't be read, the timeline saying
+  when milestones can't be read, the status colours, the members count and rows, the archived
+  banner, the progress card, the withdraw message, milestones on the chart scrolling to their card
+  with lane names pinned, an empty project keeping its filters, and the edit form's limits and
+  problems shown in place.
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in
