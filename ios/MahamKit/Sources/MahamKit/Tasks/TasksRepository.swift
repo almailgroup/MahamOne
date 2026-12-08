@@ -89,6 +89,23 @@ public struct TasksRepository: Sendable {
       ])
   }
 
+  /// What the widgets' day needs of your tasks (`DayPlan`): the open ones and those finished
+  /// today, not the whole history `myTasks` reads (a widget has little memory and time).
+  public func myDay(userId: String, zone: TimeZone = MahamDates.kuwait, now: Date = Date()) async throws
+    -> [TaskItem]
+  {
+    let start = TasksDays.stamp(TasksDays.bounds(now, in: zone).start)
+    return try await db.selectAll(
+      "tasks", schema: schema,
+      [
+        .select(Self.taskColumns + ",mine:task_assignments!inner()"),
+        .eq("mine.user_id", userId),
+        .isNull("deleted_at"),
+        .or("status.neq.\(TaskStatus.done.rawValue),updated_at.gte.\"\(start)\""),
+        .order("due_at"),
+      ])
+  }
+
   /// Every task of a project you can see, in board order.
   public func tasks(projectId: String) async throws -> [TaskItem] {
     try await withLabels { columns in
