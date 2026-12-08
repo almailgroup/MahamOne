@@ -2,9 +2,9 @@ import MahamKit
 import SwiftUI
 
 // Expenses (`src/apps/books/pages/purchases/expenses.tsx`): money spent
-// without a bill. The web opens each one in a dialog
-// (`src/features/purchases/expense-dialog.tsx`); here the dialog shows its
-// details to read.
+// without a bill. The web opens each one in its edit dialog
+// (`src/features/purchases/expense-dialog.tsx`), as here for those who may
+// change it; those who may only look see its details to read.
 
 /// An expense's details, as the web's expense dialog shows them.
 @MainActor
@@ -75,7 +75,7 @@ enum CtExpenseInfo {
 }
 
 /// `/expenses`: a category filter, search, one row per expense (newest
-/// first) and the total; a row opens its details.
+/// first) and the total; a row opens it to change, or its details to read.
 struct CtExpensesPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -89,8 +89,18 @@ struct CtExpensesPage: View {
     guard let asked = ListChipRequest.shared.takeQuery(page: router.currentPath), let id = asked["open"],
       model.one.record(.expenses, id) != nil
     else { return }
-    openId = id
-    showing = true
+    openExpense(id)
+  }
+
+  /// A row, or `?open=`: the expense to change (`ExpenseDialog`) for those who
+  /// may, its details to read for the rest.
+  private func openExpense(_ id: String) {
+    if writable, let expense = model.one.record(.expenses, id) {
+      editing = Rec(expense)
+    } else {
+      openId = id
+      showing = true
+    }
   }
 
   var body: some View {
@@ -113,8 +123,7 @@ struct CtExpensesPage: View {
       export: { visible in csv(visible.map(\.raw)) }
     ) { record in
       CtExpenseRow(expense: record.raw, format: format, receipt: withFiles.contains(record.id)) {
-        openId = record.id
-        showing = true
+        openExpense(record.id)
       }
     } footer: { visible in
       CtExpenseFooter(expenses: visible.map(\.raw), format: format)
@@ -133,12 +142,6 @@ struct CtExpensesPage: View {
     } footer: {
       if let open {
         CtVoucherButtons(input: CtVoucher.expense(open, one: model.one))
-      }
-      if writable, let open {
-        WebButton(t("Edit"), icon: .pencil, variant: .outline) {
-          showing = false
-          editing = Rec(open)
-        }
       }
       WebButton(t("Close"), variant: .outline) { showing = false }
     }

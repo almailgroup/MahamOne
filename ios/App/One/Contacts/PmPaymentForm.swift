@@ -130,9 +130,11 @@ struct PmPaymentFormPage: View {
     } else if missing {
       WebPage {
         Card {
-          WebEmptyState(
-            icon: .fileSearch, title: t("This payment could not be found."),
-            description: t("Back to {list}", ["list": copy.title]))
+          WebEmptyState(icon: .fileSearch, title: t("This payment could not be found.")) {
+            WebButton(t("Back to {list}", ["list": copy.title]), variant: .outline) {
+              router.leave(to: .payments(direction))
+            }
+          }
         }
       }
     } else {
@@ -151,7 +153,8 @@ struct PmPaymentFormPage: View {
         payment: binding(current), copy: copy, side: side, settled: settled, cashConfirmed: $cashConfirmed,
         credits: credits(current), before: original, onParty: { pickParty($0) }, onMethod: { changeMethod($0) })
       if current.str("method") == "cheque" {
-        PmPaymentChequeCard(payment: binding(current), side: side, before: original, settled: settled, waits: waits)
+        PmPaymentChequeCard(
+          payment: binding(current), side: side, before: original, settled: settled, waits: waits, isNew: id == nil)
       }
       filesCard(current)
       PmAllocationsCard(payment: binding(current), copy: copy, open: open) { autoApply(open) }
@@ -231,7 +234,9 @@ struct PmPaymentFormPage: View {
             ("method", .string(method)), ("cheque", cheque),
           ])
       }
+      // Its starting copy too (`setOriginal`): untouched, it holds no changes.
       payment = fresh
+      original = fresh
     } catch {
       PmUI.fail(model, error)
     }
@@ -310,7 +315,11 @@ struct PmPaymentFormPage: View {
     cashConfirmed = false
     let provider = next.str("provider")
     let keeps = PmMethods.providersFor(method).contains { $0.value == provider }
-    let legacy = method == "cheque" && original?.str("method") == "cheque" && original?.obj("cheque") == nil
+    // `legacyCheque` as the form stands before the change: an old cheque left for
+    // another method and picked again is a new cheque, tracked from now on.
+    let legacy =
+      next.str("method") == "cheque" && next.obj("cheque") == nil && original?.str("method") == "cheque"
+      && original?.obj("cheque") == nil
     next.set("method", .string(method))
     next.set("creditId", .null)
     next.set("accountId", .null)
@@ -532,13 +541,13 @@ struct PmPaymentMainCard: View {
           .disabled(settled)
         }
         Field(copy.amount) {
-          DcAmountField(value: $payment.dcDouble("amount")).disabled(settled)
+          DcAmountField(value: $payment.dcDouble("amount"), allowNegative: false).disabled(settled)
         }
         Field(t("Currency")) {
           Select(selection: currencyBinding, options: DcOptions.currencies())
         }
         Field(t("Date")) {
-          DateField(value: $payment.dcString("date"), required: true)
+          DateField(value: dateBinding)
         }
         Field(t("Method"), hint: PmUI.noCashHint(company, direction: side)) {
           if settled {
@@ -554,7 +563,7 @@ struct PmPaymentMainCard: View {
         }
         if PmMethods.takesFee(method, side) {
           Field(t("Fee"), hint: feeHint(format: format), optional: true) {
-            DcAmountField(value: $payment.dcDouble("fee"))
+            DcAmountField(value: $payment.dcDouble("fee"), allowNegative: false)
           }
         }
         if !credit && !cheque {
@@ -566,7 +575,7 @@ struct PmPaymentMainCard: View {
         }
         if !credit && currency != companyCurrency {
           Field(t("Exchange rate"), hint: rateHint(companyCurrency)) {
-            DcAmountField(value: $payment.dcDouble("exchangeRate")).disabled(settled)
+            DcAmountField(value: $payment.dcDouble("exchangeRate"), allowNegative: false).disabled(settled)
           }
         }
         if credit {
@@ -649,8 +658,20 @@ struct PmPaymentMainCard: View {
       })
   }
 
+  /// `onChange`: only another method changes it, as a select's change event.
   private var methodBinding: Binding<String> {
-    Binding<String>(get: { payment.str("method") }, set: { onMethod($0) })
+    Binding<String>(
+      get: { payment.str("method") },
+      set: { picked in
+        if picked != payment.str("method") { onMethod(picked) }
+      })
+  }
+
+  /// `iso || today()`: a date cleared is today's.
+  private var dateBinding: Binding<String> {
+    Binding<String>(
+      get: { payment.str("date") },
+      set: { iso in payment.set("date", .string(iso.isEmpty ? ISODates.today() : iso)) })
   }
 
   private var providerBinding: Binding<String> {
@@ -686,6 +707,8 @@ struct PmPaymentChequeCard: View {
   let before: JSONValue?
   let settled: Bool
   let waits: Bool
+  /// A payment being recorded (`!id`), not one being changed.
+  let isNew: Bool
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -725,7 +748,7 @@ struct PmPaymentChequeCard: View {
   }
 
   private func waitText(format: CompanyFormat) -> String {
-    if before != nil {
+    if !isNew {
       return t(
         "This change waits for an approver’s confirmation. The cheque stays as it is until it is confirmed.")
     }
@@ -765,6 +788,7 @@ struct PmAllocationsCard: View {
   let open: [PmOpenDoc]
   let autoApply: () -> Void
   @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -810,18 +834,35 @@ struct PmAllocationsCard: View {
     let due = format.date(doc.text("dueDate"))
     return HStack(alignment: .center, spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
-        Text(doc.str("number")).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
+        number(doc)
         Text("\(t("Due")) \(due.isEmpty ? "—" : due) · \(format.money(item.available, doc.text("currency")))")
           .font(.web(12, tabular: true))
           .foregroundStyle(palette.slate(500))
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      DcAmountField(value: allocation(doc.rid))
+      DcAmountField(value: allocation(doc.rid), allowNegative: false)
         .frame(width: 130)
         .accessibilityLabel(Text(t("Amount applied to {number}", ["number": doc.str("number")])))
     }
     .padding(.horizontal, 20)
     .padding(.vertical, 10)
+  }
+
+  /// The document's number, opening it (pushed over the form, which keeps its
+  /// changes), and "Draft" on one not issued yet.
+  private func number(_ doc: JSONValue) -> some View {
+    HStack(spacing: 8) {
+      Button {
+        Haptics.play(.tap)
+        router.push(DcWrite.viewRoute(doc))
+      } label: {
+        Text(doc.str("number")).font(.web(14, .medium)).foregroundStyle(palette.primary(700))
+      }
+      .buttonStyle(.plain)
+      if doc.str("status") == "draft" {
+        Badge(t("Draft"))
+      }
+    }
   }
 
   /// `setAllocation(docId, amount)`: the document's amount, none when 0.

@@ -143,10 +143,11 @@ enum DcOptions {
       .filter { account in (isPurchaseCategory(account) && !account.flag("archived")) || keep.contains(account.rid) }
       .sorted { $0.str("code").localizedStandardCompare($1.str("code")) == .orderedAscending }
       .map { account in
-        // Either name finds the account, whatever the interface language.
-        ComboOption(
+        // Either name and the type find the account, whatever the interface language.
+        let type = AcAccountTypes.label(account.str("type"))
+        return ComboOption(
           value: account.rid, label: "\(account.str("code")) \(localName(account))",
-          keywords: "\(account.str("code")) \(account.str("name")) \(account.str("nameAr"))")
+          keywords: "\(account.str("code")) \(account.str("name")) \(account.str("nameAr")) \(type) \(t(type))")
       }
   }
 

@@ -125,7 +125,7 @@ struct PmExpenseFormPage: View {
           CardBody {
             VStack(alignment: .leading, spacing: 16) {
               PmExpenseReceipt(ownerId: draft.rid, files: $files)
-              PmExpenseFields(draft: binding(draft))
+              PmExpenseFields(draft: binding(draft), folds: id == nil)
             }
           }
         }
@@ -167,7 +167,8 @@ struct PmExpenseFormPage: View {
   }
 }
 
-/// An expense opened from the list, to change or delete.
+/// An expense opened from the list, to change or delete, with its voucher
+/// (the web's expense dialog: Delete, Print voucher, Cancel and Save).
 struct PmExpenseSheet: View {
   let expense: JSONValue
   @Environment(AppModel.self) private var model
@@ -193,9 +194,7 @@ struct PmExpenseSheet: View {
             .foregroundStyle(palette.slate(500))
           PmExpenseReceipt(ownerId: expense.rid, files: $files)
           PmExpenseFields(draft: $draft)
-          WebButton(t("Delete"), icon: .trash2, variant: .ghost) {
-            confirm = PmExpenseSaving.confirmDelete(model, expense) { dismiss() }
-          }
+          actions
         }
         .padding(16)
       }
@@ -217,6 +216,27 @@ struct PmExpenseSheet: View {
       }
     }
     .dcConfirm($confirm)
+  }
+
+  /// Delete, and the voucher of the expense as saved: not while it has
+  /// changes (`disabled={changed}`, "Save the expense first.").
+  private var actions: some View {
+    // A receipt added or taken off counts too: it is only kept once saved.
+    let changed = files.dirty || draft != expense
+    return VStack(alignment: .leading, spacing: 8) {
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        WebButton(t("Delete"), icon: .trash2, variant: .ghost) {
+          confirm = PmExpenseSaving.confirmDelete(model, expense) { dismiss() }
+        }
+        CtVoucherButtons(input: CtVoucher.expense(expense, one: model.one))
+          .disabled(changed)
+      }
+      if changed {
+        Text(t("Save the expense first."))
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+      }
+    }
   }
 
   private func save() async {
@@ -253,64 +273,30 @@ struct PmExpenseReceipt: View {
   }
 }
 
-/// The fields of an expense.
+/// The fields of an expense. A new one on a phone starts with the amount and
+/// the category, the rest folded away under "More details".
 struct PmExpenseFields: View {
   @Binding var draft: JSONValue
+  /// A new expense: on a phone (`max-sm`) only the amount and category show at first.
+  var folds = false
   @Environment(AppModel.self) private var model
+  @Environment(\.horizontalSizeClass) private var sizeClass
+  @Environment(\.palette) private var palette
   /// "New vendor" from the picker (`ContactPicker`'s create).
   @State private var newContact: DcNewContact?
+  /// "More details" opened (`more`).
+  @State private var more = false
 
   var body: some View {
-    let one = model.one
-    let format = one.format
-    let companyCurrency = one.company?.str("currency") ?? "KWD"
-    let currency = draft.text("currency") ?? companyCurrency
+    let phone = folds && sizeClass == .compact
     VStack(alignment: .leading, spacing: 16) {
-      Field(t("Amount paid"), hint: PmExpenseSaving.amountHint(draft, currency: currency, format: format)) {
-        DcAmountField(value: $draft.dcDouble("amount"))
+      essentials
+      if phone {
+        moreButton
       }
-      Field(t("Category")) {
-        Combobox(
-          selection: categoryBinding, options: DcOptions.categories(one, keep: [draft.str("accountId")]),
-          placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"))
-      }
-      Field(t("Date")) {
-        DateField(value: dateBinding, required: true)
-      }
-      Field(t("Tax included")) {
-        DcTaxPicker(taxes: taxesBinding, rates: DcOptions.taxRates(one), placeholder: t("None"))
-      }
-      Field(t("Currency")) {
-        Select(selection: currencyBinding, options: DcOptions.currencies())
-      }
-      Field(t("Paid from")) {
-        Select(selection: paidFromBinding, options: PmUI.moneyAccounts(one, chosen: draft.str("paidFromAccountId")))
-      }
-      if currency != companyCurrency {
-        Field(t("Exchange rate"), hint: rateHint(currency, base: companyCurrency)) {
-          DcAmountField(value: $draft.dcDouble("exchangeRate"))
-        }
-      }
-      Field(t("Vendor"), optional: true) {
-        Combobox(
-          selection: vendorBinding, options: PmUI.parties(one, out: true, chosen: draft.str("vendorId")),
-          placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"),
-          createLabel: DcWrite.contacts ? t("New vendor") : nil,
-          onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil)
-      }
-      if draft.text("vendorId") == nil {
-        Field(t("Paid to"), optional: true) {
-          DcTextField(text: $draft.dcString("payee"), placeholder: t("A shop or a person, when not a vendor"))
-        }
-      }
-      Field(t("Reference"), optional: true) {
-        DcTextField(text: $draft.dcString("reference"), placeholder: t("Receipt or transaction number"))
-      }
-      Field(t("Description")) {
-        DcTextField(text: $draft.dcString("description"), placeholder: t("e.g. Taxi to a client meeting"))
-      }
-      Field(t("Notes"), optional: true) {
-        DcTextArea(text: $draft.dcString("notes"), lines: 2)
+      if !phone || more {
+        money
+        party
       }
     }
     .sheet(item: $newContact) { request in
@@ -319,6 +305,91 @@ struct PmExpenseFields: View {
       }
       .environment(model)
       .webTheme()
+    }
+  }
+
+  private var companyCurrency: String { model.one.company?.str("currency") ?? "KWD" }
+  private var currency: String { draft.text("currency") ?? companyCurrency }
+
+  /// The amount (empty, not "0", until typed) and the category.
+  @ViewBuilder private var essentials: some View {
+    let format = model.one.format
+    Field(t("Amount paid"), hint: PmExpenseSaving.amountHint(draft, currency: currency, format: format)) {
+      DcAmountField(value: $draft.dcDouble("amount"), allowNegative: false, blankZero: true)
+    }
+    Field(t("Category")) {
+      Combobox(
+        selection: categoryBinding, options: DcOptions.categories(model.one, keep: [draft.str("accountId")]),
+        placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"))
+    }
+  }
+
+  /// "More details" or "Fewer details", on a phone only (`sm:hidden`).
+  private var moreButton: some View {
+    Button {
+      Haptics.play(.tap)
+      withAnimation(WebMotion.standard) { more.toggle() }
+    } label: {
+      HStack(spacing: 4) {
+        IconView(.chevronDown, size: 16)
+          .rotationEffect(.degrees(more ? 180 : 0))
+        Text(more ? t("Fewer details") : t("More details"))
+      }
+      .font(.web(14, .medium))
+      .foregroundStyle(palette.primary(700))
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+
+  /// When, the tax, the currency and where the money came from.
+  @ViewBuilder private var money: some View {
+    let one = model.one
+    let base = companyCurrency
+    Field(t("Date")) {
+      DateField(value: dateBinding, required: true)
+    }
+    Field(t("Tax included")) {
+      DcTaxPicker(taxes: taxesBinding, rates: DcOptions.taxRates(one), placeholder: t("None"))
+    }
+    Field(t("Currency")) {
+      Select(selection: currencyBinding, options: DcOptions.currencies())
+    }
+    Field(t("Paid from")) {
+      PmMoneyAccountSelect(
+        selection: paidFromBinding, choices: PmUI.moneyAccounts(one, chosen: draft.str("paidFromAccountId")))
+    }
+    if currency != base {
+      Field(t("Exchange rate"), hint: rateHint(currency, base: base)) {
+        DcAmountField(value: $draft.dcDouble("exchangeRate"), allowNegative: false)
+      }
+    }
+  }
+
+  /// Who was paid, the reference, what it was for and notes.
+  @ViewBuilder private var party: some View {
+    let one = model.one
+    Field(t("Vendor"), optional: true) {
+      Combobox(
+        selection: vendorBinding, options: PmUI.parties(one, out: true, chosen: draft.str("vendorId")),
+        placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"),
+        createLabel: DcWrite.contacts ? t("New vendor") : nil,
+        onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil)
+    }
+    if draft.text("vendorId") == nil {
+      Field(t("Paid to"), optional: true) {
+        DcTextField(text: $draft.dcString("payee"), placeholder: t("A shop or a person, when not a vendor"))
+      }
+    }
+    Field(t("Reference"), optional: true) {
+      DcTextField(text: $draft.dcString("reference"), placeholder: t("Receipt or transaction number"))
+    }
+    Field(t("Description")) {
+      DcTextField(text: $draft.dcString("description"), placeholder: t("e.g. Taxi to a client meeting"))
+    }
+    Field(t("Notes"), optional: true) {
+      DcTextArea(text: $draft.dcString("notes"), lines: 2)
     }
   }
 

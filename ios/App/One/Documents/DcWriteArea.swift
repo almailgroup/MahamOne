@@ -133,20 +133,26 @@ enum DcWrite {
 /// aligned to the end (`NumberInput`). Shows the value again once it loses focus.
 /// `minusKey` brings a keyboard with a minus sign (the decimal pad has none),
 /// for the numbers that are below zero now and then, such as a line's price.
+/// `blankZero` shows 0 as an empty field (`NumberInput`'s `blankZero`).
 struct DcAmountField: View {
   @Binding var value: Double
   var placeholder: String
   var allowNegative: Bool
   var minusKey: Bool
+  var blankZero: Bool
   @State private var text = ""
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
 
-  init(value: Binding<Double>, placeholder: String = "", allowNegative: Bool = true, minusKey: Bool = false) {
+  init(
+    value: Binding<Double>, placeholder: String = "", allowNegative: Bool = true, minusKey: Bool = false,
+    blankZero: Bool = false
+  ) {
     _value = value
     self.placeholder = placeholder
     self.allowNegative = allowNegative
     self.minusKey = minusKey && allowNegative
+    self.blankZero = blankZero
   }
 
   var body: some View {
@@ -164,22 +170,27 @@ struct DcAmountField: View {
     .padding(.horizontal, 12)
     .modifier(InputChrome(focused: focused))
     .environment(\.layoutDirection, .leftToRight)
-    .onAppear { text = DcAmountField.shown(value) }
+    .onAppear { text = display(value) }
     .onChange(of: text) { _, typed in
       // Text that isn't a number yet ("1.2.") leaves the value as it was.
       if focused, let number = NumberInputText.parse(typed, allowNegative: allowNegative) { value = number }
     }
     .onChange(of: value) { _, now in
-      if !focused { text = DcAmountField.shown(now) }
+      if !focused { text = display(now) }
     }
     .onChange(of: focused) { _, now in
-      if !now { text = DcAmountField.shown(value) }
+      if !now { text = display(value) }
     }
   }
 
   /// The number as JavaScript writes it ("12.5", "0").
   static func shown(_ value: Double) -> String {
     value.isFinite ? Money.jsString(value) : "0"
+  }
+
+  /// What the field shows for `value`: nothing for 0 with `blankZero`.
+  private func display(_ value: Double) -> String {
+    blankZero && value == 0 ? "" : DcAmountField.shown(value)
   }
 }
 
