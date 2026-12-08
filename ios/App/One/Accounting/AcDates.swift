@@ -98,7 +98,8 @@ enum AcDate {
 
   private static let englishCalendar: Calendar = {
     var calendar = Calendar(identifier: .gregorian)
-    calendar.locale = Locale(identifier: "en_GB")
+    // en-KW, the web's company locale: "Sep" (en-GB writes "Sept").
+    calendar.locale = Locale(identifier: "en_KW")
     return calendar
   }()
 

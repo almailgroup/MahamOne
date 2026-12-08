@@ -62,7 +62,16 @@ mark, payments, credits, approvals and buttons the website's, and closed the sum
 (a bill's and an order's own dates and the vendor's references, delivery dates on any document,
 "Received by" only while delivered, "Deposit requested", Paid at zero, "Confirmed" on sales orders,
 Voided only while void, Replaces and Replaced by as links), related documents saying how each is
-related, and a sales order's delivery badge.
+related, and a sales order's delivery badge. A review of the reports' pages on 8 December 2026
+closed: Reports opening on Profit and loss with the report select grouped by heading, the report
+language held from report to report (and the sales and purchases reports' dates and currency), a
+link's filters kept to the report it opened, retentions opening the contact's Retentions tab (with
+Release), landed-cost movements opening the landed cost, issues naming the team member who issued
+or confirmed when no name was kept, every currency in the sales reports, the issued items' filters
+sorted, Credit control's CSV buttons always there (off when empty), Export on an empty general
+ledger and once an item is chosen in stock movements, the stock value before the period, and the
+credit-limit bar on customer exposure. Different on purpose: the general ledger shows 200 lines at
+a time (an account cut there shows its closing balance once Show more brings the rest).
 
 ## Inventory
 
@@ -153,6 +162,15 @@ finish (it keeps a secret in the browser that asked), so a reset works only when
 website, until the reset email carries a code the app can take (a change to the sign-in service's
 email template).
 
+A review of dates, times and amounts on 8 December 2026 closed: a date typed into any date field
+read in the company's date format as the website reads it (day and month in its order, month
+names, "+3d", "tomorrow"), and shown in that format with its placeholder; amounts in Arabic
+keeping the figure and its currency in one piece; the home page's date and the accounting
+dashboard's last-change time in the company's format; and Maham Tasks' clock times, "ago"
+rounding, note and activity days, team join dates and report months as the website writes them.
+Still different: a company format other than English, British English, German or Arabic (for
+example Arabic with Arabic-Indic digits, Indian English or French) shows in the nearest of those.
+
 A third audit on 30 November 2026 closed: the printed wording of documents, the language kept
 with the account, the company profile's Kuwait rules, the companies list, approvals of cheques
 and team changes, signing up, Settings > Cloud and sync (refused changes, kept copies, failed
@@ -175,7 +193,22 @@ December 2026 of Team, the owner's limits, Approvals, Numbering, Payments, Items
 the account found who may change what, and every save, the website's; it closed "Discard unsaved
 changes?" before another section opens, landing home after leaving or deleting a company, a new
 full name used at once, the offline message of "Send me the email now", and the SWIFT code's 11
-characters. Still different: opening Team doesn't refresh this iPhone's copy of the person's own
+characters. A review of Backup and data, Invoice defaults, Accounting, Appearance, App layout,
+Change alerts and Labels on 8 December 2026 found the last four the website's, and closed: a backup
+asking before it leaves out cloud files that couldn't be downloaded or won't fit (and saying so once
+made), a backup already too large refused before anything is asked, Back up all companies going on
+past a company the cloud can't give now (naming it), the real reason a backup failed, the age
+warning on an old backup, Import data, the save bar pinned to the screen's bottom ("You have
+unsaved changes.", Discard, Save changes; View only for viewers, who may try changes as on the
+website), the paper sizes' full names, the defaults' hints, a two-line quote introduction, the
+Regional settings and Branding shortcuts (both open the company profile), the chart of accounts
+shown once (Kuwait's when no country is set), the lock-date note, the cards' order and days in the
+company's number style. Different on purpose: Back up all companies takes the other companies from
+the cloud (an iPhone keeps only those opened before, not kept up to date), and Protect my data has
+no meaning on an iPhone (the app's storage isn't cleared by the system). Still to decide: restoring
+a backup (only a merge into the open company could be safe; the website's "Replace everything"
+would overwrite the team's cloud data from a phone) and "Delete all data" (on an iPhone: remove
+this company's copy and sign out, the cloud untouched). Still different: opening Team doesn't refresh this iPhone's copy of the person's own
 limits (the next sync does). A review of the spreadsheet imports the same day found every
 file read, matched and written as the website's; it closed the open documents' preview naming the
 month (so a day and month read the wrong way round show), the employees' preview listing every row
@@ -185,9 +218,9 @@ website saves 25 at a time, so a refusal part-way keeps the first batches).
 
 Still not in the app:
 
-- Templates' preview shows the saved design, not changes not yet saved (the website previews
-  those too), and the company type list offers this company's own types only (the website also
-  offers types other companies on the device made).
+- The company type list offers this company's own types only (the website also offers types
+  other companies on the device made). Since 8 December 2026 a template's preview shows the
+  design form's changes not yet saved, as the website's does.
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a
@@ -265,6 +298,17 @@ missing or reduced:
   code cleared on disconnecting, two-step sign-in named "Authenticator app" from "Maham Tasks" in
   the authenticator, and a WhatsApp number in Arabic digits called a wrong format. Different on
   purpose: a task's notification opens the task itself (the website's opens its project).
+- A review of Team and Settings the same day found who sees what, invites, roles, positions and
+  two-step removal the website's, and closed: labels added, renamed or deleted in Settings
+  reaching every page at once, holidays read fresh on each visit to Settings, an admin without
+  two-step sign-in seeing Add teammate, the role menu and Remove two-step (each then saying it's
+  needed), the invite form's problems shown in it under each field, a teammate's Joined date,
+  holiday dates with their year, Add holiday and Add label waiting for a name (names capped at 80
+  and 30 characters, the last day not before the first), buttons waiting while a change is sent,
+  invites titled by name, and the team sorted by full name with nameless people last. Different
+  on purpose: deleting a label or template closes its question at once (an iPhone alert can't
+  wait), and a failure shows as a notice. Still different: "Set it up" opens Profile at the top
+  (the website's lands on the two-step card, the third on the page).
 - Still not in the app: phone push for the server's reminders (the website uses the browser's
   Web Push; the iPhone needs Apple push from the reminders service, a server change), a native
   reset-password screen (the reset email's link opens the website: it needs the sign-in

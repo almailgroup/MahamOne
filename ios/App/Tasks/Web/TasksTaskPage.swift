@@ -830,7 +830,7 @@ struct TasksTaskPage: View {
             let what = Text(describe(entry)).font(.web(13)).foregroundStyle(palette.slate(700))
             Text("\(name) \(what)")
             Spacer(minLength: 0)
-            Text(TasksWhen.ago(entry.createdAt)).font(.web(12)).foregroundStyle(palette.slate(400))
+            Text(TasksWhen.ago(entry.createdAt, days: true)).font(.web(12)).foregroundStyle(palette.slate(400))
           }
         }
       } else {
@@ -1158,13 +1158,26 @@ private func instant(_ text: String) -> Date? {
 }
 
 extension TasksWhen {
-  /// `timeAgo`: just now, 5m ago, 3h ago, 2d ago (under 30 days), then the date.
-  static func ago(_ date: Date, now: Date = Date()) -> String {
+  /// Comments' and the bell's `formatTime` / `relativeTime`: just now, 5m ago, 3h ago (rounded,
+  /// as `Math.round`), then the date ("6 Dec") from a day on. With `days` (the activity list's
+  /// `relativeTime`): 2d ago too, under 30 days.
+  static func ago(_ date: Date, now: Date = Date(), days: Bool = false) -> String {
     let seconds = now.timeIntervalSince(date)
-    if seconds < 60 { return tt("common.justNow") }
-    if seconds < 3600 { return tt("common.minutesAgo", ["n": String(Int(seconds / 60))]) }
-    if seconds < 86_400 { return tt("common.hoursAgo", ["n": String(Int(seconds / 3600))]) }
-    if seconds < 30 * 86_400 { return tt("common.daysAgo", ["n": String(Int(seconds / 86_400))]) }
+    if days {
+      let rounded = seconds.rounded()
+      if rounded < 60 { return tt("common.justNow") }
+      let minutes = (rounded / 60).rounded()
+      if minutes < 60 { return tt("common.minutesAgo", ["n": String(Int(minutes))]) }
+      let hours = (minutes / 60).rounded()
+      if hours < 24 { return tt("common.hoursAgo", ["n": String(Int(hours))]) }
+      let count = (hours / 24).rounded()
+      if count < 30 { return tt("common.daysAgo", ["n": String(Int(count))]) }
+      return day(date)
+    }
+    let minutes = (seconds / 60).rounded()
+    if minutes < 1 { return tt("common.justNow") }
+    if minutes < 60 { return tt("common.minutesAgo", ["n": String(Int(minutes))]) }
+    if minutes < 60 * 24 { return tt("common.hoursAgo", ["n": String(Int((minutes / 60).rounded()))]) }
     return day(date)
   }
 }

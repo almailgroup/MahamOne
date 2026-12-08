@@ -81,6 +81,8 @@ struct SuTemplatesPage: View {
   @Environment(AppModel.self) private var model
   @State private var type = SuTemplatesPage.takeOpening()
   @State private var language = ""
+  /// The design form's draft: previews are made from it, as the web's `PreviewDialog company={draft}`.
+  @State private var designDraft: JSONValue = .null
 
   @MainActor private static func takeOpening() -> String {
     defer { opening = nil }
@@ -115,6 +117,7 @@ struct SuTemplatesPage: View {
           if SwTemplates.editable(model) {
             // Changed here and saved together, as the web's page does.
             SwCompanyEditor { draft in SwTemplateDesignFields(draft: draft, type: type) }
+              .onDraft { designDraft = $0 }
           } else {
             SuDesignCard(design: SuDesign(company: company, type: type))
           }
@@ -122,9 +125,13 @@ struct SuTemplatesPage: View {
         if !SwTemplates.editable(model) {
           SuEveryDocumentCard(company: company)
         }
-        SuGallery(design: SuDesign(company: company, type: type), language: languageBinding(company))
+        SuGallery(
+          design: SuDesign(company: company, type: type), language: languageBinding(company),
+          company: SwTemplates.editable(model) && designDraft != .null ? designDraft : company)
       }
     }
+    // The design form's unsaved changes: Discard and Save changes at the bottom of the screen.
+    .swSaveBar()
   }
 
   /// The previews' language: the company's documents' first, until another is picked.
@@ -293,6 +300,8 @@ private struct SuEveryDocumentCard: View {
 private struct SuGallery: View {
   let design: SuDesign
   @Binding var language: String
+  /// The company the previews are made with: the design form's changes too.
+  var company: JSONValue?
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -307,7 +316,8 @@ private struct SuGallery: View {
         small: true)
       ForEach(SuTemplate.all) { template in
         SuTemplateCard(
-          template: template, active: template.id == design.templateId, language: language, type: design.type)
+          template: template, active: template.id == design.templateId, language: language, type: design.type,
+          company: company)
       }
       Text(t("Thumbnails show sample data. Previews use your logo, colour and details."))
         .font(.web(14))
@@ -321,6 +331,7 @@ private struct SuTemplateCard: View {
   let active: Bool
   let language: String
   var type = "invoice"
+  var company: JSONValue?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var preview: SuTemplatePreview?
@@ -396,7 +407,7 @@ private struct SuTemplateCard: View {
 
   /// The design with the company's details and sample items, made on this iPhone.
   private func showPreview() async {
-    guard !making, let company = model.one.company else { return }
+    guard !making, let company = company ?? model.one.company else { return }
     making = true
     defer { making = false }
     do {

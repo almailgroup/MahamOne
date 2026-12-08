@@ -61,6 +61,8 @@ struct WebShell: View {
     .environment(router)
     .environment(suite)
     .environment(chrome)
+    // Date fields in the company's format and order (`company.dateFormat`, `fmt.locale`).
+    .environment(\.dateFieldFormat, DateFieldFormat(format: model.one.format.dateFormat, locale: model.one.format.locale))
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
       chrome.keyboardVisible = true
     }

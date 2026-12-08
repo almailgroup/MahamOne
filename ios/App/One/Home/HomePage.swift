@@ -32,7 +32,8 @@ struct HomePage: View {
             // sides in Arabic.
             Text(verbatim: "·").fixedSize().padding(.horizontal, 4)
           }
-          Text(CalendarDay.today.display).fixedSize()
+          // `fmt.date(today)`: in the company's date format.
+          Text(model.one.format.date(CalendarDay.today.iso)).fixedSize()
         }
         .font(.web(14))
         .foregroundStyle(palette.slate(500))

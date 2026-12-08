@@ -57,4 +57,24 @@ import Testing
     let code = TasksReminderPrefs.linkCode()
     #expect(code.count == 8 && !code.contains("O") && !code.contains("0") && !code.contains("I") && !code.contains("1"))
   }
+
+  /// `newMemberSchema`: every field's problem at once, as the invite dialog shows them.
+  @Test func newMemberProblemsTogether() {
+    #expect(TasksNewMember.problems(fullName: " ", email: "nope") == [
+      "fullName": "validation.enterTheirName", "email": "validation.emailInvalid",
+    ])
+    #expect(TasksNewMember.problems(fullName: "Sara Ahmed", email: "") == ["email": "validation.emailRequired"])
+    #expect(TasksNewMember.problems(fullName: "Sara Ahmed", email: " Sara@Example.test ").isEmpty)
+  }
+
+  /// A teammate's join date is read with the team.
+  @Test func profileReadsItsJoinDate() throws {
+    let json = #"{"id":"a","email":"a@example.test","full_name":null,"avatar_url":null,"role":"member","job_title":null,"created_at":"2026-12-01T08:00:00Z"}"#
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    let profile = try decoder.decode(TasksProfile.self, from: Data(json.utf8))
+    #expect(profile.createdAt != nil)
+    let older = #"{"id":"b","email":"b@example.test","role":"admin"}"#
+    #expect(try decoder.decode(TasksProfile.self, from: Data(older.utf8)).createdAt == nil)
+  }
 }

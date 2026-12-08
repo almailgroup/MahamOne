@@ -65,10 +65,24 @@ struct SwCompanyEditor<Fields: View>: View {
   /// The draft as it is saved, from the draft and the company as it is saved now.
   let change: (JSONValue, JSONValue?) throws -> JSONValue
   let fields: (Binding<JSONValue>) -> Fields
+  /// Told the draft as it changes (see `onDraft`).
+  private var draftChanged: ((JSONValue) -> Void)?
   @Environment(AppModel.self) private var model
+  /// The page's save bar (`swSaveBar()`); without one, the buttons end the section.
+  @Environment(SwSaveBarState.self) private var bar: SwSaveBarState?
   @State private var draft: JSONValue = .null
   @State private var base: JSONValue = .null
   @State private var saving = false
+  /// This editor, to the page's save bar.
+  @State private var barId = UUID()
+
+  /// The draft as it is changed, for a page that also shows it elsewhere (the templates page's
+  /// previews are made from `draft`, changes not yet saved too).
+  func onDraft(_ action: @escaping (JSONValue) -> Void) -> Self {
+    var copy = self
+    copy.draftChanged = action
+    return copy
+  }
 
   init(
     change: @escaping (JSONValue) throws -> JSONValue = { $0 },
@@ -89,25 +103,36 @@ struct SwCompanyEditor<Fields: View>: View {
   var body: some View {
     let company = model.one.company ?? .null
     let editable = SwAccess(model).edits && SwAccess.can(.companies)
+    // A viewer changes the fields as on the web; Save is off, with why (`ReadOnlyNote`).
+    let blocked: String? = !editable && SwAccess(model).role == .viewer ? t("View only") : nil
+    let open = editable || blocked != nil
     VStack(alignment: .leading, spacing: 24) {
       if draft != .null {
-        fields($draft).disabled(!editable)
+        fields($draft).disabled(!open)
       }
-      if editable && dirty {
-        HStack(spacing: 8) {
-          Spacer(minLength: 0)
-          WebButton(t("Reset"), variant: .outline) { draft = base }
-          WebButton(t("Save"), loading: saving) { save() }
-        }
+      // No page to pin the bar to: it ends the section.
+      if bar == nil && open && dirty {
+        SwSaveBar(saving: saving, blocked: blocked, onDiscard: { draft = base }, onSave: { save() })
       }
     }
-    .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.dirty = editable && now }
+    .onChange(of: dirty, initial: true) { _, now in SwUnsaved.shared.dirty = open && now }
     // A page pushed over Settings (Cheque layouts, Numbering, the chart) hides it without dropping
     // the draft: back again, the changes still count.
-    .onAppear { SwUnsaved.shared.dirty = editable && dirty }
-    .onDisappear { SwUnsaved.shared.dirty = false }
+    .onAppear {
+      SwUnsaved.shared.dirty = open && dirty
+      showBar(open && dirty, saving: saving, blocked: blocked)
+    }
+    .onDisappear {
+      SwUnsaved.shared.dirty = false
+      bar?.hide(barId)
+    }
     // The language or company switch asks first too.
-    .unsavedChanges(editable && dirty)
+    .unsavedChanges(open && dirty)
+    // The page's save bar while there are changes (`SaveBar dirty={dirty}`).
+    .onChange(of: SwSaveBarShown(shown: open && dirty, saving: saving, blocked: blocked), initial: true) { _, now in
+      showBar(now.shown, saving: now.saving, blocked: now.blocked)
+    }
+    .onChange(of: draft, initial: true) { _, now in draftChanged?(now) }
     .onChange(of: company, initial: true) { _, latest in
       if !dirty || base == .null {
         base = latest
@@ -124,6 +149,16 @@ struct SwCompanyEditor<Fields: View>: View {
 
   /// Changed from the company as it was opened (`JSON.stringify(draft) !== JSON.stringify(base)`).
   private var dirty: Bool { draft != base }
+
+  /// The page's save bar shows this draft's changes, or no longer does.
+  private func showBar(_ shown: Bool, saving: Bool, blocked: String?) {
+    guard let bar else { return }
+    if shown {
+      bar.show(barId, saving: saving, blocked: blocked, save: { save() }, discard: { draft = base })
+    } else {
+      bar.hide(barId)
+    }
+  }
 
   /// `latest` with what `draft` changed from `base`, key by key, down into objects.
   nonisolated static func rebase(_ draft: JSONValue, from base: JSONValue, onto latest: JSONValue) -> JSONValue {
@@ -165,6 +200,13 @@ struct SwCompanyEditor<Fields: View>: View {
       }
     }
   }
+}
+
+/// What the page's save bar shows of an editor (`SwCompanyEditor`).
+private struct SwSaveBarShown: Equatable {
+  var shown: Bool
+  var saving: Bool
+  var blocked: String?
 }
 
 /// `brandingTooLarge(next, saved)`: new pictures (logo, stamp, signature)
@@ -452,22 +494,36 @@ enum SwDocumentsChange {
 
 private struct SwDocumentsFields: View {
   @Binding var draft: JSONValue
+  @Environment(ShellRouter.self) private var router
 
   var body: some View {
-    SwSettingsCard(t("Currency and paper"), description: t("Date and number formats are in the company profile.")) {
-      Field(
-        t("Default currency"), hint: t("Clients can have their own. Change it only before you record transactions.")
-      ) {
-        Select(selection: swText($draft, "currency"), options: DcOptions.currencies())
+    Card {
+      CardHeader(t("Currency and paper"), description: t("Date and number formats are in the company profile.")) {
+        // `/settings/company?section=regional`.
+        WebButton(t("Regional settings"), variant: .ghost, size: .sm) { router.push(.settings(section: "company")) }
       }
-      Field(t("Paper size")) {
-        Select(
-          selection: swText($draft, "defaults", "pageSize"),
-          options: [SelectOption("A4", "A4"), SelectOption("LETTER", "Letter")])
+      CardBody {
+        Field(
+          t("Default currency"), hint: t("Clients can have their own. Change it only before you record transactions.")
+        ) {
+          Select(selection: swText($draft, "currency"), options: DcOptions.currencies())
+        }
+        Field(t("Paper size")) {
+          Select(
+            selection: swText($draft, "defaults", "pageSize"),
+            options: [
+              SelectOption("A4", t("A4 (210 × 297 mm)")), SelectOption("LETTER", t("US Letter (8.5 × 11 in)")),
+            ])
+        }
       }
     }
     SwSettingsCard(t("Due dates")) {
-      Field(t("Invoice payment terms (days)")) { SwNumberField(value: days("paymentTermsDays"), blankZero: false) }
+      Field(
+        t("Invoice payment terms (days)"),
+        hint: t("Due date is the issue date plus this many days. 0 means due on receipt.")
+      ) {
+        SwNumberField(value: days("paymentTermsDays"), blankZero: false)
+      }
       Field(t("Quotes valid for (days)")) { SwNumberField(value: days("quoteValidDays"), blankZero: false) }
     }
     SwSettingsCard(
@@ -475,12 +531,18 @@ private struct SwDocumentsFields: View {
     ) {
       area("invoiceNotes", t("Invoice notes"))
       area("invoiceTerms", t("Invoice terms"))
-      Field(t("Quote introduction")) { TextInput(text: swText($draft, "defaults", "quoteIntro")) }
+      Field(
+        t("Quote introduction"), hint: t("Printed above the items of new quotes, e.g. “Further to your request…”.")
+      ) {
+        SwTextArea(text: swText($draft, "defaults", "quoteIntro"), lines: 2)
+      }
       area("quoteNotes", t("Quote notes"))
       area("quoteTerms", t("Quote terms"))
       area("creditNotes", t("Credit note notes"))
       area("creditTerms", t("Credit note terms"))
-      Field(t("Footer")) { TextInput(text: swText($draft, "defaults", "footer")) }
+      Field(t("Footer"), hint: t("Small print at the bottom of every page, e.g. your registered office.")) {
+        TextInput(text: swText($draft, "defaults", "footer"))
+      }
     }
     SwVoucherFields(draft: $draft)
   }
@@ -739,8 +801,11 @@ private struct SwAccountingFields: View {
         Select(selection: monthBinding, options: (1...12).map { SelectOption($0, monthName($0)) })
       }
       Field(t("Day")) {
+        // `fmt.quantity(d)`: in the company's number style.
+        let format = model.one.format
         Select(
-          selection: dayBinding, options: (1...SuDates.daysIn(year: 2023, month: month)).map { SelectOption($0, "\($0)") })
+          selection: dayBinding,
+          options: (1...SuDates.daysIn(year: 2023, month: month)).map { SelectOption($0, format.quantity(Double($0))) })
       }
       let year = AccountingSettings.currentYear(ISODates.today(), FiscalYearEnd(month: month, day: day))
       Text(
@@ -751,6 +816,8 @@ private struct SwAccountingFields: View {
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
     }
+    // The web's order: the dashboard, then the lock date.
+    SwBooksDashboardCard(draft: $draft)
     SwSettingsCard(
       t("Lock date"),
       description: t(
@@ -766,8 +833,15 @@ private struct SwAccountingFields: View {
       if settings["lockDate"]?.string != nil {
         WebButton(t("Remove lock"), variant: .outline, size: .sm) { setSettings(["lockDate": .null]) }
       }
+      Text(
+        t(
+          "Drafts and quotes stay editable. Issued invoices, bills, credit notes, payments, expenses and journals in the locked period are protected."
+        )
+      )
+      .font(.web(14))
+      .foregroundStyle(palette.slate(500))
+      .fixedSize(horizontal: false, vertical: true)
     }
-    SwBooksDashboardCard(draft: $draft)
     SwLevyRatesCard(settings: settings) { setSettings($0) }
     SwVatSettingsCard(draft: draft, settings: settings) { setSettings($0) }
     chartCard

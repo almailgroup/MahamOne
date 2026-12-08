@@ -73,12 +73,15 @@ public struct TasksProfile: Codable, Identifiable, Hashable, Sendable {
   public var avatarURL: String?
   public var role: TasksRole
   public var jobTitle: String?
+  /// When they joined (the team's list reads it, for a person's "Joined").
+  public var createdAt: Date? = nil
 
   enum CodingKeys: String, CodingKey {
     case id, email, role
     case fullName = "full_name"
     case avatarURL = "avatar_url"
     case jobTitle = "job_title"
+    case createdAt = "created_at"
   }
 
   public var displayName: String {

@@ -108,6 +108,8 @@ struct SuSettingsPage: View {
         .padding(.bottom, 24)
       SuSettingsSectionView(path: current)
     }
+    // A section's unsaved changes: Discard and Save changes at the bottom of the screen.
+    .swSaveBar()
   }
 }
 
@@ -202,13 +204,11 @@ private struct SuSettingsSectionView: View {
         SwCompaniesSection()
       case "data" where model.one.company != nil:
         SuBackupSection()
-        ForEach(values.cards(path)) { card in
-          SuValuesCard(card.title, description: card.description, rows: card.rows)
-        }
+        SuImportCard()
       default:
+        // Accounting's chart of accounts is one of its fields (SwAccountingFields), shown once.
         if SwSettings.native.contains(path) && model.one.company != nil {
           SwSettings.section(path)
-          extraCards
         } else {
           ForEach(values.cards(path)) { card in
             SuValuesCard(card.title, description: card.description, rows: card.rows)
@@ -218,19 +218,20 @@ private struct SuSettingsSectionView: View {
       }
     }
   }
+}
 
-  /// What a section shows beside its fields: the chart of accounts
-  /// (Accounting; VAT returns is one of its fields), as it is.
-  @ViewBuilder
-  private var extraCards: some View {
-    let values = SuSettingsValues(model: model)
-    switch path {
-    case "accounting":
-      ForEach(values.cards(path).dropFirst(2)) { card in
-        SuValuesCard(card.title, description: card.description, rows: card.rows)
+/// "Import from a spreadsheet" (data.tsx): the way to the app's own import page (`/settings/import`).
+private struct SuImportCard: View {
+  @Environment(ShellRouter.self) private var router
+
+  var body: some View {
+    Card {
+      CardHeader(
+        t("Import from a spreadsheet"),
+        description: t("Bring in customers, products, opening balances and open invoices from CSV files."))
+      CardBody {
+        WebButton(t("Import data"), icon: .fileUp, variant: .outline) { router.push(.settings(section: "import")) }
       }
-    default:
-      EmptyView()
     }
   }
 }
@@ -626,8 +627,15 @@ struct SuSettingsValues {
     let day = min(SuDates.daysIn(year: 2026, month: month), max(1, end?["day"]?.int ?? 31))
     let pattern: Format.DateFormat = "d MMMM"
     let yearEnd = Format.date(SuDates.iso(2026, month, day), format: pattern, locale: format.locale)
-    let country = obj("address")?.str("country").uppercased() ?? ""
-    let fallback = country == "KW" ? "kw" : country == "AE" ? "ae" : country == "GB" ? "uk" : "generic"
+    // `chartTemplateFor(country)`: Kuwait's chart when no country is set.
+    let country = obj("address")?.str("country") ?? ""
+    let fallback: String
+    switch country {
+    case "GB": fallback = "uk"
+    case "AE": fallback = "ae"
+    case "KW", "": fallback = "kw"
+    default: fallback = "generic"
+    }
     let chart = t(SuSettings.chartName(accounting?.text("template") ?? fallback))
     let year = AccountingSettings.currentYear(ISODates.today(), FiscalYearEnd(month: month, day: day))
     let postings = AccountingSettings.postingAccounts(one.records(.accounts)).map { posting in

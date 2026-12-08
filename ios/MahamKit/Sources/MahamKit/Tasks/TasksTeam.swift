@@ -25,6 +25,26 @@ public enum TasksPositions {
   public static let maxLength = 60
 }
 
+/// `newMemberSchema` (add-member-dialog.tsx): what is wrong with each field, all at once.
+public enum TasksNewMember {
+  /// The message key of each field's problem ("fullName", "email"); empty when both will do.
+  public static func problems(fullName: String, email: String) -> [String: String] {
+    var out: [String: String] = [:]
+    do {
+      try TasksValidation.checkName(
+        fullName.trimmingCharacters(in: .whitespacesAndNewlines), short: "validation.enterTheirName")
+    } catch let refusal as TasksActionError {
+      out["fullName"] = refusal.key
+    } catch {}
+    do {
+      try TasksValidation.checkEmail(email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    } catch let refusal as TasksActionError {
+      out["email"] = refusal.key
+    } catch {}
+    return out
+  }
+}
+
 extension TasksRepository {
   /// Open invites, the oldest first.
   public func invites(now: Date = Date()) async throws -> [TasksInvite] {

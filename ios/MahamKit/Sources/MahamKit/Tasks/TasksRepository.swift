@@ -64,7 +64,7 @@ public struct TasksRepository: Sendable {
   public func team() async throws -> [TasksProfile] {
     try await db.select(
       "profiles", schema: schema,
-      [.select("id,email,full_name,avatar_url,role,job_title"), .order("full_name")])
+      [.select("id,email,full_name,avatar_url,role,job_title,created_at"), .order("full_name")])
   }
 
   // MARK: Projects
