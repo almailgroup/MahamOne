@@ -36,6 +36,7 @@ struct CtStatementPanel: View {
     VStack(alignment: .leading, spacing: 16) {
       VStack(alignment: .leading, spacing: 12) {
         Segmented(selection: $period, options: periods, small: true)
+        actions(statement, range: range, currency: chosen)
         if period == "custom" {
           HStack(alignment: .top, spacing: 12) {
             Field(t("From")) { DateField(value: customBinding(\.from), required: true) }
@@ -52,34 +53,6 @@ struct CtStatementPanel: View {
         Text(t("{from} to {to}", ["from": data.format.date(range.from), "to": data.format.date(range.to)]))
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
-        Field(t("Language")) {
-          Select(selection: languageBinding, options: languages)
-        }
-        FlowLayout(spacing: 8, lineSpacing: 8) {
-          WebButton(t("Download PDF"), icon: .download, variant: .outline, size: .sm, loading: busy == "pdf") {
-            render("pdf", range: range, currency: chosen) { made, _ in
-              if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
-                FileViewer.show(url)
-              }
-            }
-          }
-          WebButton(icon: .printer, label: t("Print"), variant: .outline, size: .iconSmall, loading: busy == "print") {
-            render("print", range: range, currency: chosen) { made, _ in
-              if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
-                DcPdf.print(url)
-              }
-            }
-          }
-          WebButton(t("WhatsApp"), icon: .messageCircle, variant: .outline, size: .sm, loading: busy == "whatsapp") {
-            render("whatsapp", range: range, currency: chosen) { _, message in
-              let phone = data.contact.str("phone").isEmpty ? primaryPhone : data.contact.str("phone")
-              if let url = DcSend.whatsappURL(phone, message) { UIApplication.shared.open(url) }
-            }
-          }
-          WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
-            CsvExport.share(csv(statement))
-          }
-        }
       }
       CtFigureGrid {
         CtFigure(label: t("Opening balance"), value: money(statement.opening))
@@ -120,6 +93,45 @@ struct CtStatementPanel: View {
     }
   }
 
+  /// The website's row: the statement's language (no label), Download PDF,
+  /// Print, CSV and WhatsApp.
+  private func actions(_ statement: CtStatement, range: CtRange, currency: String) -> some View {
+    FlowLayout(spacing: 8, lineSpacing: 8) {
+      Select(selection: languageBinding, options: languages)
+        .fixedSize()
+        .accessibilityLabel(Text(t("Statement language")))
+      WebButton(t("Download PDF"), icon: .download, size: .sm, loading: busy == "pdf") {
+        render("pdf", range: range, currency: currency) { made in
+          if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
+            FileViewer.show(url)
+          }
+        }
+      }
+      WebButton(t("Print"), icon: .printer, variant: .outline, size: .sm, loading: busy == "print") {
+        render("print", range: range, currency: currency) { made in
+          if let url = try? AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "statement") {
+            DcPdf.print(url)
+          }
+        }
+      }
+      WebButton(t("CSV"), icon: .fileSpreadsheet, variant: .outline, size: .sm) {
+        CsvExport.share(csv(statement))
+      }
+      WebButton(t("WhatsApp"), icon: .messageCircle, variant: .outline, size: .sm) {
+        share(statement)
+      }
+    }
+  }
+
+  /// `share`: WhatsApp opens at once with the statement's message, written
+  /// here (no PDF is made for it).
+  private func share(_ statement: CtStatement) {
+    let own = data.contact.str("phone")
+    let message = CtStatementMessage.text(
+      statement, company: data.company, contact: data.contact, language: languageBinding.wrappedValue)
+    if let url = DcSend.whatsappURL(own.isEmpty ? primaryPhone : own, message) { UIApplication.shared.open(url) }
+  }
+
   /// `statementLanguageFor(client, company.language)`, unless another was picked.
   private var languageBinding: Binding<String> {
     Binding(
@@ -143,10 +155,10 @@ struct CtStatementPanel: View {
     data.contact.list("contacts").first { $0.flag("primary") }?.str("phone") ?? ""
   }
 
-  /// The statement's PDF and message, made by the web's own code (PDFRenderer).
+  /// The statement's PDF, made by the web's own code (PDFRenderer).
   private func render(
     _ key: String, range: CtRange, currency: String,
-    then: @escaping @MainActor (PDFRenderer.Made, String) -> Void
+    then: @escaping @MainActor (PDFRenderer.Made) -> Void
   ) {
     guard busy == nil else { return }
     busy = key
@@ -160,7 +172,7 @@ struct CtStatementPanel: View {
           side: data.copy.side == .vendor ? "vendor" : "customer", documents: data.docs, payments: data.allPayments,
           from: range.from, to: range.to, currency: currency, company: model.one.company ?? .null,
           client: data.contact, language: language)
-        then(result.made, result.message)
+        then(result.made)
       } catch {
         model.toast = Toast(kind: .error, message: DcPdf.message(error))
       }
@@ -617,7 +629,9 @@ struct CtRetentionPanel: View {
 
   private func heldRow(_ doc: JSONValue) -> some View {
     let days = ISODates.daysBetween(doc.str("issueDate"), data.today) ?? 0
-    let percent = doc.number("retentionPercent").map { data.format.percent($0) } ?? ""
+    // `doc.retentionPercent ? fmt.percent(…) : ''`: none at 0%.
+    let rate = doc.number("retentionPercent") ?? 0
+    let percent = rate != 0 && !rate.isNaN ? data.format.percent(rate) : ""
     let kind = CtContacts.retentionKindLabel(doc.text("retentionKind") ?? data.contact.text("retentionKind"))
     let age = days > 0 ? tp(days, "{count} day", "{count} days") : t("Today")
     let route = data.route(of: doc)
@@ -695,6 +709,7 @@ struct CtRetentionPanel: View {
         title: item.doc.str("number"),
         subtitle: [data.format.date(release.text("date")), basis].joined(separator: " · "),
         amount: data.format.money(release.num("amount"), item.doc.text("currency")), amountMuted: undone != nil,
+        amountStruck: undone != nil,
         badges: {
           if let undone { Badge(t("Undone {date}", ["date": data.format.date(undone)]), tone: .slate) }
         })
@@ -713,4 +728,73 @@ struct CtRelease: Identifiable {
   let doc: JSONValue
   let release: JSONValue
   var id: String { "\(doc.rid)-\(release.rid)" }
+}
+
+/// The WhatsApp message of a statement (`statementMessage` of
+/// statements/export.ts): in Arabic, English or both, the company and the
+/// contact, the period, what is due (or in credit), retention held, cheques
+/// not yet cleared and the note asking them to check it.
+enum CtStatementMessage {
+  /// The words of `STATEMENT_WORDS` the message uses.
+  private struct Words: Sendable {
+    let title: String
+    let period: String
+    let balanceDue: String
+    let inCredit: String
+    let retentionHeld: String
+    let cheques: String
+    let note: String
+  }
+
+  private static let englishWords = Words(
+    title: "Statement of account", period: "Period", balanceDue: "Balance due", inCredit: "In credit",
+    retentionHeld: "Retention held, not yet due", cheques: "Cheques not yet cleared",
+    note:
+      "Please check this statement and tell us of any difference within 15 days; otherwise the balance is taken as agreed."
+  )
+
+  private static let arabicWords = Words(
+    title: "كشف حساب", period: "الفترة", balanceDue: "الرصيد المستحق", inCredit: "رصيد دائن",
+    retentionHeld: "محتجزات غير مستحقة بعد", cheques: "شيكات لم تُحصَّل بعد",
+    note: "يرجى مراجعة هذا الكشف وإبلاغنا بأي ملاحظات خلال 15 يوماً من تاريخه، وإلا اعتُبر الرصيد صحيحاً."
+  )
+
+  /// `language`: "ar", "en", or both ("ar-en"), the Arabic first.
+  static func text(_ statement: CtStatement, company: JSONValue?, contact: JSONValue, language: String) -> String {
+    if language == "ar" { return part(statement, company: company, contact: contact, arabic: true) }
+    if language == "en" { return part(statement, company: company, contact: contact, arabic: false) }
+    let ar = part(statement, company: company, contact: contact, arabic: true)
+    let en = part(statement, company: company, contact: contact, arabic: false)
+    return "\(ar)\n\n\(en)"
+  }
+
+  private static func part(_ statement: CtStatement, company: JSONValue?, contact: JSONValue, arabic: Bool) -> String {
+    let words = arabic ? arabicWords : englishWords
+    let companyLocale = company?.str("locale") ?? ""
+    let locale = arabic ? FormatLocale.arabicKuwait : FormatLocale(companyLocale.isEmpty ? "en-KW" : companyLocale)
+    let display = Format.CurrencyDisplay(rawValue: company?.str("currencyDisplay") ?? "") ?? .local
+    let dateFormat = Format.DateFormat(company?.text("dateFormat") ?? "dd/MM/yyyy")
+    let money = { (minor: Int64) in
+      Format.money(
+        Money.fromMinor(minor, statement.precision), currency: statement.currency, locale: locale, display: display)
+    }
+    let date = { (value: String) in Format.date(value, format: dateFormat, locale: locale) }
+    let companyName = name(company ?? .null, arabic: arabic)
+    let due = statement.closing < 0 ? words.inCredit : words.balanceDue
+    let lines: [String] = [
+      "\(words.title) – \(companyName)",
+      name(contact, arabic: arabic),
+      "\(words.period): \(date(statement.from)) – \(date(statement.to))",
+      "\(due): \(money(abs(statement.closing)))",
+      statement.retentionHeld != 0 ? "\(words.retentionHeld): \(money(statement.retentionHeld))" : "",
+      statement.chequesTotal != 0 ? "\(words.cheques): \(money(statement.chequesTotal))" : "",
+      words.note,
+    ]
+    return lines.filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
+  /// The Arabic name in Arabic when there is one, else the name.
+  private static func name(_ record: JSONValue, arabic: Bool) -> String {
+    arabic && record.text("nameAr") != nil ? record.str("nameAr") : record.str("name")
+  }
 }

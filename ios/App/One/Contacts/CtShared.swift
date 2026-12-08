@@ -20,7 +20,9 @@ enum CtFilter {
 /// the header (title, description, the New button); with no records at all
 /// the empty state with the New button; else a card with the filter and the
 /// search box, the rows (the web's "No … match." when none do), "Show more"
-/// after 50 and the footer (count and totals).
+/// after 50 (unless `paged` is off: every row, as the web's contact lists)
+/// and the footer (count and totals). Rows are drawn as they scroll into
+/// view, so a long list stays smooth.
 struct CtListPage<Row: View, Footer: View>: View {
   let title: String
   var description: String?
@@ -37,6 +39,8 @@ struct CtListPage<Row: View, Footer: View>: View {
   var noMatch: String
   /// The list's CSV (`exportCsv`), of the records shown; nil for none.
   var export: (([Rec]) -> CsvExport)?
+  /// "Show more" after every 50 rows; off, every row at once.
+  var paged: Bool
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -51,7 +55,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
-    export: (([Rec]) -> CsvExport)? = nil,
+    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
     self.title = title
@@ -68,6 +72,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     self.emptyDescription = emptyDescription
     self.noMatch = noMatch
     self.export = export
+    self.paged = paged
     self.row = row
     self.footer = footer
     _selection = State(initialValue: initial)
@@ -114,11 +119,14 @@ struct CtListPage<Row: View, Footer: View>: View {
         if visible.isEmpty {
           CtEmptyText(noMatch, centered: true)
         } else {
-          ForEach(visible.prefix(shown)) { record in
-            row(record)
+          let limit = paged ? shown : visible.count
+          LazyVStack(spacing: 0) {
+            ForEach(visible.prefix(limit)) { record in
+              row(record)
+            }
           }
-          if visible.count > shown {
-            ListShowMore(remaining: visible.count - shown) { shown += 50 }
+          if visible.count > limit {
+            ListShowMore(remaining: visible.count - limit) { shown += 50 }
           }
         }
         if Footer.self != EmptyView.self {
@@ -157,14 +165,14 @@ extension CtListPage where Footer == EmptyView {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
-    export: (([Rec]) -> CsvExport)? = nil,
+    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true,
     @ViewBuilder row: @escaping (Rec) -> Row
   ) {
     self.init(
       title: title, description: description, records: records, filter: filter, initial: initial,
       matches: matches, searchPlaceholder: searchPlaceholder, searchText: searchText, newLabel: newLabel,
       onNew: onNew, emptyIcon: emptyIcon, emptyTitle: emptyTitle, emptyDescription: emptyDescription,
-      noMatch: noMatch, export: export, row: row, footer: { _ in EmptyView() })
+      noMatch: noMatch, export: export, paged: paged, row: row, footer: { _ in EmptyView() })
   }
 }
 
@@ -196,7 +204,8 @@ struct CtEmptyText: View {
 /// One row of a phone list, as the web's contact, recurring and cheque
 /// cards: the title (16pt, 500), a line under it and maybe a third (12pt),
 /// the badges under them (or under the amount, `trailingBadges`); the amount
-/// (14pt, 600, tabular) with a caption under it at the end.
+/// (14pt, 600, tabular) with a caption under it at the end; `amountStruck`
+/// strikes it through (a void payment, an undone release).
 struct CtListRow<Badges: View>: View {
   let title: String
   var subtitle: String?
@@ -206,6 +215,7 @@ struct CtListRow<Badges: View>: View {
   var amountCaption: String?
   var amountMuted: Bool
   var amountTone: Token?
+  var amountStruck: Bool
   var trailingBadges: Bool
   /// A small grey icon before the amount (an expense's paperclip) and what it says to VoiceOver.
   var amountIcon: (icon: Icon, label: String)?
@@ -216,7 +226,7 @@ struct CtListRow<Badges: View>: View {
   init(
     title: String, subtitle: String? = nil, detail: String? = nil, detailTone: Token? = nil,
     amount: String? = nil, amountCaption: String? = nil, amountMuted: Bool = false, amountTone: Token? = nil,
-    amountIcon: (icon: Icon, label: String)? = nil,
+    amountStruck: Bool = false, amountIcon: (icon: Icon, label: String)? = nil,
     trailingBadges: Bool = false, @ViewBuilder badges: () -> Badges, action: (() -> Void)? = nil
   ) {
     self.amountIcon = amountIcon
@@ -228,6 +238,7 @@ struct CtListRow<Badges: View>: View {
     self.amountCaption = amountCaption
     self.amountMuted = amountMuted
     self.amountTone = amountTone
+    self.amountStruck = amountStruck
     self.trailingBadges = trailingBadges
     self.badges = badges()
     self.action = action
@@ -295,6 +306,7 @@ struct CtListRow<Badges: View>: View {
               .accessibilityLabel(amountIcon.label)
           }
           Text(amount)
+            .strikethrough(amountStruck)
             .font(.web(14, amountMuted ? .regular : .semibold, tabular: true))
             .foregroundStyle(amountColor)
             .lineLimit(1)
@@ -328,12 +340,12 @@ extension CtListRow where Badges == EmptyView {
   init(
     title: String, subtitle: String? = nil, detail: String? = nil, detailTone: Token? = nil,
     amount: String? = nil, amountCaption: String? = nil, amountMuted: Bool = false, amountTone: Token? = nil,
-    amountIcon: (icon: Icon, label: String)? = nil, action: (() -> Void)? = nil
+    amountStruck: Bool = false, amountIcon: (icon: Icon, label: String)? = nil, action: (() -> Void)? = nil
   ) {
     self.init(
       title: title, subtitle: subtitle, detail: detail, detailTone: detailTone, amount: amount,
-      amountCaption: amountCaption, amountMuted: amountMuted, amountTone: amountTone, amountIcon: amountIcon,
-      trailingBadges: false, badges: { EmptyView() }, action: action)
+      amountCaption: amountCaption, amountMuted: amountMuted, amountTone: amountTone, amountStruck: amountStruck,
+      amountIcon: amountIcon, trailingBadges: false, badges: { EmptyView() }, action: action)
   }
 }
 

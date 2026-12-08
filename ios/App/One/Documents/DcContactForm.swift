@@ -16,6 +16,7 @@ struct DcContactCopy {
   var saveLabel: String { kind == .vendor ? "Save vendor" : "Save client" }
   var added: String { kind == .vendor ? "Vendor {name} added" : "Client {name} added" }
   var notFound: String { kind == .vendor ? "This vendor could not be found." : "This client could not be found." }
+  var back: String { kind == .vendor ? "Back to vendors" : "Back to clients" }
   var quickHint: String {
     kind == .vendor
       ? "You can add more details later from the Vendors page." : "You can add more details later from the Clients page."
@@ -99,7 +100,8 @@ struct DcContactFormPage: View {
         PageHeader(title(copy, contact), breadcrumb: t(copy.title), onBreadcrumb: { cancel() })
         Card {
           CardBody {
-            DcContactFields(kind: kind, contact: binding(contact), nameError: nameError, compact: false)
+            DcContactFields(
+              kind: kind, contact: binding(contact), nameError: nameError, compact: false, autoFocus: id == nil)
           }
         }
       }
@@ -108,7 +110,10 @@ struct DcContactFormPage: View {
         WebButton(t(copy.saveLabel), loading: saving) { Task { await save(copy) } }
       }
     } else if missing {
-      WebPage { Card { WebEmptyState(icon: .userRound, title: t(copy.notFound)) } }
+      WebPage {
+        RecordNotFoundCard(
+          notFound: RecordNotFound(message: t(copy.notFound), back: t(copy.back), route: .contacts(kind)))
+      }
     } else {
       WebPage { Card { DataLoadingRow() } }
     }
@@ -201,7 +206,7 @@ struct DcContactSheet: View {
         VStack(alignment: .leading, spacing: 16) {
           Text(t(copy.quickHint)).font(.web(14)).foregroundStyle(palette.slate(500))
           if let contact {
-            DcContactFields(kind: kind, contact: binding(contact), nameError: nameError, compact: true)
+            DcContactFields(kind: kind, contact: binding(contact), nameError: nameError, compact: true, autoFocus: true)
           } else {
             Spinner(t("Loading…"))
           }
@@ -263,6 +268,8 @@ struct DcContactFields: View {
   @Binding var contact: JSONValue
   let nameError: String?
   let compact: Bool
+  /// A new contact's form opens with the name typed in (the web's `autoFocus`).
+  var autoFocus = false
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   /// The row shown when the contact has no people (`[newContact(true)]`),
@@ -281,7 +288,7 @@ struct DcContactFields: View {
         hint: kind == .vendor ? t("Company or person you buy from.") : t("Company or person you are billing."),
         error: nameError
       ) {
-        TextInput(text: $contact.dcString("name"))
+        DcNameInput(text: $contact.dcString("name"), autoFocus: autoFocus)
       }
       Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
         TextInput(text: $contact.dcString("nameAr"))
@@ -296,7 +303,7 @@ struct DcContactFields: View {
       Field(
         t("Civil ID"), hint: t("For individual customers and cheque drawers."), error: civilIdError, optional: true
       ) {
-        DcTextField(text: $contact.dcString("civilId"), keyboard: .numberPad, leftToRight: true)
+        DcTextField(text: civilIdBinding, keyboard: .numberPad, leftToRight: true)
       }
       Field(t("Phone (main)"), optional: true) {
         DcTextField(text: $contact.dcString("phone"), keyboard: .phonePad, leftToRight: true)
@@ -305,6 +312,13 @@ struct DcContactFields: View {
         more(company: company, customer: customer, vendor: vendor)
       }
     }
+  }
+
+  /// At most 14 characters (`maxLength={14}`).
+  private var civilIdBinding: Binding<String> {
+    Binding<String>(
+      get: { contact.str("civilId") },
+      set: { typed in contact.set("civilId", .string(String(typed.prefix(14)))) })
   }
 
   private var civilIdError: String? {
@@ -378,11 +392,16 @@ struct DcContactFields: View {
       DcTextField(text: $contact.dcString("website"), keyboard: .URL, leftToRight: true)
     }
     Field(t("Currency"), hint: t("Leave as default to use {currency}.", ["currency": companyCurrency])) {
-      Select(selection: currencyBinding(companyCurrency), options: DcOptions.currencies())
+      HStack(spacing: 8) {
+        Select(selection: currencyBinding(companyCurrency), options: DcOptions.currencies())
+        if contact.text("currency") != nil {
+          WebButton(t("Default"), variant: .ghost, size: .sm) { contact.set("currency", .null) }
+        }
+      }
     }
     Field(t("Payment terms (days)"), hint: tp(termsDefault, "Default: {count} day", "Default: {count} days")) {
       HStack(spacing: 8) {
-        DcAmountField(value: termsBinding(Double(termsDefault)))
+        DcAmountField(value: termsBinding(Double(termsDefault)), allowNegative: false)
         if contact["paymentTermsDays"]?.double != nil {
           WebButton(t("Default"), variant: .ghost, size: .sm) { contact.set("paymentTermsDays", .null) }
         }
@@ -457,7 +476,7 @@ struct DcContactFields: View {
           t("Credit limit"),
           hint: t("Open balance plus cheques not yet cleared, in {currency}.", ["currency": companyCurrency])
         ) {
-          DcAmountField(value: $contact.dcDouble("creditLimit"))
+          DcAmountField(value: $contact.dcDouble("creditLimit"), allowNegative: false)
         }
       }
       Switch(
@@ -520,6 +539,24 @@ struct DcContactFields: View {
     Binding<Double>(
       get: { contact.num("retentionPercent") },
       set: { percent in contact.set("retentionPercent", .number(min(max(percent, 0), 100))) })
+  }
+}
+
+/// The contact's name field: a new contact's has the keyboard up as the
+/// form opens (`autoFocus`).
+private struct DcNameInput: View {
+  @Binding var text: String
+  let autoFocus: Bool
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField("", text: $text)
+      .focused($focused)
+      .padding(.horizontal, 12)
+      .modifier(InputChrome(focused: focused))
+      .contentShape(Rectangle())
+      .onTapGesture { focused = true }
+      .task { if autoFocus { focused = true } }
   }
 }
 

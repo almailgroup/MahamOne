@@ -21,6 +21,8 @@ struct CtContactCopy {
   }
   var search: String { vendor ? t("Search vendors…") : t("Search clients…") }
   var noMatch: String { vendor ? t("No vendors match.") : t("No clients match.") }
+  var notFound: String { vendor ? t("This vendor could not be found.") : t("This client could not be found.") }
+  var back: String { vendor ? t("Back to vendors") : t("Back to clients") }
   var owedLabel: String { vendor ? t("You owe") : t("Outstanding") }
   var alsoOther: String { vendor ? t("Also a client") : t("Also a vendor") }
   var icon: Icon { vendor ? .truck : .users }
@@ -128,7 +130,9 @@ struct CtContactListPage: View {
       searchPlaceholder: copy.search, searchText: { CtContactListPage.searchText($0.raw) },
       newLabel: DcWrite.contacts && DcWrite.edits(model) ? copy.newLabel : nil, onNew: { router.push(.newContact(kind)) },
       emptyIcon: copy.icon, emptyTitle: copy.emptyTitle, emptyDescription: copy.empty, noMatch: copy.noMatch,
-      export: { visible in csv(visible.map(\.raw), stats: self.stats(format: format), format: format) }
+      export: { visible in csv(visible.map(\.raw), stats: self.stats(format: format), format: format) },
+      // Every contact at once, as the web's list (no "Show more").
+      paged: false
     ) { record in
       CtContactRow(contact: record.raw, kind: kind, stats: stats[record.id] ?? CtContactStats(), format: format)
     }
@@ -315,6 +319,8 @@ struct CtContactPage: View {
   @Environment(\.palette) private var palette
   @State private var deleting = false
   @State private var busy = false
+  /// "Put {name} on credit hold?", asked from the More menu.
+  @State private var holdConfirm: DcConfirm?
 
   var body: some View {
     let one = model.one
@@ -323,7 +329,8 @@ struct CtContactPage: View {
     let copy = CtContactCopy(kind: shown)
     RecordDetailPage(
       record: contact, title: contact.map { localName($0) } ?? "", subtitle: contact.flatMap { subtitle($0) },
-      breadcrumb: copy.title
+      breadcrumb: copy.title,
+      notFound: RecordNotFound(message: copy.notFound, back: copy.back, route: .contacts(copy.kind))
     ) {
       if let contact {
         CtContactBadges(contact: contact, kind: shown, format: one.format)
@@ -340,9 +347,6 @@ struct CtContactPage: View {
       if DcWrite.contacts && DcWrite.edits(model) {
         WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
           router.push(.editContact(shown, id: id))
-        }
-        if let contact, shown == .customer {
-          DcCreditHoldButton(contact: contact)
         }
       }
       if let contact, DcWrite.edits(model) {
@@ -362,6 +366,7 @@ struct CtContactPage: View {
       WebButton(t("Cancel"), variant: .outline) { deleting = false }
       WebButton(t("Delete"), variant: .danger, loading: busy) { Task { await remove(copy) } }
     }
+    .dcConfirm($holdConfirm)
   }
 
   /// A new record for this contact (`?client=`).
@@ -370,7 +375,8 @@ struct CtContactPage: View {
     router.push(route)
   }
 
-  /// The More menu: other new records for the contact, then Archive or Restore, and Delete.
+  /// The More menu: other new records for the contact (and a client's
+  /// credit hold), then Archive or Restore, and Delete.
   @ViewBuilder
   private func more(_ contact: JSONValue, copy: CtContactCopy) -> some View {
     let vendor = copy.vendor
@@ -393,6 +399,11 @@ struct CtContactPage: View {
         }
         if vendor, PmUI.expenses {
           DropdownItem(t("Record expense"), icon: .plus) { open(.newExpense) }
+        }
+        if !vendor, contacts {
+          DropdownItem(DcCreditHold.title(contact), icon: DcCreditHold.icon(contact)) {
+            holdConfirm = DcCreditHold.toggle(contact, model: model)
+          }
         }
         if contacts {
           DropdownSeparator()
@@ -828,10 +839,9 @@ struct CtContactDocRow: View {
     }
   }
 
+  /// The number (blank for a draft without one, as the web leaves it) and the vendor's reference.
   private var title: String {
-    let number = doc.text("number") ?? t("Draft")
-    guard let reference = doc.text("vendorReference") else { return number }
-    return "\(number) · \(reference)"
+    [doc.str("number"), doc.str("vendorReference")].filter { !$0.isEmpty }.joined(separator: " · ")
   }
 
   private func subtitle(_ type: DocType, open: Bool) -> String {
@@ -842,7 +852,8 @@ struct CtContactDocRow: View {
 }
 
 /// One of a contact's payments: "number · date", the method and cheque or
-/// reference, the cheque's status until it clears, and the amount.
+/// reference, the cheque's status until it clears, and the amount: struck
+/// through in grey when void, green for money received.
 struct CtContactPaymentRow: View {
   let payment: JSONValue
   let format: CompanyFormat
@@ -852,10 +863,12 @@ struct CtContactPaymentRow: View {
   var body: some View {
     let cheque = payment.str("method") == "cheque" ? payment.obj("cheque") : nil
     let voided = payment.flag("voided")
-    ListRow(
+    let received = direction == .received
+    CtListRow(
       title: "\(payment.str("number")) · \(format.date(payment.text("date")))",
       subtitle: method(cheque),
-      amount: format.money(payment.num("amount"), payment.text("currency"))
+      amount: format.money(payment.num("amount"), payment.text("currency")), amountMuted: voided,
+      amountTone: received && !voided ? .emerald(700) : nil, amountStruck: voided, trailingBadges: true
     ) {
       if let cheque, cheque.str("status") != "cleared" || voided {
         Badge(status: StatusMeta.cheque(cheque.str("status")))
