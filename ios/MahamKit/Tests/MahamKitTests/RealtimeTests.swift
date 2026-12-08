@@ -15,6 +15,10 @@ final class FakeWire: RealtimeWire, @unchecked Sendable {
     lock.withLock { sentTexts.compactMap(RealtimeMessage.decoded) }
   }
 
+  var isClosed: Bool {
+    lock.withLock { closed }
+  }
+
   func send(_ text: String) async throws {
     lock.withLock { sentTexts.append(text) }
   }
@@ -246,6 +250,31 @@ struct RealtimeTests {
     await client.stop()
   }
 
+  @Test("back online: a socket waiting to try again tries now; an open one is left as it is")
+  func reconnectNow() async throws {
+    let wire = FakeWire()
+    let tries = Tries()
+    // The first two tries find no connection: the next would wait 2 seconds.
+    let client = RealtimeClient(
+      url: try #require(URL(string: "wss://example.invalid/x")), token: { "t" },
+      connect: { _ in tries.next() > 2 ? wire : nil })
+    let events = await client.subscribe("company:co-1", tables: [RealtimeTable("sync_signals", schema: "public")])
+    _ = events
+    for _ in 0..<300 where tries.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(tries.count == 2)
+    await client.reconnectNow()
+    // Well before the 2 seconds' wait would have ended.
+    let join = try #require(await sent(wire) { $0.event == "phx_join" })
+    #expect(tries.count == 3)
+    wire.feed(RealtimeMessage(topic: "realtime:company:co-1", event: "phx_reply", payload: ["status": "ok"], ref: join.ref))
+    await client.reconnectNow()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(tries.count == 3)
+    #expect(wire.sent.filter { $0.event == "phx_join" }.count == 1)
+    #expect(!wire.isClosed)
+    await client.stop()
+  }
+
   @Test("joins tried again wait 1, 2 and 5 seconds, then 10 (realtime-js's rejoinAfterMs)")
   func rejoinWaits() {
     #expect(RealtimeClient.rejoinWait(tries: 1) == .seconds(1))
@@ -253,5 +282,21 @@ struct RealtimeTests {
     #expect(RealtimeClient.rejoinWait(tries: 3) == .seconds(5))
     #expect(RealtimeClient.rejoinWait(tries: 4) == .seconds(10))
     #expect(RealtimeClient.rejoinWait(tries: 40) == .seconds(10))
+  }
+}
+
+/// Counts the client's tries to connect.
+final class Tries: @unchecked Sendable {
+  private let lock = NSLock()
+  private var value = 0
+
+  var count: Int { lock.withLock { value } }
+
+  /// Counts one more and gives which try this is (1, 2, …).
+  func next() -> Int {
+    lock.withLock {
+      value += 1
+      return value
+    }
   }
 }

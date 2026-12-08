@@ -299,6 +299,19 @@ public actor RealtimeClient {
     }
   }
 
+  /// The device has a connection again: a socket waiting to try again
+  /// (up to 30 seconds, after a long time offline) tries now, and its waits
+  /// start again from 1 second. One that is open, or nothing to listen for,
+  /// is left as it is.
+  public func reconnectNow() {
+    guard running != nil, wire == nil, !channels.isEmpty else { return }
+    failures = 0
+    // The run that is waiting ends (`start` makes a newer one current).
+    running?.cancel()
+    running = nil
+    start()
+  }
+
   /// Signed out: every channel ends and the socket closes.
   public func stop() {
     for channel in channels.values { channel.finish() }

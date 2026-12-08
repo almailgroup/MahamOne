@@ -109,6 +109,8 @@ final class AppModel {
         ))
     }
     Navigator.handler = { [weak self] in self?.open($0) }
+    // The connection came back (the web's `online` event): Maham One syncs now.
+    OnlineStatus.shared.onReconnect = { [weak self] in self?.one.networkBecameAvailable() }
     // People given a task hear of it now, as from the website, not on the
     // daily run: Maham Tasks' server sends what the assignment queued.
     if let auth = services?.auth {

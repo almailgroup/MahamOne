@@ -154,6 +154,8 @@ public actor SyncEngine {
   var nextStatusObserver = 0
   /// Syncs finished (successfully or not), for tests of the timers.
   var finishedSyncs = 0
+  /// The cloud's signals heard (`cloudSignalled`), for tests of the timers.
+  var signalsHeard = 0
   /// Payments whose record of cheque leaves a change from the cloud took
   /// away, as they were here before it (`touched.lostLeaves`): logged once
   /// the pull is done (`logLostChequeLeaves`).
