@@ -191,27 +191,48 @@ private struct SwDocumentDialog: ViewModifier {
   private func commit(_ current: SwDocDraft, confidential: Bool) async {
     saving = true
     let input = current.input
-    let cloud = model.one.cloud
     let words = SwSave.words
     let removed = current.removedFiles
     let added = current.addedFiles.map(\.file)
-    let ok = await SwSave.run(model, done: current.isNew ? t("Document added") : t("Document saved")) { ctx in
-      let saved: JSONValue
+    // Its files and its renewals' are saved again with it: those still in
+    // the cloud are downloaded first (not the ones taken off the list), as
+    // the website's form does; Save spins meanwhile.
+    var fetched: [String: SwCompliance.FetchedFile] = [:]
+    if confidential {
+      do {
+        fetched = try await SwConfidentialFiles.fetch(model, documentId: current.original.rid, removedFiles: removed)
+      } catch {
+        model.toast = Toast(kind: .error, message: SwConfidentialFiles.message(error))
+        saving = false
+        return
+      }
+    }
+    let cloud = model.one.cloud
+    var saved: JSONValue?
+    let ok = await SwSave.run(model) { ctx in
+      let result: JSONValue
       if confidential {
-        saved = try SwCompliance.makeConfidential(ctx, input, cloud: cloud, removedFiles: removed, words: words)
+        result = try SwCompliance.makeConfidential(
+          ctx, input, cloud: cloud, removedFiles: removed, fetched: fetched, words: words)
       } else {
-        saved = try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
+        result = try SwCompliance.saveDocument(ctx, input, cloud: cloud, words: words)
       }
       // `files.commit`: the files added go with the document as saved.
-      let ownerId = saved["id"]?.string ?? input.rid
+      let ownerId = result["id"]?.string ?? input.rid
       for file in added { _ = SwRenewals.addAttachment(ctx, ownerId: ownerId, file: file) }
       // The files taken off the list go once the document is saved.
       for id in removed where ctx.get("attachments", id) != nil {
         SwRenewals.removeAttachment(ctx, id: id)
       }
+      saved = result
     }
     saving = false
-    if ok { draft = nil }
+    guard ok else { return }
+    // The website's toast: what was done, and the document's title under it.
+    let done = current.isNew ? t("Document added") : t("Document saved")
+    model.confirm("\(done)\n\(SuCompliance.title(saved ?? input))")
+    // A form opened meanwhile (the download can take a while) stays open.
+    if draft?.id == current.id { draft = nil }
   }
 
   private func archive(_ current: SwDocDraft) {
@@ -233,6 +254,43 @@ private struct SwDocumentDialog: ViewModifier {
       }
       if ok { draft = nil }
     }
+  }
+}
+
+/// The files a document takes with it when it becomes confidential: saved
+/// again under new ids, they go up as private copies, so their content must
+/// be here. Those still only in the cloud are downloaded first, as the
+/// website's form does (`attachmentContent`), and handed to the save
+/// (`SwCompliance.makeConfidential`), which still refuses any it lacks.
+@MainActor
+enum SwConfidentialFiles {
+  static func fetch(
+    _ model: AppModel, documentId: String, removedFiles: [String]
+  ) async throws -> [String: SwCompliance.FetchedFile] {
+    let missing =
+      model.one.peek { ctx in SwCompliance.filesToFetch(ctx, documentId: documentId, removedFiles: removedFiles) }
+      ?? []
+    var fetched: [String: SwCompliance.FetchedFile] = [:]
+    for file in missing {
+      let content = try await model.one.fileContent(file)
+      let hash = file["contentHash"]?.string
+      // Content that isn't the file's own (it changed in the cloud since
+      // this iPhone last synced) is refused, as a backup refuses it
+      // (`downloadForBackup`): nothing is copied under the wrong file.
+      if let hash, !hash.isEmpty, CloudFiles.contentHash(content.data) != hash {
+        throw WriteFailure("This file is not available.")
+      }
+      fetched[file.rid] = SwCompliance.FetchedFile(
+        dataUrl: CloudFiles.dataURL(content.data, type: content.type), contentHash: hash)
+    }
+    return fetched
+  }
+
+  /// The website's words when a file can't be downloaded: the cloud's
+  /// error as it names it (`cloudError`), or the file's own refusal.
+  static func message(_ error: Error) -> String {
+    if let cloud = error as? CloudError { return t(SyncProblems.errorMessage(cloud.code)) }
+    return SwSave.message(error)
   }
 }
 
@@ -324,7 +382,10 @@ private struct SwDocumentFields: View {
       }
     case "vehicle":
       if extras {
-        Field(t("Vehicle")) {
+        Field(
+          t("Vehicle"),
+          hint: cloudReady ? nil : t("The cloud needs the latest database script before vehicles can be added.")
+        ) {
           Combobox(
             selection: vehicleBinding, options: [ComboOption(value: "", label: t("Not in the list"))] + vehicleOptions,
             placeholder: t("Choose a vehicle…"), searchPlaceholder: t("Search vehicles…"), emptyText: t("No matches"),
@@ -659,7 +720,7 @@ struct SwFileRows: View {
         return
       }
       guard data.count <= AppReceipts.maxBytes else {
-        model.toast = Toast(kind: .error, message: t("Please choose a file smaller than 10 MB."))
+        model.toast = Toast(kind: .error, message: t("Choose a file smaller than 10 MB."))
         return
       }
       let file = AppReceipts.fromPDF(data)
@@ -1142,9 +1203,11 @@ private struct SwVehicleDialog: ViewModifier {
     Binding(get: { draft != nil }, set: { if !$0 { draft = nil } })
   }
 
-  /// View only, or a cloud without the records of version 16.
+  /// View only, or a cloud without the records of version 16 (`locked`):
+  /// the vehicle is shown, nothing saved. Not before vehicles can be saved
+  /// from this iPhone either.
   private var locked: Bool {
-    !SwAccess(model, app: .compliance).edits || !(model.one.cloud?.has("tables_v16") ?? true)
+    !SwVehicleActions.editable(model)
   }
 
   @ViewBuilder
@@ -1156,7 +1219,7 @@ private struct SwVehicleDialog: ViewModifier {
       ) { archive(current) }
       WebButton(t("Delete"), icon: .trash2, variant: .ghost) { deleting = true }
     }
-    WebButton(t("Cancel"), variant: .outline) { draft = nil }
+    WebButton(locked ? t("Close") : t("Cancel"), variant: .outline) { draft = nil }
     if !locked {
       WebButton(draft?.isNew == true ? t("Add vehicle") : t("Save"), loading: saving) { save() }
     }
@@ -1169,11 +1232,14 @@ private struct SwVehicleDialog: ViewModifier {
     saving = true
     Task {
       var saved: JSONValue?
-      let ok = await SwSave.run(model, done: current.isNew ? t("Vehicle added") : t("Vehicle saved")) { ctx in
+      let ok = await SwSave.run(model) { ctx in
         saved = try SwVehicles.save(ctx, input, cloud: cloud)
       }
       saving = false
       if ok {
+        // The website's toast: what was done, and the vehicle's plate under it.
+        let done = current.isNew ? t("Vehicle added") : t("Vehicle saved")
+        model.confirm("\(done)\n\((saved ?? input).str("plate"))")
         draft = nil
         if let saved { onSaved?(saved) }
       }

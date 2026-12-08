@@ -53,14 +53,19 @@ extension TasksPageHeader where Actions == EmptyView {
   }
 }
 
-/// Loading, or the page's read failing with Try again.
+/// Loading, or the page's read failing with Try again ("No connection" when
+/// it failed for want of one).
 private struct TasksLoadState: View {
   let failed: Bool
+  var offline = false
   let retry: () -> Void
 
   var body: some View {
     if failed {
-      WebEmptyState(icon: .triangleAlert, title: tt("error.title"), description: tt("error.body")) {
+      WebEmptyState(
+        icon: offline ? .wifiOff : .triangleAlert, title: offline ? tt("offline.heading") : tt("error.title"),
+        description: offline ? tt("offline.body") : tt("error.body")
+      ) {
         WebButton(tt("error.retry"), variant: .outline, action: retry)
       }
     } else {
@@ -865,7 +870,7 @@ struct TasksHomePage: View {
           ForEach(Array(item.reasons.enumerated()), id: \.offset) { _, reason in
             switch reason {
             case .status(let status):
-              Badge(tt("health.\(status)"), tone: status == "off_track" ? .red : .amber)
+              TasksStatusPill(status: status)
             case .overdue(let count):
               Text(ttn("attention.overdue", count)).font(.web(12, .medium)).foregroundStyle(palette[.amber(700)])
             case .silent(let since):
@@ -1019,11 +1024,18 @@ struct TasksListPage: View {
   /// The List view's ticked tasks (a manager's bulk actions).
   @State private var choosing = false
   @State private var chosen: Set<String> = []
+  /// General tasks: read, or the copy kept here offline. A project: it and
+  /// its tasks read (never a board made of only the viewer's own tasks).
   @State private var loaded = false
   @State private var failed = false
   @State private var offline = false
+  /// The project isn't there, or isn't this person's to see: the website's
+  /// "Not found" (`notFound()`), with nothing to add to it.
+  @State private var missing = false
   /// The project as read here (an archived one isn't in the menu's list).
   @State private var fetched: TasksProject?
+  /// The project's members as read here, for the Members button's count; nil until read.
+  @State private var members: [TasksProfile]?
   @State private var showsMembers = false
   @State private var editing = false
   @State private var confirm: AwConfirm?
@@ -1045,120 +1057,74 @@ struct TasksListPage: View {
 
   var body: some View {
     let can = model.tasks.can
-    let project = model.tasks.project(projectId) ?? fetched
+    let project = fetched ?? model.tasks.project(projectId)
     let rows = tasks.filter(filters.matches)
-    WebPage(spacing: 16, refresh: { await load() }) {
-      if let project, project.archivedAt != nil {
-        Text(tt("project.archivedNote"))
-          .font(.web(14))
-          .foregroundStyle(palette[.amber(800)])
-          .padding(12)
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
-      }
-      TasksPageHeader(
-        icon: projectId == nil ? .clipboardList : .hash,
-        title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")),
-        description: projectId == nil
-          ? (can.manages ? tt("general.descManager") : tt("general.descMember"))
-          : project?.description
-      ) {
-        if let project {
-          WebButton(tt("members.title"), icon: .users, variant: .outline) { showsMembers = true }
-        }
-        // An archived project still takes new tasks from those who may create them, as on the website.
-        if can.canCreate {
-          WebButton(projectId == nil ? tt("general.new") : tt("palette.newTask"), icon: .plus) {
-            router.create(in: projectId)
+    // A project's buttons once it has been read: none on one that isn't
+    // there, or that couldn't be read for want of a connection.
+    let ready = projectId == nil || loaded
+    // "3 members" (`tn("count.members", members.length)`), once they have been read.
+    let membersLabel: String = members.map { ttn("count.members", $0.count) } ?? tt("members.title")
+    ScrollViewReader { scroller in
+      WebPage(spacing: 16, refresh: { await load() }) {
+        if missing {
+          WebEmptyState(icon: .fileQuestion, title: tt("notFound.title"), description: tt("notFound.body")) {
+            WebButton(tt("notFound.back"), variant: .outline, size: .sm) { router.go(.home) }
           }
-        }
-        if let project, can.canManageProject(project) {
-          projectMenu(project)
-        }
-      }
-      if offline { TasksOfflineNote() }
-      if let project { TasksProjectStatusCard(project: project) }
-      if loaded && !tasks.isEmpty {
-        pulse
-        TextInput(
-          text: $filters.query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
-          leadingIcon: .search)
-        if view != 1 {
-          TasksFilterBar(filters: $filters, shown: rows.count, total: tasks.count) {
-            TasksExport.share(rows, title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")), model: model)
+        } else {
+          if let project, project.archivedAt != nil { archivedNote }
+          TasksPageHeader(
+            icon: projectId == nil ? .clipboardList : .hash,
+            title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")),
+            description: projectId == nil
+              ? (can.manages ? tt("general.descManager") : tt("general.descMember"))
+              : project?.description
+          ) {
+            if ready && project != nil {
+              WebButton(membersLabel, icon: .users, variant: .outline) { showsMembers = true }
+            }
+            // An archived project still takes new tasks from those who may create them, as on the website.
+            if ready && can.canCreate {
+              WebButton(projectId == nil ? tt("general.new") : tt("palette.newTask"), icon: .plus) {
+                router.create(in: projectId)
+              }
+            }
+            if ready, let project, can.canManageProject(project) {
+              projectMenu(project)
+            }
           }
-        }
-      }
-      if projectId == nil && loaded {
-        Segmented(
-          selection: $view,
-          options: [
-            SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
-            SegmentOption(1, tt("view.followUps"), count: followUps.count),
-          ])
-      } else if projectId != nil && loaded {
-        Segmented(
-          selection: $view,
-          options: [
-            SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
-            SegmentOption(2, tt("view.timeline")),
-          ])
-      }
-      if !loaded {
-        TasksLoadState(failed: failed) { Task { await load() } }
-      } else if view == 1 {
-        followUpList
-      } else if view == 3 {
-        listView(
-          rows, canTick: can.manages, canAdd: can.canCreate)
-      } else if view == 2, let projectId {
-        TasksProjectTimeline(
-          projectId: projectId, tasks: rows, allTasks: tasks,
-          canPlan: can.canComplete && project?.archivedAt == nil)
-      } else {
-        ForEach(TaskStatus.allCases, id: \.self) { status in
-          let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
-          let label = tt("status.\(status.rawValue)")
-          VStack(alignment: .leading, spacing: 4) {
-            TasksSectionCard(
-              title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
-              // An archived project's board still moves its cards, as the website's (`useSortable`).
-              draggable: true,
-              onDropOnto: { id, target in
-                guard let task = tasks.first(where: { $0.id == id }) else { return }
-                Task { await drop(task, on: target.status, onto: target.id, among: rows) }
-              },
-              showsAge: true
-            )
-            // The board's drag and drop (kanban-board.tsx): a card dropped on
-            // another status's list moves there, as far as the person may.
-            .overlay {
-              if dropTarget == status {
-                RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
-                  .strokeBorder(palette.primary(400), lineWidth: 2)
-                  .allowsHitTesting(false)
+          if offline && loaded { TasksOfflineNote() }
+          if loaded, let project { TasksProjectStatusCard(project: project) }
+          // A project keeps its search and filters with no tasks in it yet (project-workspace.tsx).
+          if loaded && (projectId != nil || !tasks.isEmpty) {
+            if !tasks.isEmpty { pulse }
+            TextInput(
+              text: $filters.query, placeholder: projectId == nil ? tt("general.search") : tt("browser.searchThese"),
+              leadingIcon: .search)
+            if view != 1 {
+              TasksFilterBar(filters: $filters, shown: rows.count, total: tasks.count) {
+                TasksExport.share(
+                  rows, title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")), model: model)
               }
             }
-            .dropDestination(for: String.self) { ids, _ in
-              guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
-              Task { await drop(task, on: status, among: rows) }
-              return true
-            } isTargeted: { over in
-              if over {
-                dropTarget = status
-              } else if dropTarget == status {
-                dropTarget = nil
-              }
-            }
-            // The column's quick add (`QuickAddTask`): a title and Return, in
-            // this status; its expand button opens the whole form.
-            if can.canCreate && (status != .done || can.canComplete) {
-              TasksQuickAdd(
-                projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
-              ) {
-                Task { await load() }
-              }
-            }
+          }
+          if projectId == nil && loaded {
+            Segmented(
+              selection: $view,
+              options: [
+                SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+                SegmentOption(1, tt("view.followUps"), count: followUps.count),
+              ])
+          } else if projectId != nil && loaded {
+            Segmented(
+              selection: $view,
+              options: [
+                SegmentOption(0, tt("view.board")), SegmentOption(3, tt("view.list")),
+                SegmentOption(2, tt("view.timeline")),
+              ])
+          }
+          content(rows, project: project, can: can) { id in
+            // A milestone on the chart brings its card into view (project-timeline.tsx's `showMilestone`).
+            withAnimation(.smooth) { scroller.scrollTo(TasksProjectTimeline.cardId(id), anchor: .center) }
           }
         }
       }
@@ -1178,15 +1144,96 @@ struct TasksListPage: View {
       choosing = false
       chosen = []
     }
-    .sheet(isPresented: $showsMembers) {
+    .sheet(isPresented: $showsMembers, onDismiss: { Task { await readMembers() } }) {
       if let projectId { TasksMembersSheet(projectId: projectId).environment(model) }
     }
     .sheet(isPresented: $editing) {
-      if let project = model.tasks.project(projectId) ?? fetched {
+      if let project = fetched ?? model.tasks.project(projectId) {
         TasksProjectSheet(project: project).environment(model).environment(router)
       }
     }
     .awConfirm($confirm)
+  }
+
+  /// An archived project says so the moment somebody arrives on it
+  /// (project-workspace.tsx): grey, with the archive icon.
+  private var archivedNote: some View {
+    HStack(alignment: .top, spacing: 8) {
+      IconView(.archive, size: 14).padding(.top, 1).accessibilityHidden(true)
+      Text(tt("project.archivedNote")).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    .font(.web(12))
+    .foregroundStyle(palette.slate(600))
+    .padding(.horizontal, 12)
+    .padding(.vertical, 8)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous).strokeBorder(palette.slate(200)))
+  }
+
+  /// The page under its header: loading (or why it couldn't be read), the
+  /// follow-ups, the List view, the timeline or the board.
+  @ViewBuilder private func content(
+    _ rows: [TaskItem], project: TasksProject?, can: TasksPermissions, showMilestone: @escaping (String) -> Void
+  ) -> some View {
+    if !loaded {
+      TasksLoadState(failed: failed, offline: offline) { Task { await load() } }
+    } else if view == 1 {
+      followUpList
+    } else if view == 3 {
+      listView(
+        rows, canTick: can.manages, canAdd: can.canCreate)
+    } else if view == 2, let projectId {
+      TasksProjectTimeline(
+        projectId: projectId, tasks: rows, allTasks: tasks,
+        canPlan: can.canComplete && project?.archivedAt == nil, onShowMilestone: showMilestone)
+    } else {
+      ForEach(TaskStatus.allCases, id: \.self) { status in
+        let column = rows.filter { $0.status == status }.sorted { $0.position < $1.position }
+        let label = tt("status.\(status.rawValue)")
+        VStack(alignment: .leading, spacing: 4) {
+          TasksSectionCard(
+            title: label, tasks: column, empty: tt("kanban.nothingHere"), hidesStatus: true,
+            // An archived project's board still moves its cards, as the website's (`useSortable`).
+            draggable: true,
+            onDropOnto: { id, target in
+              guard let task = tasks.first(where: { $0.id == id }) else { return }
+              Task { await drop(task, on: target.status, onto: target.id, among: rows) }
+            },
+            showsAge: true
+          )
+          // The board's drag and drop (kanban-board.tsx): a card dropped on
+          // another status's list moves there, as far as the person may.
+          .overlay {
+            if dropTarget == status {
+              RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+                .strokeBorder(palette.primary(400), lineWidth: 2)
+                .allowsHitTesting(false)
+            }
+          }
+          .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
+            Task { await drop(task, on: status, among: rows) }
+            return true
+          } isTargeted: { over in
+            if over {
+              dropTarget = status
+            } else if dropTarget == status {
+              dropTarget = nil
+            }
+          }
+          // The column's quick add (`QuickAddTask`): a title and Return, in
+          // this status; its expand button opens the whole form.
+          if can.canCreate && (status != .done || can.canComplete) {
+            TasksQuickAdd(
+              projectId: projectId, status: status, label: tt("kanban.addTo", ["column": label])
+            ) {
+              Task { await load() }
+            }
+          }
+        }
+      }
+    }
   }
 
   /// `project.actions`: Edit, Archive or bring back, Delete.
@@ -1280,7 +1327,7 @@ struct TasksListPage: View {
       try await repo.setProjectArchived(project.id, archived: archived)
       model.confirm(archived ? tt("project.archived") : tt("project.restored"))
       await model.tasks.refresh()
-      fetched = try? await repo.projects(includeArchived: true).first { $0.id == project.id }
+      if let read = try? await repo.project(project.id) { fetched = read }
     } catch {
       model.show(error)
     }
@@ -1404,54 +1451,66 @@ struct TasksListPage: View {
     }
   }
 
-  /// The pulse: how much is done, waiting on review and late.
+  /// The pulse (project-pulse.tsx): in a card, how much is done, waiting on
+  /// review and late, the share done as a figure at the end, and its bar.
   private var pulse: some View {
     let done = tasks.filter { $0.status == .done }.count
     let review = tasks.filter { $0.status == .inReview }.count
     let late = tasks.filter { TasksWhen.overdue($0) }.count
-    let share = tasks.isEmpty ? 0 : Double(done) / Double(tasks.count)
-    return VStack(alignment: .leading, spacing: 8) {
+    // `Math.round(done / total * 100)`: the figure, and the bar drawn to it.
+    let percent = tasks.isEmpty ? 0 : Int((Double(done) / Double(tasks.count) * 100).rounded())
+    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
+    return VStack(alignment: .leading, spacing: 6) {
+      HStack(alignment: .center, spacing: 12) {
+        Text(
+          ([tt("common.doneOf", ["done": String(done), "total": String(tasks.count)])]
+            + (review > 0 ? [tt("pulse.awaiting", ["n": String(review)])] : [])
+            + (late > 0 ? [tt("dash.overdueCount", ["n": String(late)])] : []))
+            .joined(separator: " · ")
+        )
+        .font(.web(12, tabular: true))
+        .foregroundStyle(palette.slate(500))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        Text(verbatim: "\(percent)%")
+          .font(.web(12, .semibold, tabular: true))
+          .foregroundStyle(palette.slate(900))
+          .accessibilityHidden(true)
+      }
       GeometryReader { proxy in
         ZStack(alignment: .leading) {
           Capsule().fill(palette.slate(100))
-          Capsule().fill(palette.primarySolid).frame(width: proxy.size.width * share)
+          Capsule().fill(palette.primarySolid).frame(width: proxy.size.width * CGFloat(min(100, max(0, percent))) / 100)
         }
       }
       .frame(height: 6)
-      .accessibilityLabel(Text(tt("pulse.label", ["n": String(Int((share * 100).rounded()))])))
-      Text(
-        ([tt("common.doneOf", ["done": String(done), "total": String(tasks.count)])]
-          + (review > 0 ? [tt("pulse.awaiting", ["n": String(review)])] : [])
-          + (late > 0 ? [tt("dash.overdueCount", ["n": String(late)])] : []))
-          .joined(separator: " · ")
-      )
-      .font(.web(12, tabular: true))
-      .foregroundStyle(palette.slate(500))
+      .accessibilityElement()
+      .accessibilityLabel(Text(tt("pulse.label", ["n": String(percent)])))
     }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 14)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .background(palette.surface, in: shape)
+    .border(palette.slate(200), in: shape)
+    .boxShadow(WebShadow.xs, in: shape)
   }
 
   private func load() async {
+    if let projectId {
+      await loadProject(projectId)
+      return
+    }
     do {
-      if let projectId {
-        tasks = try await model.tasks.projectTasks(projectId)
-        if model.tasks.project(projectId) == nil, let repo = model.tasks.repository {
-          fetched = try? await repo.projects(includeArchived: true).first { $0.id == projectId }
-        }
-      } else {
-        tasks = try await model.tasks.generalTasks()
-        if let repo = model.tasks.repository {
-          followUps = (try? await repo.followUps(generalOnly: true)) ?? followUps
-        }
+      tasks = try await model.tasks.generalTasks()
+      if let repo = model.tasks.repository {
+        followUps = (try? await repo.followUps(generalOnly: true)) ?? followUps
       }
       failed = false
       offline = false
       loaded = true
     } catch MahamError.offline {
-      tasks = model.tasks.myTasks.filter { $0.projectId == projectId }
-      if projectId == nil {
-        followUps = tasks.filter { $0.status != .done && $0.followUpAt != nil }
-          .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
-      }
+      tasks = model.tasks.myTasks.filter { $0.projectId == nil }
+      followUps = tasks.filter { $0.status != .done && $0.followUpAt != nil }
+        .sorted { ($0.followUpAt ?? .distantFuture) < ($1.followUpAt ?? .distantFuture) }
       offline = true
       loaded = true
     } catch is CancellationError {
@@ -1459,5 +1518,59 @@ struct TasksListPage: View {
     } catch {
       if !loaded { failed = true } else { model.show(error) }
     }
+  }
+
+  /// A project: the project itself first, as the website's page reads it
+  /// (`getProject`, then `notFound()` when it isn't there or isn't the
+  /// person's to see), then its tasks and members. Without a connection it
+  /// says so ("No connection"): this iPhone keeps only the viewer's own
+  /// tasks, and a board made of them would get the progress, the counts and
+  /// the delete warning wrong. A project read before stays, marked offline.
+  private func loadProject(_ projectId: String) async {
+    #if DEBUG
+      // Preview mode never reaches the network: its sample board is the copy kept here.
+      if PreviewMode.isOn {
+        tasks = model.tasks.myTasks.filter { $0.projectId == projectId }
+        loaded = true
+        return
+      }
+    #endif
+    guard let repo = model.tasks.repository else {
+      if !loaded { failed = true }
+      return
+    }
+    do {
+      guard let found = try await repo.project(projectId) else {
+        missing = true
+        failed = false
+        offline = false
+        return
+      }
+      let work = try await model.tasks.projectTasks(projectId)
+      fetched = found
+      tasks = work
+      missing = false
+      failed = false
+      offline = false
+      loaded = true
+    } catch MahamError.offline {
+      offline = true
+      if !loaded { failed = true }
+      return
+    } catch is CancellationError {
+      // A newer load took over.
+      return
+    } catch {
+      if !loaded { failed = true } else { model.show(error) }
+      return
+    }
+    await readMembers()
+  }
+
+  /// The members, for the Members button's count (`tn("count.members", members.length)`);
+  /// as they were when they can't be read.
+  private func readMembers() async {
+    guard let projectId, let repo = model.tasks.repository else { return }
+    if let read = try? await repo.projectMembers(projectId) { members = read }
   }
 }

@@ -244,15 +244,61 @@ public enum SwCompliance {
       message: ActivityMessage("Document {title} deleted", vars: ["title": titleOf(doc)]), refs: refs(doc))
   }
 
+  /// A file's content downloaded from the cloud for `makeConfidential`
+  /// (`attachmentContent`), with the content hash of the file as it was when
+  /// it was downloaded.
+  public struct FetchedFile: Sendable, Equatable {
+    /// The content, as a data URL.
+    public var dataUrl: String
+    /// The file's `contentHash` when it was downloaded (nil: it had none).
+    public var contentHash: String?
+
+    public init(dataUrl: String, contentHash: String?) {
+      self.dataUrl = dataUrl
+      self.contentHash = contentHash
+    }
+  }
+
+  /// The files whose content the document form downloads before it makes a
+  /// document confidential (`DocumentDialog`'s `missing`): those of the
+  /// document still on its form and those of its renewals, without their
+  /// content on this device. Not the ones taken off the form.
+  public static func filesToFetch(_ ctx: WriteContext, documentId: String, removedFiles: [String] = []) -> [JSONValue] {
+    guard let doc = ctx.get("complianceDocuments", documentId)?.object else { return [] }
+    var owners: Set<String> = [documentId]
+    for renewal in renewalsOf(ctx, doc) { owners.insert(SwField.text(renewal, "id")) }
+    let removed = Set(removedFiles)
+    return ctx.all("attachments").filter { file in
+      let fields = SwField.fields(file)
+      let owner = SwField.text(fields, "ownerId")
+      guard owners.contains(owner), !SwField.truthy(fields, "dataUrl") else { return false }
+      return owner != documentId || !removed.contains(SwField.text(fields, "id"))
+    }
+  }
+
+  /// A file with the content downloaded for it, as `fetchAttachmentContent`
+  /// keeps it on the device: only while the file has no content here and is
+  /// still the one downloaded (the same content hash).
+  static func withFetched(_ file: [String: JSONValue], _ fetched: [String: FetchedFile]) -> [String: JSONValue] {
+    guard !SwField.truthy(file, "dataUrl"), let found = fetched[SwField.text(file, "id")], !found.dataUrl.isEmpty,
+      file["contentHash"]?.string == found.contentHash
+    else { return file }
+    var filled = file
+    filled["dataUrl"] = .string(found.dataUrl)
+    filled.removeValue(forKey: "contentMissing")
+    return filled
+  }
+
   /// `makeDocumentConfidential(input, { removedFiles })`: marks a document
   /// confidential with the changes in `input`. In the cloud, a document
   /// already saved is saved again under a new id with its renewals, files
   /// and activity, and the old ones are deleted. Every file must be on this
-  /// device.
+  /// device: `fetched` holds the content the form downloaded for those that
+  /// weren't (`filesToFetch`).
   @discardableResult
   public static func makeConfidential(
     _ ctx: WriteContext, _ input: JSONValue, cloud: SwCloud?, removedFiles: [String] = [],
-    words: I18n.Translator = .english
+    fetched: [String: FetchedFile] = [:], words: I18n.Translator = .english
   ) throws -> JSONValue {
     var fields = SwField.fields(input)
     let existing = ctx.get("complianceDocuments", SwField.text(fields, "id"))?.object
@@ -276,6 +322,7 @@ public enum SwCompliance {
         return WebJS.less(SwField.text(a, "id"), SwField.text(b, "id"))
       }
     let files = stored.filter { !(SwField.text($0, "ownerId") == existingId && removed.contains(SwField.text($0, "id"))) }
+      .map { withFetched($0, fetched) }
     if files.contains(where: { !SwField.truthy($0, "dataUrl") }) {
       throw WriteFailure("Some of its files are not on this device yet. Open them once, then try again.")
     }

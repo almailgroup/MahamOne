@@ -161,7 +161,16 @@ struct SuComplianceCalendarPage: View {
             WebEmptyState(
               icon: .calendarCheck, title: t("Nothing due in the next 90 days"),
               description: t(
-                "Statutory deadlines and documents that expire appear here, with reminders before each date."))
+                "Statutory deadlines and documents that expire appear here, with reminders before each date.")
+            ) {
+              if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents,
+                let companyId = register.company?.rid
+              {
+                WebButton(t("Add document"), icon: .filePlus2) {
+                  adding = SwDocDraft.new(companyId: companyId, [:])
+                }
+              }
+            }
           }
         } else {
           SuCalendarList(items: items, register: register) { entry in
@@ -308,7 +317,6 @@ private struct SuCalendarRow: View {
   let register: SuRegister
   let onRenew: (SuEntry) -> Void
   @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -318,8 +326,9 @@ private struct SuCalendarRow: View {
     }
   }
 
+  /// The line itself opens nothing, as on the website: its button does.
   private var line: some View {
-    SuRow(action: action) {
+    SuRow {
       HStack(alignment: .top, spacing: 16) {
         tile
         VStack(alignment: .leading, spacing: 2) {
@@ -388,15 +397,6 @@ private struct SuCalendarRow: View {
     }
     guard let entry = item.entry else { return "" }
     return suJoin([register.owner(entry), entry.number])
-  }
-
-  /// An employee's paper opens the employee; the rest open the register.
-  private var action: (() -> Void)? {
-    guard let entry = item.entry else { return nil }
-    if let employee = entry.employeeId, entry.recordId == nil {
-      return { router.push(.employee(id: employee)) }
-    }
-    return { router.go(.complianceDocuments) }
   }
 }
 
@@ -471,7 +471,15 @@ struct SuComplianceDocumentsPage: View {
             icon: .fileText, title: t("No documents yet"),
             description: t(
               "Add your commercial licence, lease and vehicle papers. Employees’ Civil IDs, residencies and work permits appear here on their own."
-            ))
+            )
+          ) {
+            if canEdit, let companyId = register.company?.rid {
+              WebButton(t("Add document"), icon: .filePlus2) {
+                let overrides: [String: JSONValue] = owner.isEmpty ? [:] : ["ownerType": .string(owner)]
+                editing = SwDocDraft.new(companyId: companyId, overrides)
+              }
+            }
+          }
         }
       } else {
         SuRegisterList(
@@ -522,6 +530,7 @@ struct SuComplianceDocumentsPage: View {
     .onAppear { takeQuery() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeQuery() }
     .onChange(of: model.one.revision) { _, _ in openLinked() }
+    .onChange(of: SuPaperGate(model).people) { _, _ in openLinked() }
   }
 
   /// The paper a link asked for, kept until the company's records are here.
@@ -534,11 +543,21 @@ struct SuComplianceDocumentsPage: View {
   }
 
   /// Opens the linked paper once it is on this iPhone: editors in the form,
-  /// the rest its details.
+  /// the rest its details. An employee's paper or a confidential one opens
+  /// only for those the lists show it to (`SuPaperGate`): a link never
+  /// shows a member the owner closed Maham People to what the register
+  /// keeps from them. Until the owner's limits on the person are known, the
+  /// link waits; once they are and the paper isn't theirs to see, it is
+  /// dropped.
   private func openLinked() {
     guard let id = linked else { return }
     let register = SuRegister(model.one)
     guard let doc = register.documents.first(where: { $0.rid == id }) else { return }
+    let papers = SuPaperGate(model)
+    guard papers.shows(document: doc) else {
+      if OwnerLimits.known(model) || !Roles.canSeePeople(papers.role) { linked = nil }
+      return
+    }
     linked = nil
     if canEdit {
       open(doc)
@@ -799,10 +818,11 @@ private struct SuRegisterRow: View {
     return "\(date) · \(suDaysText(row.info.daysLeft ?? 0))"
   }
 
-  /// An employee's own paper opens the employee; a stored one shows its details.
+  /// An employee's own paper opens the employee's form, where it is kept (the
+  /// website's pencil, `/employees/:id/edit`); a stored one opens its own.
   private func open() {
     if row.entry.recordId == nil, let employee = row.entry.employeeId {
-      router.push(.employee(id: employee))
+      router.push(.editEmployee(id: employee))
     } else {
       onOpen(row)
     }
@@ -1082,7 +1102,15 @@ struct SuVehiclesPage: View {
         WebEmptyState(
           icon: .car, title: t("No vehicles yet"),
           description: t(
-            "Add the company’s vehicles to keep their registration, insurance and other papers together."))
+            "Add the company’s vehicles to keep their registration, insurance and other papers together.")
+        ) {
+          // `canChange`: not view only, and a cloud that keeps vehicles.
+          if SwVehicleActions.editable(model), let companyId = register.company?.rid {
+            WebButton(t("Add vehicle"), icon: .plus) {
+              editing = SwVehicleDraft(SwVehicles.newVehicle(companyId: companyId), isNew: true)
+            }
+          }
+        }
       }
     } else {
       SuVehicleList(
@@ -1193,16 +1221,21 @@ private struct SuVehicleRow: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
+    let plate = vehicle.str("plate")
     VStack(alignment: .leading, spacing: 0) {
       line
-      if SwVehicleActions.editable(model) {
-        HStack(spacing: 8) {
+      HStack(spacing: 8) {
+        // `!readOnly`, as on the website: whether the cloud keeps vehicles yet or not.
+        if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
           WebButton(t("Add paper"), icon: .filePlus2, variant: .outline, size: .sm) { onAddPaper(vehicle) }
-          WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .sm) { onEdit(vehicle) }
+            .accessibilityLabel(Text(t("Add a paper for {plate}", ["plate": plate])))
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        // Always: view only, the form opens locked, with Close.
+        WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .sm) { onEdit(vehicle) }
+          .accessibilityLabel(Text(t("Edit {plate}", ["plate": plate])))
       }
+      .padding(.horizontal, 16)
+      .padding(.bottom, 12)
     }
   }
 
