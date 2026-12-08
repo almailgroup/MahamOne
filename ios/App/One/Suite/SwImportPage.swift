@@ -35,6 +35,8 @@ struct SwImportPage: View {
   @State private var result: ImportResult?
   @State private var importing = false
   @State private var busy = false
+  /// Employees saved so far, while an employees file is imported (`EmployeeImportProgress`).
+  @State private var progress: EmployeeImportProgress?
   @State private var confirming: SwImportConfirm?
   /// Each file read, so the same file chosen again (corrected) is planned again.
   @State private var fileRevision = 0
@@ -83,7 +85,7 @@ struct SwImportPage: View {
       } else if let plan, file != nil, let mapping {
         if kind == .employees {
           SwEmployeeImportPreview(
-            plan: plan, updateExisting: $updateExisting, busy: busy,
+            plan: plan, updateExisting: $updateExisting, busy: busy, progress: progress,
             residencyColumn: mapping["residencyExpiry"].flatMap { index in
               let headers = file?.rows.first ?? []
               return index < headers.count ? headers[index] : nil
@@ -638,8 +640,15 @@ struct SwImportPage: View {
     let kind = self.kind
     let options = self.options
     busy = true
-    defer { busy = false }
+    defer {
+      busy = false
+      progress = nil
+    }
     do {
+      if kind == .employees {
+        finished(try await saveEmployees(rows: file.rows, mapping: used, options: options))
+        return
+      }
       // New items without an SKU: their codes, from the cloud's counter.
       var first: ReservedCounter?
       var last: Int?
@@ -669,15 +678,41 @@ struct SwImportPage: View {
       {
         _ = await one.reserveNumber(DcCounterRequest(kind: cover.kind, date: cover.date, min: cover.min))
       }
-      result = done
-      self.file = nil
-      mapping = nil
-      self.plan = nil
-      context = nil
-      model.confirm(doneText(done))
+      finished(done)
     } catch {
+      // A refusal part way through an employees file: the batches saved before it stay, the file
+      // stays to try again (planned again, they show as already here), as on the web.
       model.toast = Toast(kind: .error, message: message(error, fallback: "Could not import the file."))
     }
+  }
+
+  /// `importEmployees`: the file planned against the company as it is now, then its employees saved
+  /// 25 at a time, each batch in a write of its own, with progress after each
+  /// (`commitEmployeeImport`). A refused batch is thrown as it came; the ones before it stay saved.
+  private func saveEmployees(rows: [[String]], mapping: ColumnMapping, options: ImportOptions) async throws
+    -> ImportResult
+  {
+    let one = model.one
+    let planned = one.peek { ctx in
+      Result(catching: { try ImportWrites.planEmployees(ctx, rows: rows, mapping: mapping, options: options) })
+    }
+    guard let planned else {
+      throw SyncWriteError.refused("This company is still being downloaded. Try again in a moment.")
+    }
+    let plan = try planned.get()
+    return try await ImportWrites.commitEmployees(plan, link: one.pwLink, progress: { progress = $0 }) { transaction in
+      try await one.write(transaction)
+    }
+  }
+
+  /// The import done: what it did, and the file let go of.
+  private func finished(_ done: ImportResult) {
+    result = done
+    file = nil
+    mapping = nil
+    plan = nil
+    context = nil
+    model.confirm(doneText(done))
   }
 
   private func doneText(_ result: ImportResult) -> String {
@@ -902,6 +937,8 @@ private struct SwEmployeeImportPreview: View {
   let plan: ImportPlan
   @Binding var updateExisting: Bool
   let busy: Bool
+  /// Employees saved so far, while importing.
+  let progress: EmployeeImportProgress?
   /// The file's column read as the residency expiry.
   let residencyColumn: String?
   let blocked: String?
@@ -952,7 +989,16 @@ private struct SwEmployeeImportPreview: View {
         if let blocked {
           Text(blocked).font(.web(14)).foregroundStyle(palette.slate(500))
         }
-        if busy {
+        if let progress {
+          // The web's progress bar, with "{done} of {total}" after each batch of 25.
+          HStack(spacing: 12) {
+            ProgressView(value: Double(progress.done), total: Double(max(1, progress.total)))
+              .accessibilityLabel(Text(t("Importing employees")))
+            Text(t("{done} of {total}", ["done": String(progress.done), "total": String(progress.total)]))
+              .font(.web(14, tabular: true))
+              .foregroundStyle(palette.slate(600))
+          }
+        } else if busy {
           HStack(spacing: 8) {
             ProgressView()
             Text(t("Importing employees")).font(.web(14)).foregroundStyle(palette.slate(600))

@@ -330,6 +330,33 @@ enum MirrorFiles {
     return data
   }
 
+  /// A generation's sync state and one of its tables, as every complete
+  /// transaction of its journal leaves them, read without changing anything
+  /// on disk: the table's snapshot file (none when the table was empty),
+  /// then the journal's changes to that table and to the state alone.
+  /// Nothing else of the copy is kept.
+  static func readTable(_ folder: URL, _ table: String) throws -> MirrorData {
+    let (read, _) = try readState(folder)
+    var data = MirrorData(state: read.state)
+    let file = folder.appendingPathComponent(tableFile(table))
+    if FileManager.default.fileExists(atPath: file.path) {
+      guard case .object(let records) = try parsePart(try readPart(file), file.lastPathComponent) else {
+        throw MirrorError.corrupt("The mirror's \(table) file is unreadable.")
+      }
+      data.tables[table] = records
+    }
+    let journalData = try readJournal(folder.appendingPathComponent(journal))
+    _ = try Journal.replay(journalData, into: &data) { op in
+      switch op {
+      case .put(let name, _, _), .delete(let name, _): name == table
+      case .state: true
+      default: false
+      }
+    }
+    data.documentNumbers = [:]
+    return data
+  }
+
   /// A file of the generation `CURRENT` names (read just before, so the
   /// copy's files can be read now). One that isn't there is a damaged copy
   /// (`corrupt`): the generation was complete before `CURRENT` named it.
@@ -380,8 +407,11 @@ enum Journal {
     return Data(out)
   }
 
-  /// Applies every complete, intact entry; returns the length of the good part.
-  static func replay(_ journal: Data, into data: inout MirrorData) throws -> Int {
+  /// Applies every complete, intact entry (of its changes, only those `keep`
+  /// takes, when given); returns the length of the good part.
+  static func replay(_ journal: Data, into data: inout MirrorData, keeping keep: ((MirrorOp) -> Bool)? = nil) throws
+    -> Int
+  {
     let bytes = [UInt8](journal)
     var start = 0
     while start < bytes.count {
@@ -395,7 +425,7 @@ enum Journal {
         break
       }
       let ops = try items.map(MirrorOp.init(json:))
-      for op in ops { data.apply(op) }
+      for op in ops where keep?(op) ?? true { data.apply(op) }
       start = end + 1
     }
     return start

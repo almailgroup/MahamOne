@@ -12,8 +12,8 @@ extension ImportWrites {
   /// `EXPIRY_NOTICE_DAYS`: days ahead in which an expiring document is pointed out.
   public static let expiryNoticeDays = 60
 
-  /// Employees saved between progress reports (`BATCH_SIZE`).
-  static let employeeBatch = 25
+  /// Employees saved per transaction (`BATCH_SIZE`), with progress after each.
+  public static let employeeBatch = 25
 
   /// A value from the file inside a message, kept in its own direction (`isolate`).
   static func isolate(_ text: String) -> String { "\u{2068}\(text)\u{2069}" }
@@ -559,16 +559,60 @@ extension ImportWrites {
     _ ctx: WriteContext, rows: [[String]], mapping: ColumnMapping, options: ImportOptions, link: PwLink? = nil,
     progress: ((EmployeeImportProgress) -> Void)? = nil
   ) throws -> ImportResult {
-    let context = try loadContext(ctx, kind: .employees)
-    let plan = plan(.employees, rows: rows, mapping: mapping, options: options, context: context, in: ctx)
+    let plan = try planEmployees(ctx, rows: rows, mapping: mapping, options: options)
     return try commitEmployees(ctx, plan, link: link, progress: progress)
   }
 
-  /// `commitEmployeeImport(companyId, plan, onProgress)`: saves the employees of a plan made just before.
+  /// `commitEmployeeImport(companyId, plan, onProgress)`: saves the employees of a plan made just
+  /// before, every batch through `ctx` (one transaction for the whole file: the batched import that
+  /// keeps what was saved before a refusal is the `save:` one below).
   @discardableResult
   public static func commitEmployees(
     _ ctx: WriteContext, _ plan: ImportPlan, link: PwLink? = nil, progress: ((EmployeeImportProgress) -> Void)? = nil
   ) throws -> ImportResult {
+    let records = try employeeRecords(plan, link: link)
+    var tally = EmployeeImportTally()
+    progress?(EmployeeImportProgress(done: 0, total: records.count))
+    for start in stride(from: 0, to: records.count, by: employeeBatch) {
+      let batch = records[start..<min(records.count, start + employeeBatch)]
+      tally.add(try saveEmployees(ctx, batch))
+      progress?(EmployeeImportProgress(done: min(records.count, start + batch.count), total: records.count))
+    }
+    logEmployeeImport(ctx, tally)
+    return employeeResult(plan, tally)
+  }
+
+  /// `commitEmployeeImport(companyId, plan, onProgress)` as the web runs it: the employees of a plan
+  /// made just before saved 25 at a time, each batch in a transaction of its own (`save`: on the
+  /// iPhone one write of the company's copy, `OneData.write`), progress after each, then one activity
+  /// entry for the whole import, in a transaction of its own. A refused batch stops the import there,
+  /// its refusal thrown as it came: the batches before it stay saved (as the web's Dexie
+  /// transactions do), nothing after it is saved, and no activity entry is written.
+  @discardableResult
+  public static func commitEmployees(
+    _ plan: ImportPlan, link: PwLink? = nil, isolation: isolated (any Actor)? = #isolation,
+    progress: ((EmployeeImportProgress) -> Void)? = nil,
+    save: (_ transaction: (WriteContext) throws -> EmployeeImportTally) async throws -> EmployeeImportTally
+  ) async throws -> ImportResult {
+    let records = try employeeRecords(plan, link: link)
+    var tally = EmployeeImportTally()
+    progress?(EmployeeImportProgress(done: 0, total: records.count))
+    for start in stride(from: 0, to: records.count, by: employeeBatch) {
+      let batch = records[start..<min(records.count, start + employeeBatch)]
+      tally.add(try await save { ctx in try saveEmployees(ctx, batch) })
+      progress?(EmployeeImportProgress(done: min(records.count, start + batch.count), total: records.count))
+    }
+    let saved = tally
+    _ = try await save { ctx in
+      logEmployeeImport(ctx, saved)
+      return saved
+    }
+    return employeeResult(plan, tally)
+  }
+
+  /// The ready rows' employees, as `commitEmployeeImport` takes them: refused for staff and viewers
+  /// of a company kept in the cloud, and when there is nothing to import.
+  static func employeeRecords(_ plan: ImportPlan, link: PwLink?) throws -> [EmployeeRecord] {
     if !mayImportEmployees(link: link) {
       throw WriteFailure("Only owners, admins and accountants can import employees.")
     }
@@ -577,46 +621,61 @@ extension ImportWrites {
       return nil
     }
     if records.isEmpty { throw WriteFailure("There is nothing to import.") }
-    var added = 0
-    var updated = 0
-    var documents = 0
-    progress?(EmployeeImportProgress(done: 0, total: records.count))
-    for start in stride(from: 0, to: records.count, by: employeeBatch) {
-      let batch = records[start..<min(records.count, start + employeeBatch)]
-      for record in batch {
-        // An employee that arrived meanwhile (from another device) is not added twice.
-        let number = record.employee["number"]?.string ?? ""
-        if record.existing == nil && !number.isEmpty {
-          let twin = ctx.all("employees").contains {
-            $0["companyId"]?.string == ctx.companyId && $0["number"]?.string == number
-          }
-          if twin { continue }
+    return records
+  }
+
+  /// One batch's transaction: its employees saved through `ctx`; what it added, updated and recorded.
+  static func saveEmployees(_ ctx: WriteContext, _ batch: ArraySlice<EmployeeRecord>) throws -> EmployeeImportTally {
+    var tally = EmployeeImportTally()
+    for record in batch {
+      // An employee that arrived meanwhile (from another device) is not added twice.
+      let number = record.employee["number"]?.string ?? ""
+      if record.existing == nil && !number.isEmpty {
+        let twin = ctx.all("employees").contains {
+          $0["companyId"]?.string == ctx.companyId && $0["number"]?.string == number
         }
-        var saved = try PwEmployees.save(ctx, record.employee, log: false)
-        // The file names them: its leave balance replaces the one they had.
-        if record.existing != nil, let opening = record.leaveOpening {
-          saved = PwEmployees.putOpening(ctx, saved, date: opening.date, days: opening.days, replace: true)
-        }
-        if record.existing != nil { updated += 1 } else { added += 1 }
-        if let licence = record.drivingLicence {
-          try saveDrivingLicence(ctx, saved, licence)
-          documents += 1
-        }
+        if twin { continue }
       }
-      progress?(EmployeeImportProgress(done: min(records.count, start + batch.count), total: records.count))
+      var saved = try PwEmployees.save(ctx, record.employee, log: false)
+      // The file names them: its leave balance replaces the one they had.
+      if record.existing != nil, let opening = record.leaveOpening {
+        saved = PwEmployees.putOpening(ctx, saved, date: opening.date, days: opening.days, replace: true)
+      }
+      if record.existing != nil { tally.updated += 1 } else { tally.added += 1 }
+      if let licence = record.drivingLicence {
+        try saveDrivingLicence(ctx, saved, licence)
+        tally.documents += 1
+      }
     }
+    return tally
+  }
+
+  /// The import's one activity entry, once every batch is saved.
+  static func logEmployeeImport(_ ctx: WriteContext, _ tally: EmployeeImportTally) {
     let entity = ctx.newId()
     ctx.logActivity(
       entity: "employee", entityId: entity, action: "imported",
       message: ActivityMessage(
-        updated > 0
+        tally.updated > 0
           ? "{count} employees imported and {updated} updated"
-          : added == 1 ? "{count} employee imported" : "{count} employees imported",
-        numbers: ["count": Double(added), "updated": Double(updated)]))
-    return ImportResult(
-      kind: .employees, added: added, updated: updated, salaries: plan.employees?.salaries ?? false,
-      skipped: plan.rows.count - added - updated, newContacts: 0, documents: documents, journalNumber: nil,
-      stockEntries: nil)
+          : tally.added == 1 ? "{count} employee imported" : "{count} employees imported",
+        numbers: ["count": Double(tally.added), "updated": Double(tally.updated)]))
+  }
+
+  static func employeeResult(_ plan: ImportPlan, _ tally: EmployeeImportTally) -> ImportResult {
+    ImportResult(
+      kind: .employees, added: tally.added, updated: tally.updated, salaries: plan.employees?.salaries ?? false,
+      skipped: plan.rows.count - tally.added - tally.updated, newContacts: 0, documents: tally.documents,
+      journalNumber: nil, stockEntries: nil)
+  }
+
+  /// `importEmployees` planned against the company as it is now (`loadImportContext`, `planImport`),
+  /// before its batches are saved one by one.
+  public static func planEmployees(
+    _ ctx: WriteContext, rows: [[String]], mapping: ColumnMapping, options: ImportOptions
+  ) throws -> ImportPlan {
+    let context = try loadContext(ctx, kind: .employees)
+    return plan(.employees, rows: rows, mapping: mapping, options: options, context: context, in: ctx)
   }
 
   /// `saveDrivingLicence(employee, licence)`: the register document for an

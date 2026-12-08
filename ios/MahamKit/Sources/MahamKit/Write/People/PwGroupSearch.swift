@@ -45,3 +45,62 @@ public enum PwGroupSearch {
     _ = try await api.pushRecords(company: company, changes: changes)
   }
 }
+
+/// People → All companies: the filters last used on this device, as the web
+/// keeps them in the browser (`loadFilters`, `saveFilters`), under the same
+/// name: the company, the company type, the department, the category and
+/// the view; never what was typed in the search. On every visit the page
+/// opens with them; a company, type or department no longer listed counts
+/// as all there.
+public struct PwAllCompaniesFilters: Equatable, Sendable {
+  /// `FILTERS_KEY` (an old storage name, kept as on the web).
+  public static let key = "almailbooks.people.all-companies"
+  /// `VIEWS`.
+  public static let views = ["current", "left", "all"]
+
+  public var companyId: String?
+  /// A company type's id.
+  public var typeId: String?
+  public var department: String?
+  /// A category filter, or the stateless among the expatriates.
+  public var category: String?
+  /// Current employees unless asked otherwise.
+  public var view: String?
+
+  public init(
+    companyId: String? = nil, typeId: String? = nil, department: String? = nil, category: String? = nil,
+    view: String? = nil
+  ) {
+    self.companyId = companyId
+    self.typeId = typeId
+    self.department = department
+    self.category = category
+    self.view = view
+  }
+
+  /// `loadFilters()`: what was saved, each value only when it can be one
+  /// (text that isn't empty, a category of `categories`, a view of
+  /// `views`); text that isn't a saved object of them, none.
+  public static func read(_ raw: String?, categories: [String]) -> PwAllCompaniesFilters {
+    guard let raw, let parsed = try? SyncJSON.parse(raw), case .object(let saved) = parsed else { return .init() }
+    func text(_ key: String) -> String? {
+      guard case .string(let value)? = saved[key], !value.isEmpty else { return nil }
+      return value
+    }
+    return PwAllCompaniesFilters(
+      companyId: text("companyId"), typeId: text("typeId"), department: text("department"),
+      category: text("category").flatMap { categories.contains($0) ? $0 : nil },
+      view: text("view").flatMap { views.contains($0) ? $0 : nil })
+  }
+
+  /// `saveFilters(filters)`: `JSON.stringify({ companyId, typeId, department, category, view })`,
+  /// the values not chosen left out.
+  public var json: String {
+    let pairs: [(String, String?)] = [
+      ("companyId", companyId), ("typeId", typeId), ("department", department), ("category", category),
+      ("view", view),
+    ]
+    let saved = pairs.compactMap { key, value in value.map { WebJS.quote(key) + ":" + WebJS.quote($0) } }
+    return "{" + saved.joined(separator: ",") + "}"
+  }
+}

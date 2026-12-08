@@ -405,6 +405,8 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
   let title: String
   var subtitle: String?
   var breadcrumb: String?
+  /// Where the breadcrumb always leads, as a web page's `<Link to="/banking">`; nil: back to the page under this one.
+  var breadcrumbRoute: Route?
   /// The page's own words and link back when the record isn't found; nil for the shared state.
   var notFound: RecordNotFound?
   let badges: Badges
@@ -416,13 +418,14 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
 
   init(
     record: JSONValue?, title: String, subtitle: String? = nil, breadcrumb: String? = nil,
-    notFound: RecordNotFound? = nil,
+    breadcrumbRoute: Route? = nil, notFound: RecordNotFound? = nil,
     @ViewBuilder badges: () -> Badges, @ViewBuilder actions: () -> Actions, @ViewBuilder content: () -> Content
   ) {
     self.record = record
     self.title = title
     self.subtitle = subtitle
     self.breadcrumb = breadcrumb
+    self.breadcrumbRoute = breadcrumbRoute
     self.notFound = notFound
     self.badges = badges()
     self.actions = actions()
@@ -442,7 +445,12 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
           if let breadcrumb {
             Button {
               Haptics.play(.tap)
-              router.back()
+              if let breadcrumbRoute {
+                // That page, whatever this one was opened from (this one goes, as after a delete).
+                router.leave(to: breadcrumbRoute)
+              } else {
+                router.back()
+              }
             } label: {
               HStack(spacing: 4) {
                 IconView(.chevronLeft, size: 14)

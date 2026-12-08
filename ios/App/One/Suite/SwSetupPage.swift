@@ -60,6 +60,8 @@ struct SwSetupPage: View {
   @State private var submitted = false
   @State private var busy = false
   @State private var logoItem: PhotosPickerItem?
+  /// The account's other companies on this iPhone, whose types are offered too (`db.companies`).
+  @State private var others: [JSONValue] = []
 
   var body: some View {
     WebPage(spacing: 16) {
@@ -116,6 +118,7 @@ struct SwSetupPage: View {
         logoItem = nil
       }
     }
+    .task { others = await SwCompanyTypes.others(model) }
   }
 
   // MARK: Your business
@@ -290,10 +293,10 @@ struct SwSetupPage: View {
     "general", "health", "salon", "sports_club", "pest_control", "vehicles", "gold_jewellery", "real_estate",
   ]
 
-  /// The built-in types and the open company's own, then a new one (`CompanyTypeField`).
+  /// The built-in types and those of the companies on this iPhone, then a new one (`CompanyTypeField`).
   private var companyTypes: [SelectOption<String>] {
     let arabic = LanguageStore.shared.isArabic
-    let known = SwCompany.typeOptions(model.one.company.map { [$0] } ?? [])
+    let known = SwCompany.typeOptions(SwCompanyTypes.companies(model, others: others), arabic: arabic)
     return [SelectOption("", t("Not set"))]
       + known.map { type in
         let ar = type["nameAr"]?.string ?? ""
@@ -413,7 +416,7 @@ struct SwSetupPage: View {
 
   /// `resolveCompanyType(draft.companyType, companyTypeOptions(companies))`.
   private var companyType: JSONValue? {
-    let known = SwCompany.typeOptions(model.one.company.map { [$0] } ?? [])
+    let known = SwCompany.typeOptions(SwCompanyTypes.companies(model, others: others))
     let picked: JSONValue?
     if draft.companyType == SwSetupDraft.newType {
       picked = ["name": .string(draft.typeName), "nameAr": .string(draft.typeNameAr)]

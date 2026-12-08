@@ -36,5 +36,6 @@
   },
   "Nothing in it is waiting for the cloud.": "ليس فيها ما ينتظر الإرسال إلى السحابة.",
   "What it holds can’t be read. Anything in it that never reached the cloud will be lost.": "تعذّرت قراءة ما فيها. سيضيع كل ما فيها مما لم يصل إلى السحابة.",
-  "A copy of this company on this device could not be opened and was put aside. See Settings → Cloud and sync.": "تعذّر فتح نسخة من هذه الشركة على هذا الجهاز فوُضعت جانباً. راجع الإعدادات ← السحابة والمزامنة."
+  "A copy of this company on this device could not be opened and was put aside. See Settings → Cloud and sync.": "تعذّر فتح نسخة من هذه الشركة على هذا الجهاز فوُضعت جانباً. راجع الإعدادات ← السحابة والمزامنة.",
+  "This company is still being downloaded. Try again in a moment.": "لا تزال هذه الشركة قيد التنزيل. أعد المحاولة بعد قليل."
 }

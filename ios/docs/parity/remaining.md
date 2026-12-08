@@ -85,8 +85,9 @@ website's, and closed Import statement on an account with no statement, value da
 preview, the statement file types and "No tax"; it also found the website showing statement lines'
 actions to people who may not use them (a staff member's Record and match saved the entry and then
 failed to match), fixed on the website the same day. Only in the app: typing statement lines in
-(Add statement lines). Still different: a bank account that isn't there shows the app's general
-Not found, and the page's Banking link goes back rather than always to Banking.
+(Add statement lines). Since 8 December 2026 a bank account that isn't there says so in the website's
+words ("This account could not be found.", with Back to banking), and the page's Banking link always
+opens Banking, wherever the account was opened from.
 
 Reviews of payments, expenses, clients and vendors (build 51) found every saved amount, posting and
 allocation the website's, and closed: an old cheque switched away and back becoming a tracked
@@ -169,8 +170,9 @@ anyone the website hides them from, and every figure counted the same; it closed
 opening the directory on that department, the Letters shortcut only when the server has letters,
 a company whose server has no owner's limits judged by the role (as the website), all companies'
 Company and Company type filters, each row's company type and ties sorted by company, and the
-Kuwaiti staff card's settings button. Still different: all companies doesn't remember its filters
-between visits.
+Kuwaiti staff card's settings button. Since 8 December 2026 all companies also remembers its
+filters (company, company type, department, category and view; never the search) between visits,
+on the iPhone as the website does in the browser.
 
 A review of Manpower costing and Letters on 7 December 2026 found no way for anyone outside payroll
 to see salaries, costings or a letter's private fields, and costing figures, quotes and letter
@@ -269,8 +271,9 @@ the next sync did). A review of the spreadsheet imports the same day found every
 file read, matched and written as the website's; it closed the open documents' preview naming the
 month (so a day and month read the wrong way round show), the employees' preview listing every row
 with notes and each row's nationality, job and masked Civil ID, and a products import leaving the
-warehouses alone unless stock needs one. Still different: employees are saved in one go (the
-website saves 25 at a time, so a refusal part-way keeps the first batches).
+warehouses alone unless stock needs one. Since 8 December 2026 employees are saved 25 at a time, as
+the website saves them, with its progress bar: a refusal part way keeps the batches saved before it,
+says why, and leaves the file to import again (those saved then show as already there).
 
 Also since 8 December 2026: VoiceOver reads every field by its label, as the website's labels name
 its inputs, and icon-only controls by the website's names; and the iPhone no longer downloads the
@@ -311,11 +314,13 @@ Still different: a mahamone.com link tapped outside the app (Mail, Messages) ope
 the app doesn't own those links yet (it needs the Associated Domains capability on the App ID and a
 file on the website, an owner's decision); `mahamone://` links open the app.
 
-Still not in the app:
+Since 8 December 2026 the company type list (Settings → Company and Add a company) also offers the
+types the account's other companies on this iPhone use, as the website offers those of the companies
+on the device: read from the copies of companies opened here before (their company record alone,
+never a copy put aside or of a company the person left). Also since then a template's preview shows
+the design form's changes not yet saved, as the website's does.
 
-- The company type list offers this company's own types only (the website also offers types
-  other companies on the device made). Since 8 December 2026 a template's preview shows the
-  design form's changes not yet saved, as the website's does.
+Still not in the app:
 
 - The sign-up confirmation and the reset-password emails carry links to the website. Doing
   them in the app needs the sign-in service's emails to carry a 6-digit code instead (a

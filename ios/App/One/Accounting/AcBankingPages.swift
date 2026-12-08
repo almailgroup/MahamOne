@@ -232,9 +232,13 @@ struct AcBankAccountPage: View {
     let books = one.acBooks
     let account = books.account(id)
     let access = AwAccess(model, suite)
+    // The breadcrumb always opens Banking, and an account that isn't here says so with the
+    // way back to Banking, as the web's page (`<Link to="/banking">`).
     RecordDetailPage(
       record: account?.raw, title: account.map { localName($0.raw) } ?? "", subtitle: account.map(subtitle),
-      breadcrumb: t("Banking")
+      breadcrumb: t("Banking"), breadcrumbRoute: .banking,
+      notFound: RecordNotFound(
+        message: t("This account could not be found."), back: t("Back to banking"), route: .banking)
     ) {
       if let account, reconciled(account, books) { Badge(t("Reconciled"), tone: .green) }
     } actions: {

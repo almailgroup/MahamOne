@@ -976,6 +976,23 @@ final class OneData {
     keptRevision &+= 1
   }
 
+  /// The company records of the account's other companies kept on this
+  /// iPhone (companies opened here before), as the web reads every company
+  /// on the device (`db.companies`) for what companies share there: the
+  /// company types they use. Only this account's own copies, of companies
+  /// it is in now (`members`, as the companies list has them), never the
+  /// company open here (its record is read from its copy as it is), one put
+  /// aside or one marked as removed; of each, its company record alone
+  /// (`MirrorFolders.companyRecords`, read off the main thread).
+  func otherCompanies(userId: String, members: Set<String>) async -> [JSONValue] {
+    let roots = Self.roots
+    let wanted = members.subtracting(companyId.map { [$0] } ?? [])
+    guard !wanted.isEmpty else { return [] }
+    return await Task.detached(priority: .utility) {
+      MirrorFolders.companyRecords(userId: userId, companies: wanted, roots: roots)
+    }.value
+  }
+
   /// The copies kept on this iPhone for `userId` that are not sent by
   /// themselves and wait for the person to decide: those put aside (damaged
   /// ones, and one left in the earlier place next to a newer copy), and

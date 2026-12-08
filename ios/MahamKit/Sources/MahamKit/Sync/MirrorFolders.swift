@@ -284,6 +284,29 @@ public enum MirrorFolders {
     }
   }
 
+  /// The company records of `companies` that have a copy kept for `userId`
+  /// under these roots, as the web reads every company on a device
+  /// (`db.companies`) for what companies share there (the company types
+  /// they use). Read without opening a copy or changing anything on disk,
+  /// and only from copies in their place (never one put aside or being
+  /// removed) that are kept for that account (its id in the copy) and not
+  /// marked as removed. Of each copy its company record alone is kept; one
+  /// that can't be read, or has no company record yet (still downloading),
+  /// is left out. Once each, by company id (`toArray()`'s order).
+  public static func companyRecords(userId: String, companies: Set<String>, roots: [URL]) -> [JSONValue] {
+    var found: [String: JSONValue] = [:]
+    for folder in copies(userId: userId, roots: roots) where !isSetAside(folder) {
+      let id = companyId(of: folder)
+      guard companies.contains(id), found[id] == nil,
+        let copy = try? Mirror.peek(directory: folder, table: "companies"),
+        copy.state.userId == userId, copy.state.companyId == id, copy.state.status != .removed,
+        let record = copy.records[id]
+      else { continue }
+      found[id] = record
+    }
+    return found.keys.sorted().compactMap { found[$0] }
+  }
+
   // MARK: Files
 
   static func exists(_ url: URL) -> Bool {

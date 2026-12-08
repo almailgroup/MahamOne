@@ -369,3 +369,19 @@ public struct EmployeeImportProgress: Sendable, Equatable {
   public var done: Int
   public var total: Int
 }
+
+/// What an employees import's batches saved: the employees added and
+/// updated, and the driving licences put in the documents register.
+public struct EmployeeImportTally: Sendable, Equatable {
+  public var added = 0
+  public var updated = 0
+  public var documents = 0
+
+  public init() {}
+
+  mutating func add(_ batch: EmployeeImportTally) {
+    added += batch.added
+    updated += batch.updated
+    documents += batch.documents
+  }
+}
