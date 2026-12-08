@@ -2,6 +2,7 @@ import { db } from './db';
 import { activityAuthor } from './author';
 import type { Activity, ActivityEntity, ID, ISODate } from './types';
 import { newId } from '@/lib/ids';
+import { isPrivateRecord, renewedDocumentId } from '@/cloud/roles';
 import { currentLanguage, interpolate, t, type Vars } from '@/i18n';
 
 /**
@@ -115,11 +116,48 @@ export function activityByline(activity: Pick<Activity, 'by' | 'byName'>, when: 
   return name ? t('{when} · by {name}', { when, name }) : when;
 }
 
-export async function recentActivity(companyId: ID, limit = 20): Promise<Activity[]> {
-  return db.activities
+/**
+ * The company's latest activity, newest first. With `hidePrivate` (People
+ * turned off for the reader), entries about payroll and people are left out
+ * (`isPrivateRecord`), as search and Home leave them out: the cloud sends
+ * them to admins and accountants whatever the owner's limits.
+ */
+export async function recentActivity(
+  companyId: ID,
+  limit = 20,
+  hidePrivate = false,
+): Promise<Activity[]> {
+  const newest = db.activities
     .where('[companyId+at]')
-    .between([companyId, ''], [companyId, '￿'])
-    .reverse()
-    .limit(limit)
-    .toArray();
+    .between([companyId, ''], [companyId, '\uffff'])
+    .reverse();
+  if (!hidePrivate) return newest.limit(limit).toArray();
+  const candidates = await newest.limit(limit * 10).toArray();
+  // What a compliance entry is about decides (a renewal, through its document).
+  const about = [
+    ...new Set(candidates.filter((a) => a.entity === 'compliance').map((a) => a.entityId)),
+  ];
+  const renewals = (await db.renewals.bulkGet(about)).filter((r) => r !== undefined);
+  const documentIds = [
+    ...new Set([
+      ...about,
+      ...renewals
+        .map((r) => renewedDocumentId(r as unknown as Record<string, unknown>))
+        .filter((id) => id !== null),
+    ]),
+  ];
+  const documents = (await db.complianceDocuments.bulkGet(documentIds)).filter(
+    (d) => d !== undefined,
+  );
+  const rows = {
+    renewals: new Map(renewals.map((r) => [r.id, r as unknown as Record<string, unknown>])),
+    complianceDocuments: new Map(
+      documents.map((d) => [d.id, d as unknown as Record<string, unknown>]),
+    ),
+  };
+  const lookup = (table: string, id: string) =>
+    table === 'renewals' || table === 'complianceDocuments' ? rows[table].get(id) : undefined;
+  return candidates
+    .filter((a) => !isPrivateRecord('activities', a as unknown as Record<string, unknown>, lookup))
+    .slice(0, limit);
 }

@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { db } from '@/db/db';
-import { activityByline, activityText } from '@/db/activity';
+import { activityByline, activityText, recentActivity } from '@/db/activity';
 import type { Account, Activity, Client, ID, InvoiceDocument } from '@/db/types';
 import { saveCompany } from '@/db/records';
 import { accountingSettings } from '@/db/chart-setup';
@@ -184,15 +184,10 @@ export default function DashboardPage() {
         .sort((a, b) => a.onHand - b.onHand),
     };
   }, [company.id, precision]);
+  // People turned off for the reader: its entries stay out (`recentActivity`).
   const activity = useLiveQuery(
-    () =>
-      db.activities
-        .where('[companyId+at]')
-        .between([company.id, ''], [company.id, '￿'])
-        .reverse()
-        .limit(6)
-        .toArray(),
-    [company.id],
+    () => recentActivity(company.id, 6, !seesPeople),
+    [company.id, seesPeople],
   );
   const imported = useLiveQuery(
     () =>
