@@ -63,50 +63,68 @@ final class ShellRouter {
     go(Route(path: path))
   }
 
-  /// A page asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,
-  /// the app switcher) while a form holds changes not saved yet: "Discard unsaved changes?"
-  /// first, as the web's `useUnsavedGuard` blocks any navigation.
-  private(set) var asking: Route?
-  @ObservationIgnored private var askingPath: String?
+  /// Something asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,
+  /// the app switcher, a company link, a notification) while a form holds changes not saved yet:
+  /// "Discard unsaved changes?" first, as the web's `useUnsavedGuard` blocks any navigation.
+  /// Set while the question is up; what was asked for waits in `pending`.
+  private(set) var asking: UUID?
+  @ObservationIgnored private var pending: (() -> Void)?
+  /// Bumped when "Discard changes" reopens the page already at the root, so it is drawn afresh
+  /// (its form's changes really go).
+  private(set) var rootGeneration = 0
+  @ObservationIgnored private var discarding = false
+
+  /// Runs `action` now, or once the person agrees to lose changes not saved yet.
+  func guarded(_ action: @escaping () -> Void) {
+    if UnsavedChanges.shared.any {
+      pending = action
+      asking = UUID()
+    } else {
+      action()
+    }
+  }
 
   /// The shell's way to another page: asks first over changes not saved yet.
   func open(_ route: Route) {
-    if UnsavedChanges.shared.any, route != current {
-      askingPath = nil
-      asking = route
-    } else {
-      go(route)
-    }
+    guard route != current else { return }
+    guarded { [weak self] in self?.goFresh(route, path: nil) }
   }
 
   /// The same, for a web address (a list's `?status=` opens it on that chip).
-  func open(path: String) {
+  func open(path: String, then next: (() -> Void)? = nil) {
     let route = Route(path: path)
-    if UnsavedChanges.shared.any, route != current {
-      askingPath = path
-      asking = route
-    } else {
-      go(path: path)
+    if route == current, path == currentPath {
+      next?()
+      return
+    }
+    guarded { [weak self] in
+      self?.goFresh(route, path: path)
+      next?()
     }
   }
 
-  /// "Discard changes": the forms' changes go and the page asked for opens.
-  func discardAndOpen(_ route: Route, path: String?) {
+  /// "Discard changes": the forms' changes go and what was asked for happens.
+  func discardAndContinue() {
+    let action = pending
+    pending = nil
     asking = nil
-    askingPath = nil
     UnsavedChanges.shared.discardAll()
-    if let path { go(path: path) } else { go(route) }
+    discarding = true
+    action?()
+    discarding = false
   }
 
   /// "Keep editing": nothing happens.
   func keepEditing() {
+    pending = nil
     asking = nil
-    askingPath = nil
   }
 
-  /// What `discardAndOpen` is to open (the address too, when one was asked for).
-  var askingTarget: (route: Route, path: String?)? {
-    asking.map { ($0, askingPath) }
+  /// A page opened after "Discard changes" that is already the root is drawn again from the
+  /// start, so the changes thrown away don't stay on screen.
+  private func goFresh(_ route: Route, path: String?) {
+    if discarding, route == root { rootGeneration += 1 }
+    if let path { go(path: path) } else { go(route) }
   }
 
   func back() {

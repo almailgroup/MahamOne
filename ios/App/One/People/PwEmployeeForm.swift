@@ -11,7 +11,9 @@ import SwiftUI
 enum PwNav {
   static func replaceTop(_ router: ShellRouter, with route: Route) {
     if router.path.isEmpty {
-      router.push(route)
+      // The form is the root (opened from the + menu): the saved page takes its place, so the
+      // form, saved, doesn't stay underneath still marked as holding changes.
+      router.go(route)
     } else {
       router.path[router.path.count - 1] = route
     }

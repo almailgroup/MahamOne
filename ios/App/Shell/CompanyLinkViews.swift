@@ -60,8 +60,11 @@ enum MahamLinks {
     if isTasks(url) {
       before()
       let query = url.query.map { "?" + $0 } ?? ""
-      suite.tasksLink = url.path + query
-      suite.department = .tasks
+      // Maham Tasks replaces the page: a form with changes asks first.
+      router.guarded { [suite] in
+        suite.tasksLink = url.path + query
+        suite.department = .tasks
+      }
     } else if let path = path(url) {
       before()
       router.open(path: path)

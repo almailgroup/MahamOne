@@ -66,12 +66,8 @@ struct WebShell: View {
     // Date fields in the company's format and order (`company.dateFormat`, `fmt.locale`).
     .environment(\.dateFieldFormat, DateFieldFormat(format: model.one.format.dateFormat, locale: model.one.format.locale))
     // The shell asked to open a page over changes not saved yet (`useUnsavedGuard`).
-    .onChange(of: router.asking) { _, _ in
-      if let target = router.askingTarget {
-        leaveConfirm = AwUnsaved.confirm { [router] in router.discardAndOpen(target.route, path: target.path) }
-      } else {
-        leaveConfirm = nil
-      }
+    .onChange(of: router.asking) { _, now in
+      leaveConfirm = now == nil ? nil : AwUnsaved.confirm { [router] in router.discardAndContinue() }
     }
     .onChange(of: leaveConfirm == nil) { _, closed in
       if closed, router.asking != nil { router.keepEditing() }
@@ -142,8 +138,8 @@ struct WebShell: View {
     guard let link else { return }
     switch link {
     case .today, .newTask, .task, .project, .inbox:
-      // Maham Tasks follows these itself once it is on screen.
-      suite.department = .tasks
+      // Maham Tasks follows these itself once it is on screen (a form here with changes asks first).
+      router.guarded { [suite] in suite.department = .tasks }
     case .invoice(let id):
       model.pendingLink = nil
       suite.department = .one
@@ -259,7 +255,7 @@ private struct OneShell: View {
         // opened from links slide in over it.
         ZStack {
           RouteView(route: router.root)
-            .id(router.root)
+            .id(ShellRootKey(route: router.root, generation: router.rootGeneration))
             .pageSwap()
         }
         .navigationDestination(for: Route.self) { route in
@@ -369,4 +365,10 @@ private struct OneShell: View {
   private func close(drawer: Bool = false) {
     if drawer { withAnimation(WebMotion.drawer) { drawerOpen = false } }
   }
+}
+
+/// The root page's identity: its route, and a count bumped when "Discard changes" reopens it.
+struct ShellRootKey: Hashable {
+  let route: Route
+  let generation: Int
 }
