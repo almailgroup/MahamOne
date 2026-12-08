@@ -41,16 +41,23 @@ MARGIN = dt.timedelta(minutes=4)
 
 
 def request(url: str, headers: dict, method: str = "GET") -> tuple[int, dict]:
-    req = urllib.request.Request(url, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response:
-            body = response.read()
-            return response.status, (json.loads(body) if body else {})
-    except urllib.error.HTTPError as failure:
+    """Status and body; status 0 when Apple couldn't be reached (tried twice)."""
+    for attempt in range(2):
+        req = urllib.request.Request(url, method=method, headers=headers)
         try:
-            return failure.code, json.load(failure)
-        except ValueError:
-            return failure.code, {}
+            with urllib.request.urlopen(req, timeout=30) as response:
+                body = response.read()
+                return response.status, (json.loads(body) if body else {})
+        except urllib.error.HTTPError as failure:
+            try:
+                return failure.code, json.load(failure)
+            except ValueError:
+                return failure.code, {}
+        except (TimeoutError, urllib.error.URLError, OSError) as failure:
+            print(f"Apple didn't answer ({failure.__class__.__name__}); " + ("trying again." if attempt == 0 else "giving up."))
+            if attempt == 0:
+                time.sleep(5)
+    return 0, {}
 
 
 def when(text: str | None) -> dt.datetime | None:
@@ -164,6 +171,10 @@ def main() -> int:
         status, _ = request(f"{APPLE}/certificates/{cert_id}", apple, method="DELETE")
         if status in (200, 204):
             print(f"revoked the {line}")
+        elif status == 0:
+            # Apple didn't answer: the next run finds it again and revokes it then;
+            # an unanswered tidy-up never stops a build.
+            print(f"::warning::Apple didn't answer; the {line} is left for the next run")
         else:
             print(f"::warning::could not revoke the {line} ({status})")
             failed += 1
