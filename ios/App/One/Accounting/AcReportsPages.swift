@@ -232,9 +232,9 @@ struct AcStatementReport: View {
     // language or a sync's tick draws the page again).
     let comparing = compare && id.comparable
     let detailed = detail || !id.detailed
-    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    // The model holds English labels, translated as they are drawn: the language isn't part of it.
     let report = one.memo(
-      "ac.report|\(String(describing: id))|\(String(describing: range))|\(String(describing: asOf))|\(comparing)|\(detailed)|\(language)"
+      "ac.report|\(String(describing: id))|\(String(describing: range))|\(String(describing: asOf))|\(comparing)|\(detailed)"
     ) {
       AcReportModels.build(
         id, books: books, assets: one.records(.assets), runs: one.records(.depreciationRuns), range: range,
