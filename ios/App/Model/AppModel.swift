@@ -106,6 +106,7 @@ final class AppModel {
     lockEnabled = UserDefaults.standard.object(forKey: Preferences.lockKey) as? Bool ?? true
     tasks.onError = { [weak self] in self?.show($0) }
     tasks.onNotice = { [weak self] in self?.confirm($0) }
+    tasks.onRefused = { [weak self] in self?.toast = Toast(kind: .error, message: $0) }
     business.onError = { [weak self] in self?.show($0) }
     // The company record comes from the company's copy once it has it.
     business.hasCompanyRecord = { [weak self] id in
@@ -423,7 +424,7 @@ final class AppModel {
     do {
       guard let task = try await tasks.task(id), !task.isDone else { return }
       let updated = try await tasks.complete(task)
-      confirm(updated.isDone ? "Marked done." : "Sent for review.")
+      confirm(updated.isDone ? t("Marked done.") : t("Sent for review."))
     } catch {
       show(error)
     }
@@ -463,7 +464,44 @@ final class AppModel {
     if let refusal = error as? TasksActionError { return tt(refusal.key) }
     // Maham Tasks' database says some things itself: in the person's language.
     if let key = TasksRaised.key(for: error) { return tt(key) }
-    return (error as? MahamError)?.message ?? error.localizedDescription
+    return Self.words(for: error)
+  }
+
+  /// A refused new password in Maham Tasks' words (the sign-in service's codes), or `words(for:)`.
+  static func passwordWords(for error: Error) -> String {
+    if case MahamError.server(_, let code, _) = error {
+      switch code {
+      case "weak_password": return tt("auth.weakPassword")
+      case "same_password": return tt("action.chooseDifferent")
+      case "over_request_rate_limit", "over_email_send_rate_limit": return tt("auth.tooManyAttempts")
+      default: break
+      }
+    }
+    return words(for: error)
+  }
+
+  /// Any other error in the person's language, as the website's `describeDatabaseError` puts it:
+  /// never the server's or the system's own text, a status number or a database code.
+  static func words(for error: Error) -> String {
+    guard let error = error as? MahamError else { return tt("common.somethingWrong") }
+    switch error {
+    case .offline: return tt("offline.needsConnection")
+    case .server(let status, let code, _):
+      // No answer at all (the network failed on the way): the website's "could not reach".
+      if status == 0 { return tt("auth.noNetwork") }
+      switch code {
+      case "23505": return tt("db.exists")
+      case "23503": return tt("db.gone")
+      case "23514": return tt("db.notAllowed")
+      case "PGRST116": return tt("db.notFound")
+      case "42501": return tt("db.noPermission")
+      default: return tt("common.somethingWrong")
+      }
+    case .permission: return tt("db.noPermission")
+    case .decoding: return tt("common.somethingWrong")
+    case .notInTasks: return tt("auth.notInTasks")
+    default: return t(error.message)
+    }
   }
 
   func confirm(_ message: String, action: ToastAction? = nil) {

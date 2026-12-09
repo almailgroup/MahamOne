@@ -39,5 +39,20 @@
   "A copy of this company on this device could not be opened and was put aside. See Settings → Cloud and sync.": "تعذّر فتح نسخة من هذه الشركة على هذا الجهاز فوُضعت جانباً. راجع الإعدادات ← السحابة والمزامنة.",
   "This company is still being downloaded. Try again in a moment.": "لا تزال هذه الشركة قيد التنزيل. أعد المحاولة بعد قليل.",
   "{name} was changed somewhere else during the import, so it stopped there. The employees before them are saved; check the file and import it again.": "تم تغيير {name} في مكان آخر أثناء الاستيراد، فتوقّف الاستيراد عنده. الموظفون قبله محفوظون؛ راجع الملف واستورده مرة أخرى.",
-  "Another company was opened, so the import stopped. The employees saved before it stay saved.": "فُتحت شركة أخرى، فتوقّف الاستيراد. الموظفون الذين حُفظوا قبل ذلك يبقون محفوظين."
+  "Another company was opened, so the import stopped. The employees saved before it stay saved.": "فُتحت شركة أخرى، فتوقّف الاستيراد. الموظفون الذين حُفظوا قبل ذلك يبقون محفوظين.",
+  "Sign in to continue.": "سجّل الدخول للمتابعة.",
+  "You were signed out. Sign in again.": "تم تسجيل خروجك. سجّل الدخول مرة أخرى.",
+  "That email and password don't match.": "البريد الإلكتروني وكلمة المرور غير متطابقين.",
+  "Confirm your email first, from the link Maham One sent you.": "أكّد بريدك الإلكتروني أولاً من الرابط الذي أرسلته لك مهام ون.",
+  "Enter the code from your authenticator app.": "أدخل الرمز من تطبيق المصادقة.",
+  "That code didn't work. Try the newest one.": "لم ينجح هذا الرمز. جرّب أحدث رمز.",
+  "You're offline. What's shown was saved on this iPhone.": "أنت غير متصل. ما يظهر محفوظ على هذا الآيفون.",
+  "You don't have permission for that.": "ليست لديك صلاحية القيام بذلك.",
+  "Something came back in a form the app didn't expect.": "وصل ردّ بصيغة لم يتوقعها التطبيق.",
+  "No answer from the server.": "لا ردّ من الخادم.",
+  "Marked done.": "تم وضع علامة منجزة.",
+  "Sent for review.": "أُرسلت للمراجعة.",
+  "This company is kept for another account on this device.": "هذه الشركة محفوظة لحساب آخر على هذا الجهاز.",
+  "A record needs an id of 1 to 128 characters.": "يحتاج السجل إلى معرّف من 1 إلى 128 حرفاً.",
+  "This record belongs to another company.": "هذا السجل يخص شركة أخرى."
 }

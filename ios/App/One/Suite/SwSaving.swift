@@ -32,7 +32,7 @@ enum SwSave {
       case .notWritable: return t("Something went wrong. Try again in a moment.")
       }
     }
-    if let failure = error as? MahamError { return t(failure.message) }
+    if error is MahamError { return AppModel.words(for: error) }
     return t("Something went wrong. Try again in a moment.")
   }
 

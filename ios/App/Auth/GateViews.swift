@@ -85,7 +85,8 @@ struct SecondStepView: View {
       do {
         try await model.verify(code: code)
       } catch {
-        problem = (error as? MahamError)?.message ?? error.localizedDescription
+        // A wrong code says so; anything else in the sign-in page's words, never the service's own.
+        problem = (error as? MahamError) == .wrongCode ? t(MahamError.wrongCode.message) : t(AuthWords.message(error))
         code = ""
       }
     }

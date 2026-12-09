@@ -417,7 +417,7 @@ private struct SuTemplateCard: View {
         made.data, name: made.name, type: "application/pdf", key: "template-\(template.id)-\(type)-\(language)")
       preview = SuTemplatePreview(url: url, key: "\(template.id)|\(type)|\(language)|\(made.data.count)")
     } catch {
-      model.toast = Toast(kind: .error, message: (error as? LocalizedError)?.errorDescription ?? t("Could not create the PDF."))
+      model.toast = Toast(kind: .error, message: DcPdf.message(error))
     }
   }
 
