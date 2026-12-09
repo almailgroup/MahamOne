@@ -216,7 +216,11 @@ switcher also offers Maham Tasks (the website's has no entry for it; the app has
 Still to decide: "Forgot your password?" from the app sends an email whose link the website can't
 finish (it keeps a secret in the browser that asked), so a reset works only when asked for on the
 website, until the reset email carries a code the app can take (a change to the sign-in service's
-email template).
+email template). Also waiting on the same decision about links (universal links, or the sign-in
+service allowing the app's own address): the link in the sign-up email confirms the address on
+the website's page (the app's "Check your email" now says to come back and sign in), and an
+invitation's link opens the website's invitation page (in the app it is pasted on the welcome
+page's Join a company card).
 
 A review of dates, times and amounts on 8 December 2026 closed: a date typed into any date field
 read in the company's date format as the website reads it (day and month in its order, month

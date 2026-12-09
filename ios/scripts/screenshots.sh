@@ -179,9 +179,10 @@ CASES=(
 )
 
 pick_device() {
-  xcrun simctl list devices available -j | python3 -c '
-import json, re, sys
+  xcrun simctl list devices available -j | KIND="${KIND:-iPhone}" python3 -c '
+import json, os, re, sys
 
+kind = os.environ.get("KIND", "iPhone")
 best = None
 for runtime, devices in json.load(sys.stdin)["devices"].items():
     match = re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?$", runtime)
@@ -192,18 +193,22 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
         continue
     for device in devices:
         name = device.get("name", "")
-        if not device.get("isAvailable", True) or not name.startswith("iPhone"):
+        if not device.get("isAvailable", True) or not name.startswith(kind):
             continue
-        model = re.match(r"iPhone (\d+)\s*(.*)$", name)
-        number = int(model.group(1)) if model else 0
-        variant = {"Pro": 3, "Pro Max": 2, "": 1}.get(model.group(2) if model else name, 0)
-        # The iPhone 17 Pro if there is one; else the newest iPhone, a Pro
-        # first; on the newest iOS it has.
-        key = (name == "iPhone 17 Pro", number, variant, version)
+        if kind == "iPad":
+            # The largest iPad Pro if there is one, else the newest iPad, on the newest iOS.
+            key = ("iPad Pro" in name, "13" in name, version)
+        else:
+            model = re.match(r"iPhone (\d+)\s*(.*)$", name)
+            number = int(model.group(1)) if model else 0
+            variant = {"Pro": 3, "Pro Max": 2, "": 1}.get(model.group(2) if model else name, 0)
+            # The iPhone 17 Pro if there is one; else the newest iPhone, a Pro
+            # first; on the newest iOS it has.
+            key = (name == "iPhone 17 Pro", number, variant, version)
         if best is None or key > best[0]:
             best = (key, device["udid"], "%s, iOS %d.%d" % (name, version[0], version[1]))
 if best is None:
-    sys.exit("No iPhone simulator with iOS 26 or later (xcrun simctl list devices available).")
+    sys.exit("No %s simulator with iOS 26 or later (xcrun simctl list devices available)." % kind)
 print("%s\t%s" % (best[1], best[2]))
 '
 }

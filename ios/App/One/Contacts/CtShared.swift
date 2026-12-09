@@ -48,6 +48,9 @@ struct CtListPage<Row: View, Footer: View>: View {
   @Environment(\.palette) private var palette
   @State private var selection: String
   @State private var query = ""
+  /// `query` as the list is filtered by: a moment after the typing stops (10,000 documents
+  /// aren't searched again at each letter), at once when the box is emptied.
+  @State private var searched = ""
   @State private var shown = 50
 
   init(
@@ -91,6 +94,14 @@ struct CtListPage<Row: View, Footer: View>: View {
     }
     .onChange(of: selection) { _, _ in shown = 50 }
     .onChange(of: query) { _, _ in shown = 50 }
+    .task(id: query) {
+      if query.isEmpty {
+        searched = ""
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(150))
+      if !Task.isCancelled { searched = query }
+    }
   }
 
   @ViewBuilder private var newButton: some View {
@@ -157,7 +168,7 @@ struct CtListPage<Row: View, Footer: View>: View {
 
   private var filtered: [Rec] {
     records.filter { record in
-      (matches?(record, selection) ?? true) && (query.isEmpty || (searchText?(record) ?? "").matches(query))
+      (matches?(record, selection) ?? true) && (searched.isEmpty || (searchText?(record) ?? "").matches(searched))
     }
   }
 }
