@@ -33,6 +33,11 @@ final class OneData {
   /// (what waits to be sent, what was refused, the last sync): the sync
   /// status and Settings → Cloud and sync read it.
   private(set) var syncRevision = 0
+  /// The copy's link as the gates read it (the role, the owner's limits and whether they were
+  /// told, the features, the status): changed only when one of those changes, not by the sync's
+  /// own bookkeeping (cursor, last sync), so the pages the gates guard don't draw again, and
+  /// work out their lists again, at every sync.
+  private(set) var gateLink: SyncState?
   /// The engine is talking to the cloud.
   private(set) var syncing = false
   /// What the engine is doing, as it last said (nil until a company is open).
@@ -109,6 +114,9 @@ final class OneData {
   @ObservationIgnored private var cache: [String: [JSONValue]] = [:]
   @ObservationIgnored private var byId: [String: [String: JSONValue]] = [:]
   @ObservationIgnored private var problemsCache: (revision: Int, value: OneSyncProblems)?
+  /// Work done on the records (`memo`), until they change.
+  @ObservationIgnored private var memos: [String: Any] = [:]
+  @ObservationIgnored private var memoKey = ""
 
   init(services: AppServices?) {
     self.services = services
@@ -133,6 +141,21 @@ final class OneData {
     let list = byId.keys.sorted().compactMap { byId[$0] }
     cache[kind.rawValue] = list
     return list
+  }
+
+  /// `make()`'s result, worked out once while the records stay as they are: a page reads it in
+  /// its body without working it out again at each keystroke or draw. `key` names everything
+  /// else the result depends on (the language, a filter, the person's role).
+  func memo<T>(_ key: String, _ make: () -> T) -> T {
+    let now = "\(companyId ?? "")#\(revision)"
+    if memoKey != now {
+      memos = [:]
+      memoKey = now
+    }
+    if let found = memos[key] as? T { return found }
+    let value = make()
+    memos[key] = value
+    return value
   }
 
   /// One record of a kind, by id.
@@ -423,6 +446,7 @@ final class OneData {
           if role != self.copyRole { self.copyRole = role }
           // The status and the problems follow what waits, what was refused, the last sync.
           self.syncRevision &+= 1
+          self.refreshGate()
           // The sync's own bookkeeping (cursor, last sync) changes no record.
           if change.tables.isEmpty { continue }
           self.invalidate()
@@ -453,6 +477,35 @@ final class OneData {
     byId = [:]
     revision &+= 1
     syncRevision &+= 1
+    refreshGate()
+  }
+
+  /// `gateLink` again, when what the gates read of the copy changed.
+  private func refreshGate() {
+    let now = mirror?.state
+    if !Self.sameGate(now, gateLink) { gateLink = now }
+  }
+
+  /// The two links the same as far as the gates go: the sync's bookkeeping left out, and of the
+  /// times the owner's limits and the features were told, only whether they were.
+  nonisolated static func sameGate(_ a: SyncState?, _ b: SyncState?) -> Bool {
+    func gate(_ state: SyncState) -> SyncState {
+      var state = state
+      state.cursor = 0
+      state.lastSyncAt = nil
+      state.lastError = nil
+      state.lastErrorAt = nil
+      state.total = nil
+      state.duplicates = []
+      state.featuresAt = state.featuresAt.map { _ in Date(timeIntervalSince1970: 0) }
+      state.permissionsAt = state.permissionsAt.map { _ in Date(timeIntervalSince1970: 0) }
+      return state
+    }
+    switch (a, b) {
+    case (nil, nil): return true
+    case (let a?, let b?): return gate(a) == gate(b)
+    default: return false
+    }
   }
 
   // MARK: Saving
@@ -816,6 +869,7 @@ final class OneData {
     }
     self.engine = nil
     mirror = nil
+    gateLink = nil
     companyId = nil
     asked = nil
     generation &+= 1
@@ -1241,6 +1295,7 @@ final class OneData {
       state.cursor = 1
       guard let made = try? Mirror.seeded(directory: directory, state: state, records: records) else { return }
       mirror = made
+      gateLink = made.state
       author = (userId, "Sample User")
       // An engine that is never started: saving works on the made-up data, nothing is sent.
       if let services {

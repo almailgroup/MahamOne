@@ -43,23 +43,37 @@ private struct PeEmployeesView: View {
     let employees = one.peEmployees
     let people = one.pePeopleSettings
     let today = PeDates.today
-    let entries = PeCompliance.registerEntries(
-      employees: employees, documents: one.records(.complianceDocuments), days: people.reminderDays,
-      byType: people.reminderDaysByType)
-    let worst = PeCompliance.worstDocuments(entries, on: today)
-    let licences: [String: (gap: PeLicenceGap, documentId: String?)] =
+    // What comes from the records alone is worked out once while they stay as they are: a
+    // keystroke in the search, or a filter, only filters.
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let worst = one.memo("pe.employees.worst|\(today)") {
+      PeCompliance.worstDocuments(
+        PeCompliance.registerEntries(
+          employees: employees, documents: one.records(.complianceDocuments), days: people.reminderDays,
+          byType: people.reminderDaysByType), on: today)
+    }
+    let licences: [String: (gap: PeLicenceGap, documentId: String?)] = one.memo(
+      "pe.employees.licences|\(today)|\(people.drivingLicences)"
+    ) {
       people.drivingLicences
-      ? PeCompliance.missingLicences(
-        employees: employees, documents: one.records(.complianceDocuments), vehicles: one.records(.vehicles),
-        on: today) : [:]
-    let summary = PePeople.workforce(employees)
+        ? PeCompliance.missingLicences(
+          employees: employees, documents: one.records(.complianceDocuments), vehicles: one.records(.vehicles),
+          on: today) : [:]
+    }
+    let summary = one.memo("pe.employees.workforce|\(today)") { PePeople.workforce(employees) }
     let current = employees.filter(\.isCurrent)
     let withExpiring = current.filter { worst[$0.id] != nil }.count
+    let sorted = one.memo("pe.employees.sorted|\(language)") {
+      employees.sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
+    }
+    let searchText = one.memo("pe.employees.search|\(language)") { Self.searchText(employees, people.departments) }
     // `drivers`: the licence filter counts only while the company checks licences.
     let shown = filtered(
-      employees, worst: worst, licences: licences, list: people.departments,
+      sorted, searchText: searchText, worst: worst, licences: licences,
       drivers: driversOnly && people.drivingLicences)
-    let departmentChoices = departmentOptions(employees, people.departments)
+    let departmentChoices = one.memo("pe.employees.departments|\(language)") {
+      departmentOptions(employees, people.departments)
+    }
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Employees"), description: t("Your staff, their papers and end-of-service estimates.")) {
         // `everywhere`: more than one company is searched (`usePeopleCompanies().included`).
@@ -262,12 +276,26 @@ private struct PeEmployeesView: View {
     othersSearched = await PeGroupSearch.others(model, employees: false).filter(\.on).count
   }
 
+  /// What the search finds each employee by, lowercased.
+  private static func searchText(_ employees: [PeEmployee], _ list: [PeDepartment]) -> [String: String] {
+    var out: [String: String] = [:]
+    for e in employees {
+      let arabicDepartment = PePeople.findDepartment(list, e.department)?.nameAr ?? ""
+      out[e.id] = [
+        e.name, e.nameAr ?? "", e.number, e.civilId, e.jobTitle, e.jobTitleAr ?? "", e.department, arabicDepartment,
+        e.phone, e.email,
+      ].joined(separator: " ").lowercased()
+    }
+    return out
+  }
+
+  /// `sorted` (in name order) as the filters and the search leave them.
   private func filtered(
-    _ employees: [PeEmployee], worst: [String: (PeRegisterEntry, PeExpiry)],
-    licences: [String: (gap: PeLicenceGap, documentId: String?)], list: [PeDepartment], drivers: Bool
+    _ sorted: [PeEmployee], searchText: [String: String], worst: [String: (PeRegisterEntry, PeExpiry)],
+    licences: [String: (gap: PeLicenceGap, documentId: String?)], drivers: Bool
   ) -> [PeEmployee] {
     let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-    return employees.filter { e in
+    return sorted.filter { e in
       if view == "left" && e.isCurrent { return false }
       if view == "current" && !e.isCurrent { return false }
       if !category.isEmpty && !PePeople.inCategory(e, category) { return false }
@@ -275,14 +303,8 @@ private struct PeEmployeesView: View {
       if expiringOnly && worst[e.id] == nil { return false }
       if drivers && licences[e.id] == nil { return false }
       if q.isEmpty { return true }
-      let arabicDepartment = PePeople.findDepartment(list, e.department)?.nameAr ?? ""
-      let text = [
-        e.name, e.nameAr ?? "", e.number, e.civilId, e.jobTitle, e.jobTitleAr ?? "", e.department, arabicDepartment,
-        e.phone, e.email,
-      ].joined(separator: " ").lowercased()
-      return text.contains(q)
+      return searchText[e.id]?.contains(q) ?? false
     }
-    .sorted { $0.displayName.localizedCompare($1.displayName) == .orderedAscending }
   }
 }
 

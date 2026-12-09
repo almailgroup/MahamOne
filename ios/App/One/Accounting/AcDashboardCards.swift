@@ -149,8 +149,7 @@ struct AcPayrollCard: View {
     let payDay = one.pePayrollSettings.raw?.number("payDay") ?? 31
     switch BooksDashboardCards.payrollState(runs, today: AcDate.today, payDay: payDay) {
     case .unpaid(let run, let late):
-      let lines = one.record(.payRuns, run.id).map { PePayRun($0).lines } ?? []
-      let net = PePayroll.totals(lines, Money.precision(format.currency)).net
+      let net = one.record(.payRuns, run.id).map { one.peRunTotals(PePayRun($0), Money.precision(format.currency)).net } ?? 0
       let stage = run.status == "draft" ? t("Draft, not approved") : t("Approved, not paid")
       line(
         title: PePayroll.formatPeriod(run.period, format),

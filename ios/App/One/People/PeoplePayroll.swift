@@ -685,3 +685,11 @@ extension OneData {
 
   var peSettlements: [PeSettlementRecord] { records(.finalSettlements).map { PeSettlementRecord($0) } }
 }
+
+extension OneData {
+  /// A saved pay run's totals (`totals(lines)`), worked out once while the records stay as they
+  /// are: the runs list, the run's page and the dashboard read them at each draw.
+  func peRunTotals(_ run: PePayRun, _ p: Int) -> PeRunTotals {
+    memo("pe.totals|\(run.id)|\(p)") { PePayroll.totals(run.lines, p) }
+  }
+}

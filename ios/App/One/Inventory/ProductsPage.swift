@@ -286,7 +286,10 @@ struct InvProductsPage: View {
     let archived = scope == "archived"
     let chosen = kindFilter
     let text = query
-    return inventory.products
+    // In name order once while the records stay as they are: a keystroke only filters.
+    let language = InvText.arabic ? "ar" : "en"
+    let byName = model.one.memo("inv.products.byName|\(language)") { inventory.products.sorted { InvText.byName($0, $1) } }
+    return byName
       .filter { $0.flag("archived") == archived }
       .filter { product in
         switch chosen {
@@ -303,7 +306,6 @@ struct InvProductsPage: View {
             product.str("description"),
           ])
       }
-      .sorted { InvText.byName($0, $1) }
   }
 
   // MARK: The dialog

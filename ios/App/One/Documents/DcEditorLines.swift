@@ -31,30 +31,51 @@ struct DcStock {
   let stockItems: [String: JSONValue]
   let warehouses: [JSONValue]
   let defaultWarehouse: JSONValue?
-  let movements: [JSONValue]
   let levels: [String: InvStockLevel]
+  /// The company's stock movements by the document line they belong to.
+  let movementsByLine: [String: [JSONValue]]
   /// Lines may use sub-warehouses (`!warehouseAccess.offered || warehouseAccess.manages`).
   let subWarehouses: Bool
+
+  /// What comes from the records alone, worked out once while they stay as they are (the
+  /// editor's lines read it at each keystroke).
+  private struct Records {
+    let stockItems: [String: JSONValue]
+    let warehouses: [JSONValue]
+    let levels: [String: InvStockLevel]
+    let movementsByLine: [String: [JSONValue]]
+
+    @MainActor
+    init(_ one: OneData) {
+      let companyId = one.company?.rid ?? ""
+      let products = one.records(.products).filter { $0.str("companyId") == companyId }
+      var items: [String: JSONValue] = [:]
+      // `isStockItem`: an item whose stock is tracked.
+      for product in products where product.str("kind") == "stock" { items[product.rid] = product }
+      stockItems = items
+      warehouses = one.records(.warehouses).filter { $0.str("companyId") == companyId }.sorted { a, b in
+        let defaults = (a.flag("isDefault") ? 1 : 0, b.flag("isDefault") ? 1 : 0)
+        if defaults.0 != defaults.1 { return defaults.0 > defaults.1 }
+        let archived = (a.flag("archived") ? 1 : 0, b.flag("archived") ? 1 : 0)
+        if archived.0 != archived.1 { return archived.0 < archived.1 }
+        return localName(a).localizedCompare(localName(b)) == .orderedAscending
+      }
+      let movements = one.records(.stockMovements).filter { $0.str("companyId") == companyId }
+      levels = InvStock.levels(movements, precision: Money.precision(one.company?.str("currency") ?? "KWD"))
+      movementsByLine = Dictionary(grouping: movements.filter { !$0.str("lineId").isEmpty }) { $0.str("lineId") }
+    }
+  }
 
   @MainActor
   init(_ model: AppModel) {
     let one = model.one
-    let companyId = one.company?.rid ?? ""
-    let products = one.records(.products).filter { $0.str("companyId") == companyId }
-    var items: [String: JSONValue] = [:]
-    // `isStockItem`: an item whose stock is tracked.
-    for product in products where product.str("kind") == "stock" { items[product.rid] = product }
-    stockItems = items
-    warehouses = one.records(.warehouses).filter { $0.str("companyId") == companyId }.sorted { a, b in
-      let defaults = (a.flag("isDefault") ? 1 : 0, b.flag("isDefault") ? 1 : 0)
-      if defaults.0 != defaults.1 { return defaults.0 > defaults.1 }
-      let archived = (a.flag("archived") ? 1 : 0, b.flag("archived") ? 1 : 0)
-      if archived.0 != archived.1 { return archived.0 < archived.1 }
-      return localName(a).localizedCompare(localName(b)) == .orderedAscending
-    }
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let records = one.memo("dc.stock|\(language)") { Records(one) }
+    stockItems = records.stockItems
+    warehouses = records.warehouses
     defaultWarehouse = warehouses.first { $0.flag("isDefault") && !$0.flag("archived") }
-    movements = one.records(.stockMovements).filter { $0.str("companyId") == companyId }
-    levels = InvStock.levels(movements, precision: Money.precision(one.company?.str("currency") ?? "KWD"))
+    levels = records.levels
+    movementsByLine = records.movementsByLine
     let link = IwSave.link(model)
     subWarehouses = !IwStockIssues.issuesOffered(link) || IwStockIssues.managesWarehouses(link)
   }
@@ -69,8 +90,8 @@ struct DcStock {
   func available(_ line: JSONValue, warehouse: String?) -> Double {
     let level = levels[line.str("productId")]
     var own = Decimal(0)
-    for m in movements
-    where m.str("lineId") == line.rid && m.str("productId") == line.str("productId")
+    for m in movementsByLine[line.rid] ?? []
+    where m.str("productId") == line.str("productId")
       && m.text("warehouseId") == warehouse
       && (m.str("sourceType") == "invoice" || m.str("sourceType") == "vendor_credit")
     {

@@ -199,7 +199,11 @@ struct AcDashboardPage: View {
       ? BooksOverview.dashboardRange(
         (prefs ?? AcOverviewSection.load(one.companyId ?? "")).period, now: AcDate.today,
         yearEnd: FiscalYearEnd(month: books.fiscalYearEnd.month, day: books.fiscalYearEnd.day)) : nil
-    let figures = AcDashboardFigures.build(one, spans: range?.months)
+    // Once per day, period and change of the records, not at each draw (a sync's tick, a tap).
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let figures = one.memo("ac.figures|\(AcDate.today)|\(String(describing: range?.months))|\(language)") {
+      AcDashboardFigures.build(one, spans: range?.months)
+    }
     AcPayrollNote()
     keyFigures(figures, format: format)
     AcSetupChecklist()
@@ -823,6 +827,11 @@ struct AcActivityCard: View {
   /// (`isPrivateRecord`), as search and Home leave them out: the cloud sends
   /// them to admins and accountants whatever the owner's limits.
   static func latest(_ one: OneData, people: Bool) -> [JSONValue] {
+    // Once while the records stay as they are: the log may hold tens of thousands of entries.
+    one.memo("ac.latestActivity|\(people)") { newestSix(one, people: people) }
+  }
+
+  private static func newestSix(_ one: OneData, people: Bool) -> [JSONValue] {
     let newest = one.records(.activities).sorted { $0.str("at") > $1.str("at") }
     guard !people else { return Array(newest.prefix(6)) }
     func byId(_ kind: RecordKind) -> [String: JSONValue] {
