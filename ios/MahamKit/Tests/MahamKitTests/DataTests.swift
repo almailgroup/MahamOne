@@ -71,6 +71,19 @@ struct TasksTests {
     #expect(query.contains("deleted_at=is.null"))
   }
 
+  @Test("the widgets' day asks only for open tasks and those finished today")
+  func myDay() async throws {
+    let fake = FakeTransport { _ in .init(status: 200, body: "[\(taskJSON)]") }
+    // 8 December 2026, 22:00 in Kuwait: the day began at 21:00 UTC on the 7th.
+    let now = Date(timeIntervalSince1970: 1_796_756_400)
+    let tasks = try await TasksRepository(db: database(fake)).myDay(userId: "user-1", now: now)
+    #expect(tasks.count == 1)
+    let query = try #require(fake.sent.first?.query.removingPercentEncoding)
+    #expect(query.contains("mine.user_id=eq.user-1"))
+    #expect(query.contains("deleted_at=is.null"))
+    #expect(query.contains(#"or=(status.neq.done,updated_at.gte."2026-12-07T21:00:00.000Z")"#))
+  }
+
   @Test("a new task goes to the end of its column, with its people and steps")
   func create() async throws {
     let fake = FakeTransport { request in

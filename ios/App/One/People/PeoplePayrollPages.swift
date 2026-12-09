@@ -156,7 +156,7 @@ private struct PePayRunsList: View {
     let p = one.pePrecision
     let people = one.pePeopleSettings
     let latest = runs[0]
-    let latestTotals = PePayroll.totals(latest.lines, p)
+    let latestTotals = one.peRunTotals(latest, p)
     let posted = runs.first { $0.status != "draft" }
     VStack(alignment: .leading, spacing: 24) {
       VStack(spacing: 16) {
@@ -173,7 +173,7 @@ private struct PePayRunsList: View {
       }
       ListCard {
         ForEach(runs) { run in
-          let totals = PePayroll.totals(run.lines, p)
+          let totals = one.peRunTotals(run, p)
           ListRow(
             title: PePayroll.formatPeriod(run.period, format), subtitle: when(run, format: format),
             amount: format.money(totals.net)
@@ -188,7 +188,7 @@ private struct PePayRunsList: View {
   }
 
   private func pifssStat(_ posted: PePayRun, dueDay: Int, format: CompanyFormat, p: Int) -> some View {
-    let totals = PePayroll.totals(posted.lines, p)
+    let totals = model.one.peRunTotals(posted, p)
     let due = PePayroll.payDate(PePayroll.addPeriods(posted.period, 1), payDay: dueDay)
     return PeStat(
       label: t("PIFSS, {month}", ["month": PePayroll.formatPeriod(posted.period, format)]),
@@ -299,9 +299,14 @@ private struct PePayRunBody: View {
     let p = one.pePrecision
     let lines = run.lines
     let month = PePayroll.formatPeriod(run.period, format)
-    let totals = PePayroll.totals(lines, p)
+    let totals = one.peRunTotals(run, p)
     let rules = run.rules
-    let flagged = flaggedLines(lines, rules: rules, format: format, p: p)
+    // Every line's warnings, worked out once while the records stay as they are (a tap on a line
+    // draws the page again).
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let flagged = one.memo("pe.flagged|\(run.id)|\(p)|\(language)") {
+      flaggedLines(lines, rules: rules, format: format, p: p)
+    }
     let flaggedIds = Set(flagged.map { $0.id })
     let pifssDue = PePayroll.payDate(PePayroll.addPeriods(run.period, 1), payDay: one.pePeopleSettings.pifssDueDay)
     PageHeader(
@@ -756,9 +761,11 @@ private struct PeLeaveView: View {
             .padding(.vertical, 12)
             .background(palette[.amber(50)].opacity(0.6))
           }
+          // Each employee's records found once, not by scanning them all for every employee.
+          let byEmployee = Dictionary(grouping: records, by: \.employeeId)
           PeRows {
             ForEach(current) { e in
-              let own = records.filter { $0.employeeId == e.id }
+              let own = byEmployee[e.id] ?? []
               let away = own.first { $0.isTaken && $0.start <= today && $0.end >= today }
               let balance = PeLeave.employeeBalance(e, own, on: today, settings: settings).balance
               PeLineRow(

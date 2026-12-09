@@ -8,7 +8,8 @@ import SwiftUI
 @MainActor
 enum AcVatData {
   static func settings(_ one: OneData) -> AcVatSettings {
-    AcVatSettings(company: one.company, settings: one.acBooks.settings)
+    // The settings come from the company alone (`AcSettings(company:)`): the ledger isn't built for them.
+    AcVatSettings(company: one.company, settings: AcSettings(company: one.company))
   }
 
   /// The filed return of a period.

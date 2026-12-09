@@ -68,12 +68,13 @@ enum OwnerLimits {
   }
 
   /// The copy of the company on screen as the sync engine keeps it now; nil
-  /// until it is open. Read with its bookkeeping (`OneData.link`), so the
-  /// gates follow the limits the moment the cloud tells them.
+  /// until it is open. Read as the gates read it (`OneData.gateLink`): the
+  /// gates follow the limits the moment the cloud tells them, and nothing
+  /// draws again for a sync that changed none of it.
   private static func openCopy(_ model: AppModel) -> SyncState? {
     let one = model.one
     guard let open = one.companyId, open == model.business.company?.id else { return nil }
-    return one.link
+    return one.gateLink
   }
 
   /// Whether the person changes records of an app, for the write gates that

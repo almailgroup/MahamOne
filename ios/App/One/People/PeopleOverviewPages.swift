@@ -326,9 +326,15 @@ private struct PeDirectoryView: View {
 
   var body: some View {
     let one = model.one
-    let away = Set(PeDirectory.awayOn(one.peLeaveRecords, PeDates.today).keys)
-    let contacts = PeDirectory.contacts(one.peEmployees, away: away, list: one.pePeopleSettings.departments)
-    let groups = PeDirectory.departments(contacts)
+    // The cards and departments are worked out once while the records stay as they are: a
+    // keystroke in the search only finds.
+    let today = PeDates.today
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    let contacts = one.memo("pe.directory|\(today)|\(language)") {
+      let away = Set(PeDirectory.awayOn(one.peLeaveRecords, today).keys)
+      return PeDirectory.contacts(one.peEmployees, away: away, list: one.pePeopleSettings.departments)
+    }
+    let groups = one.memo("pe.directory.groups|\(today)|\(language)") { PeDirectory.departments(contacts) }
     let shown = PeDirectory.find(contacts, query: query, department: department == "*" ? nil : department)
     WebPage(refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Directory"), description: tp(contacts.count, "{count} employee", "{count} employees"))
@@ -352,7 +358,7 @@ private struct PeDirectoryView: View {
         if shown.isEmpty {
           Card { WebEmptyState(icon: .search, title: t("No one matches your search")) }
         } else {
-          VStack(spacing: 12) {
+          LazyVStack(spacing: 12) {
             ForEach(shown) { contact in
               PeContactCard(contact: contact)
             }

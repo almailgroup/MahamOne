@@ -103,17 +103,27 @@ enum DcOptions {
 
   /// The clients (or vendors) to pick from: active ones of the kind, and the one chosen.
   static func contacts(_ one: OneData, purchase: Bool, chosen: String) -> [ComboOption] {
-    one.records(.clients)
-      .filter { contact in
-        let kind = purchase ? contact.flag("isVendor") : contact["isCustomer"]?.bool != false
-        return (kind && !contact.flag("archived")) || contact.rid == chosen
-      }
-      .map { contact($0) }
-      .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
+    // Worked out once while the records stay as they are, not at each keystroke in the form.
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    return one.memo("dc.contacts|\(purchase)|\(chosen)|\(language)") {
+      one.records(.clients)
+        .filter { contact in
+          let kind = purchase ? contact.flag("isVendor") : contact["isCustomer"]?.bool != false
+          return (kind && !contact.flag("archived")) || contact.rid == chosen
+        }
+        .map { contact($0) }
+        .sorted { $0.label.localizedCompare($1.label) == .orderedAscending }
+    }
   }
 
   /// The items to pick a line from: active ones, with their code and price.
   static func products(_ one: OneData, format: CompanyFormat, purchase: Bool) -> [ComboOption] {
+    // Worked out once while the records stay as they are, not at each keystroke in the form.
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    return one.memo("dc.products|\(purchase)|\(language)") { productOptions(one, format: format, purchase: purchase) }
+  }
+
+  private static func productOptions(_ one: OneData, format: CompanyFormat, purchase: Bool) -> [ComboOption] {
     one.records(.products)
       .filter { !$0.flag("archived") }
       .map { product in
@@ -139,6 +149,11 @@ enum DcOptions {
   /// (`categoryOptions`): every cost (direct costs and depreciation too) and
   /// things bought, never an account the app manages itself.
   static func categories(_ one: OneData, keep: [String]) -> [ComboOption] {
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    return one.memo("dc.categories|\(keep.joined(separator: ","))|\(language)") { categoryOptions(one, keep: keep) }
+  }
+
+  private static func categoryOptions(_ one: OneData, keep: [String]) -> [ComboOption] {
     one.records(.accounts)
       .filter { account in (isPurchaseCategory(account) && !account.flag("archived")) || keep.contains(account.rid) }
       .sorted { $0.str("code").localizedStandardCompare($1.str("code")) == .orderedAscending }

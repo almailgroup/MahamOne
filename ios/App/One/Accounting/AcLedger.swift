@@ -1229,11 +1229,21 @@ enum AcLedger {
     for journal in data.journals {
       attempt(.journal, journal.str("id"), journal.str("number")) { try postJournal(journal, ctx) }
     }
-    // By date, then number (as `localeCompare`); the sort keeps the order of equals.
+    // By date, then number (as `localeCompare`); the sort keeps the order of equals. Each
+    // distinct number is ranked once in `localeCompare`'s order (numbers it holds the same share
+    // a rank), so the many lines are sorted by whole numbers, not by comparing text again.
+    let numbers = Set(lines.map(\.number)).sorted { AcText.compare($0, $1) == .orderedAscending }
+    var rank: [String: Int] = [:]
+    var current = 0
+    for (index, number) in numbers.enumerated() {
+      if index > 0, AcText.compare(numbers[index - 1], number) != .orderedSame { current += 1 }
+      rank[number] = current
+    }
     let sorted = lines.enumerated().sorted { a, b in
       if a.element.date != b.element.date { return a.element.date < b.element.date }
-      let order = AcText.compare(a.element.number, b.element.number)
-      if order != .orderedSame { return order == .orderedAscending }
+      let first = rank[a.element.number] ?? 0
+      let second = rank[b.element.number] ?? 0
+      if first != second { return first < second }
       return a.offset < b.offset
     }
     return (sorted.map { $0.element }, problems)

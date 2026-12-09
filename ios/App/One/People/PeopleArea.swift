@@ -247,7 +247,8 @@ struct PeRows<Content: View>: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) { content }
+    // Lazy: a list of 2,000 employees draws the rows on screen, not all of them at once.
+    LazyVStack(spacing: 0) { content }
       .padding(.top, -1)
       .clipped()
   }

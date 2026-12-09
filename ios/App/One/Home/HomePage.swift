@@ -43,9 +43,14 @@ struct HomePage: View {
       let books = suite.access(.books).canOpen
       let compliance = suite.access(.compliance).canOpen
       if books || compliance {
+        // Once per day, access and change of the records, not at each draw (a sync's tick).
+        let people = suite.opensPeople
+        let language = LanguageStore.shared.isArabic ? "ar" : "en"
+        let one = model.one
         NeedsAttentionCard(
-          alerts: HomeAlerts.collect(
-            model.one, books: books, compliance: compliance, people: suite.opensPeople))
+          alerts: one.memo("home.alerts|\(ISODates.today())|\(books)|\(compliance)|\(people)|\(language)") {
+            HomeAlerts.collect(one, books: books, compliance: compliance, people: people)
+          })
       }
       // The web's column beside Needs attention: Approval requests, then At a glance.
       HomeApprovalsCard()

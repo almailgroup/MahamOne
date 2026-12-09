@@ -40,7 +40,7 @@ enum TodayLoader {
         let current = await currentUserId()
         return cached(for: current) ?? .signedOut
       }
-      let tasks = try await services.tasks.myTasks(userId: me.id)
+      let tasks = try await services.tasks.myDay(userId: me.id, now: now)
       let snapshot = TodaySnapshot(plan: DayPlan(tasks: tasks, now: now), now: now, userId: me.id)
       services.cache.save(snapshot, as: TodaySnapshot.cacheKey)
       return snapshot
