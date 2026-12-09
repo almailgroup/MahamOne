@@ -238,6 +238,9 @@ struct RecordListPage<Row: View, Footer: View>: View {
   @Environment(ShellRouter.self) private var router
   @State private var chip = "all"
   @State private var query = ""
+  /// `query` as the list is filtered by: a moment after the typing stops (10,000 documents
+  /// aren't searched again at each letter), at once when the box is emptied.
+  @State private var searched = ""
   @State private var shown = 50
 
   init(
@@ -321,6 +324,14 @@ struct RecordListPage<Row: View, Footer: View>: View {
     .onAppear { takeChip() }
     .onChange(of: ListChipRequest.shared.serial) { _, _ in takeChip() }
     .onChange(of: query) { _, _ in shown = 50 }
+    .task(id: query) {
+      if query.isEmpty {
+        searched = ""
+        return
+      }
+      try? await Task.sleep(for: .milliseconds(150))
+      if !Task.isCancelled { searched = query }
+    }
   }
 
   @ViewBuilder private var newButton: some View {
@@ -345,7 +356,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
   private var filtered: [Rec] {
     records.filter { record in
       (chip == "all" || chipFilter?(record, chip) ?? true)
-        && (query.isEmpty || (searchText?(record) ?? "").matches(query))
+        && (searched.isEmpty || (searchText?(record) ?? "").matches(searched))
     }
   }
 }
