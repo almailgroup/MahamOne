@@ -122,6 +122,8 @@ struct SignInView: View {
     }
     .scrollDismissesKeyboard(.interactively)
     .background { MahamBackground() }
+    // English or Arabic before signing in, as the website's sign-in page offers.
+    .overlay(alignment: .topTrailing) { LanguageSwitch().padding(.horizontal, 16) }
     .animation(.smooth, value: problem)
     .haptic(.error, trigger: problem) { _, new in new != nil }
     .sheet(isPresented: $showingReset) {

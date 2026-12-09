@@ -95,7 +95,7 @@ struct FirstRunPage: View {
     WebPage(spacing: 20, refresh: { [model] in await model.refreshAll() }) {
       VStack(spacing: 12) {
         BrandMark(size: 64)
-        Text(t("Welcome to {app}", ["app": "Maham One"]))
+        Text(t("Welcome to {app}", ["app": Localization.language == .ar ? "مهام ون" : "Maham One"]))
           .font(.web(28, .semibold))
           .foregroundStyle(palette.slate(900))
           .multilineTextAlignment(.center)

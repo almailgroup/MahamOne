@@ -330,8 +330,11 @@ struct RecordListPage<Row: View, Footer: View>: View {
   }
 
   private var isDownloading: Bool {
-    if case .downloading = model.one.phase { return true }
-    return false
+    // Still downloading, or the first download failed: the progress or Try again, never "No … yet".
+    switch model.one.phase {
+    case .downloading, .failed: return true
+    default: return false
+    }
   }
 
   /// The chip this list's address asked for (`?status=`), on opening or while open.

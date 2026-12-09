@@ -148,8 +148,11 @@ struct CtListPage<Row: View, Footer: View>: View {
   }
 
   private var isDownloading: Bool {
-    if case .downloading = model.one.phase { return true }
-    return false
+    // Still downloading, or the first download failed: the progress or Try again, never "No … yet".
+    switch model.one.phase {
+    case .downloading, .failed: return true
+    default: return false
+    }
   }
 
   private var filtered: [Rec] {

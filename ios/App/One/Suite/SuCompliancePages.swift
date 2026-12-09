@@ -151,7 +151,8 @@ struct SuComplianceCalendarPage: View {
         }
         .padding(.bottom, -8)
       }
-      if suLoading(model, empty: register.company == nil) {
+      // Until the whole copy is here: the company record can come before its papers.
+      if suLoading(model, empty: true) {
         SuLoadingCard()
       } else {
         stats(items, tracked: entries.count)
@@ -1044,7 +1045,8 @@ struct SuVehiclesPage: View {
         SwVehicleActions(register: register, linking: $linking) { editing = $0 }
           .padding(.top, -8)
       }
-      if suLoading(model, empty: register.company == nil) {
+      // Until the whole copy is here: the company record can come before its papers.
+      if suLoading(model, empty: true) {
         SuLoadingCard()
       } else if !register.extras {
         Card {

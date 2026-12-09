@@ -102,13 +102,14 @@ enum TasksPage: Hashable {
 @MainActor
 @Observable
 final class TasksRouter {
-  var root: TasksPage = .today
+  /// Home (`/dashboard`), where the website and its home-screen app open, with Getting started.
+  var root: TasksPage = .home
 
   #if DEBUG
     init() {
       // Preview mode (App/Preview): opens on the page the launch asks for.
       if PreviewMode.isOn && PreviewMode.options.department == .tasks {
-        root = TasksPage(path: PreviewMode.options.route) ?? .today
+        root = TasksPage(path: PreviewMode.options.route) ?? .home
       }
     }
   #endif
@@ -766,7 +767,7 @@ struct TasksNotInPage: View {
     WebPage {
       WebEmptyState(
         icon: .userRoundSearch, title: t("You're not in Maham Tasks yet"),
-        description: t("Your Maham One account isn't part of Maham Tasks yet. Ask an admin to add you from Team, and your tasks will show here.")
+        description: tt("auth.notInTasks")
       ) {
         VStack(spacing: 8) {
           WebButton(t("Check again"), icon: .refreshCw, loading: checking) {

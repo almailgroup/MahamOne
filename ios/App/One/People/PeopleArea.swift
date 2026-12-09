@@ -69,8 +69,10 @@ extension OneData {
   /// Nothing of the company is here yet to show.
   var peLoading: Bool {
     if !hasData { return true }
-    if case .downloading = phase { return records(.employees).isEmpty }
-    return false
+    switch phase {
+    case .downloading, .failed: return records(.employees).isEmpty
+    default: return false
+    }
   }
 }
 

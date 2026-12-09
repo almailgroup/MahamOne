@@ -183,8 +183,10 @@ enum InvText {
 
   /// The company's records are still coming to this iPhone.
   static func loading(_ one: OneData) -> Bool {
-    if case .downloading = one.phase { return true }
-    return !one.hasData
+    switch one.phase {
+    case .downloading, .failed: return true
+    default: return !one.hasData
+    }
   }
 
   /// "12 pcs": a quantity and its unit, when there is one.

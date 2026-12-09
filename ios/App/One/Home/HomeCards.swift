@@ -278,7 +278,8 @@ struct NeedsAttentionCard: View {
   var body: some View {
     Card {
       CardHeader(t("Needs attention"))
-      if !model.one.hasData {
+      // Still downloading (or the download failed): the progress or Try again, never "all clear".
+      if suLoading(model, empty: alerts.isEmpty) {
         DataLoadingRow()
       } else if alerts.isEmpty {
         VStack(spacing: 12) {
@@ -399,13 +400,18 @@ struct AtAGlanceCard: View {
     let format = model.one.format
     Card {
       CardHeader(t("At a glance"))
-      VStack(spacing: 0) {
-        row(.handCoins, t("Owed to you"), format.money(open("invoice")), to: "/reports/aging", first: true)
-        row(.receipt, t("Bills to pay"), format.money(open("bill")), to: "/bills?status=unpaid", first: false)
-        row(.walletCards, t("Cheques in hand"), format.money(inHand), to: "/cheques", first: false)
+      // Zeros while the records are still on their way would read as nothing owed.
+      if suLoading(model, empty: true) {
+        DataLoadingRow()
+      } else {
+        VStack(spacing: 0) {
+          row(.handCoins, t("Owed to you"), format.money(open("invoice")), to: "/reports/aging", first: true)
+          row(.receipt, t("Bills to pay"), format.money(open("bill")), to: "/bills?status=unpaid", first: false)
+          row(.walletCards, t("Cheques in hand"), format.money(inHand), to: "/cheques", first: false)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 8)
       }
-      .padding(.horizontal, 20)
-      .padding(.bottom, 8)
     }
   }
 
@@ -473,6 +479,11 @@ struct AtAGlanceCard: View {
 enum HomeStats {
   static func lines(_ one: OneData, suite: SuiteState, today: String = ISODates.today()) -> [SuiteAppID: String] {
     guard one.hasData else { return [:] }
+    // While the company downloads (or its download failed), no "Nothing overdue" or "0 employees".
+    switch one.phase {
+    case .downloading, .failed: return [:]
+    default: break
+    }
     var result: [SuiteAppID: String] = [:]
     let overdue = one.records(.documents)
       .filter { $0.str("type") == "invoice" && DocRules.displayStatus($0, today: today) == "overdue" }

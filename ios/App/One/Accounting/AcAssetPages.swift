@@ -86,7 +86,7 @@ struct AcAssetsPage: View {
       } rows: {
         if tab == "runs" {
           AcRunsList(runs: runs, onUndo: undoAction(canRun))
-        } else if assets.isEmpty, !one.hasData {
+        } else if assets.isEmpty, suLoading(model, empty: true) {
           DataLoadingRow()
         } else if live.isEmpty {
           WebEmptyState(

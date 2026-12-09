@@ -38,6 +38,8 @@ struct SignUpSheet: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", systemImage: "xmark") { dismiss() }
         }
+        // The language the account is made in, and its emails come in, as the website's switch.
+        ToolbarItem(placement: .primaryAction) { LanguageSwitch() }
       }
     }
     .animation(.smooth, value: sent)
@@ -181,6 +183,9 @@ private struct CheckEmailForm: View {
         Text(t("Open the link on this device. Check the spam folder if it has not arrived."))
           .font(.subheadline)
           .foregroundStyle(.secondary)
+        // The link confirms the address on the website's page: the account is then used here.
+        Text(t("Once it is confirmed, come back here and sign in."))
+          .font(.subheadline.weight(.medium))
       }
       if let problem {
         Section {

@@ -37,7 +37,7 @@ struct AcChartPage: View {
         TextInput(text: $query, placeholder: t("Search accounts…"), leadingIcon: .search)
         Switch(t("Show archived"), isOn: $showArchived)
       } rows: {
-        if books.accounts.isEmpty, !model.one.hasData {
+        if books.accounts.isEmpty, suLoading(model, empty: true) {
           DataLoadingRow()
         } else if visible.isEmpty {
           AcCardText(t("No accounts match your search."), centered: true)

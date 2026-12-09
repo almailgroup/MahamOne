@@ -84,7 +84,8 @@ private struct PeEmployeesView: View {
         if !shown.isEmpty {
           WebButton(t("Export CSV"), icon: .download, variant: .outline) { CsvExport.share(csv(shown, today: today)) }
         }
-        if !employees.isEmpty {
+        // Only to those who may add employees (the role and the owner's limits), as New employee.
+        if !employees.isEmpty && PwKinds.can(PwKinds.employee) {
           WebButton(t("Import"), icon: .fileUp, variant: .outline) {
             SwImportRequest.kind = .employees
             router.push(.settings(section: "import"))
@@ -110,10 +111,10 @@ private struct PeEmployeesView: View {
             FlowLayout(spacing: 8, lineSpacing: 8) {
               if PwKinds.can(PwKinds.employee) {
                 WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
-              }
-              WebButton(t("Import from a spreadsheet"), icon: .fileUp, variant: .outline) {
-                SwImportRequest.kind = .employees
-                router.push(.settings(section: "import"))
+                WebButton(t("Import from a spreadsheet"), icon: .fileUp, variant: .outline) {
+                  SwImportRequest.kind = .employees
+                  router.push(.settings(section: "import"))
+                }
               }
             }
           }
