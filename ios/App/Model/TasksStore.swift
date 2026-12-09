@@ -33,6 +33,8 @@ final class TasksStore {
   var onError: (@MainActor (Error) -> Void)?
   /// Notes the shell shows as a toast (a change kept offline, kept changes sent).
   var onNotice: (@MainActor (String) -> Void)?
+  /// A change kept offline that the database refused once sent: shown as an error.
+  var onRefused: (@MainActor (String) -> Void)?
   /// Changes made without a connection, waiting to send (the website's `almail-outbox-v1`).
   private(set) var outbox: [TasksOutboxItem] = []
   private static let outboxKey = "almail-outbox-v1"
@@ -426,6 +428,7 @@ final class TasksStore {
     defer { flushing = false }
     let asked = generation
     var sent = 0
+    var refused: String?
     for item in mine {
       // Signed out meanwhile: the rest wait for this account's next sign-in.
       guard asked == generation else { break }
@@ -450,13 +453,22 @@ final class TasksStore {
           case .checklist: tt("outbox.aStep")
           case .comment: tt("outbox.aComment")
           }
-        let reason = (error as? TasksActionError).map { tt($0.key) } ?? ((error as? MahamError)?.message ?? error.localizedDescription)
-        onNotice?(tt("outbox.refused", ["what": what, "reason": reason]))
+        // In the person's language, as the database's own words are put on the website.
+        let reason: String =
+          if let refusal = error as? TasksActionError { tt(refusal.key) } else if let key = TasksRaised.key(for: error) {
+            tt(key)
+          } else { AppModel.words(for: error) }
+        refused = tt("outbox.refused", ["what": what, "reason": reason])
       }
       outbox.removeAll { $0.id == item.id }
       saveOutbox()
     }
-    if sent > 0 { onNotice?(ttn("outbox.sent", sent)) }
+    // A refusal is an error, and isn't covered by the note of what went through.
+    if let refused {
+      onRefused?(refused)
+    } else if sent > 0 {
+      onNotice?(ttn("outbox.sent", sent))
+    }
   }
 
   /// Preview mode keeps none between launches: each screenshot starts from

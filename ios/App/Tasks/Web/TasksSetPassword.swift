@@ -72,7 +72,7 @@ struct TasksSetPasswordCover: View {
       onDone()
     } catch {
       Haptics.play(.error)
-      problem = (error as? MahamError)?.message ?? error.localizedDescription
+      problem = AppModel.passwordWords(for: error)
     }
   }
 }

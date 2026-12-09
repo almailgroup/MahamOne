@@ -21,8 +21,9 @@ enum MahamIntentError: Error, CustomLocalizedStringResourceConvertible {
       self = known
       return
     }
+    // Never the server's or the system's own text: Siri says the app's words.
     guard let error = error as? MahamError else {
-      self = .failed(error.localizedDescription)
+      self = .unreachable
       return
     }
     switch error {
@@ -30,6 +31,8 @@ enum MahamIntentError: Error, CustomLocalizedStringResourceConvertible {
     case .needsSecondStep: self = .needsSecondStep
     case .notInTasks: self = .notInTasks
     case .offline: self = .offline
+    case .permission: self = .failed("You don't have permission for that.")
+    case .server, .decoding: self = .unreachable
     default: self = .failed(error.message)
     }
   }

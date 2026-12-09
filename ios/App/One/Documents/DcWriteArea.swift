@@ -64,7 +64,7 @@ enum DcWrite {
       case .notWritable: return t("Could not save.")
       }
     }
-    if let failure = error as? MahamError { return failure.message }
+    if error is MahamError { return AppModel.words(for: error) }
     return t("Something went wrong.")
   }
 

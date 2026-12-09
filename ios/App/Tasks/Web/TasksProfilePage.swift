@@ -472,8 +472,11 @@ struct TasksProfilePage: View {
       confirmPassword = ""
       Haptics.play(.success)
       model.confirm(tt("password.wasChanged"))
+    } catch let refusal as TasksActionError {
+      model.show(refusal)
     } catch {
-      model.show(error)
+      if error is CancellationError { return }
+      model.toast = Toast(kind: .error, message: AppModel.passwordWords(for: error))
     }
   }
 

@@ -30,7 +30,9 @@ public struct URLSessionTransport: HTTPTransport {
         // The caller went away (a view's task, a newer load): not a failure.
         throw CancellationError()
       case .notConnectedToInternet, .networkConnectionLost, .timedOut,
-        .cannotFindHost, .cannotConnectToHost, .dataNotAllowed, .internationalRoamingOff:
+        .cannotFindHost, .cannotConnectToHost, .dataNotAllowed, .internationalRoamingOff,
+        // A hotel's or café's sign-in page in the way, or the name not found: no way through yet.
+        .dnsLookupFailed, .secureConnectionFailed, .cannotLoadFromNetwork:
         throw MahamError.offline
       default:
         throw MahamError.server(status: 0, code: nil, message: error.localizedDescription)
