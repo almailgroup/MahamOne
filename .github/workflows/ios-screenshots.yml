@@ -13,6 +13,12 @@ on:
         description: 'Only the cases whose name matches this regular expression (empty: all)'
         required: false
         default: ''
+      device:
+        description: 'The simulator: iPhone, or iPad (the app is built for both)'
+        required: false
+        default: 'iPhone'
+        type: choice
+        options: ['iPhone', 'iPad']
 
 permissions:
   contents: read
@@ -46,10 +52,12 @@ jobs:
       - name: Boot an iPhone
         id: sim
         working-directory: ios
+        env:
+          KIND: ${{ inputs.device || 'iPhone' }}
         run: |
           IFS=$'\t' read -r udid name <<< "$(scripts/screenshots.sh --pick-device)"
           if [ -z "$udid" ]; then
-            echo "::error::No iPhone simulator with iOS 26 on this runner."
+            echo "::error::No $KIND simulator with iOS 26 on this runner."
             xcrun simctl list devices available
             exit 1
           fi
