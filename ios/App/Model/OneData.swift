@@ -38,6 +38,9 @@ final class OneData {
   /// own bookkeeping (cursor, last sync), so the pages the gates guard don't draw again, and
   /// work out their lists again, at every sync.
   private(set) var gateLink: SyncState?
+  /// Today (in the company's days), moved on when the app comes back or the records change on a
+  /// new day: work kept by `memo` that depends on the date (expiries, overdue) is done again then.
+  private(set) var day = ISODates.today()
   /// The engine is talking to the cloud.
   private(set) var syncing = false
   /// What the engine is doing, as it last said (nil until a company is open).
@@ -147,7 +150,7 @@ final class OneData {
   /// its body without working it out again at each keystroke or draw. `key` names everything
   /// else the result depends on (the language, a filter, the person's role).
   func memo<T>(_ key: String, _ make: () -> T) -> T {
-    let now = "\(companyId ?? "")#\(revision)"
+    let now = "\(companyId ?? "")#\(revision)#\(day)"
     if memoKey != now {
       memos = [:]
       memoKey = now
@@ -447,6 +450,7 @@ final class OneData {
           // The status and the problems follow what waits, what was refused, the last sync.
           self.syncRevision &+= 1
           self.refreshGate()
+          self.noteDay()
           // The sync's own bookkeeping (cursor, last sync) changes no record.
           if change.tables.isEmpty { continue }
           self.invalidate()
@@ -472,7 +476,14 @@ final class OneData {
       })
   }
 
+  /// `day` moved on when the date changed.
+  private func noteDay() {
+    let today = ISODates.today()
+    if today != day { day = today }
+  }
+
   private func invalidate() {
+    noteDay()
     cache = [:]
     byId = [:]
     revision &+= 1
@@ -623,6 +634,8 @@ final class OneData {
   /// `decisionUnsent(id)`: a change of the request waits for the cloud;
   /// `refused`: the cloud refused it (parked).
   func decisionUnsent(_ id: String) -> (unsent: Bool, refused: Bool) {
+    // What waits changes with each sync, which may change no record: read with the bookkeeping.
+    _ = syncRevision
     let entries = mirror?.outbox.filter { $0.table == "approvals" && $0.id == id } ?? []
     return (!entries.isEmpty, entries.contains(where: \.parked))
   }
@@ -635,9 +648,15 @@ final class OneData {
   }
 
   /// Changes made here that the cloud hasn't confirmed yet (`unsentChanges(companyId)`).
-  var unsentCount: Int { mirror?.outbox.count ?? 0 }
+  var unsentCount: Int {
+    _ = syncRevision
+    return mirror?.outbox.count ?? 0
+  }
   /// Changes waiting to be sent that the cloud hasn't refused.
-  var sendable: Bool { mirror?.outbox.contains { !$0.parked } == true }
+  var sendable: Bool {
+    _ = syncRevision
+    return mirror?.outbox.contains { !$0.parked } == true
+  }
 
   /// The cloud's functions for Settings → Team, as the signed-in person.
   var teamAPI: SupabaseCloudAPI? { services.map { SupabaseCloudAPI(db: $0.db) } }
@@ -779,6 +798,7 @@ final class OneData {
   /// The app came back into view.
   func appBecameActive() async {
     away = false
+    noteDay()
     guard let engine else {
       retry()
       return
@@ -802,6 +822,7 @@ final class OneData {
   /// and the cloud's signals are heard again.
   func appCameToForeground() {
     away = false
+    noteDay()
     guard let engine else { return }
     hearSignals()
     Task { await engine.appCameToForeground() }

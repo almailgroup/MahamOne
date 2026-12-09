@@ -62,7 +62,7 @@ struct DcStock {
       }
       let movements = one.records(.stockMovements).filter { $0.str("companyId") == companyId }
       levels = InvStock.levels(movements, precision: Money.precision(one.company?.str("currency") ?? "KWD"))
-      movementsByLine = Dictionary(grouping: movements.filter { !$0.str("lineId").isEmpty }) { $0.str("lineId") }
+      movementsByLine = Dictionary(grouping: movements) { $0.str("lineId") }
     }
   }
 
