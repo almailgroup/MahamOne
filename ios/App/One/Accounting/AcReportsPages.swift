@@ -228,9 +228,18 @@ struct AcStatementReport: View {
     let books = one.acBooks
     let range = AcFiscal.periodRange(preset, books.fiscalYearEnd, custom: custom, today: AcDate.today)
     let asOf = AcFiscal.asOfDate(asOfPreset, books.fiscalYearEnd, custom: asOfCustom, today: AcDate.today)
-    let report = AcReportModels.build(
-      id, books: books, assets: one.records(.assets), runs: one.records(.depreciationRuns), range: range, asOf: asOf,
-      compare: compare && id.comparable, detail: detail || !id.detailed)
+    // Kept per report, period and options while the records stay as they are (a toggle, the
+    // language or a sync's tick draws the page again).
+    let comparing = compare && id.comparable
+    let detailed = detail || !id.detailed
+    // The model holds English labels, translated as they are drawn: the language isn't part of it.
+    let report = one.memo(
+      "ac.report|\(String(describing: id))|\(String(describing: range))|\(String(describing: asOf))|\(comparing)|\(detailed)"
+    ) {
+      AcReportModels.build(
+        id, books: books, assets: one.records(.assets), runs: one.records(.depreciationRuns), range: range,
+        asOf: asOf, compare: comparing, detail: detailed)
+    }
     Card {
       AcToolbar {
         if id.asOf {
@@ -759,8 +768,12 @@ struct AcGeneralLedgerReport: View {
     let primary = texts.primary
     let range = AcFiscal.periodRange(preset, books.fiscalYearEnd, custom: custom, today: AcDate.today)
     let shown = range.from == "0000-01-01" ? AcRange(from: firstLineDate(books), to: range.to) : range
-    let activity = AcStatements.generalLedger(
-      books.lines, books.accounts, shown, books.fiscalYearEnd, accountId: accountId?.isEmpty == false ? accountId : nil)
+    // Kept per period and account while the records stay as they are: "Show more" and the
+    // language only draw more of it.
+    let account = accountId?.isEmpty == false ? accountId : nil
+    let activity = one.memo("ac.generalLedger|\(shown.from)|\(shown.to)|\(account ?? "")") {
+      AcStatements.generalLedger(books.lines, books.accounts, shown, books.fiscalYearEnd, accountId: account)
+    }
     // In the bilingual layout English is first; Arabic alone reads right to left.
     let direction: LayoutDirection = texts.secondary == nil && primary.isArabic ? .rightToLeft : .leftToRight
     Card {
@@ -796,7 +809,7 @@ struct AcGeneralLedgerReport: View {
       } else {
         let blocks = visible(activity)
         let left = remaining(activity, blocks)
-        VStack(alignment: .leading, spacing: 0) {
+        LazyVStack(alignment: .leading, spacing: 0) {
           ForEach(blocks.indices, id: \.self) { index in
             accountBlock(blocks[index], texts: texts)
           }
