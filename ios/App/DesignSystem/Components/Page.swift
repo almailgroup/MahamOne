@@ -44,6 +44,8 @@ struct WebPage<Content: View>: View {
   @Environment(ShellChrome.self) private var chrome: ShellChrome?
   /// The banner of an app the person may only look at (`AppGateView`).
   @Environment(\.appViewOnly) private var viewOnly
+  /// The page's width, for the web's `px-4 sm:px-6 lg:px-8` (an iPad's wider margins).
+  @State private var width: CGFloat = 0
 
   /// `spacing` between the page's sections (the home's are 20pt apart).
   init(
@@ -64,10 +66,14 @@ struct WebPage<Content: View>: View {
         content
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 16)
+      .padding(.horizontal, Self.margin(width))
+      // `mx-auto max-w-7xl`: on an iPad the page stays 1,280pt wide at most, in the middle.
+      .frame(maxWidth: 1280)
+      .frame(maxWidth: .infinity)
       .padding(.top, 20)
       .padding(.bottom, 20)
     }
+    .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
     .scrollDismissesKeyboard(.interactively)
     #if DEBUG
       // Preview mode's screenshots of what is below the fold.
@@ -88,6 +94,13 @@ struct WebPage<Content: View>: View {
     }
     .onAppear { chrome?.scrolled = false }
     .toolbar(.hidden, for: .navigationBar)
+  }
+}
+
+extension WebPage {
+  /// The web's page margins by width: 16pt on a phone, 24pt from 640pt, 32pt from 1,024pt.
+  static func margin(_ width: CGFloat) -> CGFloat {
+    width >= 1024 ? 32 : width >= 640 ? 24 : 16
   }
 }
 
