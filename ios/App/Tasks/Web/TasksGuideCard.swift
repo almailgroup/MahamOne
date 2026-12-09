@@ -38,7 +38,12 @@ struct TasksGuideCard: View {
       if !hidden && (done < items.count || TasksGuideAsk.shared.asked) {
         let progress = tt("guide.progress", ["done": String(done), "total": String(items.count)])
         Card {
-          CardHeader(tt("guide.title"), description: tt("guide.intro.\(role.rawValue)")) {
+          // The website's member line counts a step the app leaves out (the portal on the home
+          // screen): said without a count.
+          CardHeader(
+            tt("guide.title"),
+            description: role == .member ? t("A few things that make the working day easier.") : tt("guide.intro.\(role.rawValue)")
+          ) {
             WebButton(icon: .x, label: tt("guide.hide")) { hide() }
           }
           // The bar of the steps done, and the words under it.

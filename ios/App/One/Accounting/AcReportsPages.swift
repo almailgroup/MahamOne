@@ -113,9 +113,15 @@ struct AcReportPage: View {
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       AcReportsHeader()
       AcReportPicker(selection: choice)
-      AcReportContent(id: current, params: params, language: $language)
-        // The sales and purchases reports are one: their dates and currency carry over.
-        .id(AcReportList.sales.contains(current) ? "sales" : current)
+      // While the records are still coming (or their download failed): the progress or Try
+      // again, not statements of zeros.
+      if suLoading(model, empty: true) {
+        SuLoadingCard()
+      } else {
+        AcReportContent(id: current, params: params, language: $language)
+          // The sales and purchases reports are one: their dates and currency carry over.
+          .id(AcReportList.sales.contains(current) ? "sales" : current)
+      }
     }
   }
 

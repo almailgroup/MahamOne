@@ -967,7 +967,9 @@ struct AcSetupChecklist: View {
     let companyId = one.companyId ?? ""
     let steps = steps(one)
     let remaining = steps.filter { !$0.done }
-    if !remaining.isEmpty && !dismissed(companyId) {
+    // Only for those who may create invoices (as New invoice): a viewer, or a member the owner made
+    // Books view-only, would be led to forms they can't save.
+    if !remaining.isEmpty && !dismissed(companyId) && DcWrite.documents && DcWrite.edits(model) {
       VStack(alignment: .leading, spacing: 12) {
         HStack(spacing: 12) {
           ring(done: steps.count - remaining.count, total: steps.count)

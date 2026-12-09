@@ -118,7 +118,7 @@ struct AcBankingPage: View {
       AcPayrollNote()
       if accounts.isEmpty {
         Card {
-          if !one.hasData {
+          if suLoading(model, empty: true) {
             DataLoadingRow()
           } else {
             WebEmptyState(

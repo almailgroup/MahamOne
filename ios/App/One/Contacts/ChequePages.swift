@@ -143,7 +143,7 @@ struct CtChequesPage: View {
     // The empty state, unless the waiting requests were asked for (`!pendingView`).
     if list.isEmpty && !pending {
       Card {
-        if !model.one.hasData {
+        if suLoading(model, empty: true) {
           DataLoadingRow()
         } else {
           WebEmptyState(
@@ -450,7 +450,7 @@ struct CtChequesPage: View {
     .padding(.bottom, 20)
     if security.isEmpty && !pending {
       Card {
-        if !model.one.hasData {
+        if suLoading(model, empty: true) {
           DataLoadingRow()
         } else {
           WebEmptyState(

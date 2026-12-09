@@ -5,12 +5,29 @@ import SwiftUI
 /// pages through its gate (`AppGate`: view only, or shut).
 struct RouteView: View {
   let route: Route
+  @Environment(AppModel.self) private var model
 
   var body: some View {
-    AppGateView(route: route) { page }
-      // Each page knows its own address, so a link's query (`?tab=`, `?open=`)
-      // is taken by the page it names, never by one left underneath.
-      .environment(\.pagePath, route.path)
+    Group {
+      // No company yet: every company page is the welcome page with Add company and Join (the
+      // website shows its setup on every address), not a page that waits for a company forever.
+      if Self.needsCompany(route) && model.business.loadedOnce && model.business.companies.isEmpty {
+        FirstRunPage()
+      } else {
+        AppGateView(route: route) { page }
+      }
+    }
+    // Each page knows its own address, so a link's query (`?tab=`, `?open=`)
+    // is taken by the page it names, never by one left underneath.
+    .environment(\.pagePath, route.path)
+  }
+
+  /// Pages of a company's records (all but Home, Add company, Settings, the bell and Not found).
+  static func needsCompany(_ route: Route) -> Bool {
+    switch route {
+    case .home, .setup, .settings, .notifications, .notFound: false
+    default: true
+    }
   }
 
   @ViewBuilder
