@@ -333,8 +333,11 @@ struct DcActionRunner {
 
   // MARK: Orders
 
+  /// What of the order is done, worked out once per change of the records (the page reads it in
+  /// several places at each draw, and it reads every document).
   var progress: [DcLineProgress] {
-    reading { ctx in DcOrders.progressOf(ctx, doc) } ?? []
+    let doc = self.doc
+    return one.memo("dc.progress|\(doc.rid)") { reading { ctx in DcOrders.progressOf(ctx, doc) } ?? [] }
   }
 
   func openPart(_ target: String) {

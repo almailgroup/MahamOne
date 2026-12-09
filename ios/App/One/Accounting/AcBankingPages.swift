@@ -152,14 +152,20 @@ struct AcBankAccountCard: View {
   var body: some View {
     let format = model.one.format
     let card = account.type == "liability_credit_card"
-    let keys = Set(AcBanking.entries(books.lines, account.id).map(\.key))
-    let unmatched = transactions.filter { tx in
-      guard !tx.flag("ignored") else { return false }
-      guard let match = tx.obj("match") else { return true }
-      return !keys.contains(AcBanking.key(match))
-    }.count
-    let balance = books.lines.reduce(0) { $1.accountId == account.id ? $0 + $1.amount : $0 }
-    let last = transactions.sorted(by: AcBanking.newestFirst).first
+    // Once per change of the records: each account's row would scan every ledger line twice.
+    let figures = model.one.memo("ac.bankRow|\(account.id)") {
+      let keys = Set(AcBanking.entries(books.lines, account.id).map(\.key))
+      let unmatched = transactions.filter { tx in
+        guard !tx.flag("ignored") else { return false }
+        guard let match = tx.obj("match") else { return true }
+        return !keys.contains(AcBanking.key(match))
+      }.count
+      let balance = books.lines.reduce(0) { $1.accountId == account.id ? $0 + $1.amount : $0 }
+      return (unmatched: unmatched, balance: balance, last: transactions.sorted(by: AcBanking.newestFirst).first)
+    }
+    let unmatched = figures.unmatched
+    let balance = figures.balance
+    let last = figures.last
     Button {
       Haptics.play(.tap)
       router.push(.bankAccount(id: account.id))
@@ -218,6 +224,8 @@ struct AcBankAccountPage: View {
   @Environment(SuiteState.self) private var suite: SuiteState?
   @Environment(\.palette) private var palette
   @State private var tab = "match"
+  /// Statement lines shown on the tab (50 more at a time, as the long lists show theirs).
+  @State private var limit = 50
   @State private var transferring = false
   @State private var adding: JSONValue?
   @State private var importing: JSONValue?
@@ -288,20 +296,30 @@ struct AcBankAccountPage: View {
   }
 
   private func reconciled(_ account: AcAccount, _ books: AcBooks) -> Bool {
-    let rec = AcBanking.reconciliation(transactions(account), books.lines, account.id, books.precision)
-    return rec.total > 0 && rec.unmatched == 0 && rec.difference == 0
+    model.one.memo("ac.bankReconciled|\(account.id)") {
+      let rec = AcBanking.reconciliation(transactions(account), books.lines, account.id, books.precision)
+      return rec.total > 0 && rec.unmatched == 0 && rec.difference == 0
+    }
   }
 
   @ViewBuilder
   private func content(_ account: AcAccount, _ books: AcBooks) -> some View {
     let format = model.one.format
     let card = account.type == "liability_credit_card"
-    let all = transactions(account)
-    let entries = AcBanking.entries(books.lines, account.id)
-    let byKey = Dictionary(entries.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
-    let sorted = all.sorted(by: AcBanking.newestFirst)
-    let lists = split(sorted, byKey)
-    let rec = AcBanking.reconciliation(all, books.lines, account.id, books.precision)
+    // The account's lines, entries and reconciliation, once per change of the records (a tab, a
+    // tap or a sync's tick draws the page again).
+    let data = model.one.memo("ac.bankAccount|\(account.id)") {
+      let all = transactions(account)
+      let entries = AcBanking.entries(books.lines, account.id)
+      let byKey = Dictionary(entries.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+      let lists = split(all.sorted(by: AcBanking.newestFirst), byKey)
+      let rec = AcBanking.reconciliation(all, books.lines, account.id, books.precision)
+      return (all: all, byKey: byKey, lists: lists, rec: rec)
+    }
+    let all = data.all
+    let byKey = data.byKey
+    let lists = data.lists
+    let rec = data.rec
     let dateSuffix = rec.statementDate.map { " · " + format.date($0) } ?? ""
     AcStat(
       t("Statement balance") + dateSuffix,
@@ -317,7 +335,9 @@ struct AcBankAccountPage: View {
           SegmentOption("match", t("To match"), count: lists.match.count),
           SegmentOption("matched", t("Matched"), count: lists.matched.count),
           SegmentOption("ignored", t("Ignored"), count: lists.ignored.count),
-        ])
+        ]
+      )
+      .onChange(of: tab) { _, _ in limit = 50 }
     } rows: {
       if all.isEmpty {
         // The web's empty state offers Import statement, to those who may import.
@@ -342,10 +362,13 @@ struct AcBankAccountPage: View {
           .frame(maxWidth: .infinity)
           .padding(.vertical, 48)
         } else {
-          ForEach(shown.map(Rec.init)) { record in
+          ForEach(shown.prefix(limit).map(Rec.init)) { record in
             AcStatementLineRow(
               transaction: record.raw, entry: matched(record.raw, byKey), format: format,
               actions: lineActions(record.raw))
+          }
+          if shown.count > limit {
+            ListShowMore(remaining: shown.count - limit) { limit += 50 }
           }
         }
       }
