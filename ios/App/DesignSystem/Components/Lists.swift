@@ -27,8 +27,9 @@ struct ListCard<Header: View, Rows: View>: View {
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       Card {
-        // Each row draws the line above it; the first one's is cut off.
-        VStack(spacing: 0) { rows }
+        // Each row draws the line above it; the first one's is cut off. Rows are made as they
+        // scroll into view, so a long list opens as quickly as a short one.
+        LazyVStack(spacing: 0) { rows }
           .padding(.top, -1)
           .clipped()
       }

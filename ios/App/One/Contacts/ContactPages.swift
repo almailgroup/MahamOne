@@ -354,7 +354,11 @@ struct CtContactPage: View {
       }
     } content: {
       if let contact {
-        CtContactBody(data: CtContactData(contact: contact, kind: shown, one: one))
+        // Gathered once while the records stay as they are: the page is drawn again at each tab and scroll.
+        CtContactBody(
+          data: one.memo("contact|\(shown)|\(id)|\(LanguageStore.shared.isArabic)") {
+            CtContactData(contact: contact, kind: shown, one: one)
+          })
       }
     }
     .webDialog(

@@ -256,11 +256,17 @@ struct DocumentListPage: View {
   var body: some View {
     let one = model.one
     let format = one.format
-    let docs = documents
-    let today = DocRules.today
-    let waiting = DocRules.waiting(one)
+    let today = one.day
+    // Sorted and counted once while the records stay as they are, not at each letter searched.
+    let list = one.memo("documents|\(type.rawValue)|\(LanguageStore.shared.isArabic)") {
+      let docs = documents
+      let waiting = DocRules.waiting(one)
+      return DocumentList(
+        records: docs.map(Rec.init), chips: chips(docs, today: today, waiting: waiting), waiting: waiting)
+    }
+    let waiting = list.waiting
     RecordListPage(
-      title: t(type.plural), records: docs.map(Rec.init), chips: chips(docs, today: today, waiting: waiting),
+      title: t(type.plural), records: list.records, chips: list.chips,
       chipFilter: { record, chip in
         chip == "approval"
           ? waiting.contains(record.id) : DocRules.matches(chip, DocRules.displayStatus(record.raw, today: today))
@@ -346,6 +352,13 @@ struct DocumentListPage: View {
   }
 }
 
+/// A type's documents, newest first, its chips with their counts, and those that wait for an approver.
+private struct DocumentList {
+  let records: [Rec]
+  let chips: [ListChip]
+  let waiting: Set<String>
+}
+
 /// A document in a list: the contact; "number · date"; the total and the badges.
 struct DocumentRow: View {
   let doc: JSONValue
@@ -359,7 +372,7 @@ struct DocumentRow: View {
   var body: some View {
     let name = model.one.contactName(doc.text("clientId"))
     let number = doc.text("number") ?? t("Draft")
-    let status = DocRules.displayStatus(doc)
+    let status = DocRules.displayStatus(doc, today: model.one.day)
     ListRow(
       title: name.isEmpty ? "—" : name,
       subtitle: "\(number) · \(format.date(doc.text("issueDate")))",

@@ -414,8 +414,12 @@ enum HomeMoney {
   }
 
   /// The bank and cash accounts in use, together, from the ledger (in its smallest unit).
-  static func cash(_ one: OneData) -> Int {
-    let books = one.acBooks
+  static func cash(_ one: OneData) -> Int { cash(one.acBooks) }
+
+  /// The same, with the ledger worked out off the main thread.
+  static func cashPrepared(_ one: OneData) async -> Int { cash(await AcBooksCache.prepared(one)) }
+
+  private static func cash(_ books: AcBooks) -> Int {
     let accounts = Set(books.accounts.filter { $0.type == "asset_cash" && !$0.archived }.map(\.id))
     return books.lines.reduce(0) { accounts.contains($1.accountId) ? $0 + $1.amount : $0 }
   }
@@ -461,7 +465,8 @@ struct MoneySection: View {
       guard one.hasData else { return }
       try? await Task.sleep(for: .milliseconds(cash == nil ? 150 : 700))
       guard !Task.isCancelled else { return }
-      cash = HomeMoney.cash(one)
+      let now = await HomeMoney.cashPrepared(one)
+      if !Task.isCancelled { cash = now }
     }
     // Another company's cash is never shown for this one.
     .onChange(of: one.companyId) { _, _ in cash = nil }

@@ -304,7 +304,9 @@ struct AssistantReport: View {
     .task(id: "\(model.one.companyId ?? "")#\(model.one.revision)#\(ready)") {
       guard ready, suite.access(.books).canOpen else { return }
       try? await Task.sleep(for: .milliseconds(cash == nil ? 250 : 900))
-      if !Task.isCancelled { cash = HomeMoney.cash(model.one) }
+      guard !Task.isCancelled else { return }
+      let now = await HomeMoney.cashPrepared(model.one)
+      if !Task.isCancelled { cash = now }
     }
   }
 }

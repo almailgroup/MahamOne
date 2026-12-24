@@ -384,7 +384,8 @@ struct CtRowsCard<Actions: View, Rows: View>: View {
   var body: some View {
     Card {
       CardHeader(title, description: description) { actions }
-      VStack(spacing: 0) { rows }
+      // Made as they scroll into view (a client's open invoices can be hundreds).
+      LazyVStack(spacing: 0) { rows }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, -1)
         .clipped()

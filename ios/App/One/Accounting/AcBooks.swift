@@ -395,8 +395,49 @@ enum AcBooksCache {
   private static var key: String?
   private static var cached: AcBooks?
 
+  private static var building: (key: String, work: Task<AcBooks, Never>)?
+
+  private static func key(_ one: OneData) -> String { "\(one.companyId ?? "")|\(one.revision)" }
+
+  /// The same, built off the main thread: Today asks for them once it is on screen, so the pages
+  /// that need them open at once.
+  static func prepared(_ one: OneData) async -> AcBooks {
+    let key = key(one)
+    if key == self.key, let cached { return cached }
+    if let building, building.key == key { return await building.work.value }
+    let company = one.company
+    let accounts = one.records(.accounts)
+    let documents = one.records(.documents)
+    let payments = one.records(.payments)
+    let journals = one.records(.journals)
+    let expenses = one.records(.expenses)
+    let products = one.records(.products)
+    let clients = one.records(.clients)
+    let movements = one.records(.stockMovements)
+    let entries = one.records(.stockEntries)
+    let landedCosts = one.records(.landedCosts)
+    let issues = one.records(.stockIssues)
+    let work = Task.detached(priority: .userInitiated) {
+      AcBooks.build(
+        company: company, accounts: accounts, documents: documents, payments: payments, journals: journals,
+        expenses: expenses, products: products, clients: clients, movements: movements, entries: entries,
+        landedCosts: landedCosts, issues: issues)
+    }
+    building = (key, work)
+    let books = await work.value
+    if building?.key == key {
+      building = nil
+      // Unless the records moved on meanwhile.
+      if key == self.key(one) {
+        self.key = key
+        cached = books
+      }
+    }
+    return books
+  }
+
   static func books(_ one: OneData) -> AcBooks {
-    let key = "\(one.companyId ?? "")|\(one.revision)"
+    let key = key(one)
     if key == self.key, let cached { return cached }
     let books = AcBooks.build(
       company: one.company, accounts: one.records(.accounts), documents: one.records(.documents),
