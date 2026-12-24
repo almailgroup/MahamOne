@@ -54,7 +54,7 @@ CASES=(
   "purchases-light-en||Purchases, a list from More|$P -MahamRoute /menu/purchases -MahamScheme light -MahamLanguage en"
   "settings-list-light-en||Settings, its sections in groups|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "create-light-en|@364,84~2|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
-  "create-invoice-light-en|@364,84~2>Invoice~3|A new invoice opened from Today's +: no tab bar|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
+  "create-invoice-light-en|@364,84~2>New invoice~3|A new invoice opened from Today's +: no tab bar|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "search-light-en||Search|$P -MahamOverlay search -MahamScheme light -MahamLanguage en"
   "invoices-light-en||The invoices list|$P -MahamRoute /invoices -MahamScheme light -MahamLanguage en"
   "invoice-light-en||An invoice|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
@@ -323,7 +323,7 @@ for entry in "${CASES[@]}"; do
   result=ok
   xcrun simctl ui "$UDID" appearance "$scheme" > /dev/null 2>&1
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1
-  if ! xcrun simctl launch "$UDID" "$BUNDLE_ID" "${argv[@]}" > /dev/null; then
+  if ! launched=$(xcrun simctl launch "$UDID" "$BUNDLE_ID" "${argv[@]}"); then
     result=failed
   else
     sleep "${first_settle:-$SETTLE}"
@@ -360,6 +360,13 @@ for entry in "${CASES[@]}"; do
       fi
     done
     xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" > /dev/null 2>&1 || result=failed
+    # A picture this small is an empty screen: what the app was doing then, and a second look 10 seconds later.
+    if [ "$result" != failed ] && [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; then
+      echo "  The screen is empty: the app's stacks are in $name.sample.txt."
+      sample "${launched##* }" 3 -file "$OUT/$name.sample.txt" > /dev/null 2>&1 || echo "  The app (${launched##* }) couldn't be sampled."
+      sleep 10
+      xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name-later.png" > /dev/null 2>&1
+    fi
   fi
   xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1
   if [ "$result" = failed ]; then
