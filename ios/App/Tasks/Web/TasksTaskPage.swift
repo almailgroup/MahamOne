@@ -73,17 +73,11 @@ struct TasksTaskPage: View {
           if let current {
             stepsPanel(current)
             TasksWaitingPanel(task: current)
-            if can.manages {
-              WebButton(tt("template.saveAs"), icon: .bookmarkPlus, variant: .outline, size: .sm) {
-                Task { await saveAsTemplate(current) }
-              }
-            }
             followUpPanel(current)
             threads(current)
           }
         }
         .padding(20)
-        .padding(.bottom, editable ? 80 : 20)
       }
       .scrollDismissesKeyboard(.interactively)
       .background(palette.page.ignoresSafeArea())
@@ -93,9 +87,8 @@ struct TasksTaskPage: View {
         ToolbarItem(placement: .cancellationAction) {
           Button(editable ? tt("common.cancel") : tt("common.close")) { dismiss() }
         }
-      }
-      .safeAreaInset(edge: .bottom, spacing: 0) {
-        if editable { footer }
+        moreItem
+        if editable { saveItem }
       }
     }
     .task { await loadThreads() }
@@ -413,16 +406,42 @@ struct TasksTaskPage: View {
     .presentationDetents([.medium, .large])
   }
 
-  /// Delete (no question: Undo on the toast), and Save or Create.
-  private var footer: some View {
-    StickyActions {
-      if let current, can.canDelete {
-        WebButton(tt("common.delete"), icon: .trash2, variant: .ghost) { Task { await delete(current) } }
-        Spacer(minLength: 0)
+  /// "⋯": Save as a template, and Delete (no question: Undo on the toast).
+  @ToolbarContentBuilder
+  private var moreItem: some ToolbarContent {
+    if let current, can.manages || (editable && can.canDelete) {
+      ToolbarItem(placement: .topBarTrailing) {
+        Menu {
+          if can.manages {
+            Button(tt("template.saveAs"), systemImage: "bookmark") { Task { await saveAsTemplate(current) } }
+          }
+          if editable, can.canDelete {
+            Button(tt("common.delete"), systemImage: "trash", role: .destructive) { Task { await delete(current) } }
+          }
+        } label: {
+          Image(systemName: "ellipsis")
+        }
+        .accessibilityLabel(Text(t("More actions")))
       }
-      WebButton(task == nil ? tt("task.create") : tt("task.saveChanges"), loading: saving) {
+      ToolbarSpacer(.fixed, placement: .topBarTrailing)
+    }
+  }
+
+  /// Save, or Create for a new task: at the end of the title bar, as on every form.
+  private var saveItem: some ToolbarContent {
+    ToolbarItem(placement: .topBarTrailing) {
+      Button {
         Task { await save() }
+      } label: {
+        if saving {
+          ProgressView().tint(palette.onPrimary)
+        } else {
+          Text(task == nil ? tt("task.create") : tt("common.save")).fontWeight(.semibold).lineLimit(1)
+        }
       }
+      .buttonStyle(.glassProminent)
+      .tint(palette.primarySolid)
+      .disabled(saving)
     }
   }
 
