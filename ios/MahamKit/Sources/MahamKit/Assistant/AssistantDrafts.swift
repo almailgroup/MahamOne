@@ -168,6 +168,7 @@ extension AssistantReading {
       rest.take(each.range)
     }
     for method in W.methods { rest.take(all: method.words) }
+    rest.giveBack(namedWords())
     let counted = numbers.flatMap { Array($0.range) }
     return rest.left.filter { index in
       index < verb && !counted.contains(index) && !said.isOnly(index, in: W.filler)
@@ -179,10 +180,18 @@ extension AssistantReading {
 
   private func payer(_ verb: Int) -> Flow {
     let bought = said.isOne(verb, of: W.boughtVerbs)
+    let before = said.left.filter { $0 < verb }
+    // "I think we paid Gulf Paper", "we paid Gulf Paper, I think": not for sure.
+    let guessed = said.left.contains {
+      W.guessing.contains(said.words[$0]) && ($0 < verb || W.weWords.contains(said.word($0 - 1)))
+    }
+    if guessed { return .unclear }
     if said.isOne(verb, of: W.paidByUs) { return .paid }
     let mayBeTheirs = said.isOne(verb, of: W.paidBySomeone)
-    let before = said.left.filter { $0 < verb }
-    if before.contains(where: { W.weWords.contains(said.words[$0]) }) { return .paid }
+    if let we = before.last(where: { W.weWords.contains(said.words[$0]) }) {
+      // "I paid", "we have paid"; "I think Blue Harbour paid" is said of them, and not for sure.
+      return someone([.customer], among: before.filter { $0 > we }) == nil ? .paid : .unclear
+    }
     if said.things(creating: true).contains(where: { $0.thing.create == "expense" && $0.range.lowerBound < verb }) {
       return .paid
     }
@@ -208,7 +217,8 @@ extension AssistantReading {
     if let customer, vendor == nil || (customer.only != nil && customer.only?.id == vendor?.only?.id) {
       return bought || !mayBeTheirs ? .unclear : .received
     }
-    if vendor != nil { return .paid }
+    // A client and a vendor share the words said ("Al Salam paid"): the person says which.
+    if vendor != nil { return customer == nil ? .paid : .unclear }
     // "Rent paid 300 KD", "salaries paid": what was paid, not who.
     var rest = said
     rest.takeThings()
@@ -236,6 +246,17 @@ extension AssistantReading {
     let kinds = said.things(creating: true)
     let paying = kinds.first { W.payments.contains($0.thing.create ?? "") }
     if flow == .received, let bill = billReceived(kinds) { return .create(draft("bill", bill)) }
+    // "Got a new order from Golden Falcon worth 12,000 KD": what came is said, and it is not money.
+    if flow == .received, let verb = said.place(of: W.receivedVerbs) {
+      let end = said.left.first { index in
+        index > verb && (W.fromWords.contains(said.words[index]) || numbers.contains { $0.range.contains(index) })
+      }
+      let got = said.left.filter { $0 > verb && $0 < (end ?? said.words.count) }
+      let what = got.first { W.notMoney.contains(said.words[$0]) || W.notMoney.contains(said.bare[$0]) }
+      // "Received payment for the order": money came, the order says what for.
+      let money = got.filter { W.moneySaid.contains(said.words[$0]) || W.moneySaid.contains(said.bare[$0]) }
+      if let what, !money.contains(where: { $0 < what || $0 == what + 1 }) { return .ask }
+    }
 
     var draft = AssistantDraft(kind: flow == .received ? "payment_in" : "expense")
     let counted = numbers.filter { isCount($0) }
@@ -288,7 +309,8 @@ extension AssistantReading {
 
   /// "Received a bill from Gulf Paper": the bill came in, no money did.
   private func billReceived(_ kinds: [AssistantSentence.Named]) -> AssistantSentence.Named? {
-    guard let verb = said.place(of: W.receivedVerbs), someone([.customer]) == nil,
+    // "Got a bill from Ahmed": a client and a vendor may share the name, the bill is the vendor's.
+    guard let verb = said.place(of: W.receivedVerbs), someone([.customer]) == nil || someone([.vendor]) != nil,
       let thing = kinds.first(where: { $0.range.lowerBound > verb }),
       ["bill", "invoice"].contains(thing.thing.create ?? "")
     else { return nil }
@@ -333,7 +355,11 @@ extension AssistantReading {
     let from = said.left.contains { W.fromWords.contains(said.words[$0]) && $0 >= thing.range.upperBound }
     let supplier = said.things().contains { $0.thing.page == "/vendors" }
     // An invoice from a supplier is a bill.
-    if kind == "invoice", from, someone([.customer]) == nil, supplier || someone([.vendor]) != nil { kind = "bill" }
+    // "Invoice from Ahmed": a client may share the name, but what comes from them is the vendor's.
+    let vendor = someone([.vendor])
+    let sender = vendor?.words.first.map { W.fromWords.contains(said.word($0 - 1)) } ?? false
+    let known = someone([.customer]) != nil
+    if kind == "invoice", from, sender || (!known && (supplier || vendor != nil)) { kind = "bill" }
     // "Bill Sandline 300 KD": they are sent an invoice.
     if kind == "bill", thing.range.count == 1, thing.range.lowerBound == lead, !said.has(W.newWords),
       someone([.vendor]) == nil, let client = someone([.customer]), client.words.first == thing.range.upperBound
@@ -360,7 +386,7 @@ extension AssistantReading {
       return .create(draft)
     }
     let spends = said.left.contains { W.spending.contains(said.words[$0]) || W.spending.contains(said.bare[$0]) }
-    guard spends, someone([.customer]) == nil else { return nil }
+    guard spends, someone([.customer]) == nil || someone([.vendor]) != nil else { return nil }
     said.take(lead)
     var draft = AssistantDraft(kind: "expense")
     let amount = takeAmount("expense")
@@ -427,6 +453,20 @@ extension AssistantReading {
       W.payments.contains(kind) && someone([.customer, .vendor]) != nil
       && numbers.contains { isPrice($0, kind, after: thing) }
     guard money || paid, !thing.many, document() == nil || kind == "expense" else { return false }
+    // "The client promised to pay 300 KD" tells of one: a contact has no amount to be named by.
+    guard !["client", "vendor", "employee"].contains(kind) else { return false }
+    // "Sandline's invoice was 500 KD", "the invoice should be 250 KD", "…500 KD was due yesterday": said
+    // of one that exists. "Expense 20 KD was for lunch" is money that moved, and "invoice Sandline
+    // 500 KD, it was for the kitchen" has its note.
+    if W.priced.contains(kind), !said.has(W.commands) {
+      let sum = numbers.first(where: \.money)?.range
+      let states = said.left.contains { index in
+        guard index >= after, W.stating.contains(said.words[index]) else { return false }
+        guard let sum else { return true }
+        return index < sum.lowerBound || (index == sum.upperBound && W.wasSaid.contains(said.words[index]))
+      }
+      if states { return false }
+    }
     if said.isOne(lead, of: W.sendVerbs) || said.has(W.deleteVerbs) { return false }
     if kind == "expense", before.count <= 6 {
       let counted = numbers.flatMap { Array($0.range) }
@@ -527,7 +567,7 @@ extension AssistantReading {
       draft.name = party
       draft.note = note(said.trimmed(ends))
     } else if draft.kind == "expense" {
-      draft.note = note(said.trimmed(ends))
+      draft.note = note(said.trimmed(ends.subtracting(W.meals)))
     } else {
       let parts = split(told: false, buying: buying, kept: amount.kept)
       draft.name = parts.name
@@ -639,9 +679,25 @@ extension AssistantReading {
     return one.name
   }
 
+  /// The words of a client's or vendor's own name, when more than one is said: "Cash" of "Cash Store" is
+  /// not how it was paid.
+  private func namedWords() -> [Int] {
+    // "From Sandline cash" may be Sandline or Cash Store: then the word says how, as it does without them.
+    guard let who = someone([.customer, .vendor]), who.only != nil, who.words.count > 1 else { return [] }
+    // "كي نت" alone is how it was paid, though a company is called so.
+    var plain = said
+    for method in W.methods { plain.take(all: method.words) }
+    guard who.words.contains(where: { !plain.used[$0] }) else { return [] }
+    let own = Set(who.names.flatMap { $0.tokens.flatMap { $0 } })
+    return who.words.filter { own.contains(said.bare[$0]) }
+  }
+
   private mutating func takeMethod() -> String? {
+    // "متجر كاش", "Cash Store": the word is in the name of who paid, when more of the name is said.
+    var free = said
+    namedWords().forEach { free.take($0) }
     for method in W.methods {
-      guard let place = said.place(of: method.words) else { continue }
+      guard let place = free.place(of: method.words) else { continue }
       let before = said.word(place.lowerBound - 1)
       let next = said.next(after: place.upperBound - 1)
       // "For employee visa", "a visa": what was paid for. "A cheque of 300" is how.

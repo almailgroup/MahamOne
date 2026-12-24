@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import MahamKit
 import Speech
+import UIKit
 
 // Hearing and speaking: Apple's own speech recognition, in English and
 // Arabic, on this iPhone when it can (else by Apple, as the permission
@@ -28,7 +29,10 @@ enum SpeechLanguage: String, Sendable, CaseIterable {
   /// The recognizer for it: one that works without sending anything first, then any there is.
   nonisolated func recognizer() -> SFSpeechRecognizer? {
     let known = Set(SFSpeechRecognizer.supportedLocales().map { $0.identifier.replacingOccurrences(of: "_", with: "-") })
-    var found = wanted.filter { known.contains($0) }.compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
+    // The iPhone's own kind of the language first: the one it most likely has ready for dictation.
+    let own = Locale.preferredLanguages.filter { $0.hasPrefix(rawValue + "-") }
+    let locales = (own + wanted).filter { known.contains($0) }
+    var found = locales.compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
     if found.isEmpty, let any = SFSpeechRecognizer(locale: Locale(identifier: rawValue)) { found = [any] }
     return found.first { $0.supportsOnDeviceRecognition } ?? found.first
   }
@@ -56,6 +60,8 @@ enum SpeechEvent: Sendable {
   case words(String)
   /// `quiet`: only nothing was heard, else it can't listen here (Dictation is off, say).
   case failed(quiet: Bool)
+  /// The microphone was taken from under it (a headset plugged in, a call): nothing more is heard.
+  case cut
 }
 
 /// One stretch of listening: the microphone into the recognizer, and what it
@@ -70,17 +76,26 @@ nonisolated final class SpeechListener: @unchecked Sendable {
   private var stopped = false
   private var tapped = false
   private var loud = 0.0
+  private var local = false
   private var events: AsyncStream<SpeechEvent>.Continuation?
+  /// What tells it that the microphone was taken away.
+  private var watching: [any NSObjectProtocol] = []
 
   /// How loud it is now, 0 to 1, smoothed.
   var level: Double { lock.withLock { loud } }
 
+  /// It is heard on this iPhone: no sound goes to Apple.
+  var onDevice: Bool { lock.withLock { local } }
+
   /// Starts listening; `hints` are names likely to be said, given only to a recognizer on this iPhone.
-  func start(_ language: SpeechLanguage, hints: [String]) async throws -> AsyncStream<SpeechEvent> {
+  /// `onDevice` false lets Apple hear it, for when this iPhone turned out not to be able to.
+  func start(_ language: SpeechLanguage, hints: [String], onDevice: Bool = true) async throws
+    -> AsyncStream<SpeechEvent>
+  {
     try await withCheckedThrowingContinuation { (opened: CheckedContinuation<AsyncStream<SpeechEvent>, any Error>) in
       audio.async {
         do {
-          let events = try self.open(language, hints: hints)
+          let events = try self.open(language, hints: hints, onDevice: onDevice)
           opened.resume(returning: events)
         } catch {
           opened.resume(throwing: error)
@@ -89,22 +104,24 @@ nonisolated final class SpeechListener: @unchecked Sendable {
     }
   }
 
-  private func open(_ language: SpeechLanguage, hints: [String]) throws -> AsyncStream<SpeechEvent> {
+  private func open(_ language: SpeechLanguage, hints: [String], onDevice: Bool) throws -> AsyncStream<SpeechEvent> {
     guard let recognizer = language.recognizer(), recognizer.isAvailable else {
       // A language this iPhone can't hear by itself needs Apple, and so the internet.
       throw Connectivity.online ? SpeechProblem.unavailable : SpeechProblem.offline
     }
     self.recognizer = recognizer
     let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+    // Other sound stops while it listens, as for dictation, and comes back after.
+    try session.setCategory(.record, mode: .measurement, options: [])
     // Else no tap is felt while it listens, nor that it has started to.
     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     try session.setActive(true, options: .notifyOthersOnDeactivation)
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
-    if recognizer.supportsOnDeviceRecognition {
+    if onDevice, recognizer.supportsOnDeviceRecognition {
       request.requiresOnDeviceRecognition = true
       request.contextualStrings = Array(hints.prefix(100))
+      lock.withLock { local = true }
     }
     let input = engine.inputNode
     let format = input.outputFormat(forBus: 0)
@@ -140,7 +157,35 @@ nonisolated final class SpeechListener: @unchecked Sendable {
       end()
       throw SpeechProblem.busy
     }
+    watch()
     return stream
+  }
+
+  /// Watches for the microphone being taken away, so the screen doesn't go on waiting for words
+  /// that can't come. Apple tells both on its own threads.
+  private func watch() {
+    let center = NotificationCenter.default
+    let changed = center.addObserver(
+      forName: NSNotification.Name.AVAudioEngineConfigurationChange, object: engine, queue: nil
+    ) { [weak self] _ in
+      guard let self else { return }
+      // The engine is stopped before this is told. One told late, when it runs again, is no loss.
+      audio.async {
+        if self.tapped, !self.engine.isRunning { self.cut() }
+      }
+    }
+    let interrupted = center.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: nil, queue: nil
+    ) { [weak self] note in
+      let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+      if type == AVAudioSession.InterruptionType.began.rawValue { self?.cut() }
+    }
+    watching = [changed, interrupted]
+  }
+
+  private func cut() {
+    let events = lock.withLock { self.events }
+    events?.yield(.cut)
   }
 
   /// No more sound; what was heard so far is finished.
@@ -164,6 +209,8 @@ nonisolated final class SpeechListener: @unchecked Sendable {
   }
 
   private func close() {
+    for watcher in watching { NotificationCenter.default.removeObserver(watcher) }
+    watching = []
     task?.cancel()
     task = nil
     if tapped { engine.inputNode.removeTap(onBus: 0) }
@@ -201,7 +248,21 @@ enum SpeechProblem: Error { case unavailable, offline, busy }
 @MainActor
 @Observable
 final class AssistantVoice {
-  enum Problem: Equatable { case notAllowed, unavailable, offline, busy, nothingHeard }
+  enum Problem: Equatable {
+    case notAllowed, unavailable, offline, busy, nothingHeard
+
+    /// Why it isn't listening, and what to do about it.
+    var words: String {
+      switch self {
+      case .notAllowed: t("Allow the microphone and speech recognition for Maham One in Settings to speak to me.")
+      case .unavailable:
+        t("I can’t listen in this language on this iPhone. Check that Dictation is on in Settings, General, Keyboard.")
+      case .offline: t("Connect to the internet to speak to me in this language.")
+      case .busy: t("End the call or close what is using the microphone, then try again.")
+      case .nothingHeard: t("I didn’t hear anything. Tap the microphone and try again.")
+      }
+    }
+  }
 
   private(set) var listening = false
   /// The microphone is open: what is said before that isn't heard.
@@ -219,11 +280,19 @@ final class AssistantVoice {
 
   @ObservationIgnored private var listener: SpeechListener?
   @ObservationIgnored private var run: Task<Void, Never>?
+  /// Ends it at its longest time.
+  @ObservationIgnored private var cap: Task<Void, Never>?
+  /// It ran into its longest time.
+  @ObservationIgnored private var capped = false
+  /// It is being ended: by a pause, Done, its longest time or the microphone going.
+  @ObservationIgnored private var closing = false
 
   /// Said, then this long without a word: that was all.
   private static let pause = Duration.milliseconds(1500)
   /// Nothing said at all.
   private static let patience = Duration.seconds(8)
+  /// However much is still being said: in a room where others talk it would never end.
+  private static let longest = Duration.seconds(30)
 
   init() { language = Self.remembered }
 
@@ -236,8 +305,10 @@ final class AssistantVoice {
       ?? (arabic ? .arabic : .english)
   }
 
-  /// Listens until the person stops talking, then hands over what was said.
-  func start(hints: [String], heard: @escaping @MainActor (String) -> Void) {
+  /// Listens until the person stops talking, then hands over what was said. `capped`: it ran into
+  /// its longest time or lost the microphone, so what was heard may not be all of it, or not the
+  /// person's: that is for them to look at, not to be asked by itself.
+  func start(hints: [String], heard: @escaping @MainActor (String, Bool) -> Void) {
     let before = run
     stop()
     listening = true
@@ -254,46 +325,71 @@ final class AssistantVoice {
       }
       guard !Task.isCancelled, let self else { return }
       permitted = true
-      let listener = SpeechListener()
-      let events: AsyncStream<SpeechEvent>
-      do {
-        events = try await listener.start(language, hints: hints)
-      } catch {
-        if !Task.isCancelled { fail(Self.problem(error)) }
-        return
-      }
-      guard !Task.isCancelled else {
-        listener.end()
-        return
-      }
-      self.listener = listener
-      ready = true
-      Haptics.play(.open)
-      var ending = finishing(after: Self.patience)
-      var broken = false
-      for await event in events {
-        switch event {
-        case .words(let text):
-          guard text != words, !text.isEmpty else { continue }
-          words = text
-          ending.cancel()
-          ending = finishing(after: Self.pause)
-        case .failed(let quiet): broken = !quiet
+      // On this iPhone first. When that breaks before a word is heard (its language not ready,
+      // say), once more with Apple hearing it, as the permission says.
+      for onDevice in [true, false] {
+        let listener = SpeechListener()
+        let events: AsyncStream<SpeechEvent>
+        do {
+          events = try await listener.start(language, hints: hints, onDevice: onDevice)
+        } catch {
+          if !Task.isCancelled { fail(Self.problem(error)) }
+          return
         }
-      }
-      ending.cancel()
-      listener.end()
-      guard !Task.isCancelled, self.listener === listener else { return }
-      self.listener = nil
-      let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
-      if said.isEmpty {
-        let cause: Problem = Connectivity.online ? .unavailable : .offline
-        fail(broken ? cause : .nothingHeard)
-      } else {
-        listening = false
-        ready = false
-        Haptics.play(.tap)
-        heard(said)
+        guard !Task.isCancelled else {
+          listener.end()
+          return
+        }
+        self.listener = listener
+        ready = true
+        if onDevice { Haptics.play(.open) }
+        closing = false
+        capped = false
+        var ending = finishing(after: Self.patience)
+        cap = Task { [weak self] in
+          try? await Task.sleep(for: Self.longest)
+          guard !Task.isCancelled, let self else { return }
+          capped = true
+          done()
+        }
+        var broken = false
+        var cut = false
+        for await event in events {
+          switch event {
+          case .words(let text):
+            guard text != words, !text.isEmpty else { continue }
+            words = text
+            ending.cancel()
+            ending = finishing(after: Self.pause)
+          case .failed(let quiet): broken = !quiet
+          case .cut:
+            cut = true
+            done()
+          }
+        }
+        ending.cancel()
+        cap?.cancel()
+        listener.end()
+        guard !Task.isCancelled, self.listener === listener else { return }
+        self.listener = nil
+        let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Broken by itself, not by being ended: this iPhone can't after all.
+        let again = onDevice && listener.onDevice && broken && !closing && said.isEmpty && Connectivity.online
+        if again {
+          ready = false
+          continue
+        }
+        if said.isEmpty {
+          let cause: Problem = Connectivity.online ? .unavailable : .offline
+          // Without its microphone it heard nothing: that says nothing about the language.
+          fail(broken && !cut ? cause : .nothingHeard)
+        } else {
+          listening = false
+          ready = false
+          Haptics.play(.tap)
+          heard(said, capped || cut)
+        }
+        return
       }
     }
   }
@@ -317,10 +413,13 @@ final class AssistantVoice {
 
   /// That was all: what was heard is used.
   func done() {
+    // Ended already by a pause or by Done, it didn't run into its longest time.
+    cap?.cancel()
     guard let listener else {
       stop()
       return
     }
+    closing = true
     listener.finish()
     // The last words normally come within a moment; without them, what is there is used.
     Task {
@@ -332,6 +431,8 @@ final class AssistantVoice {
   /// Stops and forgets what was heard. The run is kept: the next one waits for it to be over.
   func stop() {
     run?.cancel()
+    cap?.cancel()
+    capped = false
     listener?.end()
     listener = nil
     listening = false
@@ -358,6 +459,9 @@ final class AssistantVoice {
     ready = false
     self.problem = problem
     Haptics.play(.warning)
+    // Said to VoiceOver too, after what it is saying: the sentence shows where it isn't looking.
+    let spoken = NSAttributedString(string: problem.words, attributes: [.accessibilitySpeechQueueAnnouncement: true])
+    UIAccessibility.post(notification: .announcement, argument: spoken)
   }
 
   /// The other language, listening again in it.
@@ -425,7 +529,9 @@ final class AssistantSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     await withCheckedContinuation { (opened: CheckedContinuation<String?, Never>) in
       audio.async {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+        // Music goes quieter under it; another app's talking stops, and comes back after.
+        try? session.setCategory(
+          .playback, mode: .spokenAudio, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
         try? session.setActive(true)
         opened.resume(returning: language.voice())
       }

@@ -38,8 +38,14 @@ final class AIAssistantStore {
   /// The panel closes because the assistant is opening something.
   @ObservationIgnored private var acting = false
   @ObservationIgnored private var afterClosing: (@MainActor () -> Void)?
+  /// The chat in which the phone is working out an answer of its own: finding a record, adding
+  /// up the ledger. Nil when it isn't.
+  private var workingIn: Int?
 
-  var answering: Bool { AIChat.isAnswering(turns) }
+  var working: Bool { workingIn == epoch }
+
+  /// Nothing else is asked while an answer is on its way, the phone's own or the AI service's.
+  var answering: Bool { working || AIChat.isAnswering(turns) }
 
   /// Where something was asked: an answer that comes once the conversation is another one, or the
   /// panel was closed, does nothing any more.
@@ -122,6 +128,9 @@ final class AIAssistantStore {
   /// a form with changes will ask first, once it has gone (a question can't show under it).
   func close(then action: @escaping @MainActor () -> Void) {
     voice.stop()
+    // A report being read stops here: its Stop button goes with the panel. What is said about
+    // the page that opens starts after this.
+    speaker.stop()
     acting = isOpen
     if isOpen, UnsavedChanges.shared.any {
       afterClosing = action
@@ -147,13 +156,34 @@ final class AIAssistantStore {
 
   // MARK: Answered on the phone
 
-  /// A question answered here: both stay in the conversation, and never go anywhere.
-  func answered(_ text: String, with reply: AssistantReply) {
-    let asked = AIChat.Turn(id: UUID().uuidString, role: .user, text: text)
+  /// The phone starts working out an answer of its own: nothing else is asked until it `end`s.
+  func begin() { workingIn = epoch }
+
+  /// It has its answer, or the question is the AI service's. Nothing in a chat begun since `asked`.
+  func end(_ asked: Place) {
+    if workingIn == asked.epoch { workingIn = nil }
+  }
+
+  /// A question the phone answers itself: it shows at once, stays in the conversation, and
+  /// never goes anywhere.
+  func asked(_ text: String) {
+    let question = AIChat.Turn(id: UUID().uuidString, role: .user, text: text)
+    local.insert(question.id)
+    turns.append(question)
+  }
+
+  /// The answer worked out here: it stays in the conversation too, and never goes anywhere.
+  func answered(with reply: AssistantReply) {
     let answer = AIChat.Turn(id: UUID().uuidString, role: .model, text: reply.text, status: .done)
-    local.formUnion([asked.id, answer.id])
+    local.insert(answer.id)
     replies[answer.id] = reply
-    turns += [asked, answer]
+    turns.append(answer)
+  }
+
+  /// A question answered here at once.
+  func answered(_ text: String, with reply: AssistantReply) {
+    asked(text)
+    answered(with: reply)
   }
 
   /// Something is asked, by voice or not: why it couldn't listen before no longer matters.

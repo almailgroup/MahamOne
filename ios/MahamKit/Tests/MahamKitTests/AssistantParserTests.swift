@@ -793,4 +793,771 @@ struct AssistantParserTests {
     #expect(kind("i paid falcon 500 kd") == "payment_out")
     #expect(kind("paid 500 kd to falcon") == "payment_out")
   }
+
+  // MARK: Names that share words
+
+  /// Clients, vendors and employees with words in common.
+  let company = [
+    AssistantName(id: "s1", kind: .customer, names: ["Blue Harbour Cafe", "مقهى الميناء الأزرق"]),
+    AssistantName(id: "s2", kind: .customer, names: ["Sandline Interiors", "ساندلاين للديكور"]),
+    AssistantName(id: "s3", kind: .customer, names: ["Northwind Clinic", "عيادة نورث ويند"]),
+    AssistantName(id: "s4", kind: .customer, names: ["Cash Store", "متجر كاش"]),
+    AssistantName(id: "s5", kind: .customer, names: ["Kuwait Paint Company", "شركة الكويت للأصباغ"]),
+    AssistantName(id: "s6", kind: .customer, names: ["Al Salam Trading", "السلام التجارية"]),
+    AssistantName(id: "s7", kind: .customer, names: ["Al Salam Hospital", "مستشفى السلام"]),
+    AssistantName(id: "s8", kind: .customer, names: ["Ahmed Al Mutairi", "أحمد المطيري"]),
+    AssistantName(id: "s9", kind: .customer, names: ["Golden Falcon Contracting", "الصقر الذهبي للمقاولات"]),
+    AssistantName(id: "s10", kind: .customer, names: ["First Gulf Restaurant", "مطعم الخليج الأول"]),
+    AssistantName(id: "s11", kind: .customer, names: ["New Vision Media", "نيو فيجن ميديا"]),
+    AssistantName(id: "s12", kind: .vendor, names: ["Gulf Paper Supplies", "الخليج للورق"]),
+    AssistantName(id: "s13", kind: .vendor, names: ["Desert Logistics", "ديزرت لوجستكس"]),
+    AssistantName(id: "s14", kind: .vendor, names: ["Kuwait Paint Factory", "مصنع الكويت للأصباغ"]),
+    AssistantName(id: "s15", kind: .vendor, names: ["Al Salam Stationery", "قرطاسية السلام"]),
+    AssistantName(id: "s16", kind: .vendor, names: ["Ahmed Hardware", "أحمد للعدد"]),
+    AssistantName(id: "s17", kind: .employee, names: ["Sami Example", "سامي مثال"]),
+    AssistantName(id: "s18", kind: .employee, names: ["Ahmed Hassan", "أحمد حسن"]),
+  ]
+  /// More of them, whose words the first share.
+  let neighbours = [
+    AssistantName(id: "m1", kind: .customer, names: ["Gulf Star Trading", "نجمة الخليج التجارية"]),
+    AssistantName(id: "m2", kind: .customer, names: ["Blue Harbour Marine Services", "الميناء الأزرق للخدمات البحرية"]),
+    AssistantName(id: "m3", kind: .vendor, names: ["Al Mutairi Transport", "المطيري للنقل"]),
+    AssistantName(id: "m4", kind: .customer, names: ["Mohammed Al Ajmi", "محمد العجمي"]),
+    AssistantName(id: "m5", kind: .customer, names: ["Mohammed Al Rashidi", "محمد الرشيدي"]),
+    AssistantName(id: "m6", kind: .vendor, names: ["Golden Falcon Printing", "مطبعة الصقر الذهبي"]),
+    AssistantName(id: "m7", kind: .customer, names: ["Al Rayan Clinic", "عيادة الريان"]),
+    AssistantName(id: "m8", kind: .customer, names: ["Al Rayan Real Estate", "الريان العقارية"]),
+    AssistantName(id: "m9", kind: .vendor, names: ["Knet Company", "شركة كي نت"]),
+    AssistantName(id: "m10", kind: .employee, names: ["Yousef Al Mutairi", "يوسف المطيري"]),
+    AssistantName(id: "m11", kind: .vendor, names: ["Zain Flowers", "زين للورود"]),
+    AssistantName(id: "m12", kind: .customer, names: ["Al Noor Trading Est", "مؤسسة النور للتجارة"]),
+    AssistantName(id: "m13", kind: .vendor, names: ["Al Noor Press", "مطبعة النور"]),
+    AssistantName(id: "m14", kind: .customer, names: ["Al Fajr Contracting", "شركة الفجر للمقاولات"]),
+    AssistantName(id: "m15", kind: .vendor, names: ["Al Fajr Building Materials", "الفجر لمواد البناء"]),
+    AssistantName(id: "m16", kind: .employee, names: ["Noor Al Huda", "نور الهدى"]),
+    AssistantName(id: "m17", kind: .customer, names: ["Bu Khaled Cars", "بو خالد للسيارات"]),
+    AssistantName(id: "m18", kind: .customer, names: ["Khaled Al Enezi", "خالد العنزي"]),
+    AssistantName(id: "m19", kind: .customer, names: ["Perfect Clean Co"]),
+  ]
+
+  func hear(_ text: String, _ command: AssistantCommand, with more: [AssistantName] = []) {
+    #expect(AssistantParser.parse(text, names: company + more, today: today) == command, "\(text)")
+  }
+
+  /// A client who shares a word with a vendor or an employee paid: the form is theirs, and when the
+  /// words fit a client and a vendor alike, nobody's.
+  @Test func paidBySomeoneWhoSharesAWord() {
+    let more = [
+      AssistantName(id: "n1", kind: .customer, names: ["Sami Example Trading"]),
+    ]
+    hear(
+      "ahmed al mutairi paid seventy five dinars cash",
+      new("payment_in", "Ahmed Al Mutairi", 75, "KWD", method: "cash"))
+    hear("kuwait paint company paid 500 kd", new("payment_in", "Kuwait Paint Company", 500, "KWD"))
+    hear("شركة الكويت للاصباغ دفعت ٥٠٠ دينار", new("payment_in", "Kuwait Paint Company", 500, "KWD"))
+    hear("al salam hospital paid 400 kd", new("payment_in", "Al Salam Hospital", 400, "KWD"))
+    hear("al salam trading paid 400 kd", new("payment_in", "Al Salam Trading", 400, "KWD"))
+    hear("paid ahmed hassan 300 kd salary", new("expense", "", 300, "KWD", "ahmed hassan salary"))
+    hear("احمد المطيري دفع خمسة وسبعين دينار كي نت", new("payment_in", "Ahmed Al Mutairi", 75, "KWD", method: "knet"))
+    hear("مطعم الخليج الاول دفع ٤٥ دينار", new("payment_in", "First Gulf Restaurant", 45, "KWD"))
+    hear("paid kuwait paint company 500 kd", new("expense", "", 500, "KWD", "kuwait paint company"))
+    hear("sami example paid 200 kd", new("payment_in", "Sami Example Trading", 200, "KWD"), with: more)
+    hear("how much does sami example owe", .balance(name: "Sami Example Trading"), with: more)
+    hear("sami example balance", .balance(name: "Sami Example Trading"), with: more)
+    for text in [
+      "ahmed hassan paid 20 kd for fuel", "al salam paid 400 kd", "kuwait paint paid 500 kd", "ahmed paid 200 kd",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// A company the app does not know keeps its name, though a client shares a word with it.
+  @Test func companiesNobodyKnows() {
+    hear("invoice for city clinic 100 kd", new("invoice", "city clinic", 100, "KWD"))
+    hear("invoice for modern interiors 300 kd", new("invoice", "modern interiors", 300, "KWD"))
+    hear("invoice for national paint 100 kd", new("invoice", "national paint", 100, "KWD"))
+    hear("invoice for book store 20 kd", new("invoice", "book store", 20, "KWD"))
+    hear("فاتورة لمستشفى دار الشفاء ٢٠٠ دينار", new("invoice", "مستشفى دار الشفاء", 200, "KWD"))
+    hear("فاتورة لمتجر الامل ٥٠ دينار", new("invoice", "متجر الامل", 50, "KWD"))
+    hear("invoice for the clinic", .find("clinic"))
+    hear("فاتورة للمستشفى", .find("المستشفى"))
+    hear("invoice for sand line 100 kd", new("invoice", "Sandline Interiors", 100, "KWD"))
+    hear("فاتورة لبلو هاربر ١٠٠ دينار", new("invoice", "Blue Harbour Cafe", 100, "KWD"))
+    hear("invoice for print house 50 kd", new("invoice", "print house", 50, "KWD"))
+    hear("new invoice for print and copy center 50 kd", new("invoice", "print and copy center", 50, "KWD"))
+    hear("invoice for north wing clinic 100 kd", new("invoice", "north wing clinic", 100, "KWD"))
+    hear("invoice for sandy interiors 100 kd", new("invoice", "sandy interiors", 100, "KWD"))
+    hear("invoice for gold falcon contracting 100 kd", new("invoice", "gold falcon contracting", 100, "KWD"))
+    hear("invoice for knew vision media 100 kd", new("invoice", "knew vision media", 100, "KWD"))
+    hear("فاتورة لشركة الكويت ١٠٠ دينار", new("invoice", "شركة الكويت", 100, "KWD"))
+  }
+
+  /// "The client promised to pay": told of one, no new contact is asked for.
+  @Test func toldOfAClient() {
+    hear("the supplier called about 300 kd", .find("300 kd"))
+    hear("new client pearl marine", new("client", "pearl marine"))
+    hear("add employee yousef salary 450 kd", new("employee", "yousef"))
+    hear("new vendor al ghanim", new("vendor", "al ghanim"))
+    hear("asset laptop 450 kd", new("asset", "laptop", 450, "KWD"))
+    hear("journal 500 kd rent", new("journal", "rent", 500, "KWD"))
+    for text in [
+      "the client promised to pay 300 kd tomorrow", "the client will pay 300 kd tomorrow", "client owes 300 kd",
+      "customer complained about the 300 kd invoice", "the vendor raised the price to 50 kd",
+      "العميل وعد يدفع ٣٠٠ دينار باجر", "المورد رفع السعر ٥٠ دينار", "الموظف طلب سلفة ١٠٠ دينار",
+      "client pearl marine 400 kd", "employee yousef 450 kd", "vendor al ghanim 200 kd",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "السلام" is a word of names, and a greeting only with "عليكم".
+  @Test func namesWithAGreetingsWord() {
+    hear(
+      "وصلني تحويل من السلام التجارية الف ومئتين دينار",
+      new("payment_in", "Al Salam Trading", 1200, "KWD", method: "bank_transfer"))
+    hear("استلمت 200 دينار من السلام التجارية", new("payment_in", "Al Salam Trading", 200, "KWD"))
+    hear("فاتورة لشركة السلام ٢٠٠ دينار", new("invoice", "Al Salam Trading", 200, "KWD"))
+    hear("ذكر السلام التجارية", .record("السلام التجارية", .remind))
+    hear("طالب السلام التجارية بالسداد", .record("السلام التجارية", .remind))
+    hear("ذكر مستشفى السلام بالدفع", .record("مستشفى السلام", .remind))
+    hear("مستشفى السلام", .find("مستشفى السلام"))
+    hear("كم على مستشفى السلام", .balance(name: "Al Salam Hospital"))
+    hear("كم على السلام التجارية", .balance(name: "Al Salam Trading"))
+    hear("السلام عليكم ورحمة الله وبركاته افتح الفواتير", .open(page: "/invoices"))
+    hear("افتح الفواتير السلام عليكم", .open(page: "/invoices"))
+    hear("كم على السلام", .balance(name: "Al Salam Trading"))
+    for text in [
+      "السلام عليكم",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "No, don't send it" asks for nothing; "make it but don't send it" asks for the first.
+  /// A vendor and a client share a word: a bill or an invoice from them is the vendor's, a spend at
+  /// them too, and a method word after a short name says how it was paid.
+  @Test func sharedWordsKeepTheirSides() {
+    hear("got a bill from ahmed for 75 kd", new("bill", "Ahmed Hardware", 75, "KWD"))
+    hear("invoice from ahmed 75 kd", new("bill", "Ahmed Hardware", 75, "KWD"))
+    hear("got a bill from al salam for 75 kd", new("bill", "Al Salam Stationery", 75, "KWD"))
+    hear("got a bill from gulf paper for 75 kd", new("bill", "Gulf Paper Supplies", 75, "KWD"))
+    hear("invoice for ahmed 200 kd", new("invoice", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("make an invoice for ahmed 200 kd", new("invoice", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("record 30 kd fuel at ahmed", new("expense", "Ahmed Hardware", 30, "KWD", "fuel"))
+    hear("record 30 kd fuel at gulf paper", new("expense", "Gulf Paper Supplies", 30, "KWD", "fuel"))
+    hear("received 300 kd from sandline cash", new("payment_in", "Sandline Interiors", 300, "KWD", method: "cash"))
+    hear("received 200 kd from ahmed cash", new("payment_in", "Ahmed Al Mutairi", 200, "KWD", method: "cash"))
+    hear("got the order payment from sandline 500 kd", new("payment_in", "Sandline Interiors", 500, "KWD", "order"))
+    hear(
+      "received the delivery payment from cash store 20 kd",
+      new("payment_in", "Cash Store", 20, "KWD", "delivery"))
+  }
+
+  /// Not wanted, or thanks for what was done: nothing is asked.
+  @Test func notWantedAndThanked() {
+    for text in [
+      "i dont want to send invoice 215 now", "we don't need to send invoice 215", "you dont have to send invoice 215",
+      "better not send invoice 215", "lets not send invoice 215", "let's not send invoice 215",
+      "i do not want to delete invoice 44", "thanks for the invoice", "thanks for the payment", "شكرا على الفاتورة",
+      "thank you for the reminder", "شكرا على التذكير",
+    ] {
+      hear(text, .ask)
+    }
+    hear("not paid invoices", .open(page: "/invoices?status=unpaid"))
+    hear("lets send invoice 215 to hala bakery", .record("215 to hala bakery", .send))
+  }
+
+  @Test func refused() {
+    hear(
+      "make an invoice for sandline 500 kd but dont send it",
+      new("invoice", "Sandline Interiors", 500, "KWD", "but dont send"))
+    hear(
+      "create a quote for golden falcon 1000 kd do not send it",
+      new("quote", "Golden Falcon Contracting", 1000, "KWD", "do not send"))
+    hear(
+      "سوي فاتورة لساندلاين ٥٠٠ دينار بس لا ترسلها",
+      new("invoice", "Sandline Interiors", 500, "KWD", "بس لا ترسلها"))
+    hear(
+      "record payment from cash store 300 kd and dont remind them again",
+      new("payment_in", "Cash Store", 300, "KWD", "dont remind them again"))
+    hear("open invoice 215 but dont delete it", .find("215"))
+    for text in [
+      "no dont send invoice 215", "no don't send invoice 215", "wait dont send invoice 215 to cash store",
+      "we shouldnt send invoice 215", "no need to make a quote for golden falcon", "you should not delete invoice 215",
+      "اوكي بس لا ترسل الفاتورة ٢١٥", "لا خلاص لا ترسل الفاتورة ٢١٥ لمتجر كاش", "please dont delete invoice 215",
+      "i said dont pay gulf paper",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// What an invoice was or should be is no new invoice; what an expense was for is its note.
+  @Test func statedOfAPaper() {
+    hear("invoice 215 should be 300 kd not 250", .find("215"))
+    hear(
+      "invoice for sandline 500 kd must be paid by friday",
+      new("invoice", "Sandline Interiors", 500, "KWD", "must be paid by friday"))
+    hear(
+      "create an invoice for sandline 500 kd it should be sent today",
+      new("invoice", "Sandline Interiors", 500, "KWD", "should be sent"))
+    hear("expense 20 kd was for lunch", new("expense", "", 20, "KWD", "was for lunch"))
+    hear("expense 15 kd taxi i was late", new("expense", "", 15, "KWD", "taxi i was late"))
+    hear("مصروف ٢٠ دينار كان للغداء", new("expense", "", 20, "KWD", "كان للغداء"))
+    hear("payment from cash store 300 kd was cash", new("payment_in", "Cash Store", 300, "KWD", "was cash"))
+    for text in [
+      "sandline invoice was 500 kd", "the invoice for cash store should be 250 kd", "فاتورة ساندلاين كانت ٥٠٠ دينار",
+      "no i meant 300", "make it 300 instead", "خلها ٣٠٠ مو ٢٥٠", "invoice for sandline 500 kd was due yesterday",
+      "bill from gulf paper 340 kd was due last week",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "I think Blue Harbour paid" is not money we paid.
+  @Test func heardOrThought() {
+    hear("i paid 20 kd for fuel", new("expense", "", 20, "KWD", "fuel"))
+    hear("we paid gulf paper 340 kd", new("payment_out", "Gulf Paper Supplies", 340, "KWD"))
+    hear("i paid blue harbour 250 kd", new("expense", "", 250, "KWD", "blue harbour"))
+    hear("انا دفعت ٢٠ دينار بنزين", new("expense", "", 20, "KWD", "بنزين"))
+    for text in [
+      "i think blue harbour paid 250 kd but im not sure", "i heard northwind paid 400 kd",
+      "i know blue harbour paid 250 kd", "i confirm cash store paid 300 kd", "انا اعتقد ساندلاين دفعت ٥٠٠ دينار",
+      "i think we paid gulf paper 340 kd",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// An order or goods that came in are no payment; a payment for an order is.
+  @Test func ordersAndGoodsReceived() {
+    hear("received 300 kd from cash store", new("payment_in", "Cash Store", 300, "KWD"))
+    hear(
+      "received payment for order 12 from cash store 300 kd",
+      new("payment_in", "Cash Store", 300, "KWD", "order 12"))
+    hear(
+      "received the payment for the goods from cash store 300 kd",
+      new("payment_in", "Cash Store", 300, "KWD", "goods"))
+    hear(
+      "received a deposit for the order from golden falcon 500 kd",
+      new("payment_in", "Golden Falcon Contracting", 500, "KWD", "deposit for the order"))
+    hear(
+      "got paid for the shipment 400 kd from sandline",
+      new("payment_in", "Sandline Interiors", 400, "KWD", "shipment"))
+    hear("استلمت دفعة الطلبية من متجر كاش ٣٠٠ دينار", new("payment_in", "Cash Store", 300, "KWD", "الطلبية"))
+    hear(
+      "وصلني مبلغ الطلب من الصقر الذهبي ٥٠٠ دينار",
+      new("payment_in", "Golden Falcon Contracting", 500, "KWD", "الطلب"))
+    for text in [
+      "we got a new order from golden falcon worth 12000 kd", "جانا طلب جديد من الصقر الذهبي ب ١٢٠٠٠ دينار",
+      "received goods from gulf paper worth 340 kd", "got a call from sandline about 300 kd",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "Hasnt paid", as dictation writes it.
+  @Test func notPaidWithoutItsApostrophe() {
+    hear("show invoices not paid", .open(page: "/invoices?status=unpaid"))
+    for text in [
+      "cash store hasnt paid 300 kd", "i havent paid the rent yet", "cash store hasn't paid 300 kd",
+      "i haven't paid the rent yet", "northwind wasnt paid", "cash store hasnt paid", "who hasnt paid",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "Twelve point five", "٣ فاصلة ٧٥٠", "3 KD 750".
+  @Test func amountsWithAPoint() {
+    hear("paid 12 point 5 kd for lunch", new("expense", "", 12.5, "KWD", "lunch"))
+    hear("paid twelve point five kd for lunch", new("expense", "", 12.5, "KWD", "lunch"))
+    hear("received 2 point 5 thousand kd from cash store", new("payment_in", "Cash Store", 2500, "KWD"))
+    hear("دفعت ١٢ فاصلة ٥ دينار غدا", new("expense", "", 12.5, "KWD", "غدا"))
+    hear("paid three point seven five kd for lunch", new("expense", "", 3.75, "KWD", "lunch"))
+    hear("paid 3 kd 750 for lunch", new("expense", "", 3.75, "KWD", "lunch"))
+    hear("paid 3 dinars and 750 fils for lunch", new("expense", "", 3.75, "KWD", "lunch"))
+    hear("received 1 200 kd", new("payment_in", "", 1200, "KWD"))
+    hear("paid 12 point 05 kd for lunch", new("expense", "", 12.05, "KWD", "lunch"))
+    hear("paid twelve point zero five kd for lunch", new("expense", "", 12.05, "KWD", "lunch"))
+    hear("paid 3 point 2 5 0 kd for lunch", new("expense", "", 3.25, "KWD", "lunch"))
+    hear("paid zero point five kd for parking", new("expense", "", 0.5, "KWD", "parking"))
+    hear("paid one thousand two hundred point five kd for rent", new("expense", "", 1200.5, "KWD", "rent"))
+    hear("دفعت ٣ فاصلة ٧٥٠ دينار غدا", new("expense", "", 3.75, "KWD", "غدا"))
+    hear("paid 5 point of sale rolls 20 kd", new("expense", "", 20, "KWD", "5 point of sale rolls"))
+    hear("paid 20 kd for 5 point plan", new("expense", "", 20, "KWD", "5 point plan"))
+    hear("bought 3 point 5 kg of nails 4 kd", new("expense", "", 4, "KWD", "3 point 5 kg of nails"))
+    hear("paid 12.5 kd for lunch", new("expense", "", 12.5, "KWD", "lunch"))
+    hear("paid 12 and a half kd for lunch", new("expense", "", 12.5, "KWD", "lunch"))
+    hear("دفعت ١٢ ونص دينار غدا", new("expense", "", 12.5, "KWD", "غدا"))
+    hear("paid twelve point oh five kd for lunch", new("expense", "", 12.05, "KWD", "lunch"))
+    hear("paid point 5 kd for parking", new("expense", "", 0.5, "KWD", "parking"))
+    for text in [
+      "at this point 5 invoices are late",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// Two requests in a sentence: the first is done, and its name and note end where the second starts.
+  @Test func oneThingAtATime() {
+    hear(
+      "make an invoice for sandline 500 kd and then remind northwind",
+      new("invoice", "Sandline Interiors", 500, "KWD"))
+    hear("add client pearl marine and make an invoice for them 400 kd", new("client", "pearl marine"))
+    hear("open invoices and show me the overdue ones", .open(page: "/invoices?status=overdue"))
+    hear("show me overdue invoices and remind them all", .open(page: "/invoices?status=overdue"))
+    hear("open payroll and then open invoices", .open(page: "/payroll"))
+    hear("delete invoice 215 and create a new one for cash store", .record("215", .delete))
+    hear("سجل دفعة من متجر كاش ٣٠٠ دينار وسوي له فاتورة جديدة", new("payment_in", "Cash Store", 300, "KWD"))
+    hear("سوي فاتورة لساندلاين ٥٠٠ دينار وبعدين ذكر نورث ويند", new("invoice", "Sandline Interiors", 500, "KWD"))
+    hear("send invoice 215 to cash store and remind sandline", .record("215 to cash store", .send))
+    hear("create an invoice and send it to blue harbour", new("invoice", "Blue Harbour Cafe"))
+    hear("make and send an invoice", new("invoice"))
+    hear(
+      "pay gulf paper 340 kd and record it as bank transfer",
+      new("payment_out", "Gulf Paper Supplies", 340, "KWD", "record", method: "bank_transfer"))
+    hear(
+      "record payment from cash store 300 kd and make it knet",
+      new("payment_in", "Cash Store", 300, "KWD", "make", method: "knet"))
+    hear(
+      "create invoice for sandline 500 kd and add 10 percent discount",
+      new("invoice", "Sandline Interiors", 500, "KWD", "add 10 percent discount"))
+    hear(
+      "create invoice for sandline 500 kd and make it due friday",
+      new("invoice", "Sandline Interiors", 500, "KWD", "make it due friday"))
+    hear("add product lock and open door kit 5 kd", new("product", "lock and open door kit", 5, "KWD"))
+    hear("سوي مصروف ٥٠ دينار رسوم رخصة وسجل تجاري", new("expense", "", 50, "KWD", "رسوم رخصة وسجل تجاري"))
+  }
+
+  /// Thanks said after what is asked, and "ال" said apart before an English word.
+  @Test func thanksAndArticles() {
+    let more = [
+      AssistantName(id: "n1", kind: .customer, names: ["Al Salem Group", "مجموعة آل سالم"]),
+      AssistantName(id: "n2", kind: .employee, names: ["Mashkoor Ahmed", "مشكور احمد"]),
+    ]
+    hear("open payroll thank you", .open(page: "/payroll"))
+    hear("show overdue invoices thanks", .open(page: "/invoices?status=overdue"))
+    hear("hey maham can you please open payroll for me thanks", .open(page: "/payroll"))
+    hear("افتح الفواتير شكرا", .open(page: "/invoices"))
+    hear("لو سمحت يا مهام افتح لي الفواتير الله يعافيك", .open(page: "/invoices"))
+    hear("يعطيك العافية ورني المصاريف", .open(page: "/expenses"))
+    hear("thank you maham open invoices", .open(page: "/invoices"))
+    hear("paid 20 kd for fuel thanks", new("expense", "", 20, "KWD", "fuel"))
+    hear("invoice for sandline 250 kd thank you", new("invoice", "Sandline Interiors", 250, "KWD"))
+    hear("افتح ال payroll", .open(page: "/payroll"))
+    hear("شنو ال next step", .next)
+    hear("كم ال cash", .figure(.cash))
+    hear("استلمت ٢٠٠ دينار من آل سالم", new("payment_in", "Al Salem Group", 200, "KWD"), with: more)
+    hear("فاتورة ل ال سالم ٢٠٠ دينار", new("invoice", "Al Salem Group", 200, "KWD"), with: more)
+    hear("ذكر آل سالم", .record("آل سالم", .remind), with: more)
+    hear("راتب مشكور", .find("مشكور"), with: more)
+    hear("افتح ملف مشكور", .find("مشكور"), with: more)
+    for text in [
+      "thank you", "thank you letter for sami",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "Ahmed" is Ahmed Al Mutairi; "Ahmed Hassan", "Abu Ahmed" and "Mohammed" of two Mohammeds are not.
+  @Test func firstNames() {
+    let more = [
+      AssistantName(id: "n1", kind: .customer, names: ["Mohammed Al Ajmi", "محمد العجمي"]),
+      AssistantName(id: "n2", kind: .customer, names: ["Mohammed Al Rashidi"]),
+    ]
+    hear("make an invoice for ahmed 200 kd", new("invoice", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("ahmed paid me 200 kd", new("payment_in", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("received 200 kd from ahmed", new("payment_in", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("ahmed's balance", .balance(name: "ahmed"))
+    hear("how much does ahmed owe", .balance(name: "ahmed"))
+    hear("استلمنا من احمد ٢٠٠ دينار", new("payment_in", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("invoice for ahmed hassan 200 kd", new("invoice", "ahmed hassan", 200, "KWD"))
+    hear("received 300 kd from ahmed hassan", new("payment_in", "ahmed hassan", 300, "KWD"))
+    hear("invoice for ahmed sabah 200 kd", new("invoice", "ahmed sabah", 200, "KWD"))
+    hear("invoice for ahmed consulting 200 kd", new("invoice", "ahmed consulting", 200, "KWD"))
+    hear("invoice for abu ahmed 100 kd", new("invoice", "abu ahmed", 100, "KWD"))
+    hear("invoice for mr ahmed 200 kd", new("invoice", "Ahmed Al Mutairi", 200, "KWD"))
+    hear("spent 25 on stationery", new("expense", "", 25, nil, "stationery"))
+    hear("invoice for mohammed khan 100 kd", new("invoice", "mohammed khan", 100, "KWD"), with: more)
+    hear("invoice for mohammed 100 kd", new("invoice", "mohammed", 100, "KWD"), with: more)
+    for text in [
+      "ahmed paid 200 kd",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// "How much do we owe Kuwait Paint": the vendor; "كم على", "has to pay": the client.
+  @Test func owedToAVendorOfTheSameName() {
+    hear("how much do we owe kuwait paint", .balance(name: "Kuwait Paint Factory"))
+    hear("how much does kuwait paint owe us", .balance(name: "Kuwait Paint Company"))
+    hear("what do we owe kuwait paint", .balance(name: "Kuwait Paint Factory"))
+    hear("how much do we have to pay kuwait paint", .balance(name: "Kuwait Paint Factory"))
+    hear("كم علينا للكويت للاصباغ", .balance(name: "Kuwait Paint Factory"))
+    hear("كم يطلبنا الكويت للاصباغ", .balance(name: "Kuwait Paint Factory"))
+    hear("كم على الكويت للاصباغ", .balance(name: "Kuwait Paint Company"))
+    hear("كم على احمد", .balance(name: "احمد"))
+    hear("how much does kuwait paint have to pay", .balance(name: "Kuwait Paint Company"))
+    hear("how much does salam company owe", .balance(name: "Al Salam Trading"))
+  }
+
+  /// "Cash Store", "متجر كاش": the word of a name is not how it was paid.
+  @Test func methodWordsInNames() {
+    let more = [
+      AssistantName(id: "n1", kind: .customer, names: ["Visa Services Co"]),
+      AssistantName(id: "n2", kind: .customer, names: ["Cheque Print House"]),
+      AssistantName(id: "n3", kind: .customer, names: ["Transfer Logistics"]),
+      AssistantName(id: "n4", kind: .vendor, names: ["Knet Company"]),
+    ]
+    hear("استلمت ٣٠٠ دينار من متجر كاش", new("payment_in", "Cash Store", 300, "KWD"))
+    hear("سجل دفعة من متجر كاش ٣٠٠ دينار", new("payment_in", "Cash Store", 300, "KWD"))
+    hear("cash store paid cash 300 kd", new("payment_in", "Cash Store", 300, "KWD", method: "cash"))
+    hear("متجر كاش دفع ٣٠٠ دينار كاش", new("payment_in", "Cash Store", 300, "KWD", method: "cash"))
+    hear("متجر كاش دفع كاش ٣٠٠ دينار", new("payment_in", "Cash Store", 300, "KWD", method: "cash"))
+    hear("استلمت ٣٠٠ دينار من نورث ويند كي نت", new("payment_in", "Northwind Clinic", 300, "KWD", method: "knet"))
+    hear("received 300 kd cash from cash store", new("payment_in", "Cash Store", 300, "KWD", method: "cash"))
+    hear("received 300 kd from cash store by knet", new("payment_in", "Cash Store", 300, "KWD", method: "knet"))
+    hear("cash paid 300 kd", new("expense", "", 300, "KWD", method: "cash"))
+    hear("paid 20 kd cash for fuel", new("expense", "", 20, "KWD", "fuel", method: "cash"))
+    hear("received 300 kd from cheque print house", new("payment_in", "Cheque Print House", 300, "KWD"), with: more)
+    hear(
+      "received 300 kd from cheque print house by cheque",
+      new("payment_in", "Cheque Print House", 300, "KWD", method: "cheque"), with: more)
+    hear("paid knet company 5 kd", new("payment_out", "Knet Company", 5, "KWD"), with: more)
+    hear("received 300 kd from visa services", new("payment_in", "Visa Services Co", 300, "KWD"), with: more)
+    hear("received 500 kd from transfer logistics", new("payment_in", "Transfer Logistics", 500, "KWD"), with: more)
+  }
+
+  /// Two contacts fit the words said: neither is picked, and the name stays as said for the person to choose.
+  @Test func twoFitWhatWasSaid() {
+    hear("received 150 kd from gulf", new("payment_in", "gulf", 150, "KWD"), with: neighbours)
+    hear("invoice for blue harbour 300 kd", new("invoice", "blue harbour", 300, "KWD"), with: neighbours)
+    hear("how much does blue harbour owe us", .balance(name: "blue harbour"), with: neighbours)
+    hear("mohammed paid 100 kd", new("payment_in", "mohammed", 100, "KWD"), with: neighbours)
+    hear("invoice for al rayan 400 kd", new("invoice", "al rayan", 400, "KWD"), with: neighbours)
+    hear("invoice for the clinic 50 kd", new("invoice", "clinic", 50, "KWD"), with: neighbours)
+    hear("what is al mutairi's balance", .balance(name: "al mutairi"), with: neighbours)
+    hear("received 100 kd from the clinic", new("payment_in", "clinic", 100, "KWD"), with: neighbours)
+    hear("remind the clinic", .record("clinic", .remind), with: neighbours)
+    hear("invoice for khaled 50 kd", new("invoice", "khaled", 50, "KWD"), with: neighbours)
+    hear("al fajr balance", .balance(name: "al fajr"), with: neighbours)
+    hear("استلمنا مية وخمسين دينار من الخليج", new("payment_in", "الخليج", 150, "KWD"), with: neighbours)
+    hear("سوي فاتورة حق الميناء الازرق ب ٣٠٠ دينار", new("invoice", "الميناء الازرق", 300, "KWD"), with: neighbours)
+    hear("كم على الميناء الازرق", .balance(name: "الميناء الازرق"), with: neighbours)
+    hear("محمد دفع مية دينار", new("payment_in", "محمد", 100, "KWD"), with: neighbours)
+    hear("فاتورة حق الريان ٤٠٠ دينار", new("invoice", "الريان", 400, "KWD"), with: neighbours)
+    hear("عطني رصيد المطيري", .balance(name: "المطيري"), with: neighbours)
+    hear("كم على العيادة", .balance(name: "العيادة"), with: neighbours)
+    hear("استلمت ٣٠٠ دينار من خالد", new("payment_in", "خالد", 300, "KWD"), with: neighbours)
+    hear("شكثر باقي على الفجر", .balance(name: "الفجر"), with: neighbours)
+  }
+
+  /// One more word, or who owes whom, tells them apart.
+  @Test func oneFitsWhatWasSaid() {
+    hear("received 150 kd from gulf star", new("payment_in", "Gulf Star Trading", 150, "KWD"), with: neighbours)
+    hear(
+      "invoice for blue harbour marine 300 kd",
+      new("invoice", "Blue Harbour Marine Services", 300, "KWD"), with: neighbours)
+    hear(
+      "invoice for blue harbour cafe 300 kd for catering",
+      new("invoice", "Blue Harbour Cafe", 300, "KWD", "catering"), with: neighbours)
+    hear("remind blue harbour marine about the late invoice", .record("blue harbour marine", .remind), with: neighbours)
+    hear(
+      "mohammed al ajmi paid 100 kd cash",
+      new("payment_in", "Mohammed Al Ajmi", 100, "KWD", method: "cash"), with: neighbours)
+    hear("invoice for al rayan clinic 400 kd", new("invoice", "Al Rayan Clinic", 400, "KWD"), with: neighbours)
+    hear("invoice for rayan real estate 1000 kd", new("invoice", "Al Rayan Real Estate", 1000, "KWD"), with: neighbours)
+    hear("how much do we owe al mutairi", .balance(name: "Al Mutairi Transport"), with: neighbours)
+    hear("how much does al mutairi owe us", .balance(name: "Ahmed Al Mutairi"), with: neighbours)
+    hear("bill from golden falcon 75 kd", new("bill", "Golden Falcon Printing", 75, "KWD"), with: neighbours)
+    hear("invoice for golden falcon 75 kd", new("invoice", "Golden Falcon Contracting", 75, "KWD"), with: neighbours)
+    hear("new bill from al salam 30 kd", new("bill", "Al Salam Stationery", 30, "KWD"), with: neighbours)
+    hear("bill from al fajr 400 kd", new("bill", "Al Fajr Building Materials", 400, "KWD"), with: neighbours)
+    hear("invoice for al noor 100 kd", new("invoice", "Al Noor Trading Est", 100, "KWD"), with: neighbours)
+    hear("استلمت ١٥٠ دينار من نجمة الخليج", new("payment_in", "Gulf Star Trading", 150, "KWD"), with: neighbours)
+    hear("دفعنا حق الخليج للورق ٩٠ دينار", new("payment_out", "Gulf Paper Supplies", 90, "KWD"), with: neighbours)
+    hear(
+      "سوي فاتورة حق مقهى الميناء الازرق ب ٣٠٠ دينار",
+      new("invoice", "Blue Harbour Cafe", 300, "KWD"), with: neighbours)
+    hear(
+      "فاتورة للميناء الازرق للخدمات البحرية ٣٠٠ دينار",
+      new("invoice", "Blue Harbour Marine Services", 300, "KWD"), with: neighbours)
+    hear(
+      "محمد العجمي دفع مية دينار كاش",
+      new("payment_in", "Mohammed Al Ajmi", 100, "KWD", method: "cash"), with: neighbours)
+    hear("فاتورة حق الريان العقارية الف دينار", new("invoice", "Al Rayan Real Estate", 1000, "KWD"), with: neighbours)
+    hear("كم نطلب المطيري", .balance(name: "Ahmed Al Mutairi"), with: neighbours)
+    hear("كم يطلبنا المطيري", .balance(name: "Al Mutairi Transport"), with: neighbours)
+    hear("كم علينا حق المطيري للنقل", .balance(name: "Al Mutairi Transport"), with: neighbours)
+    hear("ذكر عيادة الريان بالفاتورة", .record("عيادة الريان", .remind), with: neighbours)
+    hear("فاتورة حق النور ١٠٠ دينار", new("invoice", "Al Noor Trading Est", 100, "KWD"), with: neighbours)
+    hear("كم يطلبنا النور", .balance(name: "Al Noor Press"), with: neighbours)
+    hear("فاتورة حق الفجر ١٠٠ دينار", new("invoice", "Al Fajr Contracting", 100, "KWD"), with: neighbours)
+    hear("فاتورة حق شركة الفجر ١٠٠ دينار", new("invoice", "Al Fajr Contracting", 100, "KWD"), with: neighbours)
+    hear("استلمت ٥٠ دينار من الفجر", new("payment_in", "Al Fajr Contracting", 50, "KWD"), with: neighbours)
+    hear("ذكر عيادة نورث ويند", .record("عيادة نورث ويند", .remind), with: neighbours)
+  }
+
+  /// The same words name a client and a vendor: only more of a name says who paid.
+  @Test func whoPaidWhom() {
+    hear(
+      "golden falcon contracting paid 500 kd by cheque",
+      new("payment_in", "Golden Falcon Contracting", 500, "KWD", method: "cheque"), with: neighbours)
+    hear(
+      "paid golden falcon printing 60 kd by knet",
+      new("payment_out", "Golden Falcon Printing", 60, "KWD", method: "knet"), with: neighbours)
+    hear(
+      "paid knet company 12 kd by knet",
+      new("payment_out", "Knet Company", 12, "KWD", method: "knet"), with: neighbours)
+    hear("al noor trading paid 200 kd", new("payment_in", "Al Noor Trading Est", 200, "KWD"), with: neighbours)
+    hear(
+      "paid al fajr building materials 400 kd by cheque",
+      new("payment_out", "Al Fajr Building Materials", 400, "KWD", method: "cheque"), with: neighbours)
+    hear("perfect clean paid 500 kd", new("payment_in", "Perfect Clean Co", 500, "KWD"), with: neighbours)
+    hear(
+      "الصقر الذهبي للمقاولات دفعوا ٥٠٠ دينار شيك",
+      new("payment_in", "Golden Falcon Contracting", 500, "KWD", method: "cheque"), with: neighbours)
+    hear(
+      "دفعت حق مطبعة الصقر الذهبي ٦٠ دينار كي نت",
+      new("payment_out", "Golden Falcon Printing", 60, "KWD", method: "knet"), with: neighbours)
+    hear("دفعت لشركة كي نت ١٢ دينار", new("payment_out", "Knet Company", 12, "KWD"), with: neighbours)
+    hear("مؤسسة النور دفعوا ٢٠٠ دينار", new("payment_in", "Al Noor Trading Est", 200, "KWD"), with: neighbours)
+    hear("دفعنا حق مطبعة النور ٦٠ دينار", new("payment_out", "Al Noor Press", 60, "KWD"), with: neighbours)
+    hear(
+      "الفجر للمقاولات دفعوا الف دينار تحويل",
+      new("payment_in", "Al Fajr Contracting", 1000, "KWD", method: "bank_transfer"), with: neighbours)
+    hear(
+      "دفعت حق الفجر لمواد البناء ٤٠٠ دينار شيك",
+      new("payment_out", "Al Fajr Building Materials", 400, "KWD", method: "cheque"), with: neighbours)
+    hear(
+      "وصلنا شيك من الفجر للمقاولات بالف دينار",
+      new("payment_in", "Al Fajr Contracting", 1000, "KWD", method: "cheque"), with: neighbours)
+    hear("دفعت حق زين ٢٥ دينار ورد", new("payment_out", "Zain Flowers", 25, "KWD", "ورد"), with: neighbours)
+    for text in [
+      "golden falcon paid 500 kd", "al noor paid 200 kd", "al fajr paid 1000 kd", "noor al huda paid 20 kd",
+      "الصقر الذهبي دفع ٥٠٠ دينار", "النور دفعوا ٢٠٠ دينار",
+    ] {
+      hear(text, .ask, with: neighbours)
+    }
+  }
+
+  /// Someone's father, a doctor, another press: a known name is theirs only when it is.
+  @Test func strangersNames() {
+    hear("invoice for print shop 20 kd", new("invoice", "print shop", 20, "KWD"), with: neighbours)
+    hear("invoice for abu mohammed 100 kd", new("invoice", "abu mohammed", 100, "KWD"), with: neighbours)
+    hear("invoice for um ahmed 100 kd", new("invoice", "um ahmed", 100, "KWD"), with: neighbours)
+    hear("received 50 kd from bu ahmed", new("payment_in", "bu ahmed", 50, "KWD"), with: neighbours)
+    hear("received 300 kd from bu khaled", new("payment_in", "Bu Khaled Cars", 300, "KWD"), with: neighbours)
+    hear("invoice for dr ahmed 100 kd", new("invoice", "Ahmed Al Mutairi", 100, "KWD"), with: neighbours)
+    hear("invoice for mr mohammed al ajmi 100 kd", new("invoice", "Mohammed Al Ajmi", 100, "KWD"), with: neighbours)
+    hear("فاتورة حق مطبعة النور الجديدة ٢٠ دينار", new("invoice", "مطبعة النور الجديدة", 20, "KWD"), with: neighbours)
+    hear("فاتورة حق عيادة الشفاء ٥٠ دينار", new("invoice", "عيادة الشفاء", 50, "KWD"), with: neighbours)
+    hear("وصلني ٢٠٠ دينار من بو احمد", new("payment_in", "بو احمد", 200, "KWD"), with: neighbours)
+    hear("استلمت ٥٠ دينار من ابو احمد المطيري", new("payment_in", "ابو احمد المطيري", 50, "KWD"), with: neighbours)
+    hear("فاتورة حق ابو محمد ١٠٠ دينار", new("invoice", "ابو محمد", 100, "KWD"), with: neighbours)
+    hear("فاتورة حق ام احمد ١٠٠ دينار", new("invoice", "ام احمد", 100, "KWD"), with: neighbours)
+    hear("استلمت ٣٠٠ دينار من بو خالد", new("payment_in", "Bu Khaled Cars", 300, "KWD"), with: neighbours)
+    hear("فاتورة حق بو خالد للسيارات ٥٠ دينار", new("invoice", "Bu Khaled Cars", 50, "KWD"), with: neighbours)
+    hear("فاتورة حق الفجر للالمنيوم ١٠٠ دينار", new("invoice", "الفجر للالمنيوم", 100, "KWD"), with: neighbours)
+    hear("ضيف مورد جديد الفجر للالمنيوم", new("vendor", "الفجر للالمنيوم"), with: neighbours)
+  }
+
+  /// Remarks, questions and what the app can't carry out, as they are spoken.
+  @Test func remarksAndQuestions() {
+    for text in [
+      "يمكن دفعنا ايجار ٣٠٠ دينار", "we paid gulf paper 340 kd i think", "i think we paid gulf paper 340 kd",
+      "maybe we paid desert logistics 80 kd", "اعتقد دفعنا حق الخليج للورق ٣٤٠ دينار",
+      "at this point 5 invoices are late", "has northwind paid the 400 kd",
+      "sandline said they will pay 300 kd next week", "sandline wants to pay 300 kd by knet",
+      "tell sandline we received 300 kd", "if sandline pays 300 kd let me know",
+      "don't make an invoice for sandline yet", "never mind the invoice for sandline", "stop reminding northwind",
+      "i don't want to send the quote to golden falcon", "how much did gulf star pay this month",
+      "why is sandline invoice 500 kd", "sandline did not pay 300 kd", "sandline never paid",
+      "sandline should pay 300 kd", "sandline might pay 300 kd tomorrow", "when will sandline pay",
+      "sandline is going to pay 300 kd", "sandline paid 300 kd?", "great job", "هل دفع نورث ويند ال ٤٠٠ دينار",
+      "ساندلاين قالوا بيدفعون ٣٠٠ دينار الاسبوع الياي", "ساندلاين يبون يدفعون ٣٠٠ دينار كي نت",
+      "قول حق ساندلاين استلمنا ٣٠٠ دينار", "اذا دفع ساندلاين ٣٠٠ دينار خبرني", "لا تسوي فاتورة حق ساندلاين الحين",
+      "خلاص لا تذكر نورث ويند", "ما ابي ارسل عرض السعر حق الصقر الذهبي", "ساندلاين ما دفعوا ٣٠٠ دينار",
+      "للحين ما استلمنا شي من نجمة الخليج", "كم دفعت نجمة الخليج هالشهر", "ليش فاتورة ساندلاين ٥٠٠ دينار",
+      "يوسف المطيري طلب اجازة", "ساندلاين ما حولوا شي", "ساندلاين المفروض يدفعون ٣٠٠ دينار",
+      "يمكن ساندلاين يدفعون ٣٠٠ دينار باجر", "متى بيدفع ساندلاين", "ساندلاين راح يدفعون ٣٠٠ دينار",
+      "ساندلاين دفعوا ٣٠٠ دينار؟", "الخليج للورق يطلبونا ٣٤٠ دينار", "ساندلاين عليهم ٥٠٠ دينار",
+      "خالد العنزي يبي عرض سعر", "لا تطرش الفاتورة ٢١٥", "شلون اسوي فاتورة", "ليش ما اقدر احذف الفاتورة",
+      "شكرا ما قصرت", "تمام خلاص", "حلو يعطيك العافية",
+    ] {
+      hear(text, .ask, with: neighbours)
+    }
+  }
+
+  /// Fils, halves and quarters, as they are said in Kuwait.
+  @Test func amountsAsSpoken() {
+    hear("paid 12 500 kd rent", new("expense", "", 12500, "KWD", "rent"), with: neighbours)
+    hear("استلمت ١ ٢٠٠ دينار من ساندلاين", new("payment_in", "Sandline Interiors", 1200, "KWD"), with: neighbours)
+    hear("sandline paid invoice 215 300 kd", new("payment_in", "Sandline Interiors", 300, "KWD"), with: neighbours)
+    hear("دفعت ثلاث دنانير وسبعمية وخمسين غدا", new("expense", "", 3.75, "KWD", "غدا"), with: neighbours)
+    hear("paid point five kd for parking", new("expense", "", 0.5, "KWD", "parking"), with: neighbours)
+    hear("expense point 75 kd tea", new("expense", "", 0.75, "KWD", "tea"), with: neighbours)
+    hear("received point 5 kd from sandline", new("payment_in", "Sandline Interiors", 0.5, "KWD"), with: neighbours)
+    hear("دفعت فاصلة ٥ دينار مواقف", new("expense", "", 0.5, "KWD", "مواقف"), with: neighbours)
+    hear("paid 5 point of sale rolls 20 kd", new("expense", "", 20, "KWD", "5 point of sale rolls"), with: neighbours)
+    hear("paid 7 point 2 5 kd for parking", new("expense", "", 7.25, "KWD", "parking"), with: neighbours)
+    hear("paid 45 kd 500 fils for printer ink", new("expense", "", 45.5, "KWD", "printer ink"), with: neighbours)
+    hear(
+      "received one thousand and fifty kd from gulf star trading by bank transfer",
+      new("payment_in", "Gulf Star Trading", 1050, "KWD", method: "bank_transfer"), with: neighbours)
+    hear("expense 3 and a quarter kd tea", new("expense", "", 3.25, "KWD", "tea"), with: neighbours)
+    hear("paid 250 fils for parking", new("expense", "", 0.25, "KWD", "parking"), with: neighbours)
+    hear("paid half a dinar for water", new("expense", "", 0.5, "KWD", "water"), with: neighbours)
+    hear("paid a dinar and a half for water", new("expense", "", 1.5, "KWD", "water"), with: neighbours)
+    hear("paid quarter of a dinar for bread", new("expense", "", 0.25, "KWD", "bread"), with: neighbours)
+    hear("received 500 dollars from northwind", new("payment_in", "Northwind Clinic", 500, "USD"), with: neighbours)
+    hear("sandline paid three hundred", new("payment_in", "Sandline Interiors", 300), with: neighbours)
+    hear("دفعت ٧ فاصلة ٢٥ دينار حق المواقف", new("expense", "", 7.25, "KWD", "المواقف"), with: neighbours)
+    hear("دفعت ٤٥ دينار و ٥٠٠ فلس حبر طابعة", new("expense", "", 45.5, "KWD", "حبر طابعة"), with: neighbours)
+    hear(
+      "استلمت الف وخمسين دينار من نجمة الخليج التجارية تحويل",
+      new("payment_in", "Gulf Star Trading", 1050, "KWD", method: "bank_transfer"), with: neighbours)
+    hear("مصروف ثلاث دنانير وربع شاي", new("expense", "", 3.25, "KWD", "شاي"), with: neighbours)
+    hear("دفعت دينارين ونص غدا", new("expense", "", 2.5, "KWD", "غدا"), with: neighbours)
+    hear("دفعت دينار ونص ماي", new("expense", "", 1.5, "KWD", "ماي"), with: neighbours)
+    hear("دفعت دينار الا ربع خبز", new("expense", "", 0.75, "KWD", "خبز"), with: neighbours)
+    hear("دفعت خمسة دنانير الا ربع غدا", new("expense", "", 4.75, "KWD", "غدا"), with: neighbours)
+    hear("دفعت ٢٥٠ فلس مواقف", new("expense", "", 0.25, "KWD", "مواقف"), with: neighbours)
+    hear("دفعت نص دينار ماي", new("expense", "", 0.5, "KWD", "ماي"), with: neighbours)
+    hear("استلمت ميتين دينار من ساندلاين", new("payment_in", "Sandline Interiors", 200, "KWD"), with: neighbours)
+    hear(
+      "استلمت ثلاثمية وخمسين دينار من ساندلاين كي نت",
+      new("payment_in", "Sandline Interiors", 350, "KWD", method: "knet"), with: neighbours)
+    hear("استلمنا ٥٠٠ دولار من نورث ويند", new("payment_in", "Northwind Clinic", 500, "USD"), with: neighbours)
+    hear("سجل مصروف ١٥ دينار غدا وقهوة", new("expense", "", 15, "KWD", "غدا وقهوة"), with: neighbours)
+    hear("سجل مصروف ٨ دنانير غدا العمال", new("expense", "", 8, "KWD", "غدا العمال"), with: neighbours)
+    hear(
+      "سو فاتورة حق الفجر للمقاولات بالف ومتين دينار عن شغل الصبغ",
+      new("invoice", "Al Fajr Contracting", 1200, "KWD", "شغل الصبغ"), with: neighbours)
+  }
+
+  /// "…and send a reminder to Northwind" is a second request.
+  @Test func aReminderAfterARecord() {
+    hear(
+      "create an invoice for sandline 500 kd and don't forget the discount",
+      new("invoice", "Sandline Interiors", 500, "KWD", "don't forget the discount"), with: neighbours)
+    hear("remind me not to forget the rent", new("task", "", nil, nil, "not to forget the rent"), with: neighbours)
+    hear(
+      "create an invoice for sandline 200 kd and send a reminder to northwind",
+      new("invoice", "Sandline Interiors", 200, "KWD"), with: neighbours)
+    hear(
+      "make a quote for gulf star 900 kd then send a reminder to northwind",
+      new("quote", "Gulf Star Trading", 900, "KWD"), with: neighbours)
+    hear(
+      "record payment from cash store 300 kd and send them a reminder",
+      new("payment_in", "Cash Store", 300, "KWD"), with: neighbours)
+    hear("send a reminder to sandline and send a reminder to northwind", .record("sandline", .remind), with: neighbours)
+    hear("open the invoices then open the bills", .open(page: "/invoices"), with: neighbours)
+    hear(
+      "record an expense 15 kd lunch and coffee",
+      new("expense", "", 15, "KWD", "lunch and coffee"), with: neighbours)
+    hear("create an invoice for sandline and send it", new("invoice", "Sandline Interiors"), with: neighbours)
+    hear(
+      "سوي فاتورة حق ساندلاين ٢٠٠ دينار وطرش تذكير حق نورث ويند",
+      new("invoice", "Sandline Interiors", 200, "KWD"), with: neighbours)
+    hear(
+      "سوي عرض سعر حق نجمة الخليج ٩٠٠ دينار وبعدين ارسل تذكير حق نورث ويند",
+      new("quote", "Gulf Star Trading", 900, "KWD"), with: neighbours)
+    hear("افتح الفواتير وبعدين افتح المصاريف", .open(page: "/invoices"), with: neighbours)
+  }
+
+  /// "Great, now…", "زين الحين…", thanks: said around what is asked.
+  @Test func wordsBeforeAndAfter() {
+    hear("thanks a lot open the bills", .open(page: "/bills"), with: neighbours)
+    hear("open cheques please thank you so much", .open(page: "/cheques"), with: neighbours)
+    hear("ok great now show me overdue invoices", .open(page: "/invoices?status=overdue"), with: neighbours)
+    hear("good now open the bills", .open(page: "/bills"), with: neighbours)
+    hear("perfect now open payroll", .open(page: "/payroll"), with: neighbours)
+    hear("great show me the invoices", .open(page: "/invoices"), with: neighbours)
+    hear("hi can you show me who owes us money", .figure(.owed), with: neighbours)
+    hear("مشكور افتح فواتير الموردين", .open(page: "/bills"), with: neighbours)
+    hear("افتح الشيكات لو سمحت يعطيك العافية", .open(page: "/cheques"), with: neighbours)
+    hear("زين الحين ورني الفواتير المتاخرة", .open(page: "/invoices?status=overdue"), with: neighbours)
+    hear("زين ورني المصاريف", .open(page: "/expenses"), with: neighbours)
+    hear("طيب سوي فاتورة حق ساندلاين ٢٠٠ دينار", new("invoice", "Sandline Interiors", 200, "KWD"), with: neighbours)
+    hear("تمام الحين افتح الرواتب", .open(page: "/payroll"), with: neighbours)
+    hear("خلاص افتح الشيكات", .open(page: "/cheques"), with: neighbours)
+    hear("هلا ممكن تقولي منو ما دفع", .figure(.owed), with: neighbours)
+    hear("ممكن تقول لي كم رصيد البنك", .figure(.cash), with: neighbours)
+    hear("منو ما سدد للحين", .figure(.owed), with: neighbours)
+    hear("شكثر مبيعاتنا هالشهر", .figure(.sales), with: neighbours)
+    hear("فاتورة مورد من زين ٢٥ دينار", new("bill", "Zain Flowers", 25, "KWD"), with: neighbours)
+    hear("كم يطلبنا زين", .balance(name: "Zain Flowers"), with: neighbours)
+  }
+
+  /// The app is told when a second request was left out, to say so.
+  @Test func moreWasAsked() {
+    func more(_ text: String) -> Bool {
+      AssistantParser.read(text, names: company + neighbours, today: today).more
+    }
+    #expect(more("make an invoice for sandline 500 kd and then remind northwind"))
+    #expect(more("add client pearl marine and make an invoice for them 400 kd"))
+    #expect(more("delete invoice 215 and create a new one for cash store"))
+    #expect(more("create an invoice for sandline 200 kd and send a reminder to northwind"))
+    #expect(more("سجل دفعة من متجر كاش ٣٠٠ دينار وسوي له فاتورة جديدة"))
+    #expect(more("سوي فاتورة حق ساندلاين ٢٠٠ دينار وطرش تذكير حق نورث ويند"))
+    // The same list, a note, a method: all of one request.
+    #expect(!more("open invoices and show me the overdue ones"))
+    #expect(!more("create invoice for sandline 500 kd and make it due friday"))
+    #expect(!more("pay gulf paper 340 kd and record it as bank transfer"))
+    #expect(!more("record an expense 15 kd lunch and coffee"))
+    #expect(!more("open payroll"))
+    // Nothing was done, so nothing is left to say next.
+    #expect(!more("why did sandline pay and then ask for an invoice"))
+  }
+
+  /// A name said for a client or a vendor, looked for among everyone: nobody when it is all of someone
+  /// else's name, everyone it fits when it is part of several.
+  @Test func namesOfOneKind() {
+    let all = company + neighbours
+    func found(_ said: String, _ kinds: Set<AssistantName.Kind>) -> [String] {
+      AssistantNames.matches(said, kinds: kinds, among: all).map(\.name).sorted()
+    }
+    #expect(found("kuwait paint", [.customer]) == ["Kuwait Paint Company"])
+    #expect(found("kuwait paint company", [.customer]) == ["Kuwait Paint Company"])
+    #expect(found("kuwait paint factory", [.customer]) == [])
+    #expect(found("kuwait paint factory", [.vendor]) == ["Kuwait Paint Factory"])
+    #expect(found("ahmed hassan", [.vendor]) == [])
+    #expect(found("al noor trading", [.vendor]) == [])
+    #expect(found("al noor", [.vendor]) == ["Al Noor Press"])
+    #expect(found("ahmed", [.customer]) == ["Ahmed Al Mutairi"])
+    #expect(found("ahmed sabah", [.customer]) == [])
+    #expect(found("abu ahmed", [.customer]) == [])
+    #expect(found("print house", [.customer]) == [])
+    #expect(found("blue harbour", [.customer]) == ["Blue Harbour Cafe", "Blue Harbour Marine Services"])
+    #expect(found("mohammed", [.customer]) == ["Mohammed Al Ajmi", "Mohammed Al Rashidi"])
+    #expect(found("الريان", [.customer]) == ["Al Rayan Clinic", "Al Rayan Real Estate"])
+    #expect(found("the clinic", [.customer]) == ["Al Rayan Clinic", "Northwind Clinic"])
+    #expect(found("الفجر", [.customer]) == ["Al Fajr Contracting"])
+    #expect(found("بو خالد", [.customer]) == ["Bu Khaled Cars"])
+    #expect(found("al mutairi", [.customer, .vendor]) == ["Ahmed Al Mutairi", "Al Mutairi Transport"])
+  }
+
+  /// A company has thousands of contacts, many with the same words.
+  @Test func thousandsOfNames() {
+    let first = ["Gulf", "Kuwait", "Al Salam", "National", "United", "Golden", "Blue", "First", "New", "Arabian"]
+    let second = ["Trading", "Paint", "Paper", "Clinic", "Store", "Restaurant", "Contracting", "Logistics", "Media"]
+    let letters = Array("abcdefghij")
+    var many = company
+    for index in 0..<3000 {
+      // A word of its own for each, in letters: a number would be read as an amount.
+      let own = String(String(index).compactMap { $0.wholeNumberValue.map { letters[$0] } })
+      let name = "\(first[index % 10]) \(second[(index / 10) % 9]) \(first[(index / 90) % 10]) \(own)"
+      let kind: AssistantName.Kind = index % 3 == 0 ? .vendor : .customer
+      many.append(AssistantName(id: "t\(index)", kind: kind, names: [name, "شركة \(name)"]))
+    }
+    func parse(_ text: String) -> AssistantCommand { AssistantParser.parse(text, names: many, today: today) }
+    #expect(parse("sandline paid 300 kd") == new("payment_in", "Sandline Interiors", 300, "KWD"))
+    let one = many[company.count + 2500].name
+    #expect(parse("invoice for \(one.lowercased()) 100 kd") == new("invoice", one, 100, "KWD"))
+    // One of hundreds that fit: none of them is picked.
+    #expect(parse("invoice for gulf paint 100 kd") == new("invoice", "gulf paint", 100, "KWD"))
+    #expect(
+      parse("استلمت ٣٠٠ دينار من ساندلاين كي نت")
+        == new("payment_in", "Sandline Interiors", 300, "KWD", method: "knet"))
+  }
 }

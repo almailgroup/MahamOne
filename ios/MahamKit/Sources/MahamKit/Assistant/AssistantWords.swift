@@ -154,8 +154,11 @@ enum AssistantWords {
   // MARK: Before what is asked
 
   static let greetings = phrases(
-    "هلا مهام, هاي مهام, مرحبا مهام, سلام مهام, السلام عليكم مهام, صباح الخير مهام, مساء الخير مهام, hi, hey, hello, good morning, good afternoon, good evening, maham, hey maham, مرحبا, هلا, هلا والله, هاي, السلام عليكم, سلام عليكم, سلام, صباح الخير, صباح النور, مساء الخير, يا مهام"
+    "السلام عليكم ورحمة الله وبركاته, السلام عليكم ورحمة الله, هلا مهام, هاي مهام, مرحبا مهام, سلام مهام, السلام عليكم مهام, صباح الخير مهام, مساء الخير مهام, hi, hey, hello, good morning, good afternoon, good evening, maham, hey maham, مرحبا, هلا, هلا والله, هاي, السلام عليكم, سلام عليكم, سلام, صباح الخير, صباح النور, مساء الخير, يا مهام"
   )
+  /// Said before what is asked next, to what was answered.
+  static let agreeing = set(
+    "great, perfect, alright, good, nice, cool, fine, زين, طيب, تمام, حلو, ممتاز, اوكي, اوك, خلاص")
   /// Said alone, the day is told.
   static let dayGreetings = phrases("good morning, good afternoon, good evening, صباح الخير, صباح النور, مساء الخير")
   static let polite = phrases(
@@ -167,7 +170,7 @@ enum AssistantWords {
   )
   /// A question follows, whatever its words.
   static let telling = phrases(
-    "tell me, let me know, i want to know, i need to know, i would like to know, do you know, can you tell me, could you tell me, please tell me, remind me, قولي, قول لي, قل لي, خبرني, علمني, ابي اعرف, ابغي اعرف, اريد اعرف, اريد ان اعرف, ودي اعرف, ذكرني"
+    "tell me, let me know, i want to know, i need to know, i would like to know, do you know, can you tell me, could you tell me, please tell me, remind me, قولي, قول لي, قل لي, تقولي, تقول لي, خبرني, تخبرني, علمني, تعلمني, ابي اعرف, ابغي اعرف, اريد اعرف, اريد ان اعرف, ودي اعرف, ذكرني"
   )
   /// "Can I see…": see.
   static let mayI = phrases("can i, could i, may i, can we, could we, اقدر, نقدر")
@@ -192,7 +195,34 @@ enum AssistantWords {
   /// One like it: copied on the record's own page.
   static let alike = set("same, duplicate, similar, نفس, مثل")
   /// "Don't send it."
-  static let refusing = phrases("do not, don t, dont, never")
+  static let refusing = phrases(
+    "do not, don t, dont, never, no need to, should not, shouldn t, shouldnt, must not, mustn t, will not, won t, wont, better not, rather not"
+  )
+  /// "Don't want to send it": between the refusal and what is not to be done.
+  static let wishing = phrases("want to, need to, have to")
+  /// Said of a record that exists: what it is, was or should be.
+  static let stating = set(
+    "was, were, should, wasnt, isnt, wrong, كان, كانت, المفروض, غلط"
+  )
+  static let wasSaid = set("was, were, wasnt, كان, كانت")
+  /// What comes in that is no payment: "got an order", "وصلني طلب".
+  static let notMoney = set(
+    "order, orders, request, requests, call, calls, email, emails, message, messages, letter, complaint, inquiry, enquiry, offer, delivery, shipment, goods, package, parcel, sample, samples, items, stock, طلب, طلبية, طلبات, اتصال, مكالمة, رسالة, ايميل, شكوى, استفسار, بضاعة, شحنة, عينة, عينات"
+  )
+  /// Money, said by its name.
+  static let moneySaid = set(
+    "payment, payments, deposit, advance, money, amount, paid, cheque, check, transfer, cash, دفعة, دفعات, مبلغ, فلوس, عربون, مقدم, شيك, تحويل, حوالة"
+  )
+  /// After "and", they start a second request: hardly ever part of a name. "…and send it" is the same one.
+  static let nextVerbs = set(
+    "create, make, add, remind, delete, remove, cancel, open, show, record, pay, find, سوي, سو, اضف, ضيف, ذكر, احذف, افتح, ورني, سجل, ادفع, دور"
+  )
+  /// Said before or after what is asked, asking for nothing.
+  static let thanks = phrases(
+    "thank you very much, thank you so much, thanks a lot, thank you, thanks, thank u, cheers, شكرا جزيلا, شكرا, مشكور, مشكورة, مشكورين, الله يعافيك, يعطيك العافية, الله يعطيك العافية, جزاك الله خير, تسلم, ما قصرت, الله يخليك"
+  )
+  /// After what is asked, a greeting is a goodbye.
+  static let closings = thanks + phrases("السلام عليكم, سلام عليكم, مع السلامة")
   /// Written down in the books: what for says that it is an expense.
   static let bookVerbs = set("record, log, enter, register, سجل, اسجل, نسجل, قيد")
   static let showVerbs = set(
@@ -250,6 +280,8 @@ enum AssistantWords {
     "paid me, paid us, pay me, pays me, got paid, i was paid, we were paid, دفع لي, دفع لنا, دفعلي, دفعلنا, دفعوا لي, دفعوا لنا, دفعت لي, دفعت لنا, دفعتلي, دفعتلنا, حول لي, حول لنا, حولت لي, حولت لنا, حوللي, حوللنا"
   )
   static let weWords = set("i, we, انا, احنا, نحن")
+  /// Said of what the person is not sure of.
+  static let guessing = set("think, guess, believe, suppose, maybe, perhaps, probably, اعتقد, اظن, يمكن, اتوقع")
   /// Said of someone else's wish: told, not asked for.
   static let othersWish = set(
     "wants, asked, asks, asking, said, says, told, refused, refuses, يبي, يبون, يبغي, يريد, قال, يقول")
@@ -299,8 +331,34 @@ enum AssistantWords {
 
   static let filler = set(
     "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, are, that, this, let, lets, against, his, her, their, them, about, up, has, have, had, been, s, "
-      + "من, الى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, ابغى, اريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, رقم, كل, جميع, هذا, هذه, هذي, الان, الحين, اليوم, صفحة, قائمة, و, حساب, مرحبا, السلام, عليكم, انا, احنا"
+      + "من, الى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, ابغى, اريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, رقم, كل, جميع, هذا, هذه, هذي, الان, الحين, اليوم, صفحة, قائمة, و, حساب, مرحبا, انا, احنا"
   )
+  /// "Abu Ahmed" is someone else than Ahmed.
+  static let kunya = set("abu, bu, um, بو, ابو, ام")
+  /// How someone is called, before their name.
+  static let honorifics = set(
+    "mr, mrs, ms, miss, mister, dr, doctor, eng, engineer, sheikh, السيد, السيدة, دكتور, الدكتور, الدكتورة, استاذ, الاستاذ, المهندس, الشيخ"
+  )
+  /// Before a name: who someone is, not part of another name.
+  static let titles = honorifics.union(kunya)
+  private static let aroundNameWords: Set<String> = filler.union(commands).union(payVerbs).union(paidVerbs)
+    .union(receivedVerbs).union(theyPaidVerbs).union(forWords).union(fromWords).union(toWords).union(days)
+    .union(titles).union(newWords).union(numberWords).union(clientWords).union(vendorWords).union(namers)
+
+  /// Whether a word said next to a name is surely no part of one: a verb, a thing, a number, "for".
+  static func aroundNames(_ word: String) -> Bool {
+    let bare = SpokenWords.bare(word)
+    return aroundNameWords.contains(word) || aroundNameWords.contains(bare) || word.contains(where: \.isNumber)
+      || AssistantNumbers.isCurrency(word) || thingNames[bare] != nil
+      || SpokenWords.variants(word).contains { aroundNameWords.contains($0) || thingNames[$0] != nil }
+  }
+
+  /// Whether a name said before it is over: an amount, "for", "from", "to".
+  static func endsName(_ word: String) -> Bool {
+    word.contains(where: \.isNumber) || AssistantNumbers.isCurrency(word) || forWords.contains(word)
+      || fromWords.contains(word) || toWords.contains(word)
+  }
+
   /// At either end of a note: when it was, not what it was for.
   static let days = set("yesterday, today, tomorrow, tonight, امس, البارح, البارحة, اليوم, باجر, غدا, الليلة")
   /// "Workers' lunch" is written as "tomorrow" is.
@@ -356,7 +414,7 @@ enum AssistantWords {
     "cash, in the bank, in bank, bank balance, money do we have, money do i have, money we have, cash balance, balance, رصيد البنك, رصيد, نقد, نقدي, بالبنك, في البنك, كاش, فلوس عندنا, عندنا فلوس, فلوس"
   )
   static let owedSaid = phrases(
-    "owe us, owe me, owes us, owes me, owed to us, owed to me, who owes, who hasn t paid, who has not paid, who haven t paid, who didn t pay, who did not pay, clients have not paid, clients haven t paid, customers have not paid, customers haven t paid, clients owe, customers owe, unpaid invoices total, receivable, receivables, المستحق على العملاء, المستحق لنا, المستحق, لنا عند العملاء, على العملاء, نطلب, نطلبه, نطلبهم, منو ما دفع, من لم يدفع, المستحقات, ديون العملاء, لنا عند"
+    "owe us, owe me, owes us, owes me, owed to us, owed to me, who owes, who hasn t paid, who has not paid, who haven t paid, who didn t pay, who did not pay, clients have not paid, clients haven t paid, customers have not paid, customers haven t paid, clients owe, customers owe, unpaid invoices total, receivable, receivables, المستحق على العملاء, المستحق لنا, المستحق, لنا عند العملاء, على العملاء, نطلب, نطلبه, نطلبهم, منو ما دفع, منو ما سدد, منو اللي ما دفع, منو اللي ما سدد, من لم يدفع, المستحقات, ديون العملاء, لنا عند"
   )
   /// In Kuwait "يطلبنا" is said of someone we owe.
   static let weOweSaid = phrases(
@@ -390,7 +448,7 @@ enum AssistantWords {
   static let newestFirst = phrases("last, latest, recent, اخر")
   /// Around a list, saying nothing it can be opened on.
   static let listWords = set(
-    "list, page, screen, section, level, levels, waiting, pending, due, records, تنتظر, تنتظرني, ناطرتني, صفحة, قائمة, شاشة, قسم, المنتظرة, المعلقة, المستحقة, مستحقة"
+    "list, page, screen, section, level, levels, waiting, pending, due, records, ones, تنتظر, تنتظرني, ناطرتني, صفحة, قائمة, شاشة, قسم, المنتظرة, المعلقة, المستحقة, مستحقة"
   )
   /// "Delete everything": no one record.
   static let allOfIt = set("everything, all, it, this, that, these, those, them, thing, things, شي, شيء, هذا, هذي, هذه")
@@ -428,7 +486,9 @@ enum AssistantWords {
   ]
   static let late = states[0].words
   /// Before a verb, it didn't happen ("hasn't paid").
-  static let negations = set("not, never, t, cannot, been, be, ما, لم, مو, مب, غير")
+  static let negations = set(
+    "not, never, t, cannot, been, be, hasnt, havent, hadnt, didnt, doesnt, dont, wasnt, werent, isnt, arent, wont, cant, couldnt, wouldnt, shouldnt, ما, لم, مو, مب, غير"
+  )
   /// The states each list can be opened on.
   static let listStates: [String: Set<String>] = [
     "/invoices": ["overdue", "unpaid", "draft", "paid"], "/bills": ["overdue", "unpaid", "draft", "paid"],

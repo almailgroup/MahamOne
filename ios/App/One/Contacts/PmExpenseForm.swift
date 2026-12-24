@@ -10,7 +10,8 @@ import SwiftUI
 @MainActor
 enum PmExpenseSaving {
   /// `createExpense(company.id, { currency, accountId })`: the company's currency and its expense account.
-  /// `blank`: without what the assistant was told, which counts as a change not saved yet.
+  /// `blank`: without the amount and the note the assistant was told, which count as a change not
+  /// saved yet. Where it was opened from and how it was paid are where the form starts, as for a payment.
   static func draft(_ model: AppModel) async -> (blank: JSONValue, filled: JSONValue)? {
     let one = model.one
     guard let companyId = one.companyId else { return nil }
@@ -22,11 +23,17 @@ enum PmExpenseSaving {
     // And what the assistant was told: how much, and what for.
     let said = handed.said
     do {
-      let blank = try await one.write { ctx in
+      var blank = try await one.write { ctx in
         PmExpenses.createExpense(
           ctx, companyId: companyId, [
             ("currency", currency), ("accountId", .string(expense)), ("vendorId", vendor),
           ])
+      }
+      // Paid in cash: from the cash account, one of those Paid from offers. Any other way of paying
+      // keeps the default, the bank. Alone it is no change to lose: Cancel doesn't ask about it.
+      if handed.method == "cash" {
+        let cash = PmUI.accounts(one).first { $0.str("role") == "cash" && !$0.flag("archived") }
+        if let cash { blank.set("paidFromAccountId", .string(cash.rid)) }
       }
       var filled = blank
       if let amount = said.amount {
@@ -34,12 +41,6 @@ enum PmExpenseSaving {
         if let known = said.currency { filled.set("currency", .string(known)) }
       }
       if !said.note.isEmpty { filled.set("description", .string(said.note)) }
-      // Paid in cash: from the cash account, one of those Paid from offers. Any other way of paying
-      // keeps the default, the bank.
-      if handed.method == "cash" {
-        let cash = PmUI.accounts(one).first { $0.str("role") == "cash" && !$0.flag("archived") }
-        if let cash { filled.set("paidFromAccountId", .string(cash.rid)) }
-      }
       return (blank, filled)
     } catch {
       PmUI.fail(model, error)
@@ -341,6 +342,17 @@ struct PmExpenseFields: View {
       }
       .ownPage()
     }
+    .onAppear {
+      // What was filled in for the person to check is on screen, not under "More details".
+      if folds, opensFilled { more = true }
+    }
+  }
+
+  /// Something under "More details" is filled in already: where the money comes from, who was paid,
+  /// what it was for, or another currency than the company's.
+  private var opensFilled: Bool {
+    !draft.str("paidFromAccountId").isEmpty || !draft.str("vendorId").isEmpty
+      || !draft.str("description").isEmpty || currency != companyCurrency
   }
 
   private var companyCurrency: String { model.one.company?.str("currency") ?? "KWD" }

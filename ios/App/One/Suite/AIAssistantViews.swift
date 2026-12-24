@@ -150,8 +150,8 @@ private struct AssistantQuiet: ViewModifier {
   }
 }
 
-/// The daily report opens by itself the first time the app is opened each day, once the company's
-/// records are here and nothing else is being done. The panel's menu turns it off.
+/// The daily report opens by itself the first time each day the person is on Today with nothing
+/// else being done, once the company's records are here. The panel's menu turns it off.
 private struct AssistantMorning: ViewModifier {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -160,7 +160,9 @@ private struct AssistantMorning: ViewModifier {
   @AppStorage(AIAssistantStore.morningKey) private var morning = true
 
   func body(content: Content) -> some View {
-    content.task(id: "\(scenePhase == .active) \(AssistantDay.ready(model)) \(AssistantDay.owner(model))") {
+    // Tried again on coming to Today: the app may come back on another page.
+    let onToday = router.tab == .today && router.path.isEmpty
+    content.task(id: "\(scenePhase == .active) \(AssistantDay.ready(model)) \(AssistantDay.owner(model)) \(onToday)") {
       guard morning, scenePhase == .active, AssistantDay.hasCompany(model), AssistantDay.ready(model) else { return }
       #if DEBUG
         // Pictures show what they ask for.
@@ -172,11 +174,18 @@ private struct AssistantMorning: ViewModifier {
       // The first screen settles first; someone already doing something isn't interrupted.
       try? await Task.sleep(for: .milliseconds(1100))
       guard !Task.isCancelled else { return }
+      // The person opened the assistant themselves: the report is in front of them.
+      if model.ai.isOpen, model.ai.turns.isEmpty {
+        UserDefaults.standard.set(today, forKey: key)
+        return
+      }
       let free =
         router.tab == .today && router.path.isEmpty && !chrome.searchOpen && !chrome.keyboardVisible
         && !model.ai.isOpen && model.pendingLink == nil && !UnsavedChanges.shared.any
+      // Seen only once it was shown: until then the day is still to come.
+      guard free else { return }
       UserDefaults.standard.set(today, forKey: key)
-      if free { model.ai.openReport() }
+      model.ai.openReport()
     }
   }
 }
@@ -214,6 +223,14 @@ struct AIAssistantPanel: View {
                   retry(turn.id)
                 }
               }
+              // The phone is on an answer of its own: finding a record, adding up the ledger.
+              if ai.working {
+                HStack(spacing: 6) {
+                  ProgressView().controlSize(.small)
+                  Text(t("Writing the answer…")).font(.web(14)).foregroundStyle(palette.slate(500))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+              }
             }
             Color.clear.frame(height: 1).id("end")
           }
@@ -224,6 +241,8 @@ struct AIAssistantPanel: View {
         // What is said is what matters while it listens.
         .opacity(ai.voice.listening ? 0.35 : 1)
         .allowsHitTesting(!ai.voice.listening)
+        // Out of VoiceOver's reach too: read aloud, it would be heard as what is asked.
+        .accessibilityHidden(ai.voice.listening)
         .onChange(of: ai.turns.last?.text) { _, _ in
           // The daily report is read from its top.
           if let last = ai.turns.last, ai.replies[last.id]?.report != true { proxy.scrollTo("end", anchor: .bottom) }
@@ -328,10 +347,13 @@ struct AIAssistantPanel: View {
           .padding(.vertical, 11)
           .accessibilityLabel(Text(t("Your question")))
         Group {
-          if ai.answering {
+          // Only an answer of the AI service can be stopped: the phone's own comes in a moment.
+          if AIChat.isAnswering(ai.turns) {
             round("stop.fill", t("Stop"), filled: false) { ai.stop() }
           } else if empty {
             round("mic.fill", t("Speak to the assistant"), filled: true) { listen() }
+              // VoiceOver stops talking once this is tapped: the microphone would hear it.
+              .accessibilityAddTraits(.startsMediaSession)
           } else {
             round("arrow.up", t("Send"), filled: true) { ask(ai.draft) }
           }
@@ -382,8 +404,9 @@ struct AIAssistantPanel: View {
     let ai = model.ai
     typing = false
     ai.speaker.stop()
-    ai.voice.start(hints: brain.spokenNames) { said in
-      ask(said, byVoice: true)
+    ai.voice.start(hints: brain.spokenNames) { said, capped in
+      // Cut off at its longest, it may be half a sentence: it waits in the box to be read first.
+      if capped { ai.draft = AIChat.draft(ai.draft, adding: said) } else { ask(said, byVoice: true) }
     }
   }
 

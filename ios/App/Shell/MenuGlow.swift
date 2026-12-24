@@ -43,6 +43,8 @@ struct MenuGlowView: View {
   var rise = MenuGlow.Rise()
   /// Not on screen (another tab, a form without the menu): nothing is drawn.
   var shown = true
+  /// Covered by something over it (the assistant's panel): it keeps the frame it has and draws no more.
+  var paused = false
   @Environment(\.palette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
@@ -66,7 +68,7 @@ struct MenuGlowView: View {
       }
       if plays {
         // Thirty times a second is smooth for something this slow, and half the work.
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: scenePhase != .active)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: scenePhase != .active || paused)) { timeline in
           let now = timeline.date
           Canvas { context, size in
             GlowDrawing(tint: tint, rise: rise, now: now).draw(&context, size: size)
@@ -99,13 +101,16 @@ struct PageBackdrop: View {
   @Environment(\.palette) private var palette
   @Environment(\.hasMenuGlow) private var hasGlow
   @Environment(MenuGlow.self) private var glow: MenuGlow?
+  @Environment(AppModel.self) private var model: AppModel?
   @Environment(\.horizontalSizeClass) private var width
 
   var body: some View {
     palette.grouped
       .overlay(alignment: .bottom) {
-        // An iPad has its menu at the top.
-        if let glow, width == .compact { MenuGlowView(rise: glow.rise, shown: hasGlow) }
+        // An iPad has its menu at the top. The assistant's panel covers the light and has its own.
+        if let glow, width == .compact {
+          MenuGlowView(rise: glow.rise, shown: hasGlow, paused: model?.ai.isOpen == true)
+        }
       }
       .ignoresSafeArea()
   }

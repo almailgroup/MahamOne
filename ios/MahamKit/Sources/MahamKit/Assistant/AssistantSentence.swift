@@ -61,7 +61,7 @@ struct AssistantSentence {
 
   mutating func take(_ range: Range<Int>) { for index in range { used[index] = true } }
   mutating func take(_ index: Int) { used[index] = true }
-  mutating func giveBack(_ range: Range<Int>) { for index in range { used[index] = false } }
+  mutating func giveBack(_ range: some Sequence<Int>) { for index in range { used[index] = false } }
 
   // MARK: Words
 

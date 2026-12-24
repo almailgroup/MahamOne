@@ -52,6 +52,8 @@ struct AssistantBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(t("Speak to the assistant")))
+        // VoiceOver stops talking once this is tapped: the microphone would hear it.
+        .accessibilityAddTraits(.startsMediaSession)
       }
     }
   }
@@ -65,7 +67,10 @@ private struct AssistantGuideBar: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    let steps = AssistantDay.steps(model, suite)
+    // While the company still downloads nothing is known yet, and what was put off is not done.
+    let ready = AssistantDay.ready(model)
+    let steps = ready ? AssistantDay.steps(model, suite) : []
+    let later = ready ? AssistantDay.later(model, suite, shown: steps.count) : 0
     HStack(spacing: 4) {
       if let step = steps.first {
         VStack(alignment: .leading, spacing: 0) {
@@ -80,13 +85,21 @@ private struct AssistantGuideBar: View {
         AssistantPill(step.button) { brain.perform(step) }
         Button(t("Later")) {
           Haptics.play(.tap)
-          withAnimation(WebMotion.standard) { AssistantLater.shared.putOff(step.id) }
+          withAnimation(WebMotion.standard) { AssistantLater.shared.putOff(step) }
         }
         .font(.web(14, .medium))
         .foregroundStyle(palette.slate(600))
         .padding(.horizontal, 8)
         .frame(maxHeight: .infinity)
         .buttonStyle(.plain)
+      } else if !ready {
+        Text(t("Getting today’s report ready…")).font(.web(15, .medium)).foregroundStyle(palette.slate(600))
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } else if later > 0 {
+        Text(AssistantDay.summary(steps, later: later)).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
+          .lineLimit(2)
+          .minimumScaleFactor(0.8)
+          .frame(maxWidth: .infinity, alignment: .leading)
       } else {
         IconView(.circleCheck, size: 18).foregroundStyle(RowTint.green.color(palette))
         Text(t("All done for today")).font(.web(15, .medium)).foregroundStyle(palette.slate(900))
@@ -160,7 +173,7 @@ struct AssistantStepRow: View {
     .contextMenu {
       if putsOff {
         Button {
-          AssistantLater.shared.putOff(step.id)
+          AssistantLater.shared.putOff(step)
         } label: {
           Label(t("Remind me tomorrow"), systemImage: "clock")
         }
@@ -197,6 +210,7 @@ struct AssistantCard: View {
     let brain = AssistantBrain(model: model, router: router, suite: suite, chrome: chrome)
     let ready = AssistantDay.ready(model)
     let steps = ready ? AssistantDay.steps(model, suite) : []
+    let later = ready ? AssistantDay.later(model, suite, shown: steps.count) : 0
     GroupedCard {
       HStack(alignment: .top, spacing: 12) {
         IconView(.sparkles, size: 18)
@@ -206,7 +220,7 @@ struct AssistantCard: View {
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
           Text(AssistantDay.greeting(model)).font(.web(17, .semibold)).foregroundStyle(palette.slate(900))
-          Text(ready ? AssistantDay.summary(steps) : t("Getting today’s report ready…"))
+          Text(ready ? AssistantDay.summary(steps, later: later) : t("Getting today’s report ready…"))
             .font(.web(15))
             .foregroundStyle(palette.slate(600))
             .fixedSize(horizontal: false, vertical: true)
@@ -238,6 +252,7 @@ struct AssistantReport: View {
   var body: some View {
     let ready = AssistantDay.ready(model)
     let steps = ready ? AssistantDay.steps(model, suite) : []
+    let later = ready ? AssistantDay.later(model, suite, shown: steps.count) : 0
     let facts = ready ? AssistantDay.facts(model, suite, cash: cash) : []
     let speaker = model.ai.speaker
     VStack(alignment: .leading, spacing: 24) {
@@ -248,7 +263,7 @@ struct AssistantReport: View {
             .foregroundStyle(palette.slate(900))
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityAddTraits(.isHeader)
-          Text(ready ? AssistantDay.summary(steps) : t("Getting today’s report ready…"))
+          Text(ready ? AssistantDay.summary(steps, later: later) : t("Getting today’s report ready…"))
             .font(.web(17))
             .foregroundStyle(palette.slate(600))
             .fixedSize(horizontal: false, vertical: true)
@@ -260,7 +275,7 @@ struct AssistantReport: View {
             if speaker.speaking {
               speaker.stop()
             } else {
-              speaker.speak(AssistantDay.spoken(model, facts: facts, steps: steps))
+              speaker.speak(AssistantDay.spoken(model, facts: facts, steps: steps, later: later))
             }
           } label: {
             Image(systemName: speaker.speaking ? "stop.fill" : "speaker.wave.2.fill")
@@ -434,6 +449,8 @@ struct AssistantListening: View {
         .buttonStyle(PressedScale())
         .accessibilityLabel(
           Text(voice.language == .arabic ? t("Listening in Arabic. Change to English") : t("Listening in English. Change to Arabic")))
+        // It listens again at once: VoiceOver stays quiet, as for the microphone button.
+        .accessibilityAddTraits(.startsMediaSession)
       }
       .padding(.horizontal, 24)
     }
@@ -558,7 +575,7 @@ struct AssistantVoiceProblem: View {
     if let problem = voice.problem {
       HStack(spacing: 10) {
         Image(systemName: "mic.slash").font(.system(size: 15, weight: .medium)).accessibilityHidden(true)
-        Text(words(problem)).font(.web(14)).fixedSize(horizontal: false, vertical: true)
+        Text(problem.words).font(.web(14)).fixedSize(horizontal: false, vertical: true)
         Spacer(minLength: 0)
         if problem == .notAllowed, let settings = URL(string: UIApplication.openSettingsURLString) {
           Button(t("Settings")) { UIApplication.shared.open(settings) }
@@ -579,17 +596,6 @@ struct AssistantVoiceProblem: View {
       .padding(.trailing, 6)
       .padding(.vertical, 8)
       .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-  }
-
-  private func words(_ problem: AssistantVoice.Problem) -> String {
-    switch problem {
-    case .notAllowed: t("Allow the microphone and speech recognition for Maham One in Settings to speak to me.")
-    case .unavailable:
-      t("I can’t listen in this language on this iPhone. Check that Dictation is on in Settings, General, Keyboard.")
-    case .offline: t("Connect to the internet to speak to me in this language.")
-    case .busy: t("End the call or close what is using the microphone, then try again.")
-    case .nothingHeard: t("I didn’t hear anything. Tap the microphone and try again.")
     }
   }
 }

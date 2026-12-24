@@ -189,5 +189,19 @@
   "I can open pages, find records, tell you the figures and start new records. For other questions, the owner or an admin can turn on the AI service.": "أستطيع فتح الصفحات والبحث عن السجلات وذكر الأرقام وبدء سجلات جديدة. وللأسئلة الأخرى، يمكن للمالك أو أحد المديرين تشغيل خدمة الذكاء الاصطناعي.",
   "One moment…": "لحظة من فضلك…",
   "Connect to the internet to speak to me in this language.": "اتصل بالإنترنت للتحدث معي بهذه اللغة.",
-  "End the call or close what is using the microphone, then try again.": "أنهِ المكالمة أو أغلق ما يستخدم الميكروفون، ثم حاول مرة أخرى."
+  "End the call or close what is using the microphone, then try again.": "أنهِ المكالمة أو أغلق ما يستخدم الميكروفون، ثم حاول مرة أخرى.",
+  "One thing at a time: say the next when this is done.": "طلب واحد في كل مرة: قل الطلب التالي بعد الانتهاء من هذا.",
+  "I don’t know “{text}”. Did you mean {name}?": "لا أعرف «{text}». هل تقصد {name}؟",
+  "{name} has no invoice yet.": "لا توجد فاتورة على {name} بعد.",
+  "That record is no longer here.": "هذا السجل لم يعد موجوداً هنا.",
+  "Without it I can open pages, find records, tell you the figures and start new records.": "من دونه أستطيع فتح الصفحات والبحث عن السجلات وذكر الأرقام وبدء سجلات جديدة.",
+  "Your company’s records could not be brought to this iPhone yet. Check the connection and pull down on Today to try again.": "تعذّر جلب سجلات شركتك إلى هذا الآيفون حتى الآن. تحقق من الاتصال ثم اسحب للأسفل في «اليوم» لإعادة المحاولة.",
+  "{name} is archived. Restore them on their page, or start without them.": "{name} مؤرشف. استعده من صفحته، أو ابدأ بدونه.",
+  "Nothing else for now. {count} things will come back later.": {
+    "one": "لا شيء آخر الآن. أمر واحد سيعود لاحقاً.",
+    "two": "لا شيء آخر الآن. أمران سيعودان لاحقاً.",
+    "few": "لا شيء آخر الآن. {count} أمور ستعود لاحقاً.",
+    "many": "لا شيء آخر الآن. {count} أمراً سيعود لاحقاً.",
+    "other": "لا شيء آخر الآن. {count} أمر سيعود لاحقاً."
+  }
 }

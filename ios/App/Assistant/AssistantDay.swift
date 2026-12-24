@@ -31,6 +31,12 @@ struct AssistantStep: Identifiable {
   let icon: Icon
   var tint: RowTint = .primary
   let act: Act
+  /// The papers or deadlines one step stands for, by their own steps' ids.
+  var covers: [String] = []
+
+  /// What "Later" puts off: the step, or each of those it stands for, so that one that comes up
+  /// after them still shows.
+  var putsOff: [String] { covers.isEmpty ? [id] : covers }
 }
 
 /// What a button does. In Arabic these are other words than the statuses and names written the
@@ -63,6 +69,8 @@ final class AssistantLater {
   private var key = ""
   /// The step's id and the first day it shows again.
   private var until: [String: String] = [:]
+  /// Moves with each change, for the steps worked out from what is put off.
+  private(set) var version = 0
 
   /// Reads what this person put off in this company.
   func open(_ owner: String) {
@@ -70,16 +78,26 @@ final class AssistantLater {
     guard next != key else { return }
     key = next
     until = UserDefaults.standard.dictionary(forKey: next) as? [String: String] ?? [:]
+    version += 1
   }
 
   func hides(_ id: String, today: String) -> Bool { until[id].map { $0 > today } ?? false }
 
   /// Not shown again for so many days: until tomorrow, or longer for a client just reminded.
   func putOff(_ id: String, days: Int = 1, today: String = ISODates.today()) {
-    guard !key.isEmpty else { return }
+    putOff([id], days: days, today: today)
+  }
+
+  /// A step put off until tomorrow.
+  func putOff(_ step: AssistantStep) { putOff(step.putsOff) }
+
+  func putOff(_ ids: [String], days: Int = 1, today: String = ISODates.today()) {
+    guard !key.isEmpty, !ids.isEmpty else { return }
     until = until.filter { $0.value > today }
-    until[id] = ISODates.addDays(today, max(1, days))
+    let day = ISODates.addDays(today, max(1, days))
+    for id in ids { until[id] = day }
     UserDefaults.standard.set(until, forKey: key)
+    version += 1
   }
 
   /// A client was reminded: not again tomorrow morning.
@@ -94,6 +112,7 @@ final class AssistantLater {
     }
     key = ""
     until = [:]
+    version += 1
   }
 }
 
@@ -119,10 +138,21 @@ enum AssistantDay {
     return first.isEmpty ? hello : t("{greeting}, {name}", ["greeting": hello, "name": first])
   }
 
-  static func summary(_ steps: [AssistantStep]) -> String {
-    steps.isEmpty
-      ? t("Nothing needs you right now. Everything is up to date.")
-      : tp(steps.count, "{count} thing needs you today.", "{count} things need you today.")
+  /// How much there is to do. With nothing left but `later` things put off, or done and due again
+  /// another day, it says so: not everything is up to date.
+  static func summary(_ steps: [AssistantStep], later: Int = 0) -> String {
+    if !steps.isEmpty { return tp(steps.count, "{count} thing needs you today.", "{count} things need you today.") }
+    if later > 0 {
+      return tp(
+        later, "Nothing else for now. {count} thing will come back later.",
+        "Nothing else for now. {count} things will come back later.")
+    }
+    return t("Nothing needs you right now. Everything is up to date.")
+  }
+
+  /// How many things to do are not among the `shown` ones: put off, or done and due again another day.
+  static func later(_ model: AppModel, _ suite: SuiteState, shown: Int) -> Int {
+    max(0, steps(model, suite, all: true).count - shown)
   }
 
   // MARK: What to do next
@@ -151,15 +181,20 @@ enum AssistantDay {
     let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
     let access = "\(books)|\(compliance)|\(people)|\(edits)|\(papers)|\(staff)|\(approver)"
-    return one.memo("assistant.steps|\(today)|\(access)|\(language)") {
+    // Papers put off are left out of their one step, so it is worked out again when one is.
+    let later = AssistantLater.shared
+    return one.memo("assistant.steps|\(today)|\(access)|\(language)|\(later.version)") {
       var red: [AssistantStep] = []
       var rest: [AssistantStep] = []
-      let waiting = approvals(model)
-      if waiting > 0 {
+      let waiting = pending(model)
+      if !waiting.isEmpty {
+        // Named by the newest request: put off, it shows again when another one comes.
+        let newest = waiting.map { $0.str("requestedAt") }.max() ?? ""
         red.append(
           AssistantStep(
-            id: "approvals:\(today)",
-            title: tp(waiting, "{count} request waiting for your approval", "{count} requests waiting for your approval"),
+            id: "approvals:\(newest)",
+            title: tp(
+              waiting.count, "{count} request waiting for your approval", "{count} requests waiting for your approval"),
             detail: t("Approve or refuse each one."), button: t("Review"), icon: .clipboardCheck, tint: .green,
             act: .path("/approvals")))
       }
@@ -179,14 +214,15 @@ enum AssistantDay {
             id: alert.key, title: alert.title, detail: joined(alert.amount, alert.status), button: AssistantVerb.open,
             icon: .walletCards, tint: alert.red ? .red : .amber, act: .route(alert.route))
         case .documents, .deadlines:
-          // Many papers or deadlines are one step: their list.
-          let same = topics[alert.topic] ?? []
+          // Many papers or deadlines are one step: their list. Those put off stay out of it, so it
+          // neither comes back when one of them is renewed nor hides one that comes up after.
+          let same = (topics[alert.topic] ?? []).filter { !later.hides($0.key, today: today) }
           if same.count > 2 {
             guard counted.insert(alert.topic).inserted, let line = NeedsYouLine.lines(same, format: one.format).first
             else { continue }
             step = AssistantStep(
-              id: "\(alert.topic.rawValue):\(same.count)", title: line.title, detail: line.subtitle, button: AssistantVerb.open,
-              icon: line.icon, tint: line.red ? .red : .amber, act: .path(line.path))
+              id: "\(alert.topic.rawValue):many", title: line.title, detail: line.subtitle, button: AssistantVerb.open,
+              icon: line.icon, tint: line.red ? .red : .amber, act: .path(line.path), covers: same.map(\.key))
           } else {
             let paper = alert.topic == .documents
             var renews = paper && papers
@@ -252,12 +288,14 @@ enum AssistantDay {
   }
 
   /// Requests this person may decide.
-  static func approvals(_ model: AppModel) -> Int {
-    guard let link = model.one.writeLink, DcApprovals.approverOf(link) else { return 0 }
+  static func approvals(_ model: AppModel) -> Int { pending(model).count }
+
+  private static func pending(_ model: AppModel) -> [JSONValue] {
+    guard let link = model.one.writeLink, DcApprovals.approverOf(link) else { return [] }
     let closed = !OwnerLimits.opensPeople(model)
     return model.one.records(.approvals).filter {
       $0.str("status") == "pending" && PmApprovals.requestShownTo($0, peopleClosed: closed)
-    }.count
+    }
   }
 
   private static func taskSteps(_ model: AppModel) -> (late: [AssistantStep], today: [AssistantStep]) {
@@ -483,12 +521,12 @@ enum AssistantDay {
   // MARK: Read aloud
 
   /// The report as it is read aloud: the greeting, the figures, then the first things to do.
-  static func spoken(_ model: AppModel, facts: [AssistantFact], steps: [AssistantStep]) -> String {
+  static func spoken(_ model: AppModel, facts: [AssistantFact], steps: [AssistantStep], later: Int = 0) -> String {
     var lines = [greeting(model)]
     for fact in facts where fact.value != "…" {
       lines.append([fact.title, fact.value, fact.detail].compactMap { $0 }.joined(separator: ", "))
     }
-    lines.append(summary(steps))
+    lines.append(summary(steps, later: later))
     lines += steps.prefix(3).map { [$0.title, $0.detail].filter { !$0.isEmpty }.joined(separator: ", ") }
     return lines.joined(separator: ".\n")
   }

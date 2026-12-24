@@ -12,8 +12,17 @@ public enum AssistantParser {
   public static func parse(
     _ text: String, names: [AssistantName] = [], today: String = ISODates.today(), dinar: String = "KWD"
   ) -> AssistantCommand {
+    read(text, names: names, today: today, dinar: dinar).command
+  }
+
+  /// What was asked, and whether more was asked after it ("…and then remind Northwind"): one thing
+  /// is done at a time, so the person can be told to say the next.
+  public static func read(
+    _ text: String, names: [AssistantName] = [], today: String = ISODates.today(), dinar: String = "KWD"
+  ) -> (command: AssistantCommand, more: Bool) {
     var reading = AssistantReading(text, names: names, today: today, dinar: dinar)
-    return reading.command()
+    let command = reading.command()
+    return (command, reading.more && command != .ask)
   }
 
   /// Where something is done, for a question the AI service can't be asked: the thing it is about.
@@ -66,6 +75,8 @@ struct AssistantReading {
   var polite = false
   /// "Tell me…": a question follows.
   var asking = false
+  /// A second request was said, and left out.
+  var more = false
 
   init(_ text: String, names: [AssistantName], today: String, dinar: String) {
     said = AssistantSentence(text)
@@ -79,6 +90,12 @@ struct AssistantReading {
   mutating func command() -> AssistantCommand {
     guard !said.isEmpty else { return .ask }
     let greeted = takeLead()
+    takeThanks()
+    // "افتح ال payroll": the article said apart before an English word. "آل سالم" is a name.
+    for index in said.left where said.words[index] == "ال" {
+      let next = said.word(index + 1)
+      if !next.isEmpty, next.utf8.allSatisfy({ $0 < 0x80 }) { said.take(index) }
+    }
     if said.isEmpty { return greeted ? .report : .ask }
     if isName() { return .find(text(said.trimmed(W.filler))) }
     // A task keeps its own words, whatever they would mean alone.
@@ -86,6 +103,7 @@ struct AssistantReading {
     if let day = day() { return day }
     if explains || refuses { return .ask }
     if asks { return answer() }
+    takeSecond()
     if said.take(first: W.remindSelf) { return .create(task()) }
     if let answer = contactDetails() { return answer }
     if let reminder = remind() { return reminder }
@@ -110,9 +128,18 @@ struct AssistantReading {
         if reminds, said.phrase(W.questionStarts, at: range.upperBound) == nil { return greeted }
         said.take(range)
         asking = true
+      } else if let range = said.phrase(W.thanks, at: first), said.words.count > range.upperBound,
+        !isWritten(at: range.upperBound)
+      {
+        // "Thanks for the invoice", "شكرا على الفاتورة": thanks for what was done, nothing is asked.
+        let thanked = ["for", "علي"].contains(said.word(range.upperBound))
+        said.take(thanked ? range.lowerBound..<said.words.count : range)
       } else if let range = said.phrase(W.greetings, at: first) {
         greeted = greeted || said.phrase(W.dayGreetings, at: first) != nil
         said.take(range)
+      } else if W.agreeing.contains(said.words[first]), goesOn(after: first) {
+        // "Great, now show me…", "زين الحين ورني…": in "Perfect Clean" and "زين للورود" the word is a name.
+        said.take(first)
       } else if let range = said.phrase(W.mayI, at: first), said.isOne(range.upperBound, of: W.seeing) {
         said.take(range)
         polite = true
@@ -129,6 +156,78 @@ struct AssistantReading {
     }
     if polite { said.hearAsked(W.commands) }
     return greeted
+  }
+
+  /// What is asked comes next: "now", "please", or the verb itself.
+  private func goesOn(after index: Int) -> Bool {
+    let next = index + 1
+    guard next < said.words.count else { return false }
+    return ["now", "then", "الحين", "الان"].contains(said.words[next]) || said.isOne(next, of: W.commands)
+      || said.phrase(W.polite, at: next) != nil || said.phrase(W.telling, at: next) != nil
+  }
+
+  /// "Thank you letter", "thank you message": what is to be written, not thanks to the assistant.
+  private func isWritten(at index: Int) -> Bool {
+    said.phrase(W.texts, at: index) != nil || said.things().contains { $0.range.lowerBound == index }
+      || ["note", "card", "gift"].contains(said.word(index))
+  }
+
+  /// "…thank you", "…شكرا", "…الله يعافيك", "…السلام عليكم": said after what is asked, it asks for nothing.
+  private mutating func takeThanks() {
+    while let last = said.left.last {
+      let range = W.closings.lazy.map { (last + 1 - $0.count)..<(last + 1) }.first { range in
+        W.closings.contains { $0.count == range.count && said.says($0, at: range.lowerBound) }
+      }
+      guard let range, said.left.count > range.count else { return }
+      // "راتب مشكور": Mashkoor is someone here.
+      if let who = someone([.customer, .vendor, .employee], among: Array(range)), who.words.count == range.count {
+        return
+      }
+      said.take(range)
+    }
+  }
+
+  /// "…and then remind Northwind", "…وسوي له فاتورة": one thing at a time. What is asked first is done, and
+  /// the words of the second are no part of its name or note.
+  private mutating func takeSecond() {
+    guard let lead, said.isOne(lead, of: W.commands.union(W.payVerbs)) else { return }
+    let left = said.left
+    for (place, index) in left.enumerated() where index > lead {
+      let word = said.words[index]
+      var verb = index
+      if ["and", "then", "و", "ثم", "بعدين", "وبعدين"].contains(word) {
+        var next = place + 1
+        while next < left.count, ["then", "also", "بعدين"].contains(said.words[left[next]]) { next += 1 }
+        guard next < left.count else { return }
+        verb = left[next]
+      } else if !word.hasPrefix("و") || word.count < 3 {
+        continue
+      }
+      let asked = verb == index ? String(word.dropFirst()) : said.words[verb]
+      let rest = left.filter { $0 > verb }
+      // "…and send a reminder to Northwind", "…وطرش تذكير": a reminder is no part of what is made.
+      let reminds = AssistantSentence.matches(asked, W.sendVerbs)
+        && rest.contains { said.phrase(W.reminders, at: $0) != nil }
+      guard verb != left.last, reminds || AssistantSentence.matches(asked, W.nextVerbs) else { continue }
+      // "…and make it KNET", "…and add 10 percent discount", "رسوم رخصة وسجل تجاري" are words of the first:
+      // a second request names a record, someone, or "them".
+      let another = said.things().contains { $0.range.lowerBound > verb }
+      let pointed = rest.contains { ["them", "all", "ones", "him", "her", "له", "لها", "لهم"].contains(said.words[$0]) }
+      let named = W.nextVerbs.contains(asked) || W.nextVerbs.contains(SpokenWords.bare(asked))
+      guard
+        reminds
+          || (said.word(verb + 1) != "it" && named
+            && (another || pointed || someone([.customer, .vendor, .employee], among: rest) != nil))
+      else { continue }
+      if said.isOne(lead, of: W.showVerbs), AssistantSentence.matches(asked, W.showVerbs), !another {
+        // "Open invoices and show me the overdue ones": the same list.
+        said.take(index..<(verb + 1))
+      } else {
+        said.take(index..<said.words.count)
+        more = true
+      }
+      return
+    }
   }
 
   // MARK: Kinds of sentences
@@ -148,8 +247,27 @@ struct AssistantReading {
   /// "Don't send it", "لا ترسل": nothing is asked for.
   private var refuses: Bool {
     guard let first = said.first else { return false }
-    return said.phrase(W.refusing, at: first) != nil
-      || (said.words[first] == "لا" && said.word(first + 1).hasPrefix("ت"))
+    if said.phrase(W.refusing, at: first) != nil || (said.words[first] == "لا" && said.word(first + 1).hasPrefix("ت")) {
+      return true
+    }
+    // "No, don't send it", "wait, don't send invoice 215", "بس لا ترسلها": right before what would be done.
+    let verbs = W.commands.union(W.payVerbs)
+    return said.left.contains { index in
+      // "Make an invoice but don't send it" asks for the invoice.
+      guard !said.left.contains(where: { $0 < index && said.isOne($0, of: verbs) }) else { return false }
+      if let no = said.phrase(W.refusing, at: index) {
+        // "Don't want to send it", "don't need to send it".
+        let next = said.phrase(W.wishing, at: no.upperBound)?.upperBound ?? no.upperBound
+        return said.isOne(next, of: verbs)
+      }
+      // "Let's not send it", "can we not send it": only small words stand before.
+      if said.words[index] == "not", !said.left.contains(where: { $0 < index && !W.filler.contains(said.words[$0]) }) {
+        return said.isOne(index + 1, of: verbs)
+      }
+      guard said.words[index] == "لا", said.word(index + 1).hasPrefix("ت") else { return false }
+      let rest = String(said.word(index + 1).dropFirst())
+      return [rest, "ا" + rest].contains { AssistantSentence.matches($0, verbs) }
+    }
   }
 
   /// A question, wherever its question word stands.
@@ -203,7 +321,9 @@ struct AssistantReading {
 
   func someone(_ kinds: Set<AssistantName.Kind>, among indices: [Int]) -> Someone? {
     let left = indices.filter { !said.isOnly($0, in: W.filler) && !AssistantNumbers.isCurrency(said.words[$0]) }
-    let found = people.matches(left.map { said.words[$0] }.joined(separator: " "), kinds).map(\.name)
+    let text = left.map { said.words[$0] }.joined(separator: " ")
+    let matched = people.matches(text, kinds)
+    let found = matched.map(\.name)
     guard !found.isEmpty else { return nil }
     let tokens = Set(found.flatMap { $0.tokens.flatMap { $0 } })
     let telling = tokens.subtracting(AssistantNames.common)
@@ -223,6 +343,27 @@ struct AssistantReading {
       let says = group.contains { word in telling.contains { SpokenWords.close(said.words[word], $0) } }
       if says, group.count > best.count || (group.count == best.count && opens(group) && !opens(best)) { best = group }
     }
+    // Someone else's whole name was said, and these are words of it: "Ahmed Hassan" is not "Ahmed Hardware",
+    // nor "Kuwait Paint Company" the factory.
+    if !best.isEmpty, kinds.count < 3, let score = matched.map(\.score).max(), score < 0.9 {
+      let ids = Set(found.map(\.id))
+      // Heard in all that was said: "Kuwait Paint Company paid" names the company, whatever "company" is there.
+      let all = said.left.filter { !AssistantNumbers.isCurrency(said.words[$0]) }.map { said.words[$0] }
+      // More of theirs was said: "Al Noor Trading" is the trading company, not the press.
+      let whole = people.matches(all.joined(separator: " "), [.customer, .vendor, .employee]).filter {
+        $0.score > score + 0.001 && !ids.contains($0.name.id)
+      }
+      let theirs = whole.contains { other in
+        let own = other.name.tokens.flatMap { $0 }
+        func says(_ index: Int, _ words: some Sequence<String>) -> Bool {
+          words.contains { SpokenWords.close(said.words[index], $0) }
+        }
+        // And their name has a word these lack ("Hassan", "Company"): "Sami Example" the employee is all
+        // in "Sami Example Trading" the client.
+        return best.allSatisfy { says($0, own) } && said.left.contains { says($0, own) && !says($0, tokens) }
+      }
+      if theirs { return nil }
+    }
     if best.isEmpty { best = heard(found, among: left) }
     guard let first = best.first, let last = best.last else { return nil }
     var words = indices.filter { ($0 >= first && $0 <= last) }
@@ -234,6 +375,10 @@ struct AssistantReading {
       words.insert(first - 1, at: 0)
     }
     if indices.contains(last + 1), kind.contains(said.word(last + 1)) { words.append(last + 1) }
+    // "Mr Ahmed", "الدكتور سامي": how they are called is no note.
+    if let start = words.first, indices.contains(start - 1), W.honorifics.contains(said.word(start - 1)) {
+      words.insert(start - 1, at: 0)
+    }
     return Someone(names: found, words: words)
   }
 
@@ -335,7 +480,7 @@ struct AssistantReading {
   private func counts(_ next: String) -> Bool {
     let known = [
       W.filler, W.forWords, W.fromWords, W.toWords, W.days, W.sendVerbs, W.channels, W.deleteVerbs, W.receivedVerbs,
-      W.paidVerbs, W.payVerbs, W.theyPaidVerbs, W.lateSaid,
+      W.paidVerbs, W.payVerbs, W.theyPaidVerbs, W.lateSaid, W.stating,
     ]
     guard !next.isEmpty, !next.contains(where: \.isNumber), !AssistantNumbers.isCurrency(next) else { return false }
     return !known.contains { AssistantSentence.matches(next, $0) }
@@ -536,7 +681,13 @@ struct AssistantReading {
     words.takeThings()
     _ = takeTime(&words)
     let left = words.left.filter { !W.quiet.contains(words.words[$0]) && !W.lastSaid.contains(words.words[$0]) }
-    guard let who = someone([.customer, .vendor], among: left) else {
+    // "How much do we owe Kuwait Paint": the vendor of that name, not the client.
+    // "كم على", "to pay", "company owes" are said of a client too.
+    let unsure: Set<[String]> = [["to", "pay"], ["كم", "علي"], ["company", "owe"], ["company", "owes"]]
+    let ours = said.says(W.weOweSaid.filter { !unsure.contains($0) })
+      || (said.says([["to", "pay"]]) && said.words.contains { W.weWords.contains($0) })
+    let first: Set<AssistantName.Kind>? = ours ? [.vendor] : said.says(W.owedSaid) ? [.customer] : nil
+    guard let who = first.flatMap({ someone($0, among: left) }) ?? someone([.customer, .vendor], among: left) else {
       // Someone of the staff: their own page has it.
       guard asked, let who = someone([.employee], among: left), let one = who.only else { return nil }
       var rest = said

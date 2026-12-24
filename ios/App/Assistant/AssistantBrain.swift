@@ -36,21 +36,37 @@ struct AssistantBrain {
     guard !said.isEmpty, !ai.answering else { return }
     ai.draft = ""
     let asked = ai.place
-    let command = await understand(said)
+    // Nothing else is asked until this is answered, or is known to be the AI service's.
+    ai.begin()
+    let (command, more) = await read(said)
     guard case .ask = command else {
-      let reply = await reply(to: command, said: said)
+      // The phone's own to answer: the question shows at once, while it finds or adds up.
+      if ai.place.epoch == asked.epoch { ai.asked(said) }
+      var reply = await reply(to: command, said: said)
+      // "…and then remind Northwind": the first is done, the person is told to say the next.
+      if more { reply.text += "\n" + t("One thing at a time: say the next when this is done.") }
+      ai.end(asked)
       guard ai.place.epoch == asked.epoch else { return }
-      if let act = reply.act {
-        // The panel was closed meanwhile: nothing opens over what the person does now.
-        guard ai.isOpen, ai.place == asked else { return }
-        ai.answered(said, with: reply)
+      guard let act = reply.act else {
+        ai.answered(with: reply)
+        if ai.place == asked { ai.speakIfAsked(spoken(reply)) }
+        return
+      }
+      if ai.isOpen, ai.place == asked {
+        ai.answered(with: reply)
         finish(act, saying: reply.text)
       } else {
-        ai.answered(said, with: reply)
-        if ai.place == asked { ai.speakIfAsked(reply.text) }
+        // The panel was closed meanwhile: nothing opens over what the person does now. It waits in
+        // the conversation, with its button.
+        var kept = reply
+        kept.act = nil
+        kept.text = t("It is ready. Open it when you want.")
+        if kept.steps.isEmpty, case .path(let to) = act { kept.steps = [page(to)] }
+        ai.answered(with: kept)
       }
       return
     }
+    ai.end(asked)
     guard ai.place.epoch == asked.epoch else { return }
     guard AIAssistant.available(model) else {
       let reply = unknown(said)
@@ -59,7 +75,14 @@ struct AssistantBrain {
       return
     }
     guard Connectivity.online else {
-      ai.answered(said, with: AssistantReply(text: t("The AI assistant needs an internet connection.")))
+      // What the phone does without it, and the page the words name.
+      var reply = unknown(said)
+      reply.text =
+        t("The AI assistant needs an internet connection.") + " "
+        + t("Without it I can open pages, find records, tell you the figures and start new records.")
+      reply.steps.removeAll { $0.id == "page:/settings/ai" }
+      ai.answered(said, with: reply)
+      if ai.place == asked { ai.speakIfAsked(reply.text) }
       return
     }
     ai.send(
@@ -86,14 +109,29 @@ struct AssistantBrain {
     return reply
   }
 
-  private func understand(_ said: String) async -> AssistantCommand {
-    let people = namesGiven
+  /// An answer as it is read aloud: the whole report when that is the answer, not its greeting alone.
+  private func spoken(_ reply: AssistantReply) -> String {
+    guard reply.report, AssistantDay.ready(model) else { return reply.text }
+    let steps = AssistantDay.steps(model, suite)
+    return AssistantDay.spoken(
+      model, facts: AssistantDay.facts(model, suite, cash: nil), steps: steps,
+      later: AssistantDay.later(model, suite, shown: steps.count))
+  }
+
+  /// What is asked, read on the phone. With `nobody` known, a name stays as it was said.
+  private func understand(_ said: String, nobody: Bool = false) async -> AssistantCommand {
+    await read(said, nobody: nobody).command
+  }
+
+  /// What is asked, and whether more was asked after it: one thing is done at a time.
+  private func read(_ said: String, nobody: Bool = false) async -> (command: AssistantCommand, more: Bool) {
+    let people = nobody ? [] : namesGiven
     let today = ISODates.today()
     // "Dinars" are the company's own, when it keeps its books in dinars.
     let own = one.format.currency
     let dinar = Self.dinars.contains(own) ? own : "KWD"
     return await Task.detached(priority: .userInitiated) {
-      AssistantParser.parse(said, names: Self.names(people), today: today, dinar: dinar)
+      AssistantParser.read(said, names: Self.names(people), today: today, dinar: dinar)
     }.value
   }
 
@@ -105,6 +143,8 @@ struct AssistantBrain {
     let id: String
     let kind: AssistantName.Kind
     let names: [String]
+    /// Archived, or no longer working here: found and answered about, never put on a new record.
+    let old: Bool
   }
 
   /// The clients, vendors and employees this person may see.
@@ -116,15 +156,21 @@ struct AssistantBrain {
       if books {
         for contact in one.records(.clients) {
           let names = [localName(contact), contact.str("name"), contact.str("nameAr")]
-          if CtContacts.isVendor(contact) { out.append(Given(id: contact.rid, kind: .vendor, names: names)) }
-          if CtContacts.isCustomer(contact) { out.append(Given(id: contact.rid, kind: .customer, names: names)) }
+          let old = contact.flag("archived")
+          if CtContacts.isVendor(contact) {
+            out.append(Given(id: contact.rid, kind: .vendor, names: names, old: old))
+          }
+          if CtContacts.isCustomer(contact) {
+            out.append(Given(id: contact.rid, kind: .customer, names: names, old: old))
+          }
         }
       }
       if people {
         for person in one.records(.employees) {
           out.append(
             Given(
-              id: person.rid, kind: .employee, names: [localName(person), person.str("name"), person.str("nameAr")]))
+              id: person.rid, kind: .employee, names: [localName(person), person.str("name"), person.str("nameAr")],
+              old: person.str("status") == "left"))
         }
       }
       return out
@@ -133,42 +179,103 @@ struct AssistantBrain {
 
   /// Names likely to be said, for the recognizer on this iPhone (never sent anywhere): this
   /// company's, the clients first.
-  var spokenNames: [String] { namesGiven.prefix(100).compactMap(\.names.first) }
+  var spokenNames: [String] { namesGiven.filter { !$0.old }.prefix(100).compactMap(\.names.first) }
 
   private nonisolated static func names(_ given: [Given]) -> [AssistantName] {
     given.map { AssistantName(id: $0.id, kind: $0.kind, names: $0.names) }
   }
 
-  private func match(_ name: String, _ kinds: Set<AssistantName.Kind>) async -> [AssistantName] {
+  /// Those of `kinds` a name may mean, the closest first. Only the `current` ones for a new record:
+  /// its form leaves out the archived and those who left.
+  private func match(_ name: String, _ kinds: Set<AssistantName.Kind>, current: Bool = false) async
+    -> [AssistantName]
+  {
     guard !name.isEmpty else { return [] }
-    let people = namesGiven.filter { kinds.contains($0.kind) }
+    let people = namesGiven.filter { !(current && $0.old) }
     return await Task.detached(priority: .userInitiated) {
-      AssistantNames.matches(name, among: Self.names(people))
+      AssistantNames.matches(name, kinds: kinds, among: Self.names(people))
     }.value
+  }
+
+  /// The names someone is written with.
+  private func names(of id: String) -> [String] { namesGiven.first(where: { $0.id == id })?.names ?? [] }
+
+  /// Whether all of the name said is theirs. With a word of someone else's in it ("Harbour Lights"
+  /// for Blue Harbour) nothing is filled in or sent for them: the person is asked who is meant.
+  private func isWhole(_ said: String, _ id: String) -> Bool { SaidName.isWhole(said, of: names(of: id)) }
+
+  /// The name as it was said. The reading puts a known contact's own name in the place of the
+  /// words it took for it; read again with nobody known, they are as said.
+  private func nameSaid(
+    _ name: String, note: String = "", method: String? = nil, of who: AssistantName, in said: String
+  ) async -> String {
+    let own = names(of: who.id)
+    let given = SearchNormalize.compact(name)
+    guard own.contains(where: { SearchNormalize.compact($0) == given }) else { return name }
+    var heard = ""
+    switch await understand(said, nobody: true) {
+    case .create(let draft):
+      // Read without the names, the word for how it was paid ("…from Blue Harbour cash") lands in
+      // the name: it is no part of it.
+      if draft.method == method { heard = draft.name }
+    case .balance(let whose): heard = whose
+    case .record(let text, _): heard = text
+    default: break
+    }
+    // Told as news ("Noor Pharmacy paid 300"), it is a record only for the name known in it: then
+    // the words it kept as a note are the ones that may be of the name.
+    var others = note
+    if !heard.isEmpty, await match(heard, [who.kind]).contains(where: { $0.id == who.id }) { others += " " + heard }
+    guard let whole = SaidName.beside(own, with: others, in: said) else { return name }
+    // All of their name, then what it is for, is theirs.
+    return SaidName.isFull(whole, of: own) ? name : whole
   }
 
   // MARK: Answers
 
   func reply(to command: AssistantCommand, said: String) async -> AssistantReply {
+    // Read before the records are all here, "nobody owes you" and "I don't know them" would be wrong.
+    if Self.reads(command), !AssistantDay.ready(model) { return notHere }
     switch command {
     case .report:
       return AssistantReply(text: AssistantDay.greeting(model), report: true)
     case .next:
       let steps = AssistantDay.steps(model, suite)
-      guard let first = steps.first else { return AssistantReply(text: AssistantDay.summary(steps)) }
+      let summary = AssistantDay.summary(steps, later: AssistantDay.later(model, suite, shown: steps.count))
+      guard let first = steps.first else { return AssistantReply(text: summary) }
       var shown = Array(steps.prefix(4))
       if steps.count > 1 { shown.append(Self.guideStep(steps.count)) }
       return AssistantReply(
-        text: "\(AssistantDay.summary(steps)) \(t("I would start with this: {step}.", ["step": first.title]))",
-        steps: shown)
+        text: "\(summary) \(t("I would start with this: {step}.", ["step": first.title]))", steps: shown)
     case .figure(let figure): return await self.figure(figure)
-    case .balance(let name): return await balance(name)
+    case .balance(let name): return await balance(name, said: said)
     case .open(let page): return open(page)
     case .find(let text): return await find(text)
     case .record(let text, let action): return await record(text, action, said: said)
-    case .create(let draft): return await create(draft)
+    case .create(let draft): return await create(draft, said: said)
     case .ask: return unknown(said)
     }
+  }
+
+  /// Whether the answer is read from the company's records. A page, the report (which waits by
+  /// itself) and tasks are not.
+  private static func reads(_ command: AssistantCommand) -> Bool {
+    switch command {
+    case .open, .ask, .report, .figure(.tasks): return false
+    case .create(let draft): return draft.kind != "task"
+    default: return true
+    }
+  }
+
+  /// The company's records are not all on this iPhone yet.
+  private var notHere: AssistantReply {
+    if case .failed = one.phase {
+      return AssistantReply(
+        text: t(
+          "Your company’s records could not be brought to this iPhone yet. Check the connection and pull down on Today to try again."
+        ))
+    }
+    return AssistantReply(text: t("This company is still being downloaded. Try again in a moment."))
   }
 
   static func guideStep(_ count: Int) -> AssistantStep {
@@ -251,13 +358,21 @@ struct AssistantBrain {
     }
   }
 
+  /// A contact's row. One archived says so, when the row says nothing else: two of a name are told apart.
   private func client(_ id: String, detail: String, vendor: Bool = false) -> AssistantStep {
-    AssistantStep(
+    var detail = detail
+    if detail.isEmpty, one.record(.clients, id)?.flag("archived") == true { detail = t("Archived") }
+    return AssistantStep(
       id: "contact:\(id)", title: one.contactName(id), detail: detail, button: AssistantVerb.open, icon: .users,
       tint: vendor ? .amber : .primary, act: .route(.contact(vendor ? .vendor : .customer, id: id)))
   }
 
-  private func balance(_ name: String) async -> AssistantReply {
+  /// Someone else's name in part: who is known by the words that fit, for the person to say.
+  private func unsure(_ said: String, _ name: String) -> String {
+    t("I don’t know “{text}”. Did you mean {name}?", ["text": said, "name": name])
+  }
+
+  private func balance(_ name: String, said: String) async -> AssistantReply {
     guard books else { return closed }
     let found = await match(name, [.customer, .vendor])
     guard let first = found.first else { return notFound(name) }
@@ -266,6 +381,12 @@ struct AssistantBrain {
     if ids.count > 1 { return which(ids) }
     let owed = AssistantDay.debtors("invoice", one).filter { $0.id == first.id }
     let shown = one.contactName(first.id)
+    // "Noor Pharmacy" is not Noor Clinic: nobody is told what another one owes as if it were theirs.
+    let heard = await nameSaid(name, of: first, in: said)
+    guard isWhole(heard, first.id) else {
+      return AssistantReply(
+        text: unsure(heard, shown), steps: [client(first.id, detail: "", vendor: first.kind == .vendor)])
+    }
     var lines: [String] = []
     if let amount = AssistantDay.written(AssistantDay.open("invoice", one, of: first.id), one) {
       lines.append(t("{name} owes you {amount}.", ["name": shown, "amount": amount]))
@@ -352,7 +473,7 @@ struct AssistantBrain {
     index.refresh(model, people: access.people)
     // The index may still be on its way: after opening the app, or with something just added.
     for _ in 0..<30 where !index.covers(now) { try? await Task.sleep(for: .milliseconds(100)) }
-    let hits = await search(text, people: access.people)
+    let (hits, sure) = await search(text, people: access.people)
     guard let first = hits.first else { return notFound(text) }
     let format = one.format
     let steps = hits.prefix(6).map { entry in
@@ -362,27 +483,30 @@ struct AssistantBrain {
           .filter { !$0.isEmpty }.joined(separator: " · "),
         button: AssistantVerb.open, icon: AssistantBrain.icon(entry), tint: .primary, act: .found(entry))
     }
-    if hits.count == 1 {
+    if hits.count == 1, sure {
       return AssistantReply(text: t("Opening {page}.", ["page": first.title]), steps: Array(steps), act: .found(first))
     }
     return AssistantReply(text: t("Here is what I found for “{text}”.", ["text": text]), steps: Array(steps))
   }
 
-  /// What the index and the pages have for the words now.
-  private func search(_ text: String, people: Bool) async -> [SearchEntry] {
+  /// What the index and the pages have for the words now. Not `sure` when someone is found by a
+  /// name that is theirs only in part: shown, never opened by itself.
+  private func search(_ text: String, people: Bool) async -> (hits: [SearchEntry], sure: Bool) {
     let index = SearchRecordIndex.shared
     let lists = [index.entries ?? [], catalog.entries]
     let hits = await Task.detached(priority: .userInitiated) {
       SearchRank.search(lists, text).filter { people || !SearchSources.isPeopleItem($0) }
     }.value
-    guard hits.isEmpty else { return hits }
+    guard hits.isEmpty else { return (hits, true) }
     // Said in the other language's letters, or not quite right. A client who is a vendor too is found once.
     var keys: [String] = []
+    var sure = true
     for name in await match(text, [.customer, .vendor, .employee]) {
       let key = "\(name.kind == .employee ? "employee" : "contact"):\(name.id)"
       if !keys.contains(key) { keys.append(key) }
+      if !isWhole(text, name.id) { sure = false }
     }
-    return keys.prefix(5).compactMap { index.byKey[$0] }
+    return (keys.prefix(5).compactMap { index.byKey[$0] }, sure)
   }
 
   private static func icon(_ entry: SearchEntry) -> Icon {
@@ -493,19 +617,38 @@ struct AssistantBrain {
     "vendor_credit", "payment_in", "payment_out", "expense",
   ]
 
+  private var lookOnly: AssistantReply { AssistantReply(text: t("You can look at this company, not change it.")) }
+
+  /// The records of Maham Books among what is found, by the start of their keys (`SearchSources`).
+  private static let booksKeys = ["document:", "payment:", "expense:", "asset:", "security:", "contact:"]
+
+  /// Nothing is deleted here: the record is found, for the person to delete on its page, if they may.
+  private func delete(_ text: String) async -> AssistantReply {
+    let apps: [SuiteAppID] = [.books, .people, .crm, .compliance, .inventory]
+    let nowhere = suite.readOnly || !apps.contains { suite.access($0).canEdit }
+    let how = AssistantReply(
+      text: t("I don’t delete anything myself. Open the record: Delete is in its “⋯” menu."))
+    if text.isEmpty { return nowhere ? lookOnly : how }
+    var reply = await find(text)
+    reply.act = nil
+    // Nothing by that name or number: said as it is.
+    guard !reply.steps.isEmpty else { return reply }
+    // Books' records, for someone who may only look at them: their menu has no Delete.
+    let ofBooks = reply.steps.allSatisfy { step in Self.booksKeys.contains { step.id.hasPrefix($0) } }
+    let looks = nowhere || (ofBooks && !suite.access(.books).canEdit)
+    reply.text = looks ? lookOnly.text : how.text
+    return reply
+  }
+
   private func record(_ text: String, _ action: AssistantRecordAction, said: String) async -> AssistantReply {
-    if action == .delete {
-      if suite.readOnly { return AssistantReply(text: t("You can look at this company, not change it.")) }
-      var reply = text.isEmpty ? AssistantReply(text: "") : await find(text)
-      reply.act = nil
-      reply.text = t("I don’t delete anything myself. Open the record: Delete is in its “⋯” menu.")
-      return reply
-    }
+    if action == .delete { return await delete(text) }
     guard books else { return closed }
-    guard suite.access(.books).canEdit else { return AssistantReply(text: t("You can look at this company, not change it.")) }
+    guard suite.access(.books).canEdit else { return lookOnly }
     let mode: DcSendState.Mode = action == .whatsapp ? .whatsapp : .email(reminder: action == .remind)
     var documents: [JSONValue] = []
     var sure = true
+    // Asked instead of anything else, when a word of the name said is not the client's.
+    var doubt: String?
     if let named = await numbered(among: text, said: said, action) {
       // Never another invoice than the one named.
       if named.documents.isEmpty { return notFound(text) }
@@ -528,16 +671,34 @@ struct AssistantBrain {
           ? AssistantReply(text: t("No invoice is late."))
           : AssistantReply(text: t("These clients are late. Who should I remind?"), steps: Array(late.prefix(6)))
       }
-      let found = await match(text, [.customer])
+      // The clients of now first; an archived one may still owe.
+      var found = await match(text, [.customer], current: true)
+      if found.isEmpty { found = await match(text, [.customer]) }
       if found.isEmpty { return notFound(text) }
       // "Invoice 180" is not another invoice of the client "Cafe 180": the person says if it is meant.
       if SaidNumber.parts(text).letters.isEmpty { sure = false }
       if found.count > 1 { return which(found.map { ($0.id, false) }) }
-      documents = invoices(of: found[0].id)
+      let id = found[0].id
+      let name = one.contactName(id)
+      // "Harbour Lights" is not Blue Harbour: no message is made ready for another client than the one said.
+      if !isWhole(text, id) {
+        sure = false
+        doubt = unsure(text, name)
+      }
+      documents = invoices(of: id)
+      if documents.isEmpty, action != .remind {
+        // None waits to be paid: the one just made and still a draft is meant, else the newest ones.
+        let all = one.records(.documents).filter { doc in
+          doc.str("clientId") == id && doc.str("type") == "invoice" && doc.str("status") != "void"
+        }.sorted { $0.str("issueDate") > $1.str("issueDate") }
+        let drafts = all.filter { $0.str("status") == "draft" }
+        documents = drafts.isEmpty ? all : drafts
+        sure = false
+      }
       if documents.isEmpty {
-        return AssistantReply(
-          text: t("{name} has no open invoice.", ["name": one.contactName(found[0].id)]),
-          steps: [client(found[0].id, detail: "")])
+        var none = t("{name} has no invoice yet.", ["name": name])
+        if action == .remind { none = t("{name} has no open invoice.", ["name": name]) }
+        return AssistantReply(text: doubt ?? none, steps: [client(id, detail: "")])
       }
       if action == .remind { documents = [documents[0]] }
     }
@@ -558,6 +719,7 @@ struct AssistantBrain {
     }
     if documents.count == 1 {
       let only = step(documents[0])
+      if let doubt { return AssistantReply(text: doubt, steps: [only]) }
       if waits(documents[0]) {
         return AssistantReply(
           text: t("This one is still a draft. Open it, check it, then send it from its page: that issues it."),
@@ -568,7 +730,7 @@ struct AssistantBrain {
         text: t("Here is the message for {name}. Check it, then send it.", ["name": only.title]), steps: [only],
         act: only.act)
     }
-    return AssistantReply(text: t("Which one should I send?"), steps: documents.prefix(6).map(step))
+    return AssistantReply(text: doubt ?? t("Which one should I send?"), steps: documents.prefix(6).map(step))
   }
 
   /// Why no reminder goes out for a document.
@@ -592,7 +754,7 @@ struct AssistantBrain {
 
   // MARK: A new record
 
-  private func create(_ asked: AssistantDraft) async -> AssistantReply {
+  private func create(_ asked: AssistantDraft, said: String) async -> AssistantReply {
     var draft = asked
     if draft.kind == "task" {
       guard model.tasks.me != nil, model.tasks.can.canCreate else {
@@ -614,7 +776,7 @@ struct AssistantBrain {
     let name = t(action.command)
     var contact: String?
     if let kinds = Self.parties[draft.kind], !draft.name.isEmpty {
-      let found = await match(draft.name, kinds)
+      let found = await match(draft.name, kinds, current: true)
       if found.count > 1 {
         return AssistantReply(
           text: t("I found more than one. Which do you mean?"),
@@ -624,7 +786,40 @@ struct AssistantBrain {
               act: .create(draft, contact: match.id))
           })
       }
+      let vendor = kinds == [.vendor]
+      // The contact to add first, by the name said.
+      func adding(_ named: String) -> AssistantStep {
+        var title = t("New client")
+        if vendor { title = t("New vendor") }
+        return AssistantStep(
+          id: "new:\(named)", title: title, detail: named, button: t("Add"), icon: .userPlus, tint: .green,
+          act: .create(AssistantDraft(kind: vendor ? "vendor" : "client", name: named), contact: nil))
+      }
+      // The form without anyone on it.
+      func without(_ note: String) -> AssistantStep {
+        AssistantStep(
+          id: "bare:\(asked.kind)", title: name, button: t("Start"), icon: action.icon,
+          act: .create(
+            AssistantDraft(
+              kind: asked.kind, amount: asked.amount, currency: asked.currency, note: note, method: asked.method),
+            contact: nil))
+      }
       if let only = found.first {
+        // "Noor Pharmacy" is not Noor Clinic: a form is never filled in for another one than was said.
+        let heard = await nameSaid(asked.name, note: asked.note, method: asked.method, of: only, in: said)
+        guard isWhole(heard, only.id) else {
+          var chosen = asked
+          chosen.name = only.name
+          var steps = [
+            AssistantStep(
+              id: "\(asked.kind):\(only.id)", title: only.name, detail: name, button: t("Choose"), icon: action.icon,
+              act: .create(chosen, contact: only.id))
+          ]
+          if kinds != [.employee] { steps.append(adding(heard)) }
+          // An expense keeps who it was paid to as what it was for.
+          steps.append(without(asked.kind == "expense" && asked.note.isEmpty ? heard : asked.note))
+          return AssistantReply(text: unsure(heard, only.name), steps: steps)
+        }
         contact = only.id
         draft.name = only.name
       } else if draft.kind == "expense" {
@@ -632,25 +827,22 @@ struct AssistantBrain {
         if draft.note.isEmpty { draft.note = draft.name }
         draft.name = ""
       } else if kinds != [.employee] {
-        let vendor = kinds == [.vendor]
-        let add = AssistantStep(
-          id: "new:\(draft.name)", title: vendor ? t("New vendor") : t("New client"), detail: draft.name,
-          button: t("Add"), icon: .userPlus, tint: .green,
-          act: .create(AssistantDraft(kind: vendor ? "vendor" : "client", name: draft.name), contact: nil))
-        let bare = AssistantStep(
-          id: "bare:\(draft.kind)", title: name, button: t("Start"), icon: action.icon,
-          act: .create(
-            AssistantDraft(
-              kind: draft.kind, amount: draft.amount, currency: draft.currency, note: draft.note,
-              method: draft.method),
-            contact: nil))
-        // Here already, only not as a client (or a vendor): the same contact can be both.
+        let add = adding(draft.name)
+        let bare = without(draft.note)
+        // Here already, only not as a client (or a vendor), or archived: the same contact can be both.
         let here = await match(draft.name, [.customer, .vendor])
         if let known = here.first {
           let said = SearchNormalize.compact(draft.name)
           let record = one.record(.clients, known.id)
           let same = ["name", "nameAr"].contains { SearchNormalize.compact(record?.str($0) ?? "") == said }
           let contacts = here.prefix(4).map { client($0.id, detail: "", vendor: $0.kind == .vendor) }
+          // Of the kind wanted, so left out above only for being archived: the form doesn't offer them.
+          if let gone = here.first(where: { kinds.contains($0.kind) }) {
+            return AssistantReply(
+              text: t(
+                "{name} is archived. Restore them on their page, or start without them.", ["name": gone.name]),
+              steps: contacts + [bare])
+          }
           return AssistantReply(
             text: vendor
               ? t(
@@ -742,10 +934,15 @@ struct AssistantBrain {
     }
   }
 
-  /// A step's button. Taken through them one by one, the next one follows.
+  /// A step's button. Taken through them one by one, the next one follows once its page has
+  /// opened: a step that opened nothing, or was kept from it by a form with changes, stays.
   func perform(_ step: AssistantStep) {
-    if model.ai.guiding { AssistantLater.shared.putOff(step.id) }
-    perform(step.act)
+    guard model.ai.guiding else {
+      perform(step.act)
+      return
+    }
+    let ids = step.putsOff
+    perform(step.act, then: { AssistantLater.shared.putOff(ids) })
   }
 
   func perform(_ act: AssistantStep.Act, then: (@MainActor () -> Void)? = nil) {
@@ -769,14 +966,28 @@ struct AssistantBrain {
     switch act {
     case .path(let path):
       if path == "tasks" {
-        router.guarded { [suite] in suite.department = .tasks }
+        router.guarded { [suite] in
+          suite.department = .tasks
+          then?()
+        }
       } else {
-        router.openHere(path: path)
+        router.openHere(path: path) { then?() }
       }
-    case .route(let route): router.openHere(path: route.path)
+    case .route(let route): router.openHere(path: route.path) { then?() }
     case .send(let id, let mode):
-      guard let doc = one.record(.documents, id) else { return }
-      router.openHere(path: Route.salesDocument(doc.str("type") == "quote" ? .quote : .invoice, id: id).path) {
+      // A row left in the conversation may be of a record deleted since.
+      guard let doc = one.record(.documents, id) else {
+        model.confirm(t("That record is no longer here."))
+        return
+      }
+      let path = Route.salesDocument(doc.str("type") == "quote" ? .quote : .invoice, id: id).path
+      // Paid since its row was shown: its page, and no reminder to pay.
+      if mode == .email(reminder: true), !isOpen(doc) {
+        let paid = t("{number} has nothing left to pay.", ["number": doc.text("number") ?? t("Draft")])
+        router.openHere(path: path) { [model] in model.confirm(paid) }
+        return
+      }
+      router.openHere(path: path) {
         DcSendRequest.shared.ask(id, mode)
         then?()
       }
@@ -785,16 +996,23 @@ struct AssistantBrain {
       router.guarded { [suite] in
         suite.tasksLink = "/tasks?task=\(id)"
         suite.department = .tasks
+        then?()
       }
     case .found(let entry):
       if entry.kind == .file {
-        if let file = one.record(.attachments, String(entry.key.dropFirst("file:".count))) { model.openFile(file) }
+        if let file = one.record(.attachments, String(entry.key.dropFirst("file:".count))) {
+          model.openFile(file)
+          then?()
+        }
       } else if entry.kind == .item {
         // An item has no page: its dialog, over the list.
         let id = String(entry.key.dropFirst("item:".count))
-        router.openHere(path: entry.to) { [chrome] in chrome.itemToOpen = id }
+        router.openHere(path: entry.to) { [chrome] in
+          chrome.itemToOpen = id
+          then?()
+        }
       } else {
-        router.openHere(path: entry.to)
+        router.openHere(path: entry.to) { then?() }
       }
     case .ask, .guide: break
     }
@@ -811,7 +1029,11 @@ struct AssistantBrain {
       return
     }
     let groups = suite.createGroups(current: suite.currentApp(path: Route.home.path).id)
-    guard let action = groups.flatMap(\.actions).first(where: { $0.id == draft.kind }) else { return }
+    // A row left in the conversation, and the person's role has changed since: said, not silence.
+    guard let action = groups.flatMap(\.actions).first(where: { $0.id == draft.kind }) else {
+      model.confirm(t("I can’t start that one for you in this company."))
+      return
+    }
     // As a link hands them over (`LinkIntents`): "/invoices/new?client=…", "/expenses?new=1&vendor=…".
     var asked: [String] = []
     if let contact {
@@ -926,4 +1148,202 @@ enum SaidNumber {
 
   /// Without the zeros before it: "0107" is "107".
   private static func value(_ digits: String) -> String { String(digits.drop { $0 == "0" }) }
+}
+
+/// A name as it was said, held against a contact's or an employee's own. "Blue" and "Blue Harbour"
+/// are Blue Harbour Cafe's; "Harbour Lights" and "Blue Harbour Lights" are someone else's.
+enum SaidName {
+  /// Said around a name, and no part of it.
+  private static let titles: Set<String> = Set(
+    [
+      "the", "mr", "mrs", "ms", "dr", "company", "co", "again", "via", "شركة", "مؤسسة", "السيد", "السيدة",
+      "الاخ", "الاستاذ", "دكتور", "مرة", "ثانية",
+    ].map(SearchNormalize.normalize))
+
+  /// The words of a name, folded: "Al-Sabah" is "al" and "sabah", "الصباح" is "صباح".
+  static func words(_ text: String) -> [String] {
+    SearchNormalize.normalize(text).split { $0 == " " || $0 == "-" }.map { word in
+      bare(word.trimmingCharacters(in: CharacterSet(charactersIn: ".+@")))
+    }.filter { !$0.isEmpty }
+  }
+
+  /// Without the Arabic article.
+  private static func bare(_ word: String) -> String {
+    guard word.count >= 4 else { return word }
+    for article in ["وال", "بال", "لل", "ال"] where word.hasPrefix(article) {
+      if word.count - article.count >= 2 { return String(word.dropFirst(article.count)) }
+    }
+    return word
+  }
+
+  /// The word itself, or without the "to" or "and" written on it in Arabic ("لساندلاين").
+  private static func forms(_ word: String) -> [String] {
+    guard word.count >= 4, let first = word.first, "لوبف".contains(first) else { return [word] }
+    return [word, bare(String(word.dropFirst()))]
+  }
+
+  /// The same word, give or take a letter a microphone or a thumb gets wrong.
+  private static func close(_ said: String, _ own: String) -> Bool {
+    forms(said).contains { word in
+      if word == own { return true }
+      let length = own.unicodeScalars.count
+      guard length >= 5, abs(word.unicodeScalars.count - length) <= 2 else { return false }
+      return distance(word, own) <= (length >= 8 ? 2 : 1)
+    }
+  }
+
+  private static func distance(_ a: String, _ b: String) -> Int {
+    let a = Array(a.unicodeScalars)
+    let b = Array(b.unicodeScalars)
+    if a.isEmpty || b.isEmpty { return max(a.count, b.count) }
+    var row = Array(0...b.count)
+    for i in 1...a.count {
+      var corner = row[0]
+      row[0] = i
+      for j in 1...b.count {
+        let next = min(row[j] + 1, row[j - 1] + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1))
+        corner = row[j]
+        row[j] = next
+      }
+    }
+    return row[b.count]
+  }
+
+  /// How the consonants sound, the same in Arabic and Latin letters: "بلو هاربر" is "Blue Harbour".
+  static func sound(_ words: [String]) -> String {
+    var out = ""
+    func add(_ letter: Character) { if out.last != letter { out.append(letter) } }
+    for word in words where word != "al" && word != "el" {
+      var latin = word
+      for (two, one) in [("sh", "s"), ("ch", "s"), ("th", "t"), ("ph", "f"), ("kh", "h"), ("gh", "g"), ("ck", "k")] {
+        latin = latin.replacingOccurrences(of: two, with: one)
+      }
+      for character in latin {
+        switch character {
+        case "b", "p", "ب": add("b")
+        case "t", "ت", "ط", "ث": add("t")
+        case "j", "g", "ج", "غ": add("g")
+        case "h", "ح", "ه", "خ": add("h")
+        case "d", "د", "ض": add("d")
+        case "r", "ر": add("r")
+        case "s", "س", "ص", "ش", "z", "ذ", "ز", "ظ": add("s")
+        case "f", "v", "ف": add("f")
+        case "k", "c", "q", "ك", "ق": add("k")
+        case "l", "ل": add("l")
+        case "m", "م": add("m")
+        case "n", "ن": add("n")
+        case "x":
+          add("k")
+          add("s")
+        default: break
+        }
+      }
+    }
+    return out
+  }
+
+  /// Whether all that was said for a name is in one of the `names` someone is written with: each
+  /// word is one of its words or sounds like one, or all of it sounds like the name or its start in
+  /// the other language's letters. A word that is not theirs makes it someone else.
+  static func isWhole(_ said: String, of names: [String]) -> Bool {
+    let heard = words(said).filter { !titles.contains($0) }
+    guard !heard.isEmpty else { return true }
+    let own = names.map(words).filter { !$0.isEmpty }
+    // Each word by itself: one with no sound of its own ("Eye"), or lost in the next ("New Noor"),
+    // is not theirs.
+    func theirs(_ word: String, _ name: [String]) -> Bool {
+      if name.contains(where: { close(word, $0) }) { return true }
+      let voiced = sound([word])
+      return voiced.utf8.count >= 2 && name.contains { sound([$0]) == voiced }
+    }
+    if own.contains(where: { name in heard.allSatisfy { theirs($0, name) } }) { return true }
+    // Written together or apart: "North Wind" is Northwind.
+    let joined = heard.joined()
+    if own.contains(where: { name in name.indices.contains { name[...$0].joined() == joined } }) { return true }
+    // All of it by its sound, only against a name in the other language's letters.
+    let arabic = isArabic(heard)
+    let others = own.filter { isArabic($0) != arabic }.map { sound($0) }
+    return sounds(heard).contains { all in all.utf8.count >= 4 && others.contains { $0.hasPrefix(all) } }
+  }
+
+  /// Written in Arabic letters.
+  private static func isArabic(_ words: [String]) -> Bool {
+    words.contains { word in word.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }
+  }
+
+  /// How words sound as said, and without the "to" written on the first of them ("لبلو هاربر").
+  private static func sounds(_ heard: [String]) -> [String] {
+    var out = [sound(heard)]
+    if let first = heard.first, let apart = forms(first).last, apart != first {
+      out.append(sound([apart] + heard.dropFirst()))
+    }
+    return out
+  }
+
+  /// Whether all of one of the `names` is said, and what else is said comes after it: "Blue Harbour
+  /// Cafe website design" is Blue Harbour Cafe, and what the invoice is for.
+  static func isFull(_ said: String, of names: [String]) -> Bool {
+    let heard = words(said)
+    return names.map(words).contains { name in
+      guard !name.isEmpty, heard.count >= name.count else { return false }
+      return (0...(heard.count - name.count)).contains { start in
+        // Their words unbroken ("Noor Dental Clinic" is not Noor Clinic), and before them only a
+        // title or a word of what follows ("Ali Mohammed Al-Sabah" is not Mohammed Al-Sabah).
+        let after = heard[(start + name.count)...]
+        return zip(heard[start...], name).allSatisfy { close($0, $1) }
+          && heard[..<start].allSatisfy { titles.contains($0) || after.contains($0) }
+      }
+    }
+  }
+
+  /// The contact's words in a sentence with those of `others` right beside them, as one name:
+  /// "Noor Pharmacy" of "Noor Pharmacy paid 300", with "Pharmacy". Nil when none stands beside them:
+  /// in "Blue Harbour 250 KD design", the amount keeps the design apart.
+  static func beside(_ names: [String], with others: String, in sentence: String) -> String? {
+    let noted = Set(words(others))
+    let own = Set(names.flatMap(words))
+    guard !noted.isEmpty, !own.isEmpty else { return nil }
+    let raw = sentence.split(whereSeparator: \.isWhitespace).map(String.init)
+    let parts = raw.map(words)
+    func isOwn(_ index: Int) -> Bool {
+      !parts[index].isEmpty && parts[index].allSatisfy { word in own.contains { close(word, $0) } }
+    }
+    func isNoted(_ index: Int) -> Bool {
+      raw.indices.contains(index) && !parts[index].isEmpty && parts[index].allSatisfy(noted.contains)
+    }
+    // The longest run of the contact's words: where the name was said.
+    var best = 0..<0
+    var start: Int?
+    for index in 0...raw.count {
+      if index < raw.count, isOwn(index) {
+        if start == nil { start = index }
+      } else if let from = start {
+        if index - from > best.count { best = from..<index }
+        start = nil
+      }
+    }
+    if best.isEmpty { best = sounded(parts, like: names.map { sound(words($0)) }) }
+    guard !best.isEmpty else { return nil }
+    var whole = best
+    while isNoted(whole.upperBound) { whole = whole.lowerBound..<(whole.upperBound + 1) }
+    while isNoted(whole.lowerBound - 1) { whole = (whole.lowerBound - 1)..<whole.upperBound }
+    return whole == best ? nil : raw[whole].joined(separator: " ")
+  }
+
+  /// Where a name is said in the other language's letters: the words that sound like its start.
+  private static func sounded(_ parts: [[String]], like theirs: [String]) -> Range<Int> {
+    var best = 0..<0
+    var most = 1
+    for start in parts.indices {
+      var said: [String] = []
+      for end in start..<parts.count {
+        guard !sound(parts[end]).isEmpty else { break }
+        said += parts[end]
+        let fits = sounds(said).filter { all in theirs.contains { $0.hasPrefix(all) } }
+        guard let length = fits.map(\.utf8.count).max() else { break }
+        if length > most { (best, most) = (start..<(end + 1), length) }
+      }
+    }
+    return best
+  }
 }

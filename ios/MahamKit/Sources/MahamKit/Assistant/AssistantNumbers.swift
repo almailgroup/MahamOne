@@ -247,8 +247,17 @@ enum AssistantNumbers {
         count.unit = number.unit
         count.digits = true
         count.scale = 1
-        any = true
         index += 1
+        // "Received 1 200 KD": the thousands written apart. "Invoice 215 300 KD" has a number and a price.
+        if !any, number.unit == nil, word.count <= 3, !word.hasPrefix("0"), number.value >= 1,
+          start > 0, paying.contains(words[start - 1]), index < words.count, words[index].count == 3,
+          words[index].allSatisfy({ $0.isASCII && $0.isNumber }), let below = Double(words[index]),
+          unit(words, at: index + 1) != nil
+        {
+          part = part * 1000 + below
+          index += 1
+        }
+        any = true
         if number.unit != nil { break }
         continue
       }
@@ -288,6 +297,17 @@ enum AssistantNumbers {
       } else if any, isAnd(word), index + 1 < words.count, isNumber(words[index + 1]) {
         index += 1
         continue
+      } else if any, points.contains(word), let after = fraction(words, from: index + 1) {
+        // "Twelve point five", "12 point 5", "٣ فاصلة ٧٥": said as it is read.
+        part += after.value
+        index = after.end
+        // "Two point five thousand."
+        if index < words.count, let times = thousand[words[index]] {
+          total += part * times
+          part = 0
+          index += 1
+        }
+        break
       } else {
         break
       }
@@ -298,6 +318,29 @@ enum AssistantNumbers {
     count.value = total + part
     count.end = index
     return count
+  }
+
+  private static let points: Set<String> = Set(["point", "فاصلة", "فاصله"].map(SearchNormalize.normalize))
+
+  /// The digits said after "point": "five", "7 5", "75".
+  private static func fraction(_ words: [String], from start: Int) -> (value: Double, end: Int)? {
+    var written = ""
+    var index = start
+    while index < words.count, written.count < 3 {
+      let word = words[index]
+      if word.allSatisfy({ $0.isASCII && $0.isNumber }), !word.isEmpty, written.isEmpty || word.count == 1 {
+        written += word
+      } else if let digit = english[word] ?? arabic[word] ?? (word == "oh" ? 0 : nil), digit < 10,
+        digit == digit.rounded()
+      {
+        written += String(Int(digit))
+      } else {
+        break
+      }
+      index += 1
+    }
+    guard !written.isEmpty, written.count <= 3, let value = Double("0." + written) else { return nil }
+    return (value, index)
   }
 
   private static func read(_ words: [String], from start: Int, after floor: Int) -> Found? {
@@ -357,6 +400,13 @@ enum AssistantNumbers {
           // "خمسة دنانير وميتين": the fils are understood.
           count.value += small.value / 1000
           index = small.end
+        } else if next == index, unit == .dinar || unit == .code("KWD"), count.value == count.value.rounded(),
+          words[next].count == 3, words[next].allSatisfy({ $0.isASCII && $0.isNumber }),
+          next + 1 == words.count || afterFils.contains(words[next + 1])
+        {
+          // "3 KD 750 for lunch": "three dinars seven fifty", as it is written down.
+          count.value += (Double(words[next]) ?? 0) / 1000
+          index = next + 1
         }
       }
     }
@@ -372,6 +422,11 @@ enum AssistantNumbers {
     return Found(range: from..<index, value: count.value, unit: unit, digits: count.digits, clear: count.clear)
   }
 
+  /// After fils said without their name: anything else may be counted by the number ("300 KD 150 chairs").
+  private static let afterFils: Set<String> = Set(
+    ["for", "from", "to", "by", "in", "on", "at", "with", "cash", "عن", "من", "حق", "مقابل", "كاش", "نقدا"]
+      .map(SearchNormalize.normalize))
+
   /// Less than any number said: "نص دينار", "دينارين".
   private static func small(_ words: [String], from start: Int) -> Count? {
     var count = Count()
@@ -381,12 +436,57 @@ enum AssistantNumbers {
       count.end = start + 1
       return count
     }
-    guard let part = parts[words[start]], words[start] != "half", words[start] != "quarter",
-      let said = unit(words, at: start + 1), said.unit == .dinar
-    else { return nil }
+    // "دينار ونص", "a dinar and a half": one, and the part said after it.
+    if let said = unit(words, at: start), said.unit == .dinar || said.unit == .code("KWD"),
+      isPart(words, at: start + said.count)
+    {
+      count.value = 1
+      count.unit = said.unit
+      count.end = start + said.count
+      return count
+    }
+    // "Paid point five KD": less than one, when money is said after it. "Pay Point" is a name.
+    if points.contains(words[start]), start == 0 || beforePoint.contains(words[start - 1]),
+      let after = fraction(words, from: start + 1), unit(words, at: after.end) != nil
+    {
+      count.value = after.value
+      count.end = after.end
+      return count
+    }
+    guard let part = parts[words[start]] else { return nil }
+    // "Half a dinar", "quarter of a dinar".
+    var next = start + 1
+    if ["half", "quarter"].contains(words[start]) {
+      if next < words.count, words[next] == "of" { next += 1 }
+      guard next < words.count, words[next] == "a" else { return nil }
+      next += 1
+    }
+    guard let said = unit(words, at: next), said.unit == .dinar || said.unit == .code("KWD") else { return nil }
     count.value = part
-    count.end = start + 1
+    count.end = next
     count.scale = 0
     return count
+  }
+
+  /// Said right before the money that moved.
+  private static let paying: Set<String> = Set(
+    ["paid", "spent", "received", "got", "دفعت", "دفعنا", "صرفت", "استلمت", "استلمنا", "دفع", "دفعوا"]
+      .map(SearchNormalize.normalize))
+
+  /// What an amount follows: after anything else "point" is a word like any other.
+  private static let beforePoint: Set<String> = Set(
+    ["paid", "spent", "received", "got", "cost", "costs", "expense", "of", "for", "is", "was", "only", "just",
+     "دفعت", "صرفت", "استلمت", "مصروف"].map(SearchNormalize.normalize))
+
+  /// "…and a half", "…ونص", "…الا ربع" stand here.
+  private static func isPart(_ words: [String], at index: Int) -> Bool {
+    guard index < words.count else { return false }
+    var next = index
+    let joined = words[next] == "الا" || isAnd(words[next])
+    if joined { next += 1 }
+    if next < words.count, words[next] == "a" { next += 1 }
+    guard next < words.count else { return false }
+    let word = withoutAnd(words[next])
+    return (joined || word != words[next]) && parts[word] != nil
   }
 }
