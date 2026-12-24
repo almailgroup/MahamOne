@@ -20,14 +20,18 @@ struct DropdownMenu<Label: View, Items: View>: View {
   var width: CGFloat?
   /// The trigger's name for VoiceOver, when its label is only an icon.
   var accessibilityName: String?
+  /// In a page's header: a menu of its own inside "⋯", under its name, rather than more rows of it.
+  private let grouped: Bool
   private let label: Label
   private let items: () -> Items
   @State private var open = false
+  @Environment(\.collectsPageActions) private var collected
 
   init(
     alignment: PanelAlignment = .end, width: CGFloat? = nil, name accessibilityName: String? = nil,
-    @ViewBuilder label: () -> Label, @ViewBuilder items: @escaping () -> Items
+    grouped: Bool = false, @ViewBuilder label: () -> Label, @ViewBuilder items: @escaping () -> Items
   ) {
+    self.grouped = grouped
     self.alignment = alignment
     self.width = width
     self.accessibilityName = accessibilityName
@@ -36,6 +40,21 @@ struct DropdownMenu<Label: View, Items: View>: View {
   }
 
   var body: some View {
+    if collected {
+      if grouped {
+        PageActionGroup(title: accessibilityName ?? t("More actions")) { items() }
+      } else {
+        ZStack {
+          PageActionDivider()
+          items()
+        }
+      }
+    } else {
+      trigger
+    }
+  }
+
+  private var trigger: some View {
     Button {
       Haptics.play(.tap)
       open = true
@@ -108,6 +127,7 @@ struct DropdownItem<Trailing: View>: View {
   @Environment(\.palette) private var palette
   @Environment(\.dismissPanel) private var dismissPanel
   @Environment(\.isEnabled) private var isEnabled
+  @Environment(\.collectsPageActions) private var collected
 
   init(
     _ title: String, icon: Icon? = nil, reservesIcon: Bool = false, danger: Bool = false,
@@ -122,6 +142,17 @@ struct DropdownItem<Trailing: View>: View {
   }
 
   var body: some View {
+    if collected {
+      PageActionProbe(title: title, icon: icon, danger: danger, checked: reservesIcon && icon == .check) {
+        Haptics.play(.selection)
+        action()
+      }
+    } else {
+      row
+    }
+  }
+
+  private var row: some View {
     Button {
       Haptics.play(.selection)
       dismissPanel()
@@ -164,24 +195,32 @@ extension DropdownItem where Trailing == EmptyView {
 struct DropdownLabel: View {
   let title: String
   @Environment(\.palette) private var palette
+  @Environment(\.collectsPageActions) private var collected
 
   init(_ title: String) { self.title = title }
 
   var body: some View {
-    Text(title)
-      .font(.web(12, .medium))
-      .foregroundStyle(palette.slate(500))
-      .padding(.horizontal, 10)
-      .padding(.vertical, 6)
-      .frame(maxWidth: .infinity, alignment: .leading)
+    if !collected {
+      Text(title)
+        .font(.web(12, .medium))
+        .foregroundStyle(palette.slate(500))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
   }
 }
 
 /// A slate-100 line between a menu's groups.
 struct DropdownSeparator: View {
   @Environment(\.palette) private var palette
+  @Environment(\.collectsPageActions) private var collected
 
   var body: some View {
-    Rectangle().fill(palette.slate(100)).frame(height: 1).padding(.vertical, 4)
+    if collected {
+      PageActionDivider()
+    } else {
+      Rectangle().fill(palette.slate(100)).frame(height: 1).padding(.vertical, 4)
+    }
   }
 }

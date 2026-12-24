@@ -15,5 +15,49 @@
   "Security cheque {number}": "شيك الضمان {number}",
   "This screen is coming in the next update.": "ستتوفر هذه الشاشة في التحديث القادم.",
   "Add a PDF": "إضافة ملف PDF",
-  "Add a photo": "إضافة صورة"
+  "Add a photo": "إضافة صورة",
+  "How your documents look": "شكل مستنداتك",
+  "Lock, reminders and Siri": "القفل والتذكيرات وSiri",
+  "Needs you": "بانتظارك",
+  "Search invoices, clients, people": "ابحث عن الفواتير والعملاء والموظفين",
+  "Accounts and data": "الحسابات والبيانات",
+  "Accounts, journals, assets": "الحسابات والقيود والأصول",
+  "Bills, expenses, vendors": "فواتير المشتريات والمصروفات والموردون",
+  "Deadlines, licences and papers": "المواعيد والرخص والأوراق",
+  "New business": "أعمال جديدة",
+  "Other documents": "مستندات أخرى",
+  "Overview and settings": "نظرة عامة وإعدادات",
+  "Papers and money": "الأوراق والمبالغ",
+  "Products, warehouses, stock count": "المنتجات والمخازن والجرد",
+  "View PDF": "عرض PDF",
+  "{percent} paid": "مدفوع {percent}",
+  "{count} papers to renew": {
+    "one": "ورقة واحدة للتجديد",
+    "two": "ورقتان للتجديد",
+    "few": "{count} أوراق للتجديد",
+    "many": "{count} ورقة للتجديد",
+    "other": "{count} ورقة للتجديد"
+  },
+  "{count} deadlines": {
+    "one": "موعد واحد",
+    "two": "موعدان",
+    "few": "{count} مواعيد",
+    "many": "{count} موعداً",
+    "other": "{count} موعد"
+  },
+  "{count} cheques to see to": {
+    "one": "شيك واحد يحتاج إلى متابعة",
+    "two": "شيكان يحتاجان إلى متابعة",
+    "few": "{count} شيكات تحتاج إلى متابعة",
+    "many": "{count} شيكاً يحتاج إلى متابعة",
+    "other": "{count} شيك يحتاج إلى متابعة"
+  },
+  "{count} bills to pay": {
+    "one": "فاتورة مشتريات واحدة للسداد",
+    "two": "فاتورتا مشتريات للسداد",
+    "few": "{count} فواتير مشتريات للسداد",
+    "many": "{count} فاتورة مشتريات للسداد",
+    "other": "{count} فاتورة مشتريات للسداد"
+  },
+  "Light, dark and colours": "فاتح وداكن والألوان"
 }

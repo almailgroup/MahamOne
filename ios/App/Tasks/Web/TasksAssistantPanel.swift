@@ -555,40 +555,6 @@ private struct TasksAssistantThinking: View {
   }
 }
 
-/// The menu's way in (sidebar-nav.tsx): Maham AI, and what it is for.
-struct TasksAssistantLauncher: View {
-  let action: () -> Void
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
-    Button {
-      Haptics.play(.open)
-      action()
-    } label: {
-      HStack(spacing: 10) {
-        IconView(.sparkles, size: 16)
-          .foregroundStyle(palette.primary(600))
-          .frame(width: 32, height: 32)
-          .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-        VStack(alignment: .leading, spacing: 0) {
-          Text(tt("nav.assistant")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-          Text(tt("nav.assistantHint")).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      .padding(8)
-      .background(palette.surface, in: shape)
-      .overlay(shape.strokeBorder(palette.hairline, lineWidth: 1))
-      .boxShadow(WebShadow.xs, in: shape)
-      .contentShape(shape)
-    }
-    .buttonStyle(PressedScale())
-    .accessibilityLabel(Text(tt("nav.assistant")))
-    .accessibilityHint(Text(tt("nav.assistantHint")))
-  }
-}
-
 extension View {
   /// `dir="auto"` for an answer: Arabic reads right to left whatever the interface is in.
   @MainActor

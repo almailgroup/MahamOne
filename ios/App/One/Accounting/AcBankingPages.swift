@@ -244,7 +244,7 @@ struct AcBankAccountPage: View {
     // way back to Banking, as the web's page (`<Link to="/banking">`).
     RecordDetailPage(
       record: account?.raw, title: account.map { localName($0.raw) } ?? "", subtitle: account.map(subtitle),
-      breadcrumb: t("Banking"), breadcrumbRoute: .banking,
+      breadcrumb: t("Banking"),
       notFound: RecordNotFound(
         message: t("This account could not be found."), back: t("Back to banking"), route: .banking)
     ) {

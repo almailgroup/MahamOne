@@ -22,7 +22,7 @@ struct RouteView: View {
     .environment(\.pagePath, route.path)
   }
 
-  /// Pages of a company's records (all but Home, Add company, Settings, the bell and Not found).
+  /// Pages of a company's records (all but Today, Add company, Settings, the bell and Not found).
   static func needsCompany(_ route: Route) -> Bool {
     switch route {
     case .home, .setup, .settings, .notifications, .notFound: false
@@ -34,7 +34,9 @@ struct RouteView: View {
   private var page: some View {
     switch route {
     case .home:
-      HomePage()
+      TodayPage()
+    case .menu(let group):
+      MenuGroupPage(group: group)
     case .notFound:
       NotFoundPage()
     case .setup:

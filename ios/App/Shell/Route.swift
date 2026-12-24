@@ -102,6 +102,8 @@ enum Route: Hashable, Sendable {
   case settings(section: String?)
   /// `/setup`
   case setup
+  /// `/menu/purchases`…: a group of pages behind one row of More (`ShellMenu`); the app's own
+  case menu(ShellMenu.Group)
 
   // Maham Books
   /// `/books`
@@ -296,6 +298,7 @@ extension Route {
       case ("settings", nil, _, 1): .settings(section: nil)
       case ("settings", let section?, _, _): .settings(section: section)
       case ("setup", nil, _, 1): .setup
+      case ("menu", let group?, _, 2): ShellMenu.Group(rawValue: group).map { .menu($0) } ?? .notFound(bare)
       case ("books", nil, _, 1): .booksDashboard
       case ("recurring", nil, _, 1): .recurring
       case ("recurring", "new"?, _, 2): .newRecurring
@@ -456,6 +459,7 @@ extension Route {
     case .notifications: "/notifications"
     case .settings(let section): section.map { "/settings/\($0)" } ?? "/settings"
     case .setup: "/setup"
+    case .menu(let group): "/menu/\(group.rawValue)"
     case .booksDashboard: "/books"
     case .salesDocuments(let kind): "/\(kind.rawValue)"
     case .newSalesDocument(let kind): "/\(kind.rawValue)/new"
@@ -546,6 +550,7 @@ extension Route {
     case .notifications: "Notifications"
     case .settings: "Settings"
     case .setup: "Add company"
+    case .menu(let group): group.title
     case .booksDashboard: "Dashboard"
     case .salesDocuments(let kind): kind.plural
     case .newSalesDocument(let kind): kind.createAction.command

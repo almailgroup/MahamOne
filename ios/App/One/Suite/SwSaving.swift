@@ -253,6 +253,8 @@ private struct SwSaveBarHost: ViewModifier {
           }
         }
       }
+      // The bar is where the tab bar was.
+      .toolbarVisibility(bar.owner == nil ? .automatic : .hidden, for: .tabBar)
   }
 }
 

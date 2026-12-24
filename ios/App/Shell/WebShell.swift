@@ -3,9 +3,9 @@ import MahamKit
 import SwiftUI
 import UIKit
 
-/// The app once you're in: Maham One as the web shows it on a phone
-/// (`src/app/layout.tsx`), or Maham Tasks, the second department, chosen
-/// from the app switcher.
+/// The app once you're in: five tabs along the bottom, as the iPhone's own
+/// apps have them (Today, Sales, People, Tasks, More), each with its pages
+/// over it and the iPhone's back button. Maham Tasks is a tab like the rest.
 struct WebShell: View {
   @Environment(AppModel.self) private var model
   @State private var router = ShellRouter()
@@ -13,17 +13,7 @@ struct WebShell: View {
   @State private var chrome = ShellChrome()
 
   var body: some View {
-    ZStack {
-      switch suite.department {
-      case .one:
-        OneShell()
-          .transition(.opacity)
-      case .tasks:
-        TasksDepartment()
-          .transition(.opacity)
-      }
-    }
-    .animation(WebMotion.department, value: suite.department)
+    ShellTabs()
     // Someone in Maham Tasks with no company of Maham One (a teammate invited
     // to Tasks only) starts in Tasks, as they would on tasks.mahamone.com,
     // not on "Create your company".
@@ -47,7 +37,7 @@ struct WebShell: View {
     .overlayHost()
     .background {
       // The screen and its safe area, read with the keyboard down (on
-      // appearing and on turning), for the bars that float over the pages.
+      // appearing and on turning), for what floats over the pages.
       // The reader keeps the safe area (one that ignores it reads zero
       // insets); the screen is its size plus the insets.
       GeometryReader { proxy in
@@ -72,8 +62,11 @@ struct WebShell: View {
       chrome.keyboardVisible = false
     }
     .onChange(of: model.business.company?.id, initial: true) { old, new in
-      // One company's opened files don't stay for the next.
-      if old != nil, old != new { AppFiles.clear() }
+      if old != nil, old != new {
+        // One company's opened files don't stay for the next, nor its pages in the other tabs.
+        AppFiles.clear()
+        router.leaveOtherTabs()
+      }
       syncRole()
       model.openCompanyData()
     }
@@ -92,6 +85,16 @@ struct WebShell: View {
     .background { NavFlagsWatcher(model: model, suite: suite) }
     // The app of the page on screen, remembered for the suite's own pages.
     .background { RememberedAppWatcher(router: router, suite: suite) }
+    // The team's changes, for the bell and Updates.
+    .background { ChangeFeedWatcher(model: model) }
+    // The Tasks tab and the department are one thing: a link to Maham Tasks opens its tab.
+    .onChange(of: suite.department, initial: true) { _, department in
+      if department == .tasks { router.show(.tasks) } else if router.tab == .tasks { router.show(.today) }
+    }
+    .onChange(of: router.tab) { _, tab in
+      let department: Department = tab == .tasks ? .tasks : .one
+      if suite.department != department { suite.department = department }
+    }
     .onChange(of: model.pendingLink, initial: true) { _, link in follow(link) }
     // Recurring invoices (Books) are made as Maham One opens, once synced.
     .modifier(PmRecurringOnOpen(router: router, suite: suite))
@@ -226,97 +229,73 @@ private struct ShellItemOpener: ViewModifier {
   }
 }
 
-/// The Maham One department: the pages under the top bar, the floating tab
-/// bar (whose + opens the create menu in place), and over them the drawer
-/// and search.
-private struct OneShell: View {
+/// Asks for the team's changes (`useChangeFeedStatus`) of the company open,
+/// every two minutes while the app is in view (the web's timer asks only
+/// while the page is visible), when the app comes back (the loop starts
+/// again, asking first) and after each sync. The bell shows only once the
+/// cloud says the changes are on.
+private struct ChangeFeedWatcher: View {
+  let model: AppModel
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    Color.clear
+      .accessibilityHidden(true)
+      .task(id: feedKey) {
+        guard scenePhase == .active else { return }
+        while !Task.isCancelled {
+          await model.changes.refresh(model.one)
+          try? await Task.sleep(for: ChangeFeedStore.recheck)
+        }
+      }
+      .onChange(of: model.one.syncing) { _, now in
+        if !now { Task { await model.changes.refresh(model.one) } }
+      }
+  }
+
+  /// Whose changes are asked for (another company or person starts again),
+  /// and whether the app is in view.
+  private var feedKey: String {
+    "\(model.changes.access(model.one)?.key ?? "") \(scenePhase == .active)"
+  }
+}
+
+/// The five tabs, and what opens over them: search, Ask AI and an item's dialog.
+private struct ShellTabs: View {
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
   @Environment(ShellChrome.self) private var chrome
-  @Environment(\.palette) private var palette
-  @State private var drawerOpen = false
-  @State private var createOpen = false
-  @State private var searchOpen = false
   /// An item picked in search, and whether its dialog is open (`ItemOpener`).
   @State private var openedItem: String?
   @State private var itemShown = false
 
   var body: some View {
-    @Bindable var router = router
-    let app = suite.currentApp(path: router.currentPath)
-    let groups = suite.createGroups(current: app.id)
     ZStack {
-      NavigationStack(path: $router.path) {
-        // The page opened from the shell cross-fades into place; pages
-        // opened from links slide in over it.
-        ZStack {
-          RouteView(route: router.root)
-            .id(ShellRootKey(route: router.root, generation: router.rootGeneration))
-            .pageSwap()
+      TabView(selection: selection) {
+        Tab(t("Today"), systemImage: "house", value: ShellTab.today) {
+          ShellStack(tab: .today) { TodayPage() }
         }
-        .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
-        .navigationDestination(for: Route.self) { route in
-          RouteView(route: route)
+        Tab(t("Sales"), systemImage: "doc.text", value: ShellTab.sales) {
+          ShellStack(tab: .sales) { SalesHub() }
         }
-      }
-      // The bars float over the pages, as on the web (a sticky header and a
-      // fixed tab bar): the pages scroll under them, and leave room for them
-      // with their own margins (WebPage, ShellMetrics). A safe-area inset
-      // around the NavigationStack doesn't reach its pages.
-      .overlay(alignment: .top) {
-        TopBar(onMenu: { open(drawer: true) }, onSearch: { searchOpen = true })
-      }
-      .background(palette.page.ignoresSafeArea())
-
-      // The create menu dims the page (and the top bar) but not the tab
-      // bar it grows from.
-      if createOpen && !groups.isEmpty {
-        backdrop(z: 1) {
-          Haptics.play(.close)
-          withAnimation(WebMotion.collapse) { createOpen = false }
-        }
-      }
-
-      // Ask AI, above the tab bar on the end side, or above an editor's action bar (10rem up, as
-      // the web lifts it); out of the way while typing.
-      if !chrome.keyboardVisible {
-        VStack(spacing: 0) {
-          Spacer(minLength: 0)
-          HStack(spacing: 0) {
-            Spacer(minLength: 0)
-            AskAIButton()
+        // Only for those Maham People is open to (their role, the owner's limits on them).
+        if suite.opensPeople || router.tab == .people {
+          Tab(Self.peopleName, systemImage: "person.2", value: ShellTab.people) {
+            ShellStack(tab: .people) { PeopleHub() }
           }
-          .padding(.trailing, 16)
-          .padding(.bottom, chrome.showsTabBar ? ShellMetrics.bottomRoom + 12 : 160)
         }
-        .zIndex(1.5)
+        Tab(t("Tasks"), systemImage: "checklist", value: ShellTab.tasks) {
+          TasksDepartment()
+        }
+        Tab(t("More"), systemImage: "ellipsis", value: ShellTab.more) {
+          ShellStack(tab: .more) { MoreHub() }
+        }
       }
 
-      if chrome.showsTabBar {
-        VStack(spacing: 0) {
-          Spacer(minLength: 0)
-          TabBar(
-            app: app, groups: groups, createOpen: $createOpen,
-            onChoose: { action in router.open(path: action.to) },
-            onSearch: { searchOpen = true }, onMore: { open(drawer: true) })
-        }
-        .zIndex(2)
-      }
-
-      if drawerOpen {
-        backdrop(z: 3) { close(drawer: true) }
-        HStack(spacing: 0) {
-          Drawer(onClose: { close(drawer: true) })
-          Spacer(minLength: 0)
-        }
-        .ignoresSafeArea(edges: .vertical)
-        .transition(.move(edge: .leading))
-        .zIndex(4)
-      }
-
-      if searchOpen {
+      if chrome.searchOpen {
         SearchScreen(
-          onClose: { withAnimation(WebMotion.fade) { searchOpen = false } },
+          onClose: { withAnimation(WebMotion.fade) { chrome.searchOpen = false } },
           onOpenItem: { id in
             openedItem = id
             itemShown = true
@@ -325,49 +304,40 @@ private struct OneShell: View {
           .zIndex(5)
       }
     }
-    .animation(WebMotion.fade, value: searchOpen)
+    .animation(WebMotion.fade, value: chrome.searchOpen)
     .modifier(AIAssistantHost())
     .modifier(ShellItemOpener(id: openedItem, isPresented: $itemShown, router: router))
-    // Leaving the page, or the keyboard coming up, folds the menu away.
-    .onChange(of: router.currentPath) { _, _ in createOpen = false }
-    .onChange(of: chrome.showsTabBar) { _, shows in
-      if !shows { createOpen = false }
-    }
-    // Nothing left to create (made view only): search is in the +'s place, and the menu goes.
-    .onChange(of: groups.isEmpty) { _, empty in
-      if empty { createOpen = false }
-    }
     #if DEBUG
       // Preview mode (App/Preview): opens the overlay the launch asks for.
-      .previewOverlay(drawer: { open(drawer: true) }, create: { open(create: true) }, search: { searchOpen = true })
+      .previewOverlay(search: { chrome.searchOpen = true })
     #endif
   }
 
-  /// `overlay` at 40%, fading in, at `z`; a tap closes what is over it.
-  private func backdrop(z: Double, _ onTap: @escaping () -> Void) -> some View {
-    palette.overlay.opacity(0.4)
-      .ignoresSafeArea()
-      .onTapGesture(perform: onTap)
-      .transition(.opacity)
-      .zIndex(z)
-      .accessibilityLabel(Text(t("Close")))
-      .accessibilityAddTraits(.isButton)
-  }
+  /// Short enough for a tab in Arabic too ("Employees" there).
+  static var peopleName: String { LanguageStore.shared.isArabic ? t("Employees") : t("People") }
 
-  private func open(drawer: Bool = false, create: Bool = false) {
-    if drawer { withAnimation(WebMotion.drawer) { drawerOpen = true } }
-    if create { withAnimation(WebMotion.expand) { createOpen = true } }
-  }
-
-  private func close(drawer: Bool = false) {
-    if drawer { withAnimation(WebMotion.drawer) { drawerOpen = false } }
+  private var selection: Binding<ShellTab> {
+    Binding(get: { router.tab }, set: { router.select($0) })
   }
 }
 
-/// The root page's identity: its route, and a count bumped when "Discard changes" reopens it.
-struct ShellRootKey: Hashable {
-  let route: Route
-  let generation: Int
+/// One tab: its first page, and the pages opened over it.
+private struct ShellStack<Root: View>: View {
+  let tab: ShellTab
+  @ViewBuilder let root: () -> Root
+  @Environment(ShellRouter.self) private var router
+
+  var body: some View {
+    NavigationStack(path: router.pages(tab)) {
+      root()
+        .environment(\.pagePath, Route.home.path)
+        .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
+        .navigationDestination(for: Route.self) { route in
+          RouteView(route: route)
+            .id(router.generation)
+        }
+    }
+  }
 }
 
 /// "Discard unsaved changes?" before the shell opens another page, or switches department or

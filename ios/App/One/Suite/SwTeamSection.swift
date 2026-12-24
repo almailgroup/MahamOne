@@ -55,22 +55,28 @@ struct SwTeamSection: View {
     }
     .task(id: version) { await load() }
     .sheet(item: $editing) { member in
-      SwMemberPermissionsSheet(
-        member: member, access: accessOf(member.userId), otherApprovers: approversBesides(member.userId),
-        layout: suite.layout
-      ) { permissions, canApprove in
-        await act(t("Permissions saved")) { api, company in
-          try await api.setMemberPermissions(
-            company: company, user: member.userId, permissions: permissions, canApprove: canApprove)
+      Group {
+        SwMemberPermissionsSheet(
+          member: member, access: accessOf(member.userId), otherApprovers: approversBesides(member.userId),
+          layout: suite.layout
+        ) { permissions, canApprove in
+          await act(t("Permissions saved")) { api, company in
+            try await api.setMemberPermissions(
+              company: company, user: member.userId, permissions: permissions, canApprove: canApprove)
+          }
         }
       }
+      .ownPage()
     }
     .sheet(isPresented: $transferring) {
-      SwTransferSheet(members: (members ?? []).filter { $0.userId != userId }) { member in
-        await act(t("{name} is now the owner", ["name": member.label])) { api, company in
-          try await api.transferOwnership(company: company, user: member.userId)
+      Group {
+        SwTransferSheet(members: (members ?? []).filter { $0.userId != userId }) { member in
+          await act(t("{name} is now the owner", ["name": member.label])) { api, company in
+            try await api.transferOwnership(company: company, user: member.userId)
+          }
         }
       }
+      .ownPage()
     }
     .awConfirm($confirm)
   }

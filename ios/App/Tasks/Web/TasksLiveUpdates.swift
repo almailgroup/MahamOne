@@ -21,7 +21,7 @@ struct TasksLiveUpdates: ViewModifier {
   /// Kept through a moment away (Face ID, Notification Center); put down in the background.
   private var listening: String { scenePhase != .background ? me : "" }
   /// The page on screen shows tasks (those under it read again as they reappear).
-  private var showsTasks: Bool { router.current.showsTasks(model.tasks.can) }
+  private var showsTasks: Bool { router.current?.showsTasks(model.tasks.can) ?? false }
 
   /// The bell's channel (`notifications:<me>`), which Messages listens on too.
   static func notificationsChannel(_ me: String) -> (name: String, tables: [RealtimeTable]) {

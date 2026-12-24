@@ -325,7 +325,10 @@ struct PwOpeningsButton: View {
       WebButton(t("Set opening leave balances"), icon: .listChecks, variant: .outline, size: .sm) { open = true }
         .disabled(!model.one.peEmployees.contains(where: \.isCurrent))
         .sheet(isPresented: $open) {
-          PwOpeningsSheet { open = false }
+          Group {
+            PwOpeningsSheet { open = false }
+          }
+          .ownPage()
         }
     }
   }

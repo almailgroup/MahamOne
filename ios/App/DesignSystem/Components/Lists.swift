@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The phone list (`src/apps/books/pages/documents/list.tsx`): a card with
-/// an optional header (the segmented filter and the search box, 16pt
-/// padding, a line below), then the rows divided by slate-100 lines.
+/// A list: the search box and the filter over it, then its rows in a white
+/// group, a thin line between them.
 ///
 ///     ListCard {
 ///       Segmented(selection: $filter, options: …)
@@ -21,18 +20,17 @@ struct ListCard<Header: View, Rows: View>: View {
   }
 
   var body: some View {
-    Card {
+    VStack(alignment: .leading, spacing: 14) {
       if Header.self != EmptyView.self {
         VStack(alignment: .leading, spacing: 12) { header }
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(16)
-          .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
       }
-      // Each row draws the line above it; the first one's is cut off, as
-      // CSS's divide-y leaves it out.
-      VStack(spacing: 0) { rows }
-        .padding(.top, -1)
-        .clipped()
+      Card {
+        // Each row draws the line above it; the first one's is cut off.
+        VStack(spacing: 0) { rows }
+          .padding(.top, -1)
+          .clipped()
+      }
     }
   }
 }
@@ -43,9 +41,9 @@ extension ListCard where Header == EmptyView {
   }
 }
 
-/// One row of a phone list, a single tap target at least 56pt tall: the
-/// title (16pt, 500) over "number · date" (12pt slate-500) at the start;
-/// the amount (14pt, 600, tabular) over the badges at the end.
+/// One row of a list, a single tap target at least 60pt tall: the title
+/// (17pt) over "number · date" (15pt grey) at the start; the amount over
+/// the status at the end, and a chevron when it opens something.
 struct ListRow<Leading: View, Status: View>: View {
   let title: String
   var subtitle: String?
@@ -81,7 +79,7 @@ struct ListRow<Leading: View, Status: View>: View {
         content
       }
     }
-    .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+    .overlay(alignment: .top) { RowSeparator() }
   }
 
   private var content: some View {
@@ -91,12 +89,12 @@ struct ListRow<Leading: View, Status: View>: View {
       }
       VStack(alignment: .leading, spacing: 2) {
         Text(title)
-          .font(.web(16, .medium))
+          .font(.web(17, .medium))
           .foregroundStyle(palette.slate(900))
           .lineLimit(1)
         if let subtitle {
           Text(subtitle)
-            .font(.web(12))
+            .font(.web(14))
             .foregroundStyle(palette.slate(500))
             .lineLimit(1)
         }
@@ -106,7 +104,7 @@ struct ListRow<Leading: View, Status: View>: View {
         VStack(alignment: .trailing, spacing: 4) {
           if let amount {
             Text(amount)
-              .font(.web(14, .semibold, tabular: true))
+              .font(.web(16, .medium, tabular: true))
               .foregroundStyle(palette.slate(900))
               .lineLimit(1)
               .environment(\.layoutDirection, .leftToRight)
@@ -115,10 +113,11 @@ struct ListRow<Leading: View, Status: View>: View {
         }
         .fixedSize()
       }
+      if action != nil { RowChevron() }
     }
     .padding(.horizontal, 16)
-    .padding(.vertical, 12)
-    .frame(minHeight: 56)
+    .padding(.vertical, 11)
+    .frame(minHeight: 60)
     .contentShape(Rectangle())
   }
 }
@@ -154,9 +153,9 @@ struct ListCardFooter<Content: View>: View {
       .font(.web(14))
       .foregroundStyle(palette.slate(500))
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 12)
-      .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      .overlay(alignment: .top) { RowSeparator(inset: 0) }
   }
 }
 
@@ -170,6 +169,6 @@ struct ListShowMore: View {
     WebButton(t("Show more ({count} remaining)", ["count": "\(remaining)"]), variant: .ghost, size: .sm, action: action)
       .frame(maxWidth: .infinity)
       .padding(12)
-      .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      .overlay(alignment: .top) { RowSeparator() }
   }
 }

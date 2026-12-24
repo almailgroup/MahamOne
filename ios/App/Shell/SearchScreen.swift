@@ -308,7 +308,7 @@ struct SearchScreen: View {
       // An employee of another company: opened in it, and remembered there as one of its employees.
       remember("employee:\(entry.key.dropFirst("elsewhere:".count))")
       onClose()
-      // Another company replaces the page: a form with changes asks first, as the drawer's switch does.
+      // Another company replaces the page: a form with changes asks first, as switching company does.
       router.guarded { [model, router] in
         if let company = model.business.companies.first(where: { $0.id == companyId }) {
           model.business.select(company)
@@ -330,15 +330,13 @@ struct SearchScreen: View {
       // Items have no page of their own: the list opens, and the item's dialog over it.
       // Over a form with changes, the question comes first; the item opens once the page has.
       let item = String(entry.key.dropFirst("item:".count))
-      router.open(path: entry.to) { onOpenItem(item) }
+      router.openHere(path: entry.to) { onOpenItem(item) }
       return
     }
-    // An app opens with its own menu, even on a page the last app shares.
-    // An app is remembered only once its page opens.
+    // Over the page on screen, so Back leads back to it. An app is remembered once its page opens.
     let app = catalog.apps[entry.key]
-    router.guarded { [suite, router] in
+    router.openHere(path: entry.to) { [suite] in
       if let app { suite.rememberApp(app) }
-      router.go(path: entry.to)
     }
   }
 

@@ -31,7 +31,7 @@ struct TasksTeamPage: View {
     }
     WebPage(spacing: 16, refresh: { await load() }) {
       TasksPageHeader(
-        icon: .users, title: tt("nav.team"),
+        title: tt("nav.team"),
         description: tt("team.membersIn", ["members": ttn("count.members", team.count)]) + " "
           + (isAdmin ? tt("team.adminHint") : tt("team.memberHint"))
       ) {

@@ -127,11 +127,14 @@ struct AIAssistantHost: ViewModifier {
         }
       }
       .sheet(isPresented: $ai.isOpen) {
-        AIAssistantPanel(path: router.currentPath)
-          .environment(model)
-          .environment(router)
-          .environment(suite)
-          .presentationDragIndicator(.visible)
+        Group {
+          AIAssistantPanel(path: router.currentPath)
+            .environment(model)
+            .environment(router)
+            .environment(suite)
+            .presentationDragIndicator(.visible)
+        }
+        .ownPage()
       }
       .task(id: "\(owner) \(access ?? "")") {
         if model.one.userId != nil { ai.claim(owner, access: access) } else { ai.forget() }

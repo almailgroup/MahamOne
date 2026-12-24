@@ -259,7 +259,6 @@ struct AcVatReturnPage: View {
         description: subtitle(period, due: due, record: record, format: format), breadcrumb: t("VAT returns"),
         onBreadcrumb: { router.back() }
       ) {
-        Badge(status: AcVat.statusMeta(status))
         WebButton(t("Export CSV"), icon: .download, variant: .outline) {
           CsvExport.share(csv(shown, period: period, precision: books.precision))
         }
@@ -268,6 +267,7 @@ struct AcVatReturnPage: View {
         }
       }
       .padding(.bottom, -16)
+      Badge(status: AcVat.statusMeta(status))
       if !changedBoxes.isEmpty {
         AcNotice(
           tp(

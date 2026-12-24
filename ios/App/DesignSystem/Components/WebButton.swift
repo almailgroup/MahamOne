@@ -186,6 +186,8 @@ struct WebButton: View {
   private let role: ButtonRole?
   private let haptic: Haptic
   private let action: () -> Void
+  /// In a page's header: the button says what it is, and the header draws it (`PageActionsHost`).
+  @Environment(\.collectsPageActions) private var collected
 
   init(
     _ title: String, icon: Icon? = nil, variant: ButtonVariant = .primary, size: ButtonSize = .md,
@@ -219,12 +221,26 @@ struct WebButton: View {
   }
 
   var body: some View {
+    if collected {
+      PageActionProbe(
+        title: accessibility, icon: icon, primary: variant == .primary, danger: variant == .danger, loading: loading,
+        action: tapped)
+    } else {
+      button
+    }
+  }
+
+  private func tapped() {
+    Haptics.play(haptic)
+    // A date still being typed is used before the action reads the form, as
+    // the web's click leaves the field first (`DateFieldTyping`, DateField.swift).
+    DateFieldTyping.use()
+    action()
+  }
+
+  private var button: some View {
     Button(role: role) {
-      Haptics.play(haptic)
-      // A date still being typed is used before the action reads the form, as
-      // the web's click leaves the field first (`DateFieldTyping`, DateField.swift).
-      DateFieldTyping.use()
-      action()
+      tapped()
     } label: {
       HStack(spacing: 8) {
         if loading {

@@ -31,7 +31,7 @@ struct TasksReportsPage: View {
 
   var body: some View {
     WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(icon: .chartColumn, title: tt("reports.title"), description: tt("reports.description"))
+      TasksPageHeader(title: tt("reports.title"), description: tt("reports.description"))
       Segmented(
         selection: $period,
         options: TasksReportPeriod.allCases.map { SegmentOption($0, tt($0.key)) })

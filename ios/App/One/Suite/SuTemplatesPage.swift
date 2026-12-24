@@ -401,7 +401,10 @@ private struct SuTemplateCard: View {
       if active { shape.strokeBorder(palette.primary(500), lineWidth: 2) }
     }
     .sheet(item: $preview) { shown in
-      SuTemplatePreviewSheet(preview: shown, template: template, type: type, active: active) { preview = nil }
+      Group {
+        SuTemplatePreviewSheet(preview: shown, template: template, type: type, active: active) { preview = nil }
+      }
+      .ownPage()
     }
   }
 

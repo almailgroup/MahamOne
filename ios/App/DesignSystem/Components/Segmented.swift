@@ -14,10 +14,8 @@ struct SegmentOption<Value: Hashable>: Identifiable {
   }
 }
 
-/// The web's `Segmented` (status filters, small toggles): a slate-100 track
-/// with an 8pt radius and 4pt padding; segments with a 6pt radius, at least
-/// 40pt tall, 14pt weight 500; the selected one surface, slate-900 and
-/// shadow-sm. It hugs its segments, and scrolls sideways when they don't fit.
+/// The iPhone's segmented control (status filters, small toggles), with a
+/// count on a segment: a grey track, the selected segment white on it. It hugs its segments, and scrolls sideways when they don't fit.
 /// Changing segment plays the selection haptic.
 struct Segmented<Value: Hashable>: View {
   @Binding var selection: Value
@@ -35,7 +33,7 @@ struct Segmented<Value: Hashable>: View {
     ViewThatFits(in: .horizontal) {
       track
       SegmentedScroller(selection: selection) { track }
-        .clipShape(RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
     }
   }
 
@@ -47,14 +45,14 @@ struct Segmented<Value: Hashable>: View {
     }
     // The segments a scrolling row can be scrolled to (nothing when it fits).
     .scrollTargetLayout()
-    .padding(4)
-    .background(palette.slate(100), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+    .padding(3)
+    .background(palette.fill, in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
     .fixedSize()
   }
 
   private func segment(_ option: SegmentOption<Value>) -> some View {
     let selected = option.value == selection
-    let shape = RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous)
+    let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
     return Button {
       guard option.value != selection else { return }
       Haptics.play(.selection)
@@ -69,14 +67,14 @@ struct Segmented<Value: Hashable>: View {
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
-            .background(selected ? palette.slate(100) : palette.slate(200).opacity(0.7), in: Capsule())
+            .background(palette.fill, in: Capsule())
             .foregroundStyle(selected ? palette.slate(700) : palette.slate(600))
         }
       }
       .font(.web(small ? 12 : 14, .medium))
       .foregroundStyle(selected ? palette.slate(900) : palette.slate(600))
       .padding(.horizontal, small ? 8 : 12)
-      .frame(minHeight: small ? 36 : 40)
+      .frame(minHeight: small ? 34 : 36)
       .background {
         if selected {
           shape.fill(palette.surface).boxShadow(WebShadow.sm, in: shape)
@@ -84,7 +82,7 @@ struct Segmented<Value: Hashable>: View {
       }
       .contentShape(shape)
     }
-    .buttonStyle(PressedFill(radius: WebRadius.sm, color: .slate(200)))
+    .buttonStyle(PressedFill(radius: 9, color: .slate(200)))
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }

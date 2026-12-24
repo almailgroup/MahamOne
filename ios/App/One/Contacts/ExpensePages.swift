@@ -148,10 +148,13 @@ struct CtExpensesPage: View {
       WebButton(t("Close"), variant: .outline) { showing = false }
     }
     .sheet(item: $editing) { record in
-      PmExpenseSheet(expense: model.one.record(.expenses, record.id) ?? record.raw)
-        .environment(model)
-        .environment(router)
-        .webTheme()
+      Group {
+        PmExpenseSheet(expense: model.one.record(.expenses, record.id) ?? record.raw)
+          .environment(model)
+          .environment(router)
+          .webTheme()
+      }
+      .ownPage()
     }
   }
 

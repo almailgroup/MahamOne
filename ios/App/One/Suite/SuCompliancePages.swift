@@ -75,7 +75,7 @@ private struct SuComplianceHeader: View {
     return Button {
       guard !active else { return }
       Haptics.play(.selection)
-      router.go(route)
+      router.replaceTop(with: route)
     } label: {
       Text(title)
         .font(.web(14, .medium))
@@ -206,7 +206,7 @@ struct SuComplianceCalendarPage: View {
         Text(t("Not done yet"))
       }
       SuStat(t("Tracked documents"), value: format.quantity(Double(tracked))) {
-        SuLink(t("Open the register"), size: 12) { router.go(.complianceDocuments) }
+        SuLink(t("Open the register"), size: 12) { router.push(.complianceDocuments) }
       }
     }
   }
@@ -1159,7 +1159,7 @@ struct SuVehiclesPage: View {
         )
         .font(.web(12))
         .foregroundStyle(palette.slate(500))
-        SuLink(t("Open the register"), size: 12) { router.go(.complianceDocuments) }
+        SuLink(t("Open the register"), size: 12) { router.push(.complianceDocuments) }
       }
       .padding(.top, 16)
     }

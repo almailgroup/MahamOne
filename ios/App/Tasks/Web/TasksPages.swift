@@ -5,64 +5,31 @@ import SwiftUI
 // (today-view.tsx), Tasks (task-browser.tsx), Home (dashboard/page.tsx),
 // General tasks and a project, stacked by status as the phone board is.
 
-/// Tasks' page header (`PageHeader` in page-shell.tsx): a 36pt primary-50
-/// tile with the page's icon before the title (none where the website gives
-/// the page none, as Home), the description in two lines at most, and the
-/// page's buttons under them.
+/// A page's name and buttons in the iPhone's title bar (`PageHeader`), over
+/// the tab's list; its description in the page, in grey.
 struct TasksPageHeader<Actions: View>: View {
-  let icon: Icon?
   let title: String
   var description: String?
-  private let actions: Actions
-  @Environment(\.palette) private var palette
+  /// The buttons stay in the page (the calendar's previous and next).
+  private let keepsActions: Bool
+  private let actions: () -> Actions
 
-  init(icon: Icon, title: String, description: String? = nil, @ViewBuilder actions: () -> Actions) {
-    self.icon = icon
+  init(
+    title: String, description: String? = nil, keepsActions: Bool = false,
+    @ViewBuilder actions: @escaping () -> Actions
+  ) {
     self.title = title
     self.description = description
-    self.actions = actions()
-  }
-
-  /// A header without the icon's tile.
-  init(title: String, description: String? = nil, @ViewBuilder actions: () -> Actions) {
-    self.icon = nil
-    self.title = title
-    self.description = description
-    self.actions = actions()
+    self.keepsActions = keepsActions
+    self.actions = actions
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack(alignment: .top, spacing: 12) {
-        if let icon {
-          IconView(icon, size: 18)
-            .foregroundStyle(palette.primary(600))
-            .frame(width: 36, height: 36)
-            .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
-            .accessibilityHidden(true)
-        }
-        VStack(alignment: .leading, spacing: 4) {
-          Text(title).webText(.pageTitle).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
-          if let description, !description.isEmpty {
-            Text(description).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(2)
-          }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-      }
-      if Actions.self != EmptyView.self {
-        FlowLayout(spacing: 8, lineSpacing: 8) { actions }
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.bottom, 24)
+    PageHeader(title, description: description, breadcrumb: tt("nav.tasks"), keepsActions: keepsActions, actions: actions)
   }
 }
 
 extension TasksPageHeader where Actions == EmptyView {
-  init(icon: Icon, title: String, description: String? = nil) {
-    self.init(icon: icon, title: title, description: description) { EmptyView() }
-  }
-
   init(title: String, description: String? = nil) {
     self.init(title: title, description: description) { EmptyView() }
   }
@@ -153,7 +120,7 @@ struct TasksTodayPage: View {
     let chase = followUps.filter { ($0.followUpAt ?? .distantFuture) <= now }
     WebPage(spacing: 16, refresh: { await load() }) {
       TasksPageHeader(
-        icon: .sunrise, title: tt("nav.today"),
+        title: tt("nav.today"),
         description: loaded
           ? TasksWhen.longDay(now) + " · "
             + tt(
@@ -420,7 +387,7 @@ struct TasksBrowserPage: View {
     let found = labelId.map { id in searched.filter { $0.labelIds.contains(id) } } ?? searched
     let rows = sort?.apply(found, projectName: projectName) ?? found
     WebPage(spacing: 0, refresh: { await load() }) {
-      TasksPageHeader(icon: .listFilter, title: tt("nav.tasks"), description: tt("browser.description"))
+      TasksPageHeader(title: tt("nav.tasks"), description: tt("browser.description"))
       if offline { TasksOfflineNote().padding(.bottom, 16) }
       chips.padding(.bottom, 16)
       TextInput(text: $query, placeholder: tt("browser.searchThese"), leadingIcon: .search)
@@ -490,6 +457,7 @@ struct TasksBrowserPage: View {
       // website's do (`task-table.tsx`), not in the sort on screen.
       if choosing && !chosen.isEmpty { bulkBar(found.filter { chosen.contains($0.id) }) }
     }
+    .toolbarVisibility(choosing && !chosen.isEmpty ? .hidden : .automatic, for: .tabBar)
   }
 
   /// The chips (`TASK_FILTERS`), each with its count; the active one primary.
@@ -1269,7 +1237,6 @@ struct TasksListPage: View {
         } else {
           if let project, project.archivedAt != nil { archivedNote }
           TasksPageHeader(
-            icon: projectId == nil ? .clipboardList : .hash,
             title: projectId == nil ? tt("nav.general") : (project?.name ?? tt("nav.projects")),
             description: projectId == nil
               ? (can.manages ? tt("general.descManager") : tt("general.descMember"))
@@ -1285,7 +1252,7 @@ struct TasksListPage: View {
               }
             }
             if ready, let project, can.canManageProject(project) {
-              projectMenu(project)
+              projectActions(project)
             }
           }
           if offline && loaded { TasksOfflineNote() }
@@ -1337,6 +1304,7 @@ struct TasksListPage: View {
           tasks: rows.filter { chosen.contains($0.id) }, onClear: { chosen = [] }, onDone: { chosen = [] })
       }
     }
+    .toolbarVisibility(view == 3 && !chosen.isEmpty ? .hidden : .automatic, for: .tabBar)
     .onChange(of: view) { _, _ in
       chosen = []
     }
@@ -1438,34 +1406,14 @@ struct TasksListPage: View {
   }
 
   /// `project.actions`: Edit, Archive or bring back, Delete.
-  private func projectMenu(_ project: TasksProject) -> some View {
-    Menu {
-      Button {
-        editing = true
-      } label: {
-        Label(tt("project.edit"), systemImage: "pencil")
-      }
-      Button {
-        Task { await archive(project, project.archivedAt == nil) }
-      } label: {
-        Label(
-          project.archivedAt == nil ? tt("project.archive") : tt("project.restore"),
-          systemImage: project.archivedAt == nil ? "archivebox" : "arrow.uturn.backward")
-      }
-      Button(role: .destructive) {
-        askDelete(project)
-      } label: {
-        Label(tt("project.delete"), systemImage: "trash")
-      }
-    } label: {
-      IconView(.moreHorizontal, size: 16)
-        .foregroundStyle(palette.slate(600))
-        .frame(width: 40, height: 36)
-        .glassButtonLabel()
-        .frame(minWidth: 44, minHeight: 44)
-        .contentShape(Rectangle())
-    }
-    .accessibilityLabel(Text(tt("project.actions")))
+  @ViewBuilder
+  private func projectActions(_ project: TasksProject) -> some View {
+    WebButton(tt("project.edit"), icon: .pencil, variant: .outline) { editing = true }
+    WebButton(
+      project.archivedAt == nil ? tt("project.archive") : tt("project.restore"),
+      icon: project.archivedAt == nil ? .archive : .archiveRestore, variant: .outline
+    ) { Task { await archive(project, project.archivedAt == nil) } }
+    WebButton(tt("project.delete"), icon: .trash2, variant: .danger) { askDelete(project) }
   }
 
   /// A card dropped on a status's list, or on a card in it: moved there,

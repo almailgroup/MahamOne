@@ -303,11 +303,14 @@ struct PmExpenseFields: View {
       }
     }
     .sheet(item: $newContact) { request in
-      DcContactSheet(kind: request.kind, name: request.name) { saved in
-        vendorBinding.wrappedValue = saved.rid
+      Group {
+        DcContactSheet(kind: request.kind, name: request.name) { saved in
+          vendorBinding.wrappedValue = saved.rid
+        }
+        .environment(model)
+        .webTheme()
       }
-      .environment(model)
-      .webTheme()
+      .ownPage()
     }
   }
 

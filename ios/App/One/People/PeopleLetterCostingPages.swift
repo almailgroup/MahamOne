@@ -665,19 +665,22 @@ private struct PeLetterTemplatesView: View {
       }
     }
     .sheet(item: $creating) { record in
-      NavigationStack {
-        ScrollView {
-          PwTemplateEditor(template: record.raw, creating: true) { creating = nil }
-            .padding(16)
-        }
-        .navigationTitle(t("New template"))
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) {
-            Button(t("Cancel")) { creating = nil }
+      Group {
+        NavigationStack {
+          ScrollView {
+            PwTemplateEditor(template: record.raw, creating: true) { creating = nil }
+              .padding(16)
+          }
+          .navigationTitle(t("New template"))
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button(t("Cancel")) { creating = nil }
+            }
           }
         }
       }
+      .ownPage()
     }
     // `/people/letters/templates/new?kind=` (read as `?new=1&kind=`): a new template of that kind.
     .onAppear { takeNew() }

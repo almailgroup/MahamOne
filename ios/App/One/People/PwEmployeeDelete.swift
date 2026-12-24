@@ -73,8 +73,11 @@ struct PwEmployeeMoreMenu: View {
       WebButton(t("Delete"), variant: .danger, loading: busy) { Task { await delete() } }
     }
     .sheet(isPresented: $markingLeft) {
-      PwMarkLeftSheet(employee: employee.raw) { markingLeft = false }
-        .presentationDetents([.medium, .large])
+      Group {
+        PwMarkLeftSheet(employee: employee.raw) { markingLeft = false }
+          .presentationDetents([.medium, .large])
+      }
+      .ownPage()
     }
   }
 
@@ -115,7 +118,7 @@ struct PwEmployeeMoreMenu: View {
     guard done != nil else { return }
     plan = nil
     model.toast = Toast(kind: .success, message: t("Employee deleted"))
-    router.go(.employees)
+    router.leave(to: .employees)
   }
 }
 

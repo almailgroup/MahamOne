@@ -3,7 +3,7 @@ import MahamKit
 import SwiftUI
 
 // Settings (`src/pages/settings`, `src/features/shell/settings-sections.tsx`):
-// the sections in a row that scrolls sideways, as on a phone. The company's
+// the sections in groups, each opening its own page. The company's
 // settings are changed here, natively, as the web changes them
 // (SwSettingsSections); the sections not ported yet show their values.
 // This iPhone's own are changed here too: the language, the appearance, the
@@ -90,96 +90,64 @@ enum SuSettings {
   }
 }
 
-/// `/settings`, `/settings/:section`.
-struct SuSettingsPage: View {
-  let section: String?
-  @State private var current: String
-  @Environment(AppModel.self) private var model
+extension SuSettings {
+  /// The sections by subject, as the Settings page lists them.
+  static let groups: [(title: String, paths: [String])] = [
+    ("Company", ["company", "companies", "team", "approvals", "links"]),
+    ("Documents", ["documents", "numbering", "labels", "emails", "payments", "items", "taxes"]),
+    ("Accounts and data", ["accounting", "import", "data", "compliance"]),
+    ("You", ["account", "alerts", "ai", "cloud", "appearance"]),
+  ]
 
-  init(section: String?) {
-    self.section = section
-    _current = State(initialValue: SuSettings.resolve(section))
+  static func item(_ path: String) -> SuSettingsItem {
+    items.first { $0.path == path } ?? items[0]
   }
 
-  var body: some View {
-    WebPage(refresh: { [model] in await model.one.sync() }) {
-      PageHeader(t("Settings"), description: t("Your company details and how your documents are created."))
-      SuSettingsTabs(current: $current)
-        .padding(.bottom, 24)
-      SuSettingsSectionView(path: current)
+  /// The colour of a section's icon.
+  static func tint(_ path: String) -> RowTint {
+    switch path {
+    case "company", "companies", "documents", "account": .primary
+    case "team", "payments", "import": .green
+    case "approvals", "data", "cloud": .teal
+    case "links", "numbering", "accounting": .blue
+    case "labels", "ai", "appearance": .violet
+    case "emails", "taxes": .amber
+    case "alerts", "compliance": .red
+    default: .gray
     }
-    // A section's unsaved changes: Discard and Save changes at the bottom of the screen.
-    .swSaveBar()
   }
 }
 
-/// The sections in one row that scrolls sideways, the open one kept in view.
-private struct SuSettingsTabs: View {
-  @Binding var current: String
-  @Environment(\.palette) private var palette
-  /// The section the row is scrolled to: only this row moves, never the page around it.
-  @State private var shown: String?
-  /// "Discard unsaved changes?" before leaving a section with changes.
-  @State private var confirm: AwConfirm?
+/// `/settings`: the sections in groups, as the iPhone's own Settings;
+/// `/settings/:section`: one of them.
+struct SuSettingsPage: View {
+  let section: String?
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
 
   var body: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 4) {
-        ForEach(SuSettings.items) { item in
-          tab(item).id(item.path)
+    if let section {
+      let item = SuSettings.item(SuSettings.resolve(section))
+      WebPage(refresh: { [model] in await model.one.sync() }) {
+        PageHeader(t(item.label), breadcrumb: t("Settings"))
+        SuSettingsSectionView(path: item.path)
+      }
+      // A section's unsaved changes: Discard and Save changes at the bottom of the screen.
+      .swSaveBar()
+    } else {
+      WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
+        PageHeader(t("Settings"))
+        ForEach(SuSettings.groups, id: \.title) { group in
+          GroupedSection(t(group.title)) {
+            ForEach(group.paths, id: \.self) { path in
+              GroupedRow(t(SuSettings.item(path).label), icon: SuSettings.item(path).icon, tint: SuSettings.tint(path)) {
+                router.push(.settings(section: path))
+              }
+            }
+          }
         }
       }
-      .scrollTargetLayout()
-      .padding(.horizontal, 16)
-      .padding(.vertical, 2)
     }
-    .scrollPosition(id: $shown, anchor: .center)
-    .padding(.horizontal, -16)
-    .onChange(of: current) { _, path in
-      withAnimation(WebMotion.standard) { shown = path }
-    }
-    // On opening, once the row is laid out (right to left, an earlier one is lost).
-    .task {
-      try? await Task.sleep(for: .milliseconds(60))
-      shown = current
-    }
-    .awConfirm($confirm)
-  }
-
-  private func tab(_ item: SuSettingsItem) -> some View {
-    let active = item.path == current
-    let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
-    return Button {
-      guard !active else { return }
-      Haptics.play(.selection)
-      // The section open holds changes not saved: they go only if the person says so.
-      if SwUnsaved.shared.dirty {
-        let path = item.path
-        confirm = AwUnsaved.confirm { current = path }
-      } else {
-        current = item.path
-      }
-    } label: {
-      HStack(spacing: 10) {
-        IconView(item.icon, size: 16).foregroundStyle(active ? palette.primary(600) : palette.slate(400))
-        Text(t(item.label)).lineLimit(1)
-      }
-      .font(.web(14, .medium))
-      .foregroundStyle(active ? palette.primary(700) : palette.slate(600))
-      .padding(.horizontal, 12)
-      .frame(minHeight: 44)
-      .background {
-        if active {
-          shape.fill(palette.surface).boxShadow(WebShadow.xs, in: shape)
-        }
-      }
-      .overlay {
-        if active { shape.strokeBorder(palette.slate(200), lineWidth: 1) }
-      }
-      .contentShape(shape)
-    }
-    .buttonStyle(PressedFill(radius: WebRadius.md, color: .slate(100)))
-    .accessibilityAddTraits(active ? .isSelected : [])
   }
 }
 

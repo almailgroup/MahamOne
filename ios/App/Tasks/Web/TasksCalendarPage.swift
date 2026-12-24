@@ -44,7 +44,8 @@ struct TasksCalendarPage: View {
     let holidays = Dictionary(model.tasks.holidays.map { ($0.day, $0.name) }, uniquingKeysWith: { first, _ in first })
     WebPage(spacing: 16, refresh: { await load() }) {
       TasksPageHeader(
-        icon: .calendarDays, title: tt("nav.calendar"), description: description(read, failed: failed, unread: unread)
+        title: tt("nav.calendar"), description: description(read, failed: failed, unread: unread),
+        keepsActions: true
       ) {
         HStack(spacing: 4) {
           WebButton(icon: .chevronLeft, label: tt("cal.prevMonth"), variant: .outline, size: .iconSmall) {

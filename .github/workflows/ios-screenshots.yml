@@ -66,8 +66,8 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$udid" || true
 
-      # The one tap the app can't make itself: the theme menu, in the drawer.
-      # Without AXe that screenshot shows the drawer, and the summary says so.
+      # Taps: the menus and sheets of some cases.
+      # Without AXe such a screenshot shows the page only, and the summary says so.
       - name: Install AXe (simulator taps)
         continue-on-error: true
         run: brew install cameroncooke/axe/axe

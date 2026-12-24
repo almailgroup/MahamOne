@@ -82,15 +82,15 @@ struct AwJournalEditor: View {
         isNew ? t("New journal") : t("Journal {number}", ["number": initial.str("number")]),
         breadcrumb: t("Manual journals"), onBreadcrumb: { leave() }
       ) {
-        // An editable journal the app made (a transfer): its kind, as the web's title shows it.
-        if let kind = AcJournalKind.of(initial) {
-          Badge(t(kind.label), tone: kind.tone)
-        }
         if !isNew {
           WebButton(t("Delete"), icon: .trash2, variant: .ghost, size: .sm) { askDelete() }
         }
       }
       .padding(.bottom, -16)
+      // An editable journal the app made (a transfer): its kind.
+      if let kind = AcJournalKind.of(initial) {
+        Badge(t(kind.label), tone: kind.tone)
+      }
       details
       linesCard(totals, format: format)
     }

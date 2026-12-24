@@ -477,13 +477,16 @@ struct PmChequeDialogsModifier: ViewModifier {
           get: { asking == .result ? nil : asking },
           set: { if $0 == nil { asking = nil } })
       ) { mode in
-        if let payment {
-          PmSpoilLeafSheet(
-            payment: payment, misprint: mode == .spoil ? misprint : nil, nextOnly: mode == .next,
-            changed: mode == .changed
-          ) { asking = nil }
-          .presentationDetents([.medium, .large])
+        Group {
+          if let payment {
+            PmSpoilLeafSheet(
+              payment: payment, misprint: mode == .spoil ? misprint : nil, nextOnly: mode == .next,
+              changed: mode == .changed
+            ) { asking = nil }
+            .presentationDetents([.medium, .large])
+          }
         }
+        .ownPage()
       }
   }
 }

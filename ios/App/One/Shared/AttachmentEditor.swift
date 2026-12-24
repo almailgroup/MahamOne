@@ -153,11 +153,14 @@ struct AttachmentEditor: View {
       Task { await save(SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl)) }
     }
     .fullScreenCover(isPresented: $camera) {
-      CameraPicker { image in
-        camera = false
-        if let image { Task { await add(image: image, name: "photo-\(ISODates.today()).jpg") } }
+      Group {
+        CameraPicker { image in
+          camera = false
+          if let image { Task { await add(image: image, name: "photo-\(ISODates.today()).jpg") } }
+        }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
+      .ownPage()
     }
   }
 

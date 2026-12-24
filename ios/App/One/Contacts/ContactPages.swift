@@ -447,7 +447,7 @@ struct CtContactPage: View {
       }
       deleting = false
       model.toast = Toast(kind: .success, message: copy.vendor ? t("Vendor deleted") : t("Client deleted"))
-      router.go(.contacts(copy.kind))
+      router.leave(to: .contacts(copy.kind))
     } catch {
       deleting = false
       DcWrite.fail(model, error)

@@ -14,6 +14,7 @@ private struct WebThemeModifier: ViewModifier {
     let theme = store.activeTheme(systemScheme: systemScheme)
     let palette = Palette.of(theme)
     content
+      .ownPage()
       .font(.web(14))
       .foregroundStyle(palette.slate(900))
       .tint(palette.primarySolid)

@@ -485,14 +485,17 @@ struct CtRetentionPanel: View {
       }
     }
     .sheet(item: $sheet) { which in
-      switch which {
-      case .certificate(let certificate):
-        CtCertificateSheet(clientId: data.contact.rid, certificate: certificate) { sheet = nil }
-          .presentationDetents([.large])
-      case .release(let docs):
-        CtReleaseSheet(client: data.contact, docs: docs) { sheet = nil }
-          .presentationDetents([.medium, .large])
+      Group {
+        switch which {
+        case .certificate(let certificate):
+          CtCertificateSheet(clientId: data.contact.rid, certificate: certificate) { sheet = nil }
+            .presentationDetents([.large])
+        case .release(let docs):
+          CtReleaseSheet(client: data.contact, docs: docs) { sheet = nil }
+            .presentationDetents([.medium, .large])
+        }
       }
+      .ownPage()
     }
     .awConfirm($confirm)
   }

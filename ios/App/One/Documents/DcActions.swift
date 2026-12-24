@@ -372,11 +372,16 @@ struct DcDocumentActions: View {
       WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
         router.push(DcWrite.editRoute(type, id: doc.rid))
       }
-      if type.isPurchase {
-        purchasePrimary(runner)
-      } else {
-        salesPrimary(runner)
+      // A draft is still being written: Edit is one of its large buttons.
+      .environment(\.pageActionTile, status == "draft")
+      Group {
+        if type.isPurchase {
+          purchasePrimary(runner)
+        } else {
+          salesPrimary(runner)
+        }
       }
+      .pageTile()
       DropdownMenu(name: t("More actions")) {
         IconView(.moreHorizontal, size: 16).foregroundStyle(palette.slate(600))
       } items: {

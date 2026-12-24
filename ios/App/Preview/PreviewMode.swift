@@ -10,10 +10,9 @@
   //
   //   -MahamPreview 1          on: signed in as the sample person, in the
   //                            sample company (PreviewData), no network
-  //   -MahamRoute /invoices    the page, as a web address (default `/`)
-  //   -MahamOverlay drawer     none | drawer | create | switcher | search | theme
-  //                            (theme opens the drawer; its "Theme" button is
-  //                            then tapped by the script, see PreviewOverlay.swift)
+  //   -MahamRoute /invoices    the page, as a web address (default `/`, the Today tab);
+  //                            /tab/sales, /tab/people or /tab/more opens that tab
+  //   -MahamOverlay search     none | search
   //   -MahamDepartment tasks   one (Maham One, default) | tasks (Maham Tasks)
   //   -MahamTheme midnight     a theme (ThemeID's raw value: classic, gulf, deep-sea…)
   //   -MahamScheme dark        light | dark | system
@@ -31,7 +30,7 @@
   /// What a launch asks preview mode for.
   struct PreviewOptions: Sendable, Equatable {
     enum Overlay: String, Sendable, CaseIterable {
-      case none, drawer, create, switcher, search, theme
+      case none, search
     }
 
     enum Scheme: String, Sendable {

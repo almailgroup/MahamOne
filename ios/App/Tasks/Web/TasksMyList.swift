@@ -23,7 +23,7 @@ struct TasksMyListPage: View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let shown = notes.filter { $0.matches(term) }
     WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(icon: .listChecks, title: tt("nav.myList")) {
+      TasksPageHeader(title: tt("nav.myList")) {
         WebButton(tt("notes.new"), icon: .plus, loading: creating) { Task { await create() } }
       }
       if !loaded {
@@ -180,21 +180,6 @@ struct TasksNotePage: View {
   var body: some View {
     let me = model.tasks.me?.id ?? ""
     WebPage(spacing: 16) {
-      Button {
-        Haptics.play(.tap)
-        if !router.path.isEmpty { router.path.removeLast() }
-      } label: {
-        HStack(spacing: 6) {
-          IconView(.arrowLeft, size: 16).flipsForRightToLeftLayoutDirection(true)
-          Text(tt("notes.notes"))
-        }
-        .font(.web(14, .medium))
-        .foregroundStyle(palette.slate(600))
-        .frame(minHeight: 44)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityLabel(Text(tt("notes.back")))
       if gone {
         WebEmptyState(icon: .stickyNote, title: tt("notes.none"), description: tt("action.noteGone"))
       } else if !loaded {
@@ -208,6 +193,7 @@ struct TasksNotePage: View {
         editor
       }
     }
+    .pageTitle(tt("nav.myList"), large: false)
     .task { await load() }
     // Live only while the list is shared (`enabled: shared`): from the
     // first person added, until the last is removed; put down in the

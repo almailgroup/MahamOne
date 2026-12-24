@@ -1,13 +1,11 @@
 import MahamKit
 import SwiftUI
 
-// The home's cards under the launcher (`src/suite/home/index.tsx`): Needs
-// attention, and At a glance; and each app's status line in the launcher.
-// Papers and deadlines (for those who open Maham Compliance) and the money
-// topics (cheques, bills, overdue invoices) come from the company's records
-// here, with the web's rules (`src/alerts/collect.ts`).
+// What Today says needs you: papers and deadlines (for those who open Maham
+// Compliance) and the money topics (cheques, bills, overdue invoices), from
+// the company's records here, with the web's rules (`src/alerts/collect.ts`).
 
-/// One line of Needs attention.
+/// One thing that needs attention.
 struct HomeAlert: Identifiable {
   /// In the web's order (`ALERT_TOPICS`).
   enum Topic: String, CaseIterable { case documents, deadlines, cheques, bills, invoices }
@@ -21,22 +19,12 @@ struct HomeAlert: Identifiable {
   let status: String
   let detail: String
   let amount: String
+  /// The amount and its currency, to add several up; nil for a paper or a deadline.
+  var value: Double?
+  var currency: String?
   let route: Route
 
   var id: String { key }
-
-  /// The topic's chip label (`TOPIC_LABELS`) and its page.
-  var topicLabel: String { HomeAlert.label(topic) }
-
-  static func label(_ topic: Topic) -> String {
-    switch topic {
-    case .documents: t("Papers and licences")
-    case .deadlines: t("Deadlines")
-    case .cheques: t("Cheques")
-    case .bills: t("Bills to pay")
-    case .invoices: t("Overdue invoices")
-    }
-  }
 
   /// `TOPIC_PAGES`: where the whole list of a topic is.
   static func page(_ topic: Topic) -> String {
@@ -212,7 +200,8 @@ enum HomeAlerts {
           topic: .cheques, key: "cheques:\(payment.rid):\(date):\(late ? "late" : "due")", date: date,
           daysLeft: daysLeft, red: late || date == today, title: title,
           status: late ? t("Not deposited yet") : daysText(daysLeft), detail: detail.joined(separator: " · "),
-          amount: format.money(payment.num("amount"), payment.text("currency")),
+          amount: format.money(payment.num("amount"), payment.text("currency")), value: payment.num("amount"),
+          currency: payment.text("currency") ?? format.currency,
           route: .payment(received ? .received : .made, id: payment.rid)))
     }
     return alerts
@@ -238,6 +227,7 @@ enum HomeAlerts {
           status: overdue ? tp(-daysLeft, "{count} day late", "{count} days late") : daysText(daysLeft),
           detail: t("Due {date}", ["date": format.date(due)]),
           amount: format.money(doc.obj("totals")?.num("balance") ?? 0, doc.text("currency")),
+          value: doc.obj("totals")?.num("balance") ?? 0, currency: doc.text("currency") ?? format.currency,
           route: .purchaseDocument(.bill, id: doc.rid)))
     }
     return alerts
@@ -259,126 +249,26 @@ enum HomeAlerts {
           status: tp(-daysLeft, "{count} day overdue", "{count} days overdue"),
           detail: t("Due {date}", ["date": format.date(due)]),
           amount: format.money(doc.obj("totals")?.num("balance") ?? 0, doc.text("currency")),
+          value: doc.obj("totals")?.num("balance") ?? 0, currency: doc.text("currency") ?? format.currency,
           route: .salesDocument(.invoice, id: doc.rid)))
     }
     return alerts
   }
 }
 
-/// Needs attention: the topics as chips with their counts, up to eight
-/// lines (red or amber), then "And N more".
-struct NeedsAttentionCard: View {
-  let alerts: [HomeAlert]
-  @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
+/// One row of "Needs you": a matter with everything in it.
+struct NeedsYouLine: Identifiable {
+  let topic: HomeAlert.Topic
+  let title: String
+  let subtitle: String
+  let red: Bool
+  /// The record itself when there is one, else the list.
+  let route: Route?
+  let path: String
 
-  private static let maxLines = 8
+  var id: String { topic.rawValue }
 
-  var body: some View {
-    Card {
-      CardHeader(t("Needs attention"))
-      // Still downloading (or the download failed): the progress or Try again, never "all clear".
-      if suLoading(model, empty: alerts.isEmpty) {
-        DataLoadingRow()
-      } else if alerts.isEmpty {
-        VStack(spacing: 12) {
-          IconView(.circleCheck, size: 32).foregroundStyle(palette[.emerald(600)])
-          Text(t("Nothing needs attention right now."))
-            .font(.web(14, .medium))
-            .foregroundStyle(palette.slate(900))
-            .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-        .padding(.horizontal, 24)
-      } else {
-        VStack(alignment: .leading, spacing: 12) {
-          FlowLayout(spacing: 8, lineSpacing: 8) {
-            ForEach(topics, id: \.self) { topic in
-              chip(topic)
-            }
-          }
-          VStack(spacing: 0) {
-            ForEach(Array(alerts.prefix(Self.maxLines).enumerated()), id: \.element.id) { index, alert in
-              line(alert, first: index == 0)
-            }
-          }
-          if alerts.count > Self.maxLines {
-            Text(tp(alerts.count - Self.maxLines, "And {count} more.", "And {count} more."))
-              .font(.web(12))
-              .foregroundStyle(palette.slate(500))
-          }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 4)
-        .padding(.bottom, 16)
-      }
-    }
-  }
-
-  private var topics: [HomeAlert.Topic] {
-    HomeAlert.Topic.allCases.filter { topic in alerts.contains { $0.topic == topic } }
-  }
-
-  private func chip(_ topic: HomeAlert.Topic) -> some View {
-    let count = alerts.filter { $0.topic == topic }.count
-    return Button {
-      Haptics.play(.tap)
-      router.go(path: HomeAlert.page(topic))
-    } label: {
-      HStack(spacing: 6) {
-        Text(HomeAlert.label(topic)).foregroundStyle(palette.slate(700))
-        Text(model.one.format.count(count)).foregroundStyle(palette.slate(500))
-      }
-      .font(.web(12, .medium))
-      .padding(.horizontal, 12)
-      .frame(minHeight: 36)
-      .overlay(Capsule().strokeBorder(palette.slate(200), lineWidth: 1))
-      .contentShape(Capsule())
-    }
-    .buttonStyle(PressedScale())
-  }
-
-  private func line(_ alert: HomeAlert, first: Bool) -> some View {
-    Button {
-      Haptics.play(.tap)
-      router.push(alert.route)
-    } label: {
-      HStack(alignment: .center, spacing: 10) {
-        IconView(icon(alert.topic), size: 16)
-          .foregroundStyle(alert.red ? palette[.red(600)] : palette[.amber(600)])
-        VStack(alignment: .leading, spacing: 2) {
-          Text(alert.title)
-            .font(.web(14, .medium))
-            .foregroundStyle(palette.slate(800))
-            .lineLimit(1)
-          HStack(spacing: 0) {
-            Text(alert.status).foregroundStyle(alert.red ? palette[.red(700)] : palette[.amber(700)])
-            if !alert.detail.isEmpty {
-              Text(verbatim: " · " + alert.detail).foregroundStyle(palette.slate(500))
-            }
-          }
-          .font(.web(12))
-          .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        Text(alert.amount)
-          .font(.web(14, .medium, tabular: true))
-          .foregroundStyle(palette.slate(800))
-          .environment(\.layoutDirection, .leftToRight)
-      }
-      .padding(.vertical, 10)
-      .frame(minHeight: 52)
-      .contentShape(Rectangle())
-      .overlay(alignment: .top) {
-        if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
-      }
-    }
-    .buttonStyle(.plain)
-  }
-
-  private func icon(_ topic: HomeAlert.Topic) -> Icon {
+  var icon: Icon {
     switch topic {
     case .documents: .fileBadge
     case .deadlines: .calendarClock
@@ -387,150 +277,191 @@ struct NeedsAttentionCard: View {
     case .invoices: .fileText
     }
   }
+
+  /// The matters, the urgent ones first: one alert is said as it is, several
+  /// are counted, with what they come to when it is money of one currency.
+  static func lines(_ alerts: [HomeAlert], format: CompanyFormat) -> [NeedsYouLine] {
+    var order: [HomeAlert.Topic] = []
+    for alert in alerts where !order.contains(alert.topic) { order.append(alert.topic) }
+    return order.map { topic in
+      let found = alerts.filter { $0.topic == topic }
+      let red = found.contains { $0.red }
+      if found.count == 1, let only = found.first {
+        let words = [only.amount, only.status].filter { !$0.isEmpty }.joined(separator: " · ")
+        return NeedsYouLine(
+          topic: topic, title: only.title, subtitle: words, red: red, route: only.route, path: HomeAlert.page(topic))
+      }
+      let first = found.first.map { "\($0.title) · \($0.status)" } ?? ""
+      return NeedsYouLine(
+        topic: topic, title: count(topic, found.count), subtitle: total(found, format: format) ?? first, red: red,
+        route: nil, path: HomeAlert.page(topic))
+    }
+  }
+
+  private static func count(_ topic: HomeAlert.Topic, _ n: Int) -> String {
+    switch topic {
+    case .documents: tp(n, "{count} paper to renew", "{count} papers to renew")
+    case .deadlines: tp(n, "{count} deadline", "{count} deadlines")
+    case .cheques: tp(n, "{count} cheque to see to", "{count} cheques to see to")
+    case .bills: tp(n, "{count} bill to pay", "{count} bills to pay")
+    case .invoices: tp(n, "{count} overdue invoice", "{count} overdue invoices")
+    }
+  }
+
+  /// What the alerts come to, decimal and rounded as the website does; nil
+  /// for papers, or when they are in more than one currency. Cheques go both
+  /// ways, so theirs are not added up.
+  private static func total(_ alerts: [HomeAlert], format: CompanyFormat) -> String? {
+    guard alerts.first?.topic != .cheques, let currency = alerts.first?.currency,
+      alerts.allSatisfy({ $0.currency == currency })
+    else { return nil }
+    return format.money(HomeMoney.sum(alerts.compactMap(\.value), currency: currency), currency)
+  }
 }
 
-/// At a glance: what is owed to the company, its bills to pay and the
-/// cheques in hand, in its own currency.
-struct AtAGlanceCard: View {
+/// "Needs you": one row for each matter, or that nothing does.
+struct NeedsYouSection: View {
   @Environment(AppModel.self) private var model
+  @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
 
   var body: some View {
-    let format = model.one.format
-    Card {
-      CardHeader(t("At a glance"))
-      // Zeros while the records are still on their way would read as nothing owed.
-      if suLoading(model, empty: true) {
+    let one = model.one
+    let books = suite.access(.books).canOpen
+    let compliance = suite.access(.compliance).canOpen
+    let people = suite.opensPeople
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    // Once per day, access and change of the records, not at each draw (a sync's tick).
+    let lines = one.memo("today.lines|\(ISODates.today())|\(books)|\(compliance)|\(people)|\(language)") {
+      NeedsYouLine.lines(
+        HomeAlerts.collect(one, books: books, compliance: compliance, people: people), format: one.format)
+    }
+    let approvals = self.approvals
+    GroupedSection(t("Needs you")) {
+      // Still downloading (or the download failed): the progress or Try again, never "all clear".
+      if suLoading(model, empty: lines.isEmpty && approvals.count == 0) {
         DataLoadingRow()
+      } else if lines.isEmpty && approvals.count == 0 {
+        GroupedRowLabel(title: t("Nothing needs attention right now."), icon: .circleCheck, tint: .green)
+          .accessibilityElement(children: .combine)
       } else {
-        VStack(spacing: 0) {
-          row(.handCoins, t("Owed to you"), format.money(open("invoice")), to: "/reports/aging", first: true)
-          row(.receipt, t("Bills to pay"), format.money(open("bill")), to: "/bills?status=unpaid", first: false)
-          row(.walletCards, t("Cheques in hand"), format.money(inHand), to: "/cheques", first: false)
+        if approvals.count > 0 {
+          GroupedRow(
+            approvals.approver ? t("Waiting for your approval") : t("Your requests still waiting"),
+            icon: .clipboardCheck, tint: .green, badge: approvals.count
+          ) { router.push(.approvals) }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 8)
+        ForEach(lines) { line in
+          GroupedRow(line.title, subtitle: line.subtitle, icon: line.icon, tint: line.red ? .red : .amber) {
+            if let route = line.route { router.push(route) } else { router.push(path: line.path) }
+          }
+        }
       }
     }
   }
 
+  /// Requests waiting for this approver, or this person's own still waiting
+  /// (`approvalsWaiting(requests.filter(requestShownTo), { approver, userId })`).
+  private var approvals: (count: Int, approver: Bool) {
+    let one = model.one
+    guard let link = one.writeLink else { return (0, false) }
+    let approver = DcApprovals.approverOf(link)
+    // `requestShownTo(request, link)`: a pay run's or a letter's request
+    // isn't counted for someone Maham People isn't open to (their role, or
+    // the owner turned it off for them), as Approvals leaves it out.
+    let closed = !OwnerLimits.opensPeople(model)
+    let count = one.records(.approvals).filter { request in
+      request.str("status") == "pending" && PmApprovals.requestShownTo(request, peopleClosed: closed)
+        && (approver || request.str("requestedBy") == link.userId)
+    }.count
+    return (count, approver)
+  }
+}
+
+/// Sums of the company's records, decimal and rounded to the currency's precision, as the web's.
+@MainActor
+enum HomeMoney {
+  static func sum(_ amounts: [Double], currency: String) -> Double {
+    let total = amounts.reduce(Decimal(0)) { $0 + Money.dec($1) }
+    return NSDecimalNumber(decimal: Money.round(total, Money.precision(currency))).doubleValue
+  }
+
   /// The balance still open on sent or part-paid documents of a type, in the company's currency.
-  private func open(_ type: String) -> Double {
-    let base = model.one.format.currency
-    let amounts = model.one.records(.documents)
+  static func open(_ type: String, _ one: OneData) -> Double {
+    let base = one.format.currency
+    let amounts = one.records(.documents)
       .filter { doc in
         let status = doc.str("status")
         return doc.str("type") == type && (status == "sent" || status == "partial")
           && (doc.obj("totals")?.num("balance") ?? 0) > 0 && (doc.text("currency") ?? base) == base
       }
       .map { $0.obj("totals")?.num("balance") ?? 0 }
-    return round(amounts)
+    return sum(amounts, currency: base)
   }
 
   /// Received cheques not yet taken to the bank.
-  private var inHand: Double {
-    let base = model.one.format.currency
-    let amounts = model.one.records(.payments)
+  static func inHand(_ one: OneData) -> Double {
+    let base = one.format.currency
+    let amounts = one.records(.payments)
       .filter { payment in
         !payment.flag("voided") && payment.str("direction") != "out"
           && (payment.text("currency") ?? base) == base && payment.obj("cheque")?.str("status") == "held"
       }
       .map { $0.num("amount") }
-    return round(amounts)
+    return sum(amounts, currency: base)
   }
 
-  /// Sums as the web does: decimal, rounded to the currency's precision.
-  private func round(_ amounts: [Double]) -> Double {
-    let total = amounts.reduce(Decimal(0)) { $0 + Money.dec($1) }
-    let rounded = Money.round(total, Money.precision(model.one.format.currency))
-    return NSDecimalNumber(decimal: rounded).doubleValue
-  }
-
-  private func row(_ icon: Icon, _ label: String, _ value: String, to path: String, first: Bool) -> some View {
-    Button {
-      Haptics.play(.tap)
-      router.go(path: path)
-    } label: {
-      HStack(spacing: 12) {
-        IconView(icon, size: 16).foregroundStyle(palette.slate(400))
-        Text(label)
-          .font(.web(14))
-          .foregroundStyle(palette.slate(700))
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Text(value)
-          .font(.web(14, .semibold, tabular: true))
-          .foregroundStyle(palette.slate(900))
-          .environment(\.layoutDirection, .leftToRight)
-      }
-      .frame(minHeight: 48)
-      .contentShape(Rectangle())
-      .overlay(alignment: .top) {
-        if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
-      }
-    }
-    .buttonStyle(.plain)
+  /// The bank and cash accounts in use, together, from the ledger (in its smallest unit).
+  static func cash(_ one: OneData) -> Int {
+    let books = one.acBooks
+    let accounts = Set(books.accounts.filter { $0.type == "asset_cash" && !$0.archived }.map(\.id))
+    return books.lines.reduce(0) { accounts.contains($1.accountId) ? $0 + $1.amount : $0 }
   }
 }
 
-/// Each app's line in the launcher ("3 overdue invoices", "12 employees",
-/// "2 need attention", "1 quote to follow up").
-@MainActor
-enum HomeStats {
-  static func lines(_ one: OneData, suite: SuiteState, today: String = ISODates.today()) -> [SuiteAppID: String] {
-    guard one.hasData else { return [:] }
-    // While the company downloads (or its download failed), no "Nothing overdue" or "0 employees".
-    switch one.phase {
-    case .downloading, .failed: return [:]
-    default: break
-    }
-    var result: [SuiteAppID: String] = [:]
-    let overdue = one.records(.documents)
-      .filter { $0.str("type") == "invoice" && DocRules.displayStatus($0, today: today) == "overdue" }
-      .count
-    let split = suite.apps.contains { $0.id == .sales }
-    result[split ? .sales : .books] =
-      overdue > 0 ? tp(overdue, "{count} overdue invoice", "{count} overdue invoices") : t("Nothing overdue")
-    if suite.access(.people).canOpen {
-      let staff = one.records(.employees).filter { $0.str("status") != "left" }.count
-      result[.people] = tp(staff, "{count} employee", "{count} employees")
-    }
-    attention(one, suite: suite, split: split, today: today, into: &result)
-    if split {
-      let items = one.records(.products).filter { !$0.flag("archived") }.count
-      result[.inventory] = tp(items, "{count} item", "{count} items")
-    }
-    if suite.access(.crm).canOpen {
-      // `followUps(pipelineQuotes(quotes), today)`: Maham CRM's quotes to follow up.
-      let waiting = SuPipeline.followUps(SuPipeline.quotes(one.records(.documents)), today: today).count
-      result[.crm] =
-        waiting > 0
-        ? tp(waiting, "{count} quote to follow up", "{count} quotes to follow up") : t("No follow-ups due")
-    }
-    return result
-  }
+/// "Money": the bank and cash, what is owed to the company, its bills to pay
+/// and the cheques in hand, in its own currency.
+struct MoneySection: View {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  /// The bank and cash, worked out from the whole ledger once the screen is up.
+  @State private var cash: Int?
 
-  /// The lines from Needs attention (`alerts`): Maham Compliance's papers
-  /// and deadlines and, when Books is split in three, Maham Books' bills
-  /// and cheques. Nothing before the role is known, and an employee's papers
-  /// (or confidential ones) only for those who open People, as on the card.
-  private static func attention(
-    _ one: OneData, suite: SuiteState, split: Bool, today: String, into result: inout [SuiteAppID: String]
-  ) {
-    guard suite.roleKnown else { return }
-    let compliance = suite.access(.compliance).canOpen
-    let finance = split && suite.access(.books).canOpen
-    guard compliance || finance else { return }
-    // `access.people !== 'none'`: the role sees People, the owner's limits
-    // on the person are known and People isn't turned off for them.
-    let people = suite.opensPeople
-    let alerts = HomeAlerts.collect(one, today: today, books: finance, compliance: compliance, people: people)
-    func line(_ topics: Set<HomeAlert.Topic>) -> String {
-      let due = alerts.filter { topics.contains($0.topic) }.count
-      return due > 0 ? tp(due, "{count} needs attention", "{count} need attention") : t("All up to date")
+  var body: some View {
+    let one = model.one
+    let format = one.format
+    GroupedSection(t("Money")) {
+      // Zeros while the records are still on their way would read as nothing owed.
+      if suLoading(model, empty: true) {
+        DataLoadingRow()
+      } else {
+        let owed = one.memo("today.owed") { HomeMoney.open("invoice", one) }
+        let bills = one.memo("today.bills") { HomeMoney.open("bill", one) }
+        let cheques = one.memo("today.cheques") { HomeMoney.inHand(one) }
+        GroupedRow(t("Cash and bank"), value: cash.map { format.acMoney($0) } ?? "…", icon: .landmark, tint: .green) {
+          router.push(.banking)
+        }
+        GroupedRow(t("Owed to you"), value: format.money(owed), icon: .arrowDownLeft, tint: .primary) {
+          router.push(path: "/reports/aging")
+        }
+        GroupedRow(t("Bills to pay"), value: format.money(bills), icon: .arrowUpRight, tint: .amber) {
+          router.push(path: "/bills?status=unpaid")
+        }
+        if cheques > 0 {
+          GroupedRow(t("Cheques in hand"), value: format.money(cheques), icon: .walletCards, tint: .teal) {
+            router.push(path: "/cheques")
+          }
+        }
+      }
     }
-    if compliance { result[.compliance] = line([.documents, .deadlines]) }
-    // Overdue invoices are Maham Sales' in the split layout.
-    if finance { result[.books] = line([.cheques, .bills]) }
+    // After the first drawing, and once changes stop coming in for a moment (a sync brings many).
+    .task(id: "\(one.companyId ?? "")#\(one.revision)#\(one.phase == .ready)") {
+      guard one.hasData else { return }
+      try? await Task.sleep(for: .milliseconds(cash == nil ? 150 : 700))
+      guard !Task.isCancelled else { return }
+      cash = HomeMoney.cash(one)
+    }
+    // Another company's cash is never shown for this one.
+    .onChange(of: one.companyId) { _, _ in cash = nil }
   }
 }

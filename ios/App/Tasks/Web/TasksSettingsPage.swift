@@ -40,7 +40,7 @@ struct TasksSettingsPage: View {
 
   var body: some View {
     WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(icon: .settings, title: tt("settings.title"), description: tt("settings.description"))
+      TasksPageHeader(title: tt("settings.title"), description: tt("settings.description"))
       holidaysCard
       labelsCard
       templatesCard

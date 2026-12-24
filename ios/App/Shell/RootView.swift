@@ -1,5 +1,6 @@
 import MahamKit
 import SwiftUI
+import UIKit
 
 /// What is on screen: signing in, the lock, or the app: Maham One's phone
 /// shell (`WebShell`), in the web's theme, fonts and reading direction. The
@@ -40,7 +41,37 @@ struct RootView: View {
     // In a window above sheets once it is up; here until then.
     .webToast(toastWindowed ? .constant(nil) : $model.toast)
     .task { toastWindowed = ToastWindowHost.shared.install(model: model) }
+    .background { SceneDirection(arabic: LanguageStore.shared.isArabic).accessibilityHidden(true) }
     .webTheme()
+  }
+}
+
+/// The app's own language decides which way the iPhone's bars, menus and
+/// back swipe go, whatever the iPhone's language is: SwiftUI's
+/// `layoutDirection` reaches what the pages draw, and this the rest.
+private struct SceneDirection: UIViewRepresentable {
+  let arabic: Bool
+
+  func makeUIView(context: Context) -> SceneDirectionView { SceneDirectionView() }
+
+  func updateUIView(_ view: SceneDirectionView, context: Context) {
+    view.direction = arabic ? .rightToLeft : .leftToRight
+  }
+}
+
+private final class SceneDirectionView: UIView {
+  var direction: UITraitEnvironmentLayoutDirection = .leftToRight {
+    didSet { apply() }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    apply()
+  }
+
+  private func apply() {
+    guard let scene = window?.windowScene, scene.traitCollection.layoutDirection != direction else { return }
+    scene.traitOverrides.layoutDirection = direction
   }
 }
 

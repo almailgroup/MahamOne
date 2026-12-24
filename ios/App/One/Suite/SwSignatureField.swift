@@ -168,10 +168,13 @@ struct SwSignatureField: View {
       if !SwInkImages.isBlue(signature) { replaced = signature }
     }
     .sheet(isPresented: $drawing) {
-      SwSignaturePad { drawn in
-        drawing = false
-        if let drawn { setPicture(drawn) }
+      Group {
+        SwSignaturePad { drawn in
+          drawing = false
+          if let drawn { setPicture(drawn) }
+        }
       }
+      .ownPage()
     }
   }
 

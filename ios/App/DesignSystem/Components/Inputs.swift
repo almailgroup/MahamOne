@@ -199,9 +199,24 @@ struct TextInput: View {
           .submitLabel(submitLabel)
           .onSubmit { onSubmit?() }
       }
+      if leadingIcon == .search, !text.isEmpty {
+        Button {
+          Haptics.play(.tap)
+          text = ""
+        } label: {
+          Image(systemName: "xmark.circle.fill")
+            .font(.system(size: 17))
+            .foregroundStyle(palette.slate(400))
+            .frame(width: 32, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, -8)
+        .accessibilityLabel(Text(t("Clear")))
+      }
     }
     .padding(.horizontal, 12)
-    .modifier(InputChrome(focused: focused, rounded: rounded))
+    .modifier(TextInputChrome(search: leadingIcon == .search, focused: focused, rounded: rounded))
     .contentShape(Rectangle())
     .onTapGesture { focused = true }
     .onChange(of: focused) { _, now in onFocusChange?(now) }
@@ -213,6 +228,27 @@ struct TextInput: View {
       SecureField("", text: $text)
     } else {
       TextField("", text: $text)
+    }
+  }
+}
+
+/// A search box is the iPhone's: a grey capsule with no border. Any other
+/// input keeps the form's look.
+private struct TextInputChrome: ViewModifier {
+  let search: Bool
+  let focused: Bool
+  let rounded: Bool
+  @Environment(\.palette) private var palette
+
+  func body(content: Content) -> some View {
+    if search {
+      content
+        .font(.web(17))
+        .foregroundStyle(palette.slate(900))
+        .frame(minHeight: 44)
+        .background(palette.fill, in: Capsule())
+    } else {
+      content.modifier(InputChrome(focused: focused, rounded: rounded))
     }
   }
 }

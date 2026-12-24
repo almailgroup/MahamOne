@@ -25,9 +25,9 @@
 # status bar set to 9:41, and the simulator's Keychain emptied before the
 # sign-in case (which signs every app on it out). Use a simulator kept for this.
 #
-# The theme menu is opened with a tap on the drawer's "Theme" button, which
-# needs AXe (brew install cameroncooke/axe/axe). Without it, that case shows
-# the drawer and is marked "drawer only".
+# Menus and sheets are opened with a tap, which needs AXe
+# (brew install cameroncooke/axe/axe). Without it, such a case shows the page
+# and is marked "page only".
 #
 # Writes <case>.png for each case, and cases.tsv: case, result, what it shows.
 # Exits 1 if a case failed.
@@ -44,12 +44,17 @@ CASES=(
   "home-dark-en||Home, dark, English|$P -MahamRoute / -MahamScheme dark -MahamLanguage en"
   "home-light-ar||Home, light, Arabic|$P -MahamRoute / -MahamScheme light -MahamLanguage ar"
   "home-dark-ar||Home, dark, Arabic|$P -MahamRoute / -MahamScheme dark -MahamLanguage ar"
-  "drawer-light-en||The drawer|$P -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
-  "drawer-light-ar||The drawer, Arabic (right to left)|$P -MahamOverlay drawer -MahamScheme light -MahamLanguage ar"
-  "create-light-en||The create menu, open from the +|$P -MahamOverlay create -MahamScheme light -MahamLanguage en"
-  "switcher-light-en||The app switcher|$P -MahamOverlay switcher -MahamScheme light -MahamLanguage en"
+  "today-bottom-light-en||Today, scrolled to the money|$P -MahamRoute / -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "sales-light-en||The Sales tab|$P -MahamRoute /tab/sales -MahamScheme light -MahamLanguage en"
+  "sales-light-ar||The Sales tab, Arabic (right to left)|$P -MahamRoute /tab/sales -MahamScheme light -MahamLanguage ar"
+  "people-tab-light-en||The People tab|$P -MahamRoute /tab/people -MahamScheme light -MahamLanguage en"
+  "more-light-en||The More tab|$P -MahamRoute /tab/more -MahamScheme light -MahamLanguage en"
+  "more-dark-ar||The More tab, dark, Arabic|$P -MahamRoute /tab/more -MahamScheme dark -MahamLanguage ar"
+  "more-bottom-light-en||The More tab, the end of it|$P -MahamRoute /tab/more -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "purchases-light-en||Purchases, a list from More|$P -MahamRoute /menu/purchases -MahamScheme light -MahamLanguage en"
+  "settings-list-light-en||Settings, its sections in groups|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
+  "create-light-en|Create new|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "search-light-en||Search|$P -MahamOverlay search -MahamScheme light -MahamLanguage en"
-  "theme-light-en|Theme|The theme menu, from the drawer|$P -MahamOverlay theme -MahamScheme light -MahamLanguage en"
   "invoices-light-en||The invoices list|$P -MahamRoute /invoices -MahamScheme light -MahamLanguage en"
   "invoice-light-en||An invoice|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
   "bills-light-ar||The bills list, Arabic|$P -MahamRoute /bills -MahamScheme light -MahamLanguage ar"
@@ -170,11 +175,11 @@ CASES=(
   "tasks-timeline-light-en||Maham Tasks: a project's timeline with its milestones|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll 0.45"
   "tasks-timeline-dark-ar||Maham Tasks: a project's timeline in Arabic, dark|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme dark -MahamLanguage ar -MahamScroll 0.45"
   "tasks-timeline-cards-light-en||Maham Tasks: a project's milestone cards|$P -MahamDepartment tasks -MahamRoute /projects/00000000-0000-4000-8000-00000000b001?view=timeline -MahamScheme light -MahamLanguage en -MahamScroll bottom"
-  "tasks-drawer-light-en||Maham Tasks: the menu|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
+  "tasks-tab-light-en||The Tasks tab|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
   "tasks-search-light-en|Search~2|Maham Tasks: search, with the theme switch and Sign out among its actions|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
-  "tasks-assistant-light-en|Maham AI~2|Maham Tasks: the Maham AI panel|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
-  "tasks-clock-light-en|#tasks-clock~2|Maham Tasks: the menu clock's date counter|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme light -MahamLanguage en"
-  "tasks-clock-dark-ar|#tasks-clock~2|Maham Tasks: the menu clock's date counter, dark, Arabic|$P -MahamDepartment tasks -MahamOverlay drawer -MahamScheme dark -MahamLanguage ar"
+  "tasks-assistant-light-en|Maham AI, Ask about your tasks~2|Maham Tasks: the Maham AI panel|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en"
+  "tasks-clock-light-en|#tasks-clock~2|Maham Tasks: the clock's date counter|$P -MahamDepartment tasks -MahamScheme light -MahamLanguage en -MahamScroll bottom"
+  "tasks-clock-dark-ar|#tasks-clock~2|Maham Tasks: the clock's date counter, dark, Arabic|$P -MahamDepartment tasks -MahamScheme dark -MahamLanguage ar -MahamScroll bottom"
   "signin-light-en||Signing in (preview mode off)|-MahamScheme light -MahamLanguage en"
 )
 
@@ -277,7 +282,7 @@ xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1
 first_settle=$((SETTLE + 4))
 
 # Taps a control by its label, or by its accessibility identifier for "#name"
-# (a control whose label changes, like the menu's clock).
+# (a control whose label changes, like the Tasks clock).
 tap_control() {
   if [[ $1 == swipe:* ]]; then
     local x1 y1 x2 y2 seconds
@@ -327,14 +332,14 @@ for entry in "${CASES[@]}"; do
         sleep "${step:1}"
       elif [ -n "$step" ]; then
         if [ -z "$AXE" ]; then
-          result="drawer only"
+          result="page only"
           echo "  AXe isn't installed: no tap on \"$step\"."
           break
         elif tap_control "${step%%~*}"; then
           # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
           if [[ $step == *~* ]]; then sleep "${step##*~}"; else sleep 1.5; fi
         else
-          result="drawer only"
+          result="page only"
           echo "  The tap on \"$step\" failed."
           break
         fi

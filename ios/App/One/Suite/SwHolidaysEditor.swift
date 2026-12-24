@@ -105,15 +105,18 @@ struct SwHolidaysEditor: View {
       }
     }
     .sheet(item: $editing) { item in
-      SwHolidaySheet(editing: item, year: year) { holiday in
-        var next = list
-        if let index = item.index, index < next.count { next[index] = holiday } else { next.append(holiday) }
-        setList(next)
-        editing = nil
-      } onClose: {
-        editing = nil
+      Group {
+        SwHolidaySheet(editing: item, year: year) { holiday in
+          var next = list
+          if let index = item.index, index < next.count { next[index] = holiday } else { next.append(holiday) }
+          setList(next)
+          editing = nil
+        } onClose: {
+          editing = nil
+        }
+        .presentationDetents([.medium, .large])
       }
-      .presentationDetents([.medium, .large])
+      .ownPage()
     }
     .awConfirm($confirm)
   }

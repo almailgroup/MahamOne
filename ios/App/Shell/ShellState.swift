@@ -2,34 +2,87 @@ import MahamKit
 import Observation
 import SwiftUI
 
-/// Where the shell is, as the web's address bar: the page opened from the
-/// tab bar, the drawer, the launcher or search (`root`), and the pages
-/// pushed over it from links inside pages (`path`). Pages read it with
+/// The app's five places, along the bottom of the screen.
+enum ShellTab: String, CaseIterable, Hashable, Sendable {
+  case today, sales, people, tasks, more
+}
+
+/// Where the shell is: the tab on screen, and in each tab the pages opened
+/// over its first one, each with the iPhone's own back button. A tab keeps
+/// its pages while another is on screen. Pages read it with
 /// `@Environment(ShellRouter.self)`.
 @MainActor
 @Observable
 final class ShellRouter {
-  /// The page opened from the shell; Home at first.
-  private(set) var root: Route = .home
-  /// The pages pushed over `root`, each with Back to return.
-  var path: [Route] = []
+  /// The tab on screen.
+  private(set) var tab: ShellTab = .today
+  /// The pages opened in each tab, over its first page.
+  private var stacks: [ShellTab: [Route]] = [:]
 
-  /// The page on screen.
-  var current: Route { path.last ?? root }
+  /// The pages over the first one, in the tab on screen.
+  var path: [Route] {
+    get { stacks[tab] ?? [] }
+    set { stacks[tab] = newValue }
+  }
 
-  /// Its web address, for the tab bar and the drawer.
+  /// The page on screen; a tab's first page counts as Home.
+  var current: Route { path.last ?? .home }
+
+  /// Its web address.
   var currentPath: String { current.path }
+
+  /// Whether the person sees Maham People: its pages open in the People tab, else (a lock card,
+  /// say) in More.
+  @ObservationIgnored var showsPeople: @MainActor () -> Bool = { OwnerLimits.opensPeople(AppModel.shared) }
 
   #if DEBUG
     init() {
       // Preview mode (App/Preview): opens on the page the launch asks for.
-      if PreviewMode.isOn {
-        root = Route(path: PreviewMode.options.route)
-        // A list's query too (`/cheques?filter=week`), as a link's.
-        ListChipRequest.shared.ask(PreviewMode.options.route)
+      if PreviewMode.isOn, PreviewMode.options.department == .one {
+        let address = PreviewMode.options.route
+        if address.hasPrefix("/tab/"), let tab = ShellTab(rawValue: String(address.dropFirst(5))) {
+          self.tab = tab
+        } else {
+          place(Route(path: address))
+          // A list's query too (`/cheques?filter=week`), as a link's.
+          ListChipRequest.shared.ask(address)
+        }
       }
     }
   #endif
+
+  /// The pages of one tab, for its `NavigationStack`.
+  func pages(_ tab: ShellTab) -> Binding<[Route]> {
+    Binding(get: { self.stacks[tab] ?? [] }, set: { self.stacks[tab] = $0 })
+  }
+
+  /// A tap on the tab bar.
+  func select(_ next: ShellTab) {
+    guard next != tab else { return }
+    Haptics.play(.selection)
+    tab = next
+  }
+
+  /// The tab changes without a tap (a link to Maham Tasks).
+  func show(_ next: ShellTab) {
+    if next != tab { tab = next }
+  }
+
+  /// Another company opened: the pages of the one left go, in the tabs not on screen too.
+  func leaveOtherTabs() {
+    stacks = stacks.filter { $0.key == tab }
+  }
+
+  /// Back to Today, with nothing open anywhere.
+  func reset() {
+    stacks = [:]
+    tab = .today
+  }
+
+  /// Whether `route` is the page on screen (Home is Today with nothing over it).
+  private func isShown(_ route: Route) -> Bool {
+    route == .home ? tab == .today && path.isEmpty : path.last == route
+  }
 
   /// A link inside a page: pushed (sliding in, as iOS does), with Back to return.
   func push(_ route: Route) {
@@ -74,15 +127,23 @@ final class ShellRouter {
     return model.business.companies.first(where: { $0.id == wanted })
   }
 
-  /// The tab bar, the drawer, the launcher and search: the page replaces
-  /// what was there, as the web's links do, cross-fading into place
-  /// (`WebMotion.page`); pages pushed over the old one go with it.
+  /// A page opened from outside the pages (a notification, a widget, a link
+  /// of another tab): its own tab comes up with the page in it, over the
+  /// list it belongs to, so Back leads there.
   func go(_ route: Route) {
-    guard route != current else { return }
-    withAnimation(WebMotion.page) {
-      root = route
+    guard !isShown(route) else { return }
+    place(route)
+  }
+
+  private func place(_ route: Route) {
+    guard route != .home else {
+      tab = .today
       path = []
+      return
     }
+    let place = ShellPlaces.place(of: route, people: showsPeople())
+    tab = place.tab
+    path = place.parents + [route]
   }
 
   func go(path address: String) {
@@ -90,29 +151,27 @@ final class ShellRouter {
     ListChipRequest.shared.ask(address)
     let route = Route(path: address)
     // Only a page that opens afresh takes what its address hands it.
-    if route != current || switched { LinkIntents.hand(address) }
+    if switched || !isShown(route) { LinkIntents.hand(address) }
     guard switched else {
       go(route)
       return
     }
     // In the other company the page opens afresh, even the one on screen:
     // nothing of the company left (a form's draft) stays.
-    rootGeneration += 1
-    withAnimation(WebMotion.page) {
-      root = route
-      path = []
-    }
+    generation += 1
+    stacks = [:]
+    place(route)
   }
 
-  /// Something asked for from the shell itself (the tab bar, the menu, search, the logo, the bell,
-  /// the app switcher, a company link, a notification) while a form holds changes not saved yet:
-  /// "Discard unsaved changes?" first, as the web's `useUnsavedGuard` blocks any navigation.
-  /// Set while the question is up; what was asked for waits in `pending`.
+  /// Something asked for from outside the page (a notification, search, a company link, another
+  /// company) while a form holds changes not saved yet: "Discard unsaved changes?" first, as the
+  /// web's `useUnsavedGuard` blocks any navigation. Set while the question is up; what was asked
+  /// for waits in `pending`.
   private(set) var asking: UUID?
   @ObservationIgnored private var pending: (() -> Void)?
-  /// Bumped when "Discard changes" reopens the page already at the root, so it is drawn afresh
+  /// Bumped when "Discard changes" reopens the page already on screen, so it is drawn afresh
   /// (its form's changes really go).
-  private(set) var rootGeneration = 0
+  private(set) var generation = 0
   @ObservationIgnored private var discarding = false
 
   /// Runs `action` now, or once the person agrees to lose changes not saved yet.
@@ -125,16 +184,30 @@ final class ShellRouter {
     }
   }
 
+  /// Search, a menu's "+": the page over the one on screen, so Back leads back to it; asks first
+  /// over changes not saved yet.
+  func openHere(path: String, then next: (() -> Void)? = nil) {
+    if path == currentPath, isShown(Route(path: path)) {
+      next?()
+      return
+    }
+    guarded { [weak self] in
+      guard let self else { return }
+      if tab == .tasks { go(path: path) } else { push(path: path) }
+      next?()
+    }
+  }
+
   /// The shell's way to another page: asks first over changes not saved yet.
   func open(_ route: Route) {
-    guard route != current else { return }
+    guard !isShown(route) else { return }
     guarded { [weak self] in self?.goFresh(route, path: nil) }
   }
 
   /// The same, for a web address (a list's `?status=` opens it on that chip).
   func open(path: String, then next: (() -> Void)? = nil) {
     let route = Route(path: path)
-    if route == current, path == currentPath {
+    if isShown(route), path == currentPath {
       next?()
       return
     }
@@ -161,10 +234,10 @@ final class ShellRouter {
     asking = nil
   }
 
-  /// A page opened after "Discard changes" that is already the root is drawn again from the
-  /// start, so the changes thrown away don't stay on screen.
+  /// A page opened after "Discard changes" that is already on screen is drawn again from the
+  /// start, so the changes thrown away don't stay on it.
   private func goFresh(_ route: Route, path: String?) {
-    if discarding, route == root { rootGeneration += 1 }
+    if discarding, isShown(route) { generation += 1 }
     if let path { go(path: path) } else { go(route) }
   }
 
@@ -172,21 +245,33 @@ final class ShellRouter {
     if !path.isEmpty { path.removeLast() }
   }
 
-  /// Leaving a form (Cancel, its breadcrumb, after saving): back to the page it was opened
-  /// from, or — opened from the + menu, so nothing is under it — to `list`, as the web's
-  /// `navigate(list)`.
+  /// Another page in the place of the one on screen, without sliding: a tab of the same subject
+  /// (Payroll's), or a form's saved page.
+  func replaceTop(with route: Route) {
+    guard !path.isEmpty else {
+      go(route)
+      return
+    }
+    var still = Transaction()
+    still.disablesAnimations = true
+    withTransaction(still) { path[path.count - 1] = route }
+  }
+
+  /// Leaving a form (Cancel, after saving): back to the page it was opened
+  /// from, or, with nothing under it, to `list`, as the web's `navigate(list)`.
   func back(or list: Route) {
     if path.isEmpty { go(list) } else { path.removeLast() }
   }
 
-  /// A form saved: its record's page takes its place (pushed over the page it was opened from;
-  /// opened from the + menu, in its place, so the saved form doesn't stay underneath).
+  /// A form saved: its record's page takes its place, over the page the form was opened from.
   func leaveForm(for page: Route) {
     if path.isEmpty {
       go(page)
     } else {
-      path.removeLast()
-      if current != page { push(page) }
+      var next = path
+      next.removeLast()
+      if next.last != page { next.append(page) }
+      path = next
     }
   }
 
@@ -195,9 +280,13 @@ final class ShellRouter {
   func leave(to list: Route) {
     if path.isEmpty {
       go(list)
+    } else if let index = path.lastIndex(of: list), index < path.count - 1 {
+      path = Array(path.prefix(index + 1))
     } else {
-      back()
-      if current != list { push(list) }
+      var next = path
+      next.removeLast()
+      if next.last != list { next.append(list) }
+      path = next
     }
   }
 }

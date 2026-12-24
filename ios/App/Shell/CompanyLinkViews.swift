@@ -38,8 +38,7 @@ enum MahamLinks {
   /// Whether a company link does something when tapped. A link to another
   /// of Maham's sites (anything under mahamone.com but Maham One's own
   /// pages and Maham Tasks, which open here) would open the website, which
-  /// nothing in the app may do (`open` leaves it), so its tile and its
-  /// drawer row are not shown at all rather than sit there doing nothing,
+  /// nothing in the app may do (`open` leaves it), so its row is not shown at all rather than sit there doing nothing,
   /// looking broken. Every other link (a company's own tool, an
   /// integration's portal) shows and opens as before.
   static func opens(_ text: String) -> Bool {
@@ -70,77 +69,11 @@ enum MahamLinks {
       router.open(path: path)
     } else if isMaham(url) {
       // Another of Maham's sites: never the website from the app (and its
-      // tile and drawer row aren't shown, `opens`).
+      // tile and row aren't shown, `opens`).
       return
     } else {
       before()
       openURL(url)
     }
-  }
-}
-
-/// The company's links for the drawer's app (`CompanyLinks`,
-/// src/features/shell/sidebar.tsx): its other tools, then Integrations,
-/// a group that folds open. They open in the browser.
-struct DrawerCompanyLinks: View {
-  let app: SuiteApp
-  let open: Bool
-  let onToggle: () -> Void
-  let onNavigate: () -> Void
-  @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
-  @Environment(SuiteState.self) private var suite
-  @Environment(\.openURL) private var openURL
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    // Never a row that would open nothing (`MahamLinks.opens`).
-    let shown = MahamLinks.tappable(CompanyLinks.shown(model.one.company?["links"]?.array, open: [app.id.rawValue]))
-    let sections = CompanyLinks.sections(shown)
-    if !sections.links.isEmpty {
-      VStack(spacing: 2) {
-        ForEach(Array(sections.links.enumerated()), id: \.offset) { _, link in
-          DrawerRow(icon: .externalLink, label: localName(link, key: "label")) { follow(link) }
-            .accessibilityHint(Text(t("Opens in the browser")))
-        }
-      }
-      .padding(.top, 12)
-    }
-    if !sections.integrations.isEmpty {
-      VStack(spacing: 2) {
-        DrawerRow(icon: .plug, label: t("Integrations")) {
-          IconView(open ? .chevronDown : .chevronRight, size: 16).foregroundStyle(palette.slate(400))
-        } action: {
-          Haptics.play(.selection)
-          onToggle()
-        }
-        .accessibilityValue(Text(open ? t("Open") : t("Closed")))
-        if open {
-          VStack(spacing: 2) {
-            ForEach(Array(sections.integrations.enumerated()), id: \.offset) { _, link in
-              DrawerRow(icon: nil, label: localName(link, key: "label"), child: true) {
-                IconView(.externalLink, size: 14).foregroundStyle(palette.slate(400))
-              } action: {
-                follow(link)
-              }
-              .accessibilityHint(Text(t("Opens in the browser")))
-            }
-          }
-          .overlay(alignment: .leading) {
-            Rectangle().fill(palette.slate(200)).frame(width: 1.5)
-              .padding(.vertical, 6)
-              .padding(.leading, 21.25)
-          }
-          .padding(.bottom, 4)
-        }
-      }
-      .padding(.top, 12)
-    }
-  }
-
-  private func follow(_ link: JSONValue) {
-    Haptics.play(.selection)
-    MahamLinks.open(
-      link["url"]?.string ?? "", router: router, suite: suite, openURL: openURL, before: onNavigate)
   }
 }

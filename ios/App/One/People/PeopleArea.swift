@@ -585,11 +585,7 @@ struct PePayrollHeader: View {
       case "settings": .payrollSettings
       default: .payroll
       }
-    if router.path.isEmpty {
-      router.go(route)
-    } else {
-      router.path[router.path.count - 1] = route
-    }
+    router.replaceTop(with: route)
   }
 }
 

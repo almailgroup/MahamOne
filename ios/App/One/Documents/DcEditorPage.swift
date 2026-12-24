@@ -79,12 +79,15 @@ struct DcEditorPage: View {
       .unsavedChanges(dirty)
       .dcConfirm($confirm)
       .sheet(item: $newContact) { request in
-        DcContactSheet(kind: request.kind, name: request.name) { saved in
-          selectContact(saved.rid, picked: saved)
+        Group {
+          DcContactSheet(kind: request.kind, name: request.name) { saved in
+            selectContact(saved.rid, picked: saved)
+          }
+          .environment(model)
+          .environment(router)
+          .webTheme()
         }
-        .environment(model)
-        .environment(router)
-        .webTheme()
+        .ownPage()
       }
       .webDialog(
         isPresented: askingShown,

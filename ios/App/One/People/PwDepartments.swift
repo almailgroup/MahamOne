@@ -16,8 +16,11 @@ struct PwDepartmentsButton: View {
     if PwKinds.can(PwKinds.departments) {
       WebButton(t("Departments"), icon: .folderTree, variant: .outline) { open = true }
         .sheet(isPresented: $open) {
-          PwDepartmentsSheet { open = false }
-            .presentationDetents([.large])
+          Group {
+            PwDepartmentsSheet { open = false }
+              .presentationDetents([.large])
+          }
+          .ownPage()
         }
     }
   }

@@ -48,7 +48,9 @@ struct TasksProfilePage: View {
     let me = model.tasks.me
     ScrollViewReader { proxy in
       WebPage(spacing: 16, refresh: { await load() }) {
-        TasksPageHeader(icon: .user, title: tt("shell.profile"), description: tt("profile.description")) {
+        TasksPageHeader(
+          title: tt("shell.profile"), description: tt("profile.description"), keepsActions: true
+        ) {
           if let job = me?.jobTitle, !job.isEmpty { Badge(job, tone: .slate) }
           if let role = me?.role { Badge(tt("role.\(role.rawValue)"), tone: .violet) }
         }

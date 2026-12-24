@@ -99,7 +99,9 @@ private struct PeEmployeesView: View {
           WebButton(t("New employee"), icon: .plus, haptic: .press) { router.push(.newEmployee) }
         }
       }
-      .sheet(item: $bulk) { kind in PwBulkFilesSheet(kind: kind) }
+      .sheet(item: $bulk) { kind in
+        Group { PwBulkFilesSheet(kind: kind) }.ownPage()
+      }
       .task { await loadSearched() }
       if employees.isEmpty {
         Card {
@@ -195,15 +197,18 @@ private struct PeEmployeesView: View {
     .onChange(of: query) { _, _ in shownCount = 50 }
     .onChange(of: view) { _, _ in shownCount = 50 }
     .sheet(isPresented: $assigning) {
-      // Only rows shown can stay selected (`picked`).
-      PwAssignDepartmentSheet(
-        employeeIds: Array((selecting ?? []).intersection(shown.map(\.id))), list: model.one.pePeopleSettings.departments,
-        inUse: Array(Set(model.one.peEmployees.map(\.department).filter { !$0.isEmpty })).sorted()
-      ) { done in
-        assigning = false
-        if done { selecting = nil }
+      Group {
+        // Only rows shown can stay selected (`picked`).
+        PwAssignDepartmentSheet(
+          employeeIds: Array((selecting ?? []).intersection(shown.map(\.id))), list: model.one.pePeopleSettings.departments,
+          inUse: Array(Set(model.one.peEmployees.map(\.department).filter { !$0.isEmpty })).sorted()
+        ) { done in
+          assigning = false
+          if done { selecting = nil }
+        }
+        .presentationDetents([.medium, .large])
       }
-      .presentationDetents([.medium, .large])
+      .ownPage()
     }
   }
 
@@ -948,8 +953,11 @@ private struct PePersonnelFileCard: View {
       }
     }
     .sheet(item: $tagging) { file in
-      PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
-        .presentationDetents([.medium, .large])
+      Group {
+        PwCopyTagSheet(file: file.raw, papers: papers) { tagging = nil }
+          .presentationDetents([.medium, .large])
+      }
+      .ownPage()
     }
   }
 
@@ -2148,11 +2156,14 @@ struct PePhotoEditor: View {
       }
     }
     .fullScreenCover(isPresented: $camera) {
-      CameraPicker { image in
-        camera = false
-        if let image { Task { await save(image) } }
+      Group {
+        CameraPicker { image in
+          camera = false
+          if let image { Task { await save(image) } }
+        }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
+      .ownPage()
     }
     .dcConfirm($confirm)
   }

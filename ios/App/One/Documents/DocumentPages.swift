@@ -474,56 +474,34 @@ struct DocumentPage: View {
     let doc = one.record(.documents, id)
     let currency = doc?.text("currency") ?? format.currency
     let status = doc.map { DocRules.displayStatus($0) } ?? ""
-    let contactId = doc?.text("clientId")
-    let contact = one.contactName(contactId)
     let number = doc?.text("number") ?? t("Draft")
     RecordDetailPage(
-      record: doc, title: "\(t(type.singular)) \(number)", subtitle: contact.isEmpty ? nil : contact,
-      breadcrumb: t(type.plural)
+      record: doc, title: number == t("Draft") ? "\(t(type.singular)) \(number)" : number, breadcrumb: t(type.plural),
+      hero: doc.map { AnyView(DocumentHero(doc: $0, type: type, format: format)) }
     ) {
-      statusBadge(status)
-      // `DeliveryBadge`: past draft and not cancelled, "Not delivered" when nothing says otherwise.
-      if type == .salesOrder, let doc, !["draft", "cancelled"].contains(doc.str("status")) {
-        Badge(status: StatusMeta.delivery(doc.text("deliveryStatus")))
-      }
+      EmptyView()
     } actions: {
       if let doc {
+        PageActionGroup(title: t("Send"), icon: .send, primary: doc.str("status") == "draft") {
+          DcSendButtons(type: type, doc: doc, state: sendState)
+        }
+        .pageTile()
+        PmDocumentPaymentActions(type: type, doc: doc, state: paymentState).pageTile()
         // Bills and vendor credits are the vendor's documents: the app prints no PDF of them (`isPrintable`).
         if type != .bill && type != .vendorCredit {
           DcPdfButtons(type: type, doc: doc)
         }
-        DcSendButtons(type: type, doc: doc, state: sendState)
-        PmDocumentPaymentActions(type: type, doc: doc, state: paymentState)
         DcDocumentActions(type: type, doc: doc, state: actionState)
-      }
-      if let contactId, !contactId.isEmpty {
-        WebButton(
-          type.isPurchase ? t("Open vendor") : t("Open client"), icon: .userRound, variant: .outline, size: .sm
-        ) {
-          router.push(.contact(type.isPurchase ? .vendor : .customer, id: contactId))
-        }
       }
     } content: {
       if let doc {
         let progress = self.progress(doc)
-        // The document as it prints, first on a phone as on the web.
-        if !type.isPurchase {
-          DcPdfPreview(type: type, doc: doc)
-        }
         SuDocumentApprovals(docId: doc.rid)
-        InfoCard(t("Summary"), rows: summary(doc, status: status, format: format, currency: currency))
+        InfoCard(t("Details"), rows: summary(doc, status: status, format: format, currency: currency))
         if type == .invoice || type == .bill {
           DocumentWaitingChequesNote(doc: doc, format: format)
         }
         DocumentLinesCard(doc: doc, type: type, format: format, currency: currency, billed: billed(progress))
-        if type == .purchaseOrder {
-          Card {
-            CardHeader(
-              t("What the supplier receives"), description: t("The purchase order as it prints and downloads."))
-            DcPdfPreview(type: type, doc: doc)
-              .padding(12)
-          }
-        }
         TextCard(title: t("Introduction"), text: doc.text("intro"))
         TextCard(title: t("Notes"), text: doc.text("notes"))
         TextCard(title: t("Terms"), text: doc.text("terms"))
@@ -566,6 +544,94 @@ struct DocumentPage: View {
     .modifier(DcActionDialogs(state: actionState))
     .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
     .modifier(DcSendSheets(type: type, doc: doc, state: sendState))
+  }
+}
+
+/// The top of a document's page: who it is for (a tap opens them), what is
+/// owed or what it comes to, in large figures, its status and its due date.
+struct DocumentHero: View {
+  let doc: JSONValue
+  let type: DocType
+  let format: CompanyFormat
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    let status = DocRules.displayStatus(doc)
+    let totals = doc.obj("totals")
+    let currency = doc.text("currency") ?? format.currency
+    let balance = totals?.num("balance") ?? 0
+    // Still owed: what is left of it; else what it comes to.
+    let owed = (type == .invoice || type == .bill) && ["sent", "open", "partial", "overdue"].contains(status) && balance > 0
+    VStack(spacing: 6) {
+      contact
+      if type.priced {
+        Text(format.money(owed ? balance : totals?.num("total") ?? 0, currency))
+          .font(.system(size: 38, weight: .bold, design: .rounded).monospacedDigit())
+          .foregroundStyle(palette.slate(900))
+          .lineLimit(1)
+          .minimumScaleFactor(0.5)
+          .environment(\.layoutDirection, .leftToRight)
+          .accessibilityLabel(
+            Text(verbatim: "\(owed ? t("Amount due") : t("Total")) \(format.money(owed ? balance : totals?.num("total") ?? 0, currency))"))
+      }
+      if let line = dueLine(status: status, total: totals?.num("total") ?? 0, paid: totals?.num("paid") ?? 0, owed: owed) {
+        Text(line)
+          .font(.web(15, .medium))
+          .foregroundStyle(status == "overdue" ? palette[.red(600)] : palette.slate(500))
+          .multilineTextAlignment(.center)
+      }
+      HStack(spacing: 6) {
+        statusBadge(status)
+        // `DeliveryBadge`: past draft and not cancelled, "Not delivered" when nothing says otherwise.
+        if type == .salesOrder, !["draft", "cancelled"].contains(doc.str("status")) {
+          Badge(status: StatusMeta.delivery(doc.text("deliveryStatus")))
+        }
+      }
+      .padding(.top, 2)
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, 8)
+  }
+
+  @ViewBuilder private var contact: some View {
+    let id = doc.text("clientId")
+    let name = model.one.contactName(id)
+    if let id, !name.isEmpty {
+      Button {
+        Haptics.play(.tap)
+        router.push(.contact(type.isPurchase ? .vendor : .customer, id: id))
+      } label: {
+        HStack(spacing: 4) {
+          Text(name).font(.web(17, .medium)).lineLimit(2).multilineTextAlignment(.center)
+          Image(systemName: "chevron.forward").font(.system(size: 12, weight: .semibold)).accessibilityHidden(true)
+        }
+        .foregroundStyle(palette.primary(700))
+        .frame(minHeight: 32)
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+      .accessibilityHint(Text(type.isPurchase ? t("Open vendor") : t("Open client")))
+    }
+  }
+
+  /// "Due 07/01/2027 · 73% paid", "3 days late", "Valid until 07/01/2027".
+  private func dueLine(status: String, total: Double, paid: Double, owed: Bool) -> String? {
+    let date = type.secondDate(doc)
+    var parts: [String] = []
+    if status == "overdue", let late = doc.text("dueDate").flatMap({ ISODates.daysBetween($0, DocRules.today) }), late > 0 {
+      parts.append(tp(late, "{count} day late", "{count} days late"))
+    } else if owed, let date {
+      parts.append(t("Due {date}", ["date": format.date(date)]))
+    } else if type == .quote || type == .proforma, let date {
+      parts.append(t("Valid until {date}", ["date": format.date(date)]))
+    }
+    if owed, paid > 0, total > 0 {
+      // Rounded down, so it never says all of it is paid while some is owed.
+      parts.append(t("{percent} paid", ["percent": format.percent((paid / total * 100).rounded(.down))]))
+    }
+    return parts.isEmpty ? nil : parts.joined(separator: " · ")
   }
 }
 

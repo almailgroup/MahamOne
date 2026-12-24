@@ -16,10 +16,6 @@ enum DcPdf {
     if issued, doc.str("status") == "draft", let status = DcRules.issuedStatus(type.rawValue) {
       printed.set("status", .string(status))
     }
-    // The page's preview already made it, as it is now (DcPdfPreview.swift).
-    if printed == doc, let kept = DcPdfPreviews.made(model, doc: doc) {
-      return try AppFiles.write(kept.pdf.data, name: kept.pdf.name, type: "application/pdf", key: "pdf-\(doc.rid)")
-    }
     let company = model.one.company ?? .null
     let client = doc.text("clientId").flatMap { model.one.record(.clients, $0) }
     let pictures = await PDFItemImages.of(model, doc: printed, company: company)
@@ -70,12 +66,13 @@ struct DcPdfButtons: View {
   @State private var busy: String?
 
   var body: some View {
-    WebButton(t("Download PDF"), icon: .download, variant: .outline, size: .sm, loading: busy == "pdf") {
+    WebButton(t("View PDF"), icon: .fileText, variant: .outline, size: .sm, loading: busy == "pdf") {
       run("pdf") { url in
         FileViewer.show(url)
         if let notice = DcPdf.draftNotice(type, doc) { model.toast = Toast(kind: .success, message: notice) }
       }
     }
+    .pageTile()
     WebButton(icon: .printer, label: t("Print"), variant: .outline, size: .iconSmall, loading: busy == "print") {
       run("print") { url in DcPdf.print(url) }
     }

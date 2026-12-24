@@ -17,6 +17,8 @@ extension View {
     safeAreaInset(edge: .bottom, spacing: 0) {
       StickyActions(content: buttons)
     }
+    // An editor has the whole screen: its buttons are where the tab bar was.
+    .toolbarVisibility(.hidden, for: .tabBar)
   }
 }
 
@@ -48,7 +50,5 @@ struct StickyActions<Content: View>: View {
     .environment(\.webButtonOnGlass, true)
     .padding(.horizontal, 12)
     .padding(.bottom, max(0, 12 - (chrome?.safeArea.bottom ?? 0)))
-    .onAppear { chrome?.registerStickyActions() }
-    .onDisappear { chrome?.unregisterStickyActions() }
   }
 }

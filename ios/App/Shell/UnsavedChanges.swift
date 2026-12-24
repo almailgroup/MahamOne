@@ -28,14 +28,37 @@ extension View {
   }
 }
 
+/// While the form holds changes, the iPhone's back button makes way for one
+/// that asks first ("Discard unsaved changes?"), and the tab bar is out of
+/// the way.
 private struct UnsavedChangesModifier: ViewModifier {
   let dirty: Bool
   /// Lives as long as the form: when it goes, so does its mark.
   @State private var token = UnsavedToken()
+  /// None in a sheet of its own.
+  @Environment(ShellRouter.self) private var router: ShellRouter?
+  /// "" outside a page (a sheet's form has its own Close).
+  @Environment(\.pagePath) private var pagePath
 
   func body(content: Content) -> some View {
+    let asks = dirty && !pagePath.isEmpty
     content
       .onChange(of: dirty, initial: true) { _, now in UnsavedChanges.shared.set(token.id, now) }
+      .navigationBarBackButtonHidden(asks)
+      .toolbarVisibility(asks ? .hidden : .automatic, for: .tabBar)
+      .toolbar {
+        if asks, let router {
+          ToolbarItem(placement: .topBarLeading) {
+            Button {
+              Haptics.play(.tap)
+              router.guarded { router.back() }
+            } label: {
+              Image(systemName: "chevron.backward")
+            }
+            .accessibilityLabel(Text(t("Back")))
+          }
+        }
+      }
   }
 }
 
@@ -61,7 +84,7 @@ extension AwUnsaved {
 
 /// While a form holds changes not saved yet, the swipes that go back a page without asking (the
 /// edge swipe, and the swipe anywhere on the page) are off: going back then asks first, through
-/// the page's own Back and Cancel, as the web's `useUnsavedGuard` blocks leaving.
+/// the page's own back button and Cancel, as the web's `useUnsavedGuard` blocks leaving.
 struct BackSwipeLock: UIViewControllerRepresentable {
   let locked: Bool
 

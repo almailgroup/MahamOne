@@ -139,8 +139,6 @@ struct TasksComposer: View {
     .glassEffect(.regular, in: shape)
     .padding(.horizontal, 12)
     .padding(.bottom, max(8, 12 - (chrome?.safeArea.bottom ?? 0)))
-    .onAppear { chrome?.registerStickyActions() }
-    .onDisappear { chrome?.unregisterStickyActions() }
   }
 }
 
@@ -195,7 +193,7 @@ private struct TasksChatScaffold<Header: View>: View {
         }
       }
       .padding(.horizontal, 16)
-      .padding(.top, 20)
+      .padding(.top, 8)
       .padding(.bottom, 12)
       .scrollTargetLayout()
     }
@@ -206,10 +204,9 @@ private struct TasksChatScaffold<Header: View>: View {
     .defaultScrollAnchor(.bottom, for: .sizeChanges)
     .scrollPosition(id: $bottom, anchor: .bottom)
     .scrollDismissesKeyboard(.interactively)
-    .contentMargins(.top, ShellMetrics.topBar, for: .scrollContent)
-    .contentMargins(.top, ShellMetrics.topBar, for: .scrollIndicators)
-    .background(palette.page.ignoresSafeArea())
-    .toolbar(.hidden, for: .navigationBar)
+    .background(palette.grouped.ignoresSafeArea())
+    // The box to write in is where the tab bar was.
+    .toolbarVisibility(.hidden, for: .tabBar)
     .safeAreaInset(edge: .bottom, spacing: 0) {
       if !notFound {
       VStack(alignment: .leading, spacing: 0) {
@@ -220,7 +217,7 @@ private struct TasksChatScaffold<Header: View>: View {
             .lineLimit(1)
             .padding(.horizontal, 20)
             .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
-            .background(palette.page)
+            .background(palette.grouped)
             .transition(.opacity)
             .accessibilityAddTraits(.updatesFrequently)
         }
@@ -337,7 +334,7 @@ struct TasksChatPage: View {
       typing: typingLine(me: me), failed: failed, onRetry: { Task { await load() } }
     ) {
       VStack(alignment: .leading, spacing: 0) {
-        TasksPageHeader(icon: .messagesSquare, title: tt("nav.chat"), description: tt("chat.subtitle"))
+        TasksPageHeader(title: tt("nav.chat"), description: tt("chat.subtitle"))
         if !here.isEmpty {
           // The website's column of the team, as a list a tap away.
           Button {
@@ -511,7 +508,7 @@ struct TasksMessagesPage: View {
   var body: some View {
     let me = model.tasks.me?.id ?? ""
     WebPage(spacing: 16, refresh: { await load() }) {
-      TasksPageHeader(icon: .send, title: tt("dm.title"), description: tt("dm.subtitle")) {
+      TasksPageHeader(title: tt("dm.title"), description: tt("dm.subtitle")) {
         WebButton(tt("dm.new"), icon: .plus) { picking = true }
       }
       if !loaded {
@@ -760,26 +757,13 @@ struct TasksThreadPage: View {
       failed: failed, notFound: missing, onRetry: { Task { await load() } }
     ) {
       VStack(alignment: .leading, spacing: 8) {
-        Button {
-          Haptics.play(.tap)
-          if !router.path.isEmpty { router.path.removeLast() }
-        } label: {
-          HStack(spacing: 6) {
-            IconView(.arrowLeft, size: 16).flipsForRightToLeftLayoutDirection(true)
-            Text(tt("dm.back"))
-          }
-          .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(600))
-          .frame(minHeight: 44)
-          .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
         HStack(spacing: 10) {
           if let other = partner?.otherId.flatMap({ model.tasks.profile($0) }) {
             AvatarView(profile: other, size: 36)
           }
           VStack(alignment: .leading, spacing: 1) {
             Text(name).font(.web(18, .semibold)).foregroundStyle(palette.slate(900))
+              .accessibilityAddTraits(.isHeader)
             HStack(spacing: 4) {
               IconView(.lock, size: 12)
               Text(tt("dm.privateNote"))
@@ -791,6 +775,7 @@ struct TasksThreadPage: View {
         .padding(.bottom, 8)
         if offline { TasksOfflineNote().padding(.bottom, 12) }
       }
+      .pageTitle(name, large: false)
     }
     // Read on opening, on coming back and once joined (what was missed);
     // again every few seconds while the live channel isn't joined, and once

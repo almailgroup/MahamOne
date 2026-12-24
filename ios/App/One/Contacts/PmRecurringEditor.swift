@@ -281,11 +281,14 @@ private struct PmRecurringEditing: ViewModifier {
 
   func body(content: Content) -> some View {
     content.sheet(item: $editing, onDismiss: { closed() }) { record in
-      PmRecurringSheet(profile: model.one.record(.recurring, record.id) ?? record.raw, onSaved: { saved = true })
-        .environment(model)
-        .environment(router)
-        .webTheme()
-    }
+  Group {
+        PmRecurringSheet(profile: model.one.record(.recurring, record.id) ?? record.raw, onSaved: { saved = true })
+          .environment(model)
+          .environment(router)
+          .webTheme()
+  }
+  .ownPage()
+}
   }
 
   private func closed() {
@@ -430,11 +433,14 @@ struct PmScheduleCard: View {
       }
     }
     .sheet(item: $newContact) { request in
-      DcContactSheet(kind: request.kind, name: request.name) { saved in
-        clientBinding.wrappedValue = saved.rid
+      Group {
+        DcContactSheet(kind: request.kind, name: request.name) { saved in
+          clientBinding.wrappedValue = saved.rid
+        }
+        .environment(model)
+        .webTheme()
       }
-      .environment(model)
-      .webTheme()
+      .ownPage()
     }
   }
 

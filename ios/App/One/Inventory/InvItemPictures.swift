@@ -96,11 +96,14 @@ struct InvItemPictures: View {
         Task { await replace(id, item) }
       }
       .fullScreenCover(isPresented: $camera) {
-        CameraPicker { image in
-          camera = false
-          if let image { Task { await save(images: [image]) } }
+        Group {
+          CameraPicker { image in
+            camera = false
+            if let image { Task { await save(images: [image]) } }
+          }
+          .ignoresSafeArea()
         }
-        .ignoresSafeArea()
+        .ownPage()
       }
       .webDialog(
         isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
@@ -384,11 +387,14 @@ struct InvNewItemPictures: View {
       Task { await replace(id, item) }
     }
     .fullScreenCover(isPresented: $camera) {
-      CameraPicker { image in
-        camera = false
-        if let image { append([image]) }
+      Group {
+        CameraPicker { image in
+          camera = false
+          if let image { append([image]) }
+        }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
+      .ownPage()
     }
   }
 

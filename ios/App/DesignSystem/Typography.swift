@@ -1,77 +1,43 @@
-import CoreText
 import SwiftUI
-import os
 
-/// The weights the web uses (400, 500, 600, 700).
+/// The weights the app uses (400, 500, 600, 700).
 enum FontWeight: Hashable, Sendable {
   case regular, medium, semibold, bold
 
-  /// The Inter file's PostScript name (Resources/Fonts).
-  var inter: String {
+  var system: Font.Weight {
     switch self {
-    case .regular: "Inter-Regular"
-    case .medium: "Inter-Medium"
-    case .semibold: "Inter-SemiBold"
-    case .bold: "Inter-Bold"
-    }
-  }
-
-  /// IBM Plex Sans Arabic of the same weight.
-  var plexArabic: String {
-    switch self {
-    case .regular: "IBMPlexSansArabic-Regular"
-    case .medium: "IBMPlexSansArabic-Medium"
-    case .semibold: "IBMPlexSansArabic-SemiBold"
-    case .bold: "IBMPlexSansArabic-Bold"
+    case .regular: .regular
+    case .medium: .medium
+    case .semibold: .semibold
+    case .bold: .bold
     }
   }
 }
 
-/// The web's type: Inter with the features `cv11` and `ss01`, and IBM Plex
-/// Sans Arabic for Arabic letters. As in the web's font stack
-/// (`'Inter Variable', 'IBM Plex Sans Arabic', …`), each letter takes the
-/// first font that has it, so an Arabic name in English mode and an English
-/// word in Arabic mode both look as they do on the web. Amounts use tabular
-/// figures (`tabular: true`). Sizes are the web's pixels, in points.
+/// The iPhone's own type (San Francisco, and its Arabic), as the rest of the
+/// phone. Sizes were written as the website's; the small ones are shown one
+/// step larger, which are the iPhone's own (13, 15, 17). Amounts use figures
+/// of one width (`tabular: true`), so they line up.
 enum WebFont {
-  private struct Key: Hashable, Sendable {
-    let size: CGFloat
-    let weight: FontWeight
-    let tabular: Bool
-  }
-
-  private static let cache = OSAllocatedUnfairLock<[Key: Font]>(initialState: [:])
-
   static func font(_ size: CGFloat, _ weight: FontWeight = .regular, tabular: Bool = false) -> Font {
-    let key = Key(size: size, weight: weight, tabular: tabular)
-    if let found = cache.withLock({ $0[key] }) { return found }
-    let font = Font(make(key))
-    cache.withLock { $0[key] = font }
-    return font
+    let font = Font.system(size: native(size), weight: weight.system)
+    return tabular ? font.monospacedDigit() : font
   }
 
-  private static func make(_ key: Key) -> CTFont {
-    let tag = kCTFontOpenTypeFeatureTag as String
-    let value = kCTFontOpenTypeFeatureValue as String
-    var features: [[String: Any]] = [
-      [tag: "cv11", value: 1],
-      [tag: "ss01", value: 1],
-    ]
-    if key.tabular { features.append([tag: "tnum", value: 1]) }
-    let arabic = CTFontDescriptorCreateWithNameAndSize(key.weight.plexArabic as CFString, key.size)
-    let attributes: [String: Any] = [
-      kCTFontNameAttribute as String: key.weight.inter,
-      kCTFontSizeAttribute as String: key.size,
-      kCTFontFeatureSettingsAttribute as String: features,
-      kCTFontCascadeListAttribute as String: [arabic],
-    ]
-    let descriptor = CTFontDescriptorCreateWithAttributes(attributes as CFDictionary)
-    return CTFontCreateWithFontDescriptor(descriptor, key.size, nil)
+  /// The website's 12, 14 and 16 are the iPhone's 13, 15 and 17.
+  static func native(_ size: CGFloat) -> CGFloat {
+    switch size {
+    case 12: 13
+    case 14: 15
+    case 16: 17
+    case 24: 28
+    default: size
+    }
   }
 }
 
 extension Font {
-  /// The web's font at a size and weight: `.font(.web(14, .medium))`.
+  /// The app's font at a size and weight: `.font(.web(14, .medium))`.
   static func web(_ size: CGFloat, _ weight: FontWeight = .regular, tabular: Bool = false) -> Font {
     WebFont.font(size, weight, tabular: tabular)
   }
@@ -79,7 +45,7 @@ extension Font {
 
 /// The text styles of `mobile-design.md`, with the web's line heights.
 enum WebTextStyle: Sendable {
-  /// 24/32, 600, −0.025em, slate-900.
+  /// 28, 600, slate-900.
   case pageTitle
   /// Card, dialog and sheet titles: 16/24, 600, slate-900.
   case cardTitle
@@ -146,9 +112,9 @@ private struct WebTextModifier: ViewModifier {
   @Environment(\.layoutDirection) private var direction
 
   func body(content: Content) -> some View {
-    // Inter's own line is 1.21 of its size; CSS spreads the rest of the
-    // line height above and below the text.
-    let extra = max(0, style.lineHeight - style.size * 1.21)
+    // The font's own line is about 1.2 of its size; the rest of the line
+    // height goes above and below the text.
+    let extra = max(0, style.lineHeight - WebFont.native(style.size) * 1.2)
     let styled =
       content
       .font(.web(style.size, style.weight))

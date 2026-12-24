@@ -737,13 +737,16 @@ struct SwFileRows: View {
       add(SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl))
     }
     .fullScreenCover(isPresented: $camera) {
-      CameraPicker { image in
-        camera = false
-        if let image, let file = AppReceipts.fromImage(image) {
-          add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+      Group {
+        CameraPicker { image in
+          camera = false
+          if let image, let file = AppReceipts.fromImage(image) {
+            add(SwFile(name: "photo-\(ISODates.today()).jpg", type: file.type, dataUrl: file.dataUrl))
+          }
         }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
+      .ownPage()
     }
   }
 
@@ -1047,11 +1050,14 @@ private struct SwRenewFields: View {
       form.copy = SwFile(name: url.lastPathComponent, type: file.type, dataUrl: file.dataUrl)
     }
     .fullScreenCover(isPresented: $camera) {
-      CameraPicker { image in
-        camera = false
-        if let image { takePhoto(image) }
+      Group {
+        CameraPicker { image in
+          camera = false
+          if let image { takePhoto(image) }
+        }
+        .ignoresSafeArea()
       }
-      .ignoresSafeArea()
+      .ownPage()
     }
   }
 

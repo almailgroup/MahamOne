@@ -1,53 +1,32 @@
 import Observation
 import SwiftUI
 
-/// What the shell's bars need to know about the page under them: whether it
-/// has scrolled (the top bar's shadow), whether an editor's `StickyActions`
-/// bar is up and whether the keyboard is (the tab bar makes way for both).
+/// What pages need to know about the screen round them.
 @MainActor
 @Observable
 final class ShellChrome {
-  var scrolled = false
   var keyboardVisible = false
-  private(set) var stickyActions = 0
+  /// The search over everything is on screen.
+  var searchOpen = false
   /// The screen's safe area and size, measured at the root of the shell.
   var safeArea = EdgeInsets()
   var screenSize = CGSize(width: 390, height: 844)
-
-  var showsTabBar: Bool { stickyActions == 0 && !keyboardVisible }
-
-  func registerStickyActions() { stickyActions += 1 }
-  func unregisterStickyActions() { stickyActions = max(0, stickyActions - 1) }
 }
 
-/// The bars that float over every page of the shell, and the room a page
-/// keeps for them.
-enum ShellMetrics {
-  /// The top bar (`header.tsx`): 56pt.
-  static let topBar: CGFloat = 56
-  /// Below the content: the tab bar (64pt, 12pt off the edge) plus a gap,
-  /// 96pt with the page's own 20pt, as the web's main has.
-  static let bottomRoom: CGFloat = 76
-}
-
-/// A page of the shell (`src/app/layout.tsx`'s main): `page` behind, the
-/// window scrolls, 16pt at the sides and 20pt at the top; the tab bar's room
-/// is kept at the bottom (the bars sit in the safe area, so the last row
-/// always scrolls clear of them and of the home indicator). It starts at
-/// the top each time it opens. With `refresh`, pulling down reloads it,
-/// with the refresh haptic.
+/// A page: grey behind its white groups, scrolling under the iPhone's own
+/// title bar and tab bar, 16pt at the sides (wider on an iPad). With
+/// `refresh`, pulling down reloads it, with the refresh haptic.
 struct WebPage<Content: View>: View {
   private let spacing: CGFloat
   private let refresh: (@Sendable () async -> Void)?
   private let content: Content
   @Environment(\.palette) private var palette
-  @Environment(ShellChrome.self) private var chrome: ShellChrome?
   /// The banner of an app the person may only look at (`AppGateView`).
   @Environment(\.appViewOnly) private var viewOnly
-  /// The page's width, for the web's `px-4 sm:px-6 lg:px-8` (an iPad's wider margins).
+  /// The page's width, for wider margins on an iPad.
   @State private var width: CGFloat = 0
 
-  /// `spacing` between the page's sections (the home's are 20pt apart).
+  /// `spacing` between the page's sections.
   init(
     spacing: CGFloat = 0, refresh: (@Sendable () async -> Void)? = nil, @ViewBuilder content: () -> Content
   ) {
@@ -60,18 +39,19 @@ struct WebPage<Content: View>: View {
     ScrollView {
       VStack(alignment: .leading, spacing: spacing) {
         if let viewOnly {
-          // 20pt above the page (`mb-5`), whatever its spacing.
+          // 20pt above the page, whatever its spacing.
           AppViewOnlyBanner(text: viewOnly).padding(.bottom, max(0, 20 - spacing))
         }
         content
       }
+      .environment(\.cardDepth, 0)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, Self.margin(width))
-      // `mx-auto max-w-7xl`: on an iPad the page stays 1,280pt wide at most, in the middle.
+      // On an iPad the page stays 1,280pt wide at most, in the middle.
       .frame(maxWidth: 1280)
       .frame(maxWidth: .infinity)
-      .padding(.top, 20)
-      .padding(.bottom, 20)
+      .padding(.top, 8)
+      .padding(.bottom, 32)
     }
     .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
     .scrollDismissesKeyboard(.interactively)
@@ -79,21 +59,8 @@ struct WebPage<Content: View>: View {
       // Preview mode's screenshots of what is below the fold.
       .defaultScrollAnchor(PreviewMode.isOn ? PreviewMode.options.scroll.map { UnitPoint(x: 0.5, y: $0) } : nil)
     #endif
-    // Room for the bars floating over the page: the top bar above, the tab
-    // bar below (the web's main: 96pt plus the safe area at the bottom).
-    .contentMargins(.top, ShellMetrics.topBar, for: .scrollContent)
-    .contentMargins(.top, ShellMetrics.topBar, for: .scrollIndicators)
-    .contentMargins(.bottom, ShellMetrics.bottomRoom, for: .scrollContent)
-    .contentMargins(.bottom, ShellMetrics.bottomRoom, for: .scrollIndicators)
     .modifier(PullToRefresh(action: refresh))
-    .background(palette.page.ignoresSafeArea())
-    .onScrollGeometryChange(for: Bool.self) { geometry in
-      geometry.contentOffset.y + geometry.contentInsets.top > 2
-    } action: { _, scrolled in
-      chrome?.scrolled = scrolled
-    }
-    .onAppear { chrome?.scrolled = false }
-    .toolbar(.hidden, for: .navigationBar)
+    .background(palette.grouped.ignoresSafeArea())
   }
 }
 
@@ -120,67 +87,76 @@ private struct PullToRefresh: ViewModifier {
   }
 }
 
-/// The web's `PageHeader`: the title (24/32, 600) and a description (14pt
-/// slate-500); the actions wrap below with 8pt gaps; 16pt between, 24pt
-/// below the header.
+/// A page's title and buttons, in the iPhone's own title bar: a large title
+/// on a main page, a small one with the back button on a page opened from
+/// it (`breadcrumb`); "+" and "⋯" at the end (`PageToolbarItems`). In the
+/// page itself, only the description, in grey. With `keepsActions` the
+/// buttons stay in the page (a calendar's previous and next).
 struct PageHeader<Actions: View>: View {
   let title: String
   var description: String?
   var breadcrumb: String?
-  var onBreadcrumb: (() -> Void)?
-  private let actions: Actions
+  private let keepsActions: Bool
+  private let actions: () -> Actions
   @Environment(\.palette) private var palette
+  @State private var found: [PageAction] = []
 
+  /// `onBreadcrumb` is the back button's own work now; pages still say
+  /// where they lead for the address they came from.
   init(
     _ title: String, description: String? = nil, breadcrumb: String? = nil,
-    onBreadcrumb: (() -> Void)? = nil, @ViewBuilder actions: () -> Actions
+    onBreadcrumb: (() -> Void)? = nil, keepsActions: Bool = false,
+    @ViewBuilder actions: @escaping () -> Actions
   ) {
     self.title = title
     self.description = description
     self.breadcrumb = breadcrumb
-    self.onBreadcrumb = onBreadcrumb
-    self.actions = actions()
+    self.keepsActions = keepsActions
+    self.actions = actions
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 0) {
-        if let breadcrumb {
-          // A 44pt touch target around the line, without moving it.
-          Button {
-            Haptics.play(.tap)
-            onBreadcrumb?()
-          } label: {
-            Text(breadcrumb)
-              .font(.web(14))
-              .foregroundStyle(palette.slate(500))
-              .padding(.horizontal, 8)
-              .padding(.vertical, 13)
-              .contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .disabled(onBreadcrumb == nil)
-          .padding(.horizontal, -8)
-          .padding(.vertical, -13)
-          .padding(.bottom, 4)
-        }
-        Text(title).webText(.pageTitle).lineLimit(2).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
-        if let description {
-          Text(description).font(.web(14)).foregroundStyle(palette.slate(500)).padding(.top, 4)
-        }
+    VStack(alignment: .leading, spacing: 12) {
+      if let description, !description.isEmpty {
+        Text(description)
+          .font(.web(15))
+          .foregroundStyle(palette.slate(500))
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, 4)
       }
-      if Actions.self != EmptyView.self {
-        FlowLayout(spacing: 8, lineSpacing: 8) { actions }
+      if keepsActions {
+        FlowLayout(spacing: 8, lineSpacing: 8) { actions() }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.bottom, 24)
+    .padding(.bottom, keepsActions || !(description ?? "").isEmpty ? 16 : 0)
+    .background {
+      if !keepsActions, Actions.self != EmptyView.self {
+        PageActionsHost(actions: $found, content: actions)
+      }
+    }
+    .pageTitle(title, large: breadcrumb == nil)
+    .toolbar {
+      if !found.isEmpty {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          PageToolbarItems(actions: found)
+        }
+      }
+    }
   }
 }
 
 extension PageHeader where Actions == EmptyView {
   init(_ title: String, description: String? = nil, breadcrumb: String? = nil, onBreadcrumb: (() -> Void)? = nil) {
     self.init(title, description: description, breadcrumb: breadcrumb, onBreadcrumb: onBreadcrumb) { EmptyView() }
+  }
+}
+
+extension View {
+  /// The page's name in the title bar: large on a main page, small on one opened from it.
+  func pageTitle(_ title: String, large: Bool) -> some View {
+    navigationTitle(Text(title))
+      .navigationBarTitleDisplayMode(large ? .large : .inline)
   }
 }
 

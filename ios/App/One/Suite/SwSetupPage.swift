@@ -356,8 +356,8 @@ struct SwSetupPage: View {
       let company = try await model.one.createCompany(setup: setup, taxes: taxes, userId: userId)
       model.business.added(company)
       model.confirm(t("{name} is ready.", ["name": localName(company.name, SwText.trim(draft.nameAr))]))
-      // A new company starts in Maham Books, with its setup steps.
-      router.go(.booksDashboard)
+      // A new company starts on Today, with its setup steps.
+      router.go(.home)
     } catch {
       model.toast = Toast(kind: .error, message: SwSetupPage.message(error))
     }
