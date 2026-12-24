@@ -1,96 +1,90 @@
+import Combine
 import SwiftUI
 import UIKit
 
-// The light behind the menu at the bottom: as the app opens, a tab is
-// changed or the assistant listens, a glow rises from the edge through warm
-// colours to the theme's own, with a wave of small dots in it, and settles.
-// It is part of the page's background, under every card and word, and faint.
-// At rest it is a still gradient: nothing is drawn again until the next one.
+// The light behind the menu at the bottom, and behind the assistant's chat:
+// two soft glows that drift from side to side and breathe, turning between
+// the theme's colour and its warm side, with a wave of small dots in them.
+// It plays on and on, without a seam, and is faint: it is part of the page's
+// background, under every card and word. A tab tapped draws it under the
+// finger and lets it swell for a moment. With Reduce Motion or Low Power
+// Mode, and while the app is not in front, it is a still gradient.
 
-/// When the light last rose, and from where along the bottom.
+/// Where the light gathers, and when it was last drawn there.
 @MainActor
 @Observable
 final class MenuGlow {
   struct Rise: Equatable {
     var id = 0
     var at = Date.distantPast
-    /// Where along the width it rises from, 0 to 1 from the left.
+    /// Where along the width it gathers, 0 to 1 from the left, and where it was before.
     var origin = 0.5
-    var length = 1.7
+    var before = 0.5
+    /// How much it swells as it comes.
     var strength = 1.0
   }
 
   private(set) var rise = Rise()
 
-  /// The app has opened, or the assistant comes up.
-  func rise(from origin: Double = 0.5) { start(origin: origin, length: 1.7, strength: 1) }
+  /// The app has opened, or is back after a while.
+  func rise(from origin: Double = 0.5) { start(origin: origin, strength: 1) }
 
-  /// A tab was tapped: shorter and softer, under the finger.
-  func tap(at origin: Double) { start(origin: origin, length: 1.15, strength: 0.75) }
+  /// A tab was tapped: softer, under the finger.
+  func tap(at origin: Double) { start(origin: origin, strength: 0.7) }
 
-  private func start(origin: Double, length: Double, strength: Double) {
-    rise = Rise(id: rise.id + 1, at: Date(), origin: min(0.9, max(0.1, origin)), length: length, strength: strength)
+  private func start(origin: Double, strength: Double) {
+    rise = Rise(
+      id: rise.id + 1, at: Date(), origin: min(0.9, max(0.1, origin)), before: rise.origin, strength: strength)
   }
 }
 
 /// The glow itself, at the bottom of what it is laid over; it takes no taps.
 struct MenuGlowView: View {
-  let rise: MenuGlow.Rise
+  var rise = MenuGlow.Rise()
   /// Not on screen (another tab, a form without the menu): nothing is drawn.
   var shown = true
   @Environment(\.palette) private var palette
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  /// The rise being drawn, and since when.
-  @State private var playing: Playing?
-  @State private var played = 0
-  @State private var settled = false
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
   static let height: CGFloat = 280
 
-  private struct Playing {
-    let since: Date
-  }
-
   var body: some View {
     let tint = GlowTint(palette)
+    let plays = shown && !reduceMotion && !lowPower
     ZStack(alignment: .bottom) {
-      LinearGradient(
-        stops: [
-          .init(color: tint.color(warmth: 0, opacity: 0), location: 0),
-          .init(color: tint.color(warmth: 0, opacity: tint.rest * 0.38), location: 0.55),
-          .init(color: tint.color(warmth: 0, opacity: tint.rest), location: 1),
-        ], startPoint: .top, endPoint: .bottom
-      )
-      .frame(height: 170)
-      .opacity(settled || reduceMotion ? 1 : 0)
-      if let playing, !reduceMotion {
-        TimelineView(.animation) { timeline in
-          // A frame may be dated a moment before it began.
-          let progress = min(1, max(0, timeline.date.timeIntervalSince(playing.since) / rise.length))
+      if shown {
+        LinearGradient(
+          stops: [
+            .init(color: tint.color(warmth: 0, opacity: 0), location: 0),
+            .init(color: tint.color(warmth: 0, opacity: tint.still * 0.38), location: 0.55),
+            .init(color: tint.color(warmth: 0, opacity: tint.still), location: 1),
+          ], startPoint: .top, endPoint: .bottom
+        )
+        .frame(height: 170)
+      }
+      if plays {
+        // Thirty times a second is smooth for something this slow, and half the work.
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: scenePhase != .active)) { timeline in
+          let now = timeline.date
           Canvas { context, size in
-            GlowDrawing(tint: tint, rise: rise, progress: progress).draw(&context, size: size)
+            GlowDrawing(tint: tint, rise: rise, now: now).draw(&context, size: size)
           }
         }
         .frame(height: Self.height)
+        .transition(.opacity)
       }
     }
     .frame(maxWidth: .infinity)
     .frame(height: Self.height, alignment: .bottom)
+    .animation(.easeInOut(duration: 0.6), value: plays)
     .allowsHitTesting(false)
     .accessibilityHidden(true)
-    .task(id: shown ? rise.id : -1) {
-      playing = nil
-      // A page opened after the light rose has it at rest from the start.
-      guard shown, rise.id > 0, played != rise.id, Date().timeIntervalSince(rise.at) < 0.5 else {
-        if shown { settled = true }
-        return
-      }
-      played = rise.id
-      // From now, not from the tap: a page that took a moment to build still sees the whole rise.
-      if !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled { playing = Playing(since: Date()) }
-      withAnimation(.easeInOut(duration: rise.length * 0.6).delay(rise.length * 0.3)) { settled = true }
-      try? await Task.sleep(for: .seconds(rise.length + 0.05))
-      if !Task.isCancelled { playing = nil }
+    .onReceive(
+      NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange).receive(on: RunLoop.main)
+    ) { _ in
+      lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     }
   }
 }
@@ -138,8 +132,9 @@ struct GlowTint: Equatable {
     }
   }
 
-  /// How strong the still glow is.
+  /// How strong a still glow is: behind listening, and the fainter one under the light that plays on.
   var rest: Double { dark ? 0.34 : 0.15 }
+  var still: Double { dark ? 0.2 : 0.09 }
 
   func color(warmth: Double, bright: Double? = nil, opacity: Double) -> Color {
     var turned = hue + 0.27 * warmth
@@ -148,11 +143,12 @@ struct GlowTint: Equatable {
   }
 }
 
-/// One moment of the rise: the glow, and the dots growing and shrinking in it.
+/// One moment of the light: the two glows, and the dots growing and shrinking in them. Everything
+/// moves by the clock alone, each part at its own slow pace, so it never begins again.
 private struct GlowDrawing {
   let tint: GlowTint
   let rise: MenuGlow.Rise
-  let progress: Double
+  let now: Date
 
   private static let spacing: CGFloat = 7.5
   /// The dots of a row are drawn together by how strong they are.
@@ -165,63 +161,83 @@ private struct GlowDrawing {
 
   func draw(_ context: inout GraphicsContext, size: CGSize) {
     guard size.width > 0, size.height > 0 else { return }
-    let up = 1 - pow(1 - min(1, progress / 0.55), 3)
-    let warmth = 1 - smooth(0.05, 0.62, progress)
-    let gone = smooth(0.62, 1, progress)
+    let time = now.timeIntervalSinceReferenceDate
+    let breath = 0.5 + 0.5 * sin(time * 2 * .pi / 7)
+    let drift = 0.2 * sin(time * 2 * .pi / 11)
+    let warmth = 0.5 + 0.5 * sin(time * 2 * .pi / 13 + 1)
 
-    let center = CGPoint(x: size.width * rise.origin, y: size.height + 20)
-    let light = (tint.dark ? 0.46 : 0.24) * up * (1 - gone) * rise.strength
-    // An ellipse as wide as the screen, that ends below the top of the drawing.
-    let reach = size.height * 0.98
-    let wide = max(1, size.width * 0.95 / reach)
-    var glow = context
-    glow.translateBy(x: center.x, y: center.y)
-    glow.scaleBy(x: wide, y: 1)
-    glow.fill(
-      Path(CGRect(x: -reach, y: -reach, width: reach * 2, height: reach)),
-      with: .radialGradient(
-        Gradient(stops: [
-          .init(color: tint.color(warmth: warmth, opacity: light), location: 0),
-          .init(color: tint.color(warmth: min(1, warmth + 0.1), opacity: light * 0.45), location: 0.45),
-          .init(color: tint.color(warmth: warmth, opacity: 0), location: 1),
-        ]), center: .zero, startRadius: 0, endRadius: reach))
+    // Drawn to where it was called, with a swell that comes quickly and goes slowly.
+    let since = max(0, now.timeIntervalSince(rise.at))
+    let origin = rise.before + (rise.origin - rise.before) * smooth(0, 0.9, since)
+    let swell = 1 + 0.6 * rise.strength * smooth(0, 0.3, since) * exp(-since / 1.1)
 
-    let strength = up * (1 - smooth(0.5, 0.98, progress)) * rise.strength
-    guard strength > 0.05 else { return }
+    let first = min(0.92, max(0.08, origin + drift))
+    let second = min(0.92, max(0.08, 1 - origin - drift * 0.6))
+    let power = (0.72 + 0.28 * breath) * swell
+    light(
+      &context, size, at: first, warmth: warmth * 0.9, opacity: (tint.dark ? 0.24 : 0.13) * power, reach: 0.98,
+      width: 0.95)
+    light(
+      &context, size, at: second, warmth: (1 - warmth) * 0.9, opacity: (tint.dark ? 0.15 : 0.085) * power,
+      reach: 0.8, width: 0.7)
+
+    // The wave of dots stands higher as the light breathes in.
+    let level = 0.16 + 0.14 * breath
+    let strength = min(1.3, swell)
     let spacing = Self.spacing
     let rows = Int(size.height / spacing)
     let columns = Int(size.width / spacing) + 1
+    guard rows > 0 else { return }
     for row in 0..<rows {
       let y = size.height - CGFloat(row) * spacing
       let height = Double(row) / Double(rows)
-      let distance = (height - up * 0.7) / 0.3
+      let distance = (height - level) / 0.3
       let band = exp(-(distance < 0 ? distance * distance * 0.55 : distance * distance * 2.6))
       let across = band * (1 - smooth(0.7, 1, height)) * strength
       guard across > 0.06 else { continue }
       var paths = [Path](repeating: Path(), count: Self.steps)
       for column in 0...columns {
         let x = CGFloat(column) * spacing + (row % 2 == 0 ? 0 : spacing / 2)
-        let aside = Double(x / size.width) - rise.origin
-        let left = (aside + 0.2) / 0.17
-        let right = (aside - 0.2) / 0.17
+        let place = Double(x / size.width)
+        let left = (place - first) / 0.17
+        let right = (place - second) / 0.17
         let shape = 0.3 + 0.7 * max(exp(-left * left), exp(-right * right))
-        let wave = 0.86 + 0.14 * sin(Double(x) * 0.045 + height * 9 - progress * 11)
-        let power = across * shape * wave
-        guard power > 0.06 else { continue }
-        let side = spacing * 0.62 * CGFloat(min(1, power).squareRoot())
-        paths[min(Self.steps - 1, Int(power * Double(Self.steps)))]
+        let wave = 0.8 + 0.2 * sin(Double(x) * 0.045 + height * 9 - time * 1.4)
+        let dot = across * shape * wave
+        guard dot > 0.06 else { continue }
+        let side = spacing * 0.62 * CGFloat(min(1, dot).squareRoot())
+        paths[min(Self.steps - 1, Int(dot * Double(Self.steps)))]
           .addEllipse(in: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
       }
-      let turned = min(1, max(0, warmth * 1.15 + height * 0.35 - 0.18))
+      let turned = min(1, max(0, warmth * 0.9 + height * 0.35 - 0.1))
       for (step, path) in paths.enumerated() where !path.isEmpty {
-        let power = (Double(step) + 0.5) / Double(Self.steps)
+        let dot = (Double(step) + 0.5) / Double(Self.steps)
         context.fill(
           path,
           with: .color(
             tint.color(
               warmth: turned, bright: tint.dark ? 1 : min(1, tint.brightness + 0.05),
-              opacity: (tint.dark ? 0.6 : 0.42) * min(1, power * 1.5))))
+              opacity: (tint.dark ? 0.32 : 0.22) * min(1, dot * 1.5))))
       }
     }
+  }
+
+  /// One glow: half an ellipse standing on the bottom edge, `width` of the screen wide.
+  private func light(
+    _ context: inout GraphicsContext, _ size: CGSize, at place: Double, warmth: Double, opacity: Double,
+    reach: Double, width: Double
+  ) {
+    let reach = size.height * reach
+    var glow = context
+    glow.translateBy(x: size.width * place, y: size.height + 20)
+    glow.scaleBy(x: max(1, size.width * width / reach), y: 1)
+    glow.fill(
+      Path(CGRect(x: -reach, y: -reach, width: reach * 2, height: reach)),
+      with: .radialGradient(
+        Gradient(stops: [
+          .init(color: tint.color(warmth: warmth, opacity: opacity), location: 0),
+          .init(color: tint.color(warmth: min(1, warmth + 0.1), opacity: opacity * 0.45), location: 0.45),
+          .init(color: tint.color(warmth: warmth, opacity: 0), location: 1),
+        ]), center: .zero, startRadius: 0, endRadius: reach))
   }
 }

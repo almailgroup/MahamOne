@@ -233,7 +233,16 @@ struct AIAssistantPanel: View {
           withAnimation { proxy.scrollTo("end", anchor: .bottom) }
         }
       }
-      .background(palette.grouped.ignoresSafeArea())
+      // The same faint light as behind the menu, under the report and the chat; listening has its own.
+      .background {
+        ZStack {
+          palette.grouped.ignoresSafeArea()
+          // Over the keyboard when that is up, so it meets the one behind the typing bar.
+          palette.grouped
+            .overlay(alignment: .bottom) { MenuGlowView(shown: !ai.voice.listening) }
+            .ignoresSafeArea(.container)
+        }
+      }
       .safeAreaInset(edge: .bottom, spacing: 0) {
         if ai.voice.listening {
           AssistantListening(voice: ai.voice) { listen() }
@@ -340,7 +349,16 @@ struct AIAssistantPanel: View {
     .padding(.horizontal, 12)
     .padding(.top, 8)
     .padding(.bottom, 10)
-    .background(palette.grouped.opacity(0.94).ignoresSafeArea())
+    // What is written scrolls away under the bar; the light goes on behind it, the same one in the same place.
+    .background {
+      ZStack {
+        palette.grouped.ignoresSafeArea()
+        palette.grouped
+          .overlay(alignment: .bottom) { MenuGlowView() }
+          .clipped()
+          .ignoresSafeArea(.container)
+      }
+    }
   }
 
   private func round(_ symbol: String, _ name: String, filled: Bool, action: @escaping () -> Void) -> some View {
