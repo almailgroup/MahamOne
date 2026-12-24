@@ -134,6 +134,10 @@ targets:
     platform: iOS
     sources:
       - path: Widgets
+        excludes:
+          - PrivacyInfo.xcprivacy
+      - path: Widgets/PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: MahamKit
