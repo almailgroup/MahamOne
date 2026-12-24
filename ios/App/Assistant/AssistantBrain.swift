@@ -17,11 +17,6 @@ struct AssistantReply {
   var act: AssistantStep.Act?
 }
 
-extension AssistantDraft {
-  /// More was said than which record to make.
-  var saysMore: Bool { !name.isEmpty || amount != nil || !note.isEmpty || due != nil }
-}
-
 @MainActor
 struct AssistantBrain {
   let model: AppModel
@@ -387,7 +382,8 @@ struct AssistantBrain {
   private func numbered(_ text: String) -> [JSONValue] {
     let wanted = SearchNormalize.compact(text)
     guard wanted.contains(where: \.isNumber) else { return [] }
-    let documents = one.records(.documents).filter { DcSend.whatsapp.map(\.rawValue).contains($0.str("type")) }
+    // What can be sent to a client.
+    let documents = one.records(.documents).filter { ["invoice", "quote"].contains($0.str("type")) }
     let exact = documents.filter { SearchNormalize.compact($0.str("number")) == wanted }
     if !exact.isEmpty { return exact }
     return documents.filter { doc in
@@ -463,7 +459,7 @@ struct AssistantBrain {
         text: suite.readOnly
           ? t("You can look at this company, not change it.") : t("I can’t start that one for you in this company."))
     }
-    let name = t(action.label)
+    let name = t(action.command)
     var contact: String?
     if let kinds = Self.parties[draft.kind], !draft.name.isEmpty {
       let found = await match(draft.name, kinds)
@@ -501,7 +497,7 @@ struct AssistantBrain {
       }
     }
     return AssistantReply(
-      text: draft.saysMore
+      text: Self.fills(draft, contact: contact)
         ? t("I opened {form} and filled in what you said. Check it, then tap Save.", ["form": name])
         : t("Opening {page}.", ["page": name]),
       act: .create(draft, contact: contact))
@@ -510,7 +506,7 @@ struct AssistantBrain {
   /// Who each new record is for.
   private static let parties: [String: Set<AssistantName.Kind>] = [
     "invoice": [.customer], "quote": [.customer], "proforma": [.customer], "sales_order": [.customer],
-    "delivery_note": [.customer], "credit": [.customer], "recurring": [.customer], "payment_in": [.customer],
+    "delivery_note": [.customer], "credit": [.customer], "payment_in": [.customer],
     "bill": [.vendor], "purchase_order": [.vendor], "payment_out": [.vendor], "vendor_credit": [.vendor],
     "expense": [.vendor], "letter": [.employee], "stock_issue": [.employee],
   ]
@@ -520,6 +516,13 @@ struct AssistantBrain {
     "invoice", "quote", "proforma", "sales_order", "delivery_note", "credit", "bill", "purchase_order", "vendor_credit",
     "payment_in", "payment_out", "expense", "client", "vendor", "product", "employee",
   ]
+
+  /// The form opens with something in it to check.
+  private static func fills(_ draft: AssistantDraft, contact: String?) -> Bool {
+    if draft.kind == "task" { return !draft.note.isEmpty }
+    return contact != nil
+      || (filled.contains(draft.kind) && (!draft.name.isEmpty || draft.amount != nil || !draft.note.isEmpty))
+  }
 
   /// Not understood, and no AI service to ask.
   private func unknown(_ said: String) -> AssistantReply {
@@ -538,7 +541,7 @@ struct AssistantBrain {
   private func finish(_ act: AssistantStep.Act, saying text: String) {
     perform(act)
     switch act {
-    case .create(let draft, _) where draft.saysMore: model.confirm(text)
+    case .create(let draft, let contact) where Self.fills(draft, contact: contact): model.confirm(text)
     case .send: model.confirm(text)
     default: break
     }
@@ -610,17 +613,20 @@ struct AssistantBrain {
     }
     let groups = suite.createGroups(current: suite.currentApp(path: Route.home.path).id)
     guard let action = groups.flatMap(\.actions).first(where: { $0.id == draft.kind }) else { return }
-    var address = URLComponents()
-    address.path = Route.pageAddress(action.to)
-    var items: [URLQueryItem] = []
+    // As a link hands them over (`LinkIntents`): "/invoices/new?client=…", "/expenses?new=1&vendor=…".
+    var asked: [String] = []
     if let contact {
-      let buys = draft.kind == "expense"
-      let employee = draft.kind == "letter" || draft.kind == "stock_issue"
-      items.append(URLQueryItem(name: buys ? "vendor" : employee ? "employee" : "client", value: contact))
+      let name =
+        switch draft.kind {
+        case "expense": "vendor"
+        case "letter", "stock_issue": "employee"
+        default: "client"
+        }
+      asked.append("\(name)=\(contact.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? contact)")
     }
-    if let method = draft.method { items.append(URLQueryItem(name: "method", value: method)) }
-    if !items.isEmpty { address.queryItems = items }
-    let path = address.string ?? action.to
+    if let method = draft.method { asked.append("method=\(method)") }
+    var path = action.to
+    if !asked.isEmpty { path += (path.contains("?") ? "&" : "?") + asked.joined(separator: "&") }
     router.guarded { [router] in
       if router.tab == .tasks { router.go(path: path) } else { router.push(path: path) }
       // After the address is read (`LinkIntents` clears what an earlier one left).

@@ -33,6 +33,40 @@ search never asks the AI by itself, even when nothing is found: the search
 box is where Civil IDs and IBANs are looked up. Print views and PDFs never
 show it. Turning the switch off removes the button for everyone.
 
+## In the iPhone app
+
+The app's assistant does more than answer questions, and most of it needs no
+AI service. It is there for everyone with a company open, whatever the switch
+above says:
+
+- **The daily report.** The first time the app is opened each day, once the
+  company's records are on the iPhone, the assistant opens with the day: what
+  to do next, each with one button (**Send reminder**, **Pay**, **Renew**,
+  **Review**, **Open**), and the day's figures. Its "⋯" menu turns this off.
+  Hold a step to be reminded of it tomorrow instead.
+- **One step at a time.** **Take me through them** puts the next step in the
+  bar over the tabs: do it, or leave it for later, and the next one follows.
+- **Ask or tell it.** From the bar on every page, typed or spoken, in English
+  or Arabic: "How much do clients owe me?", "Open unpaid invoices", "New
+  invoice for Blue Harbour, 250 dinars", "Remind Sandline to pay".
+
+All of that is worked out on the iPhone (`AssistantParser` in MahamKit and
+`ios/App/Assistant`), from the records the person may see. It opens pages,
+and opens forms and messages already filled in; it never saves, sends or
+deletes anything: the person checks it and taps Save or Send.
+
+A question it can't answer that way goes to the AI service, only when the
+company turned it on, with exactly what is listed below. The AI may answer
+with one of the same few actions (`AssistantReplyBlock`), carried out on the
+iPhone in the same way. Questions answered on the iPhone, and their answers,
+are never sent with a later question, because they hold names and figures.
+
+**Voice** uses Apple's speech recognition: on the iPhone itself where it can
+for that language, otherwise by Apple. Names of clients and employees are
+given to it as hints only when it works on the iPhone. The sound is never
+kept, and never goes to Maham One or to the AI service, which gets only the
+words, as if typed. Answers can be read aloud with the iPhone's own voices.
+
 ## Using it
 
 - Type a question and press **Enter** (**Shift+Enter** for a new line), or

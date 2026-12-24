@@ -38,9 +38,7 @@ enum SpeechLanguage: String, Sendable, CaseIterable {
 
 /// What listening tells the screen.
 enum SpeechEvent: Sendable {
-  case words(String, final: Bool)
-  /// How loud it is, 0 to 1.
-  case level(Double)
+  case words(String)
   /// `quiet`: only nothing was heard, else it can't listen here (Dictation is off, say).
   case failed(quiet: Bool)
 }
@@ -56,6 +54,11 @@ nonisolated final class SpeechListener: @unchecked Sendable {
   private let lock = NSLock()
   private var stopped = false
   private var tapped = false
+  private var loud = 0.0
+  private var events: AsyncStream<SpeechEvent>.Continuation?
+
+  /// How loud it is now, 0 to 1, smoothed.
+  var level: Double { lock.withLock { loud } }
 
   /// Starts listening; `hints` are names likely to be said, given only to a recognizer on this iPhone.
   func start(_ language: SpeechLanguage, hints: [String]) throws -> AsyncStream<SpeechEvent> {
@@ -77,16 +80,17 @@ nonisolated final class SpeechListener: @unchecked Sendable {
       end()
       throw SpeechProblem.unavailable
     }
-    let (stream, events) = AsyncStream.makeStream(of: SpeechEvent.self, bufferingPolicy: .bufferingNewest(40))
+    let (stream, events) = AsyncStream.makeStream(of: SpeechEvent.self)
+    self.events = events
     nonisolated(unsafe) let request = self.request
-    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       request.append(buffer)
-      events.yield(.level(Self.loudness(buffer)))
+      self?.heard(Self.loudness(buffer))
     }
     tapped = true
     task = recognizer.recognitionTask(with: request) { result, error in
       if let result {
-        events.yield(.words(result.bestTranscription.formattedString, final: result.isFinal))
+        events.yield(.words(result.bestTranscription.formattedString))
         if result.isFinal { events.finish() }
       } else if let error {
         // Apple's codes for silence and for being stopped.
@@ -100,7 +104,6 @@ nonisolated final class SpeechListener: @unchecked Sendable {
     do {
       try engine.start()
     } catch {
-      events.finish()
       end()
       throw SpeechProblem.unavailable
     }
@@ -124,7 +127,12 @@ nonisolated final class SpeechListener: @unchecked Sendable {
     task = nil
     if tapped { engine.inputNode.removeTap(onBus: 0) }
     if engine.isRunning { engine.stop() }
+    events?.finish()
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  private func heard(_ now: Double) {
+    lock.withLock { loud += (now - loud) * (now > loud ? 0.5 : 0.15) }
   }
 
   private static func loudness(_ buffer: AVAudioPCMBuffer) -> Double {
@@ -158,8 +166,9 @@ final class AssistantVoice {
   private(set) var permitted = false
   private(set) var words = ""
   private(set) var problem: Problem?
-  /// How loud it is, smoothed; read only by the light while it listens.
-  @ObservationIgnored private(set) var level = 0.0
+  /// How loud it is; read only by the light while it listens, at each of its frames.
+  var level: Double { listener?.level ?? previewLevel }
+  @ObservationIgnored private var previewLevel = 0.0
   var language: SpeechLanguage {
     didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey(LanguageStore.shared.isArabic)) }
   }
@@ -188,12 +197,11 @@ final class AssistantVoice {
     stop()
     problem = nil
     words = ""
-    level = 0
     listening = true
     let language = self.language
     run = Task { [weak self] in
       guard await SpeechListener.allowed() else {
-        self?.fail(.notAllowed)
+        if !Task.isCancelled { self?.fail(.notAllowed) }
         return
       }
       guard !Task.isCancelled, let self else { return }
@@ -204,7 +212,7 @@ final class AssistantVoice {
         // The microphone takes a moment to open: not on the main thread.
         events = try await Task.detached { try listener.start(language, hints: hints) }.value
       } catch {
-        fail(.unavailable)
+        if !Task.isCancelled { fail(.unavailable) }
         return
       }
       guard !Task.isCancelled else {
@@ -217,12 +225,11 @@ final class AssistantVoice {
       var broken = false
       for await event in events {
         switch event {
-        case .words(let text, _):
+        case .words(let text):
           guard text != words, !text.isEmpty else { continue }
           words = text
           ending.cancel()
           ending = finishing(after: Self.pause)
-        case .level(let now): level += (now - level) * (now > level ? 0.5 : 0.15)
         case .failed(let quiet): broken = !quiet
         }
       }
@@ -270,7 +277,6 @@ final class AssistantVoice {
     listener = nil
     listening = false
     words = ""
-    level = 0
   }
 
   #if DEBUG
@@ -278,7 +284,7 @@ final class AssistantVoice {
     func showPreview(_ text: String) {
       listening = true
       words = text
-      level = 0.6
+      previewLevel = 0.6
     }
   #endif
 
