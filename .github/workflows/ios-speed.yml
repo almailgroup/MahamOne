@@ -1,0 +1,88 @@
+name: iOS speed
+
+# How quickly the iPhone app answers: opens its main pages one after another
+# with a made-up company of 2,000 documents (preview mode, no account, no
+# network) and writes how long the screen was held each time, and where that
+# time went. Run it from the Actions tab; the figures are in the summary.
+on:
+  workflow_dispatch:
+    inputs:
+      records:
+        description: 'How many documents the made-up company has (several, separated by spaces)'
+        required: false
+        default: '2000'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  speed:
+    name: Speed (iOS simulator)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Xcode 26
+        run: |
+          latest=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          sudo xcode-select -s "$latest"
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Boot an iPhone
+        id: sim
+        working-directory: ios
+        env:
+          KIND: iPhone
+        run: |
+          IFS=$'\t' read -r udid name <<< "$(scripts/screenshots.sh --pick-device)"
+          [ -n "$udid" ] || { echo "::error::No iPhone simulator with iOS 26 on this runner."; exit 1; }
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid" || true
+
+      # Preview mode is in Debug builds only; optimised as the App Store's build is.
+      - name: Build, optimised
+        working-directory: ios
+        run: |
+          set +e
+          xcodebuild build \
+            -IDEBuildingContinueBuildingAfterErrors=YES \
+            -project MahamOne.xcodeproj -scheme MahamOne -configuration Debug \
+            -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
+            -derivedDataPath DerivedData \
+            SWIFT_OPTIMIZATION_LEVEL=-O CODE_SIGNING_ALLOWED=NO \
+            > build.log 2>&1
+          status=$?
+          grep -E ": error: " build.log | sed -E 's|^.*/ios/||' | sort -u | head -200
+          tail -3 build.log
+          exit $status
+
+      - name: Take the tour
+        working-directory: ios
+        env:
+          DEVICE: ${{ steps.sim.outputs.udid }}
+          RECORDS: ${{ inputs.records }}
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          sleep 20
+          scripts/tour.sh DerivedData/Build/Products/Debug-iphonesimulator/MahamOne.app speed | tee tour.txt
+          { echo '```'; cat tour.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the figures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speed
+          path: ios/speed
+          retention-days: 7
+          if-no-files-found: warn

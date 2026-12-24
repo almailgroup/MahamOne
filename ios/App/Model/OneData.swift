@@ -1328,6 +1328,9 @@ final class OneData {
       phase = .ready
       invalidate()
     }
+
+    /// As a sync that brought a change (the speed tour).
+    func previewChange() { invalidate() }
   #endif
 }
 

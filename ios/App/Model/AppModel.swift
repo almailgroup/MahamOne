@@ -236,7 +236,10 @@ final class AppModel {
     }
     #if DEBUG
       if PreviewMode.isOn {
-        one.openPreview(company, userId: userId, records: PreviewRecords.all(company: company))
+        let sample = PreviewRecords.all(company: company)
+        one.openPreview(
+          company, userId: userId,
+          records: PreviewMode.options.records.map { PreviewRecords.grown(sample, to: $0) } ?? sample)
         return
       }
     #endif

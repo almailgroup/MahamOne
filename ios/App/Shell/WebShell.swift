@@ -310,6 +310,7 @@ private struct ShellTabs: View {
     #if DEBUG
       // Preview mode (App/Preview): opens the overlay the launch asks for.
       .previewOverlay(search: { chrome.searchOpen = true })
+      .previewTour(router, chrome)
     #endif
   }
 

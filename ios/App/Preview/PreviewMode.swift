@@ -56,6 +56,10 @@
     /// `-MahamScroll 0.6` (or `bottom`): how far down a page opens, so a
     /// screenshot can show what is below the fold.
     var scroll: Double?
+    /// `-MahamTour 1`: the speed tour (PreviewTour).
+    var tour = false
+    /// `-MahamRecords 2000`: the sample company with as many documents.
+    var records: Int?
 
     init(arguments: [String]) {
       /// The word after `-Maham<name>`.
@@ -72,6 +76,8 @@
       theme = value("Theme").flatMap { ThemeID(rawValue: $0.lowercased()) }
       scheme = value("Scheme").flatMap { Scheme(rawValue: $0.lowercased()) }
       language = value("Language").flatMap { Language(rawValue: $0.lowercased()) }
+      tour = value("Tour") == "1"
+      records = value("Records").flatMap { Int($0) }
       scroll = value("Scroll").flatMap { $0.lowercased() == "bottom" ? 1 : Double($0) }.map { min(1, max(0, $0)) }
     }
   }
