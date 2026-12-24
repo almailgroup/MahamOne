@@ -73,6 +73,7 @@ private struct AssistantGuideBar: View {
             .font(.web(11, .medium))
             .foregroundStyle(palette.slate(500))
           Text(step.title).font(.web(14, .semibold)).foregroundStyle(palette.slate(900)).lineLimit(1)
+            .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -420,7 +421,21 @@ struct AssistantListening: View {
     .padding(.horizontal, 20)
     .padding(.top, 24)
     .padding(.bottom, 16)
-    .background(alignment: .bottom) { ListeningLight(voice: voice).ignoresSafeArea() }
+    // Its own ground, faded in at the top: nothing of the page shows through what is heard.
+    .background {
+      ZStack(alignment: .bottom) {
+        VStack(spacing: 0) {
+          LinearGradient(
+            colors: [palette.grouped.opacity(0), palette.grouped], startPoint: .top, endPoint: .bottom
+          )
+          .frame(height: 56)
+          palette.grouped
+        }
+        .padding(.top, -40)
+        ListeningLight(voice: voice)
+      }
+      .ignoresSafeArea()
+    }
   }
 
   private func round(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {

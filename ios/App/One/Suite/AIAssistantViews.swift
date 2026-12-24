@@ -196,6 +196,9 @@ struct AIAssistantPanel: View {
           .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+        // What is said is what matters while it listens.
+        .opacity(ai.voice.listening ? 0.35 : 1)
+        .allowsHitTesting(!ai.voice.listening)
         .onChange(of: ai.turns.last?.text) { _, _ in
           // The daily report is read from its top.
           if let last = ai.turns.last, ai.replies[last.id]?.report != true { proxy.scrollTo("end", anchor: .bottom) }

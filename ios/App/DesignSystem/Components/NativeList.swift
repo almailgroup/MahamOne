@@ -156,7 +156,9 @@ struct GroupedRowLabel: View {
           Text(subtitle)
             .font(.web(13))
             .foregroundStyle(palette.slate(500))
-            .lineLimit(1)
+            // Beside a button's word there is less room.
+            .lineLimit(pill == nil ? 1 : 2)
+            .multilineTextAlignment(.leading)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
