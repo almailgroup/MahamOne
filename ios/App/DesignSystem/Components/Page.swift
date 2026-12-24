@@ -25,6 +25,9 @@ struct WebPage<Content: View>: View {
   @Environment(\.appViewOnly) private var viewOnly
   /// The page's width, for wider margins on an iPad.
   @State private var width: CGFloat = 0
+  /// What the page's parts put in its "⋯"; a form's page shares the form's (`stickyActions`).
+  @State private var ownMenu = PageMenuParts()
+  @Environment(PageMenuParts.self) private var formMenu: PageMenuParts?
 
   /// `spacing` between the page's sections.
   init(
@@ -45,6 +48,7 @@ struct WebPage<Content: View>: View {
         content
       }
       .environment(\.cardDepth, 0)
+      .environment(formMenu ?? ownMenu)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, Self.margin(width))
       // On an iPad the page stays 1,280pt wide at most, in the middle.
@@ -91,32 +95,40 @@ private struct PullToRefresh: ViewModifier {
 /// on a main page, a small one with the back button on a page opened from
 /// it (`breadcrumb`); "+" and "⋯" at the end (`PageToolbarItems`). In the
 /// page itself, only the description, in grey. With `keepsActions` the
-/// buttons stay in the page (a calendar's previous and next).
+/// buttons stay in the page (a calendar's previous and next); with
+/// `largeSteps` the page's main steps are large buttons under the
+/// description, as a record's are (a pay run's).
 struct PageHeader<Actions: View>: View {
   let title: String
   var description: String?
   var breadcrumb: String?
   private let keepsActions: Bool
+  private let largeSteps: Bool
   private let actions: () -> Actions
   @Environment(\.palette) private var palette
   @Environment(\.asksAI) private var asksAI
+  @Environment(PageMenuParts.self) private var menu: PageMenuParts?
   @State private var found: [PageAction] = []
 
   /// `onBreadcrumb` is the back button's own work now; pages still say
   /// where they lead for the address they came from.
   init(
     _ title: String, description: String? = nil, breadcrumb: String? = nil,
-    onBreadcrumb: (() -> Void)? = nil, keepsActions: Bool = false,
+    onBreadcrumb: (() -> Void)? = nil, keepsActions: Bool = false, largeSteps: Bool = false,
     @ViewBuilder actions: @escaping () -> Actions
   ) {
     self.title = title
     self.description = description
     self.breadcrumb = breadcrumb
     self.keepsActions = keepsActions
+    self.largeSteps = largeSteps
     self.actions = actions
   }
 
   var body: some View {
+    let tiles = largeSteps ? PageAction.tiles(found) : []
+    let others: [PageAction] = found.filter { action in !tiles.contains { $0.id == action.id } }
+    let rest: [PageAction] = others + (menu?.form ?? []) + (menu?.actions ?? [])
     VStack(alignment: .leading, spacing: 12) {
       if let description, !description.isEmpty {
         Text(description)
@@ -128,9 +140,10 @@ struct PageHeader<Actions: View>: View {
       if keepsActions {
         FlowLayout(spacing: 8, lineSpacing: 8) { actions() }
       }
+      if !tiles.isEmpty { PageActionTiles(actions: tiles) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.bottom, keepsActions || !(description ?? "").isEmpty ? 16 : 0)
+    .padding(.bottom, keepsActions || !tiles.isEmpty || !(description ?? "").isEmpty ? 16 : 0)
     .background {
       if !keepsActions, Actions.self != EmptyView.self {
         PageActionsHost(actions: $found, content: actions)
@@ -138,9 +151,9 @@ struct PageHeader<Actions: View>: View {
     }
     .pageTitle(title, large: breadcrumb == nil)
     .toolbar {
-      if asksAI || !found.isEmpty {
+      if asksAI || !rest.isEmpty {
         ToolbarItemGroup(placement: .topBarTrailing) {
-          PageToolbarItems(actions: found)
+          PageToolbarItems(actions: rest)
         }
       }
     }

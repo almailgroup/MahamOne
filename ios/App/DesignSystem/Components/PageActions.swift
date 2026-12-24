@@ -79,6 +79,8 @@ extension EnvironmentValues {
   @Entry var collectsPageActions = false
   /// The buttons inside are a record's large buttons (`pageTile()`).
   @Entry var pageActionTile = false
+  /// The buttons inside go to the page's "⋯" (a report's Export and Print), when its header has one.
+  @Entry var buttonsInPageMenu = false
   /// The page's "⋯" ends with Ask AI, when the company has it on (`RouteView`).
   @Entry var asksAI = false
 }
@@ -91,7 +93,13 @@ extension View {
       .environment(\.pageActionTile, false)
       .environment(\.asksAI, false)
       .environment(\.cardDepth, nil)
+      .environment(\.buttonsInPageMenu, false)
+      .environment(\.selectLook, .field)
+      .environment(PageMenuParts?.none)
   }
+
+  /// This button is in the page's "⋯", not where it is written.
+  func inPageMenu() -> some View { environment(\.buttonsInPageMenu, true) }
 
   /// This button is one of the large ones under a record's title, not in its "⋯" menu.
   func pageTile() -> some View { environment(\.pageActionTile, true) }
@@ -121,6 +129,51 @@ struct PageActionProbe: View {
             box: box, title: title, icon: icon, primary: primary, danger: danger, enabled: isEnabled,
             loading: loading, checked: checked, tile: tile)
         ])
+  }
+}
+
+/// The buttons that parts of a page put in its "⋯" (`buttonsInPageMenu`): a
+/// report's Export and Print are written with the report, and shown up there.
+@MainActor
+@Observable
+final class PageMenuParts {
+  private(set) var actions: [PageAction] = []
+  /// A form's buttons besides Save (`stickyActions`).
+  var form: [PageAction] = []
+
+  func set(_ action: PageAction) {
+    if let index = actions.firstIndex(where: { $0.id == action.id }) {
+      if actions[index] != action { actions[index] = action }
+    } else {
+      actions.append(action)
+    }
+  }
+
+  func remove(_ box: PageActionBox) {
+    actions.removeAll { $0.box === box }
+  }
+}
+
+/// One such button, in its place: nothing is drawn there.
+struct PageMenuButton: View {
+  let title: String
+  var icon: Icon?
+  var danger = false
+  var loading = false
+  let action: () -> Void
+  @Environment(\.isEnabled) private var isEnabled
+  @Environment(PageMenuParts.self) private var parts: PageMenuParts?
+  @State private var box = PageActionBox()
+
+  var body: some View {
+    let _ = box.keep(action)
+    let now = PageAction(
+      box: box, title: title, icon: icon, danger: danger, enabled: isEnabled, loading: loading)
+    Color.clear
+      .frame(width: 0, height: 0)
+      .onChange(of: now, initial: true) { _, latest in parts?.set(latest) }
+      .onAppear { parts?.set(now) }
+      .onDisappear { parts?.remove(box) }
   }
 }
 

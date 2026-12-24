@@ -184,68 +184,6 @@ struct SuHeading: View {
   }
 }
 
-/// The web's `Stat`: a card with the label, the figure (24pt, 600) and a hint.
-struct SuStat<Hint: View>: View {
-  let label: String
-  let value: String
-  var danger = false
-  let hint: Hint
-  @Environment(\.palette) private var palette
-
-  init(_ label: String, value: String, danger: Bool = false, @ViewBuilder hint: () -> Hint) {
-    self.label = label
-    self.value = value
-    self.danger = danger
-    self.hint = hint()
-  }
-
-  var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(label).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
-        Text(value)
-          .font(.web(24, .semibold, tabular: true))
-          .foregroundStyle(danger ? palette[.red(700)] : palette.slate(900))
-          .padding(.top, 8)
-        hint
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-          .padding(.top, 4)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(20)
-    }
-  }
-}
-
-/// A key figure of the CRM: the label, the figure (18pt, 600) and a hint, in a 2-column grid.
-struct SuFigure: View {
-  let label: String
-  let value: String
-  let hint: String
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
-    VStack(alignment: .leading, spacing: 0) {
-      Text(label).font(.web(12, .medium)).foregroundStyle(palette.slate(500)).lineLimit(1)
-      Text(value)
-        .font(.web(18, .semibold, tabular: true))
-        .foregroundStyle(palette.slate(900))
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
-        .padding(.top, 8)
-      Text(hint).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1).padding(.top, 4)
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(14)
-    .background(palette.surface, in: shape)
-    .border(palette.slate(200), in: shape)
-    .boxShadow(WebShadow.xs, in: shape)
-    .accessibilityElement(children: .combine)
-  }
-}
-
 /// A note in slate-50 with an icon (`role="note"`): what the person doesn't see.
 struct SuNote: View {
   let text: String

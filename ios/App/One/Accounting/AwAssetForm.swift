@@ -178,7 +178,7 @@ struct AwAssetForm: View {
     }
     .stickyActions {
       WebButton(t("Cancel"), variant: .outline) { leave(or: cancelPage) }
-      WebButton(t("Save asset"), loading: saving) { save() }
+      WebButton(t("Save"), loading: saving) { save() }
     }
     // Changes not saved yet: the language or company switch asks first.
     .unsavedChanges(asset != initial || files.dirty)

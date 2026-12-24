@@ -98,6 +98,7 @@ struct Field<Content: View>: View {
         }
       }
       content.environment(\.fieldInvalid, error != nil).environment(\.fieldLabel, label)
+        .environment(\.selectLook, .field)
       if let error {
         Text(error).font(.web(12)).foregroundStyle(palette[.red(600)])
       } else if let hint {
@@ -273,6 +274,8 @@ struct Select<Value: Hashable>: View {
   let options: [SelectOption<Value>]
   var placeholder: String
   @Environment(\.palette) private var palette
+  /// A form's field, or a small round menu over a list (`FilterStack`).
+  @Environment(\.selectLook) private var look
 
   init(selection: Binding<Value>, options: [SelectOption<Value>], placeholder: String = "") {
     _selection = selection
@@ -291,22 +294,28 @@ struct Select<Value: Hashable>: View {
       }
       .pickerStyle(.inline)
     } label: {
-      HStack(spacing: 8) {
-        Text(current ?? placeholder)
-          .foregroundStyle(current == nil ? palette.slate(400) : palette.slate(900))
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        IconView(.chevronDown, size: 16).foregroundStyle(palette.slate(400))
+      if look == .field {
+        HStack(spacing: 8) {
+          Text(current ?? placeholder)
+            .foregroundStyle(current == nil ? palette.slate(400) : palette.slate(900))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+          IconView(.chevronDown, size: 16).foregroundStyle(palette.slate(400))
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 12)
+        .modifier(InputChrome(focused: false))
+        .contentShape(Rectangle())
+      } else {
+        FilterChipLabel(
+          text: current ?? placeholder, narrowed: options.first.map { $0.value != selection } ?? false, look: look)
       }
-      .padding(.leading, 12)
-      .padding(.trailing, 12)
-      .modifier(InputChrome(focused: false))
-      .contentShape(Rectangle())
     }
     .menuIndicator(.hidden)
     .menuStyle(.button)
     .buttonStyle(.plain)
     .fieldAccessibilityValue(current ?? placeholder)
+    .layoutValue(key: HugsLineKey.self, value: look != .field)
   }
 
   private var current: String? {

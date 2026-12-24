@@ -161,7 +161,7 @@ struct PmPaymentFormPage: View {
     }
     .stickyActions {
       WebButton(t("Cancel"), variant: .ghost) { cancel() }
-      WebButton(waits ? t("Send for confirmation") : t("Save payment"), loading: saving) {
+      WebButton(waits ? t("Send for confirmation") : t("Save"), loading: saving) {
         Task { await save() }
       }
     }

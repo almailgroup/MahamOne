@@ -159,11 +159,11 @@ private struct PePayRunsList: View {
     let latestTotals = one.peRunTotals(latest, p)
     let posted = runs.first { $0.status != "draft" }
     VStack(alignment: .leading, spacing: 24) {
-      VStack(spacing: 16) {
+      FigureGroup {
         PeStat(
           label: t("Net pay, {month}", ["month": PePayroll.formatPeriod(latest.period, format)]),
           value: format.money(latestTotals.net),
-          hint: tp(latest.lines.count, "{count} employee", "{count} employees"), small: true)
+          hint: tp(latest.lines.count, "{count} employee", "{count} employees"))
         PeStat(label: t("Current employees"), value: format.count(current), hint: t("Open the register")) {
           router.push(.employees)
         }
@@ -193,7 +193,7 @@ private struct PePayRunsList: View {
     return PeStat(
       label: t("PIFSS, {month}", ["month": PePayroll.formatPeriod(posted.period, format)]),
       value: format.money(totals.pifssEmployee + totals.pifssEmployer),
-      hint: t("Pay by {date}.", ["date": format.date(due)]), small: true)
+      hint: t("Pay by {date}.", ["date": format.date(due)]))
   }
 
   private func when(_ run: PePayRun, format: CompanyFormat) -> String {
@@ -310,26 +310,23 @@ private struct PePayRunBody: View {
     let flaggedIds = Set(flagged.map { $0.id })
     let pifssDue = PePayroll.payDate(PePayroll.addPeriods(run.period, 1), payDay: one.pePeopleSettings.pifssDueDay)
     PageHeader(
-      t("Payroll for {month}", ["month": month]), description: subtitle(format: format), breadcrumb: t("Payroll"),
-      onBreadcrumb: { router.back() })
-    VStack(alignment: .leading, spacing: 24) {
-      Badge(status: PePayroll.runStatus(run.status))
-        .padding(.top, -16)
+      t("Payroll for {month}", ["month": month]),
+      // "Paid on …" says it for a paid one.
+      description: run.status == "paid"
+        ? subtitle(format: format)
+        : [t(PePayroll.runStatus(run.status).label), subtitle(format: format)].joined(separator: " · "),
+      breadcrumb: t("Payroll"), onBreadcrumb: { router.back() }, largeSteps: true
+    ) {
       PwPayRunActions(runId: run.id)
+    }
+    VStack(alignment: .leading, spacing: 24) {
       PwPayrollApprovalStrip(run: run.raw)
-      VStack(spacing: 12) {
-        PePair {
-          PeStat(label: t("Gross pay"), value: format.money(totals.gross), small: true)
-        } second: {
-          PeStat(label: t("Deductions"), value: format.money(totals.deductions), small: true)
-        }
-        PePair {
-          PeStat(label: t("Net pay"), value: format.money(totals.net), tone: .emerald(700), small: true)
-        } second: {
-          PeStat(
-            label: t("Cost to the company"), value: format.money(totals.cost),
-            hint: t("With the employer’s PIFSS share"), small: true)
-        }
+      FigureGroup {
+        PeStat(label: t("Gross pay"), value: format.money(totals.gross))
+        PeStat(label: t("Deductions"), value: format.money(totals.deductions))
+        PeStat(label: t("Net pay"), value: format.money(totals.net), tone: .emerald(700))
+        PeStat(
+          label: t("Cost to the company"), value: format.money(totals.cost), hint: t("With the employer’s PIFSS share"))
       }
       if run.status == "draft" {
         PeOpeningsCard(run: run)
@@ -967,9 +964,8 @@ private struct PeLoansView: View {
         }
       } else {
         VStack(alignment: .leading, spacing: 24) {
-          PePair {
-            PeStat(label: t("Still to recover"), value: format.money(outstanding), small: true)
-          } second: {
+          FigureGroup {
+            PeStat(label: t("Still to recover"), value: format.money(outstanding))
             PeStat(label: t("Active loans"), value: format.count(rows.filter { $0.balance > 0 }.count))
           }
           ListCard {

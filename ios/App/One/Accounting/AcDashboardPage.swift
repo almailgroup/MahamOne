@@ -225,24 +225,23 @@ struct AcDashboardPage: View {
     let p = Money.precision(format.currency)
     let chequesIn = figures.chequesIn.reduce(0) { $0 + $1.minor }
     let chequesOut = figures.chequesOut.reduce(0) { $0 + $1.minor }
-    let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-    return LazyVGrid(columns: columns, spacing: 12) {
+    return FigureGroup {
       AcKpi(
-        icon: .landmark, label: t("Cash and bank"), amount: format.acMoney(figures.cashTotal), muted: figures.cashTotal == 0,
+        label: t("Cash and bank"), amount: format.acMoney(figures.cashTotal), muted: figures.cashTotal == 0,
         hint: figures.cashAccounts == 0
           ? t("No bank accounts yet") : tp(figures.cashAccounts, "In {count} account", "In {count} accounts")
       ) { router.push(.banking) }
       AcKpi(
-        icon: .handCoins, label: t("Owed to you"), amount: format.money(figures.aging.total),
+        label: t("Owed to you"), amount: format.money(figures.aging.total),
         muted: figures.aging.total == 0, hint: owedHint(figures, format), danger: figures.overdueTotal > 0
       ) { router.push(.report("aging")) }
       AcKpi(
-        icon: .receipt, label: t("You owe this week"), amount: format.money(figures.billsDueTotal),
+        label: t("You owe this week"), amount: format.money(figures.billsDueTotal),
         muted: figures.billsDueTotal == 0, hint: billsHint(figures, format),
         danger: !figures.billsDue.isEmpty && figures.billsOverdueTotal > 0
       ) { router.push(path: "/bills?status=unpaid") }
       AcKpi(
-        icon: .walletCards, label: t("Cheques due"), amount: format.acMoney(chequesIn), muted: chequesIn == 0,
+        label: t("Cheques due"), amount: format.acMoney(chequesIn), muted: chequesIn == 0,
         hint: figures.chequesIn.isEmpty && figures.chequesOut.isEmpty
           ? tp(
             AcDashboardFigures.chequeDays, "None in the next {count} day", "None in the next {count} days")
@@ -265,9 +264,8 @@ struct AcDashboardPage: View {
   }
 }
 
-/// A key figure (`Kpi`): the icon and label, the amount and a hint.
+/// A key figure (`Kpi`): its name, the amount and a small line, opening what is behind it.
 struct AcKpi: View {
-  let icon: Icon
   let label: String
   let amount: String
   var muted = false
@@ -277,37 +275,8 @@ struct AcKpi: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
-    Button {
-      Haptics.play(.tap)
-      action()
-    } label: {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 8) {
-          IconView(icon, size: 16).foregroundStyle(palette.slate(400))
-          Text(label).font(.web(12, .medium)).foregroundStyle(palette.slate(500)).lineLimit(1)
-        }
-        Text(amount)
-          .font(.web(amount.count > 13 ? 16 : 18, .semibold, tabular: true))
-          .foregroundStyle(muted ? palette.slate(400) : palette.slate(900))
-          .lineLimit(1)
-          .minimumScaleFactor(0.6)
-          .environment(\.layoutDirection, .leftToRight)
-          .padding(.top, 8)
-        Text(hint)
-          .font(.web(12))
-          .foregroundStyle(danger ? palette[.red(700)] : palette.slate(500))
-          .lineLimit(1)
-          .padding(.top, 4)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(14)
-      .background(palette.surface, in: shape)
-      .border(palette.slate(200), in: shape)
-      .boxShadow(WebShadow.xs, in: shape)
-      .contentShape(shape)
-    }
-    .buttonStyle(PressedScale())
+    FigureRow(
+      label, value: amount, hint: hint, hintDanger: danger, color: muted ? palette.slate(400) : nil, action: action)
   }
 }
 
@@ -953,6 +922,8 @@ struct AcSetupChecklist: View {
   private struct Step {
     let done: Bool
     let label: String
+    let icon: Icon
+    let tint: RowTint
     let to: String
   }
 
@@ -964,46 +935,31 @@ struct AcSetupChecklist: View {
     // Only for those who may create invoices (as New invoice): a viewer, or a member the owner made
     // Books view-only, would be led to forms they can't save.
     if !remaining.isEmpty && !dismissed(companyId) && DcWrite.documents && DcWrite.edits(model) {
-      VStack(alignment: .leading, spacing: 12) {
-        HStack(spacing: 12) {
-          ring(done: steps.count - remaining.count, total: steps.count)
-          VStack(alignment: .leading, spacing: 0) {
-            Text(t("Finish setting up")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-            Text(tp(remaining.count, "{count} step left", "{count} steps left"))
-              .font(.web(12))
-              .foregroundStyle(palette.slate(600))
-          }
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 8) {
+          GroupedTitle("\(t("Finish setting up")) · \(tp(remaining.count, "{count} step left", "{count} steps left"))")
           Spacer(minLength: 0)
-          WebButton(icon: .x, label: t("Hide the setup steps"), variant: .ghost, size: .iconSmall) {
+          Button {
+            Haptics.play(.tap)
             UserDefaults.standard.set("1", forKey: key(companyId))
-            hiddenFor = companyId
+            withAnimation(WebMotion.standard) { hiddenFor = companyId }
+          } label: {
+            Text(t("Hide"))
+              .font(.web(13, .medium))
+              .foregroundStyle(palette.primary(700))
+              .padding(.horizontal, 16)
+              .frame(minHeight: 32)
+              .contentShape(Rectangle())
           }
+          .buttonStyle(.plain)
+          .accessibilityLabel(Text(t("Hide the setup steps")))
         }
-        FlowLayout(spacing: 8, lineSpacing: 8) {
+        GroupedCard {
           ForEach(remaining, id: \.to) { step in
-            Button {
-              Haptics.play(.tap)
-              router.push(path: step.to)
-            } label: {
-              HStack(spacing: 6) {
-                Text(step.label).font(.web(14, .medium)).foregroundStyle(palette.slate(700))
-                IconView(.arrowRight, size: 14).foregroundStyle(palette.slate(400)).flipsForRightToLeftLayoutDirection(true)
-              }
-              .padding(.horizontal, 12)
-              .frame(minHeight: 44)
-              .background(palette.surface, in: Capsule())
-              .overlay(Capsule().stroke(palette.slate(200), lineWidth: 1))
-            }
-            .buttonStyle(.plain)
+            GroupedRow(step.label, icon: step.icon, tint: step.tint) { router.push(path: step.to) }
           }
         }
       }
-      .padding(.horizontal, 16)
-      .padding(.vertical, 12)
-      .background(palette.primary(50).opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-      .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.primary(100), lineWidth: 1))
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel(Text(t("Finish setting up")))
     }
   }
 
@@ -1024,28 +980,13 @@ struct AcSetupChecklist: View {
     return [
       Step(
         done: !(branding?.str("logo") ?? "").isEmpty && !(branding?.str("stamp") ?? "").isEmpty,
-        label: t("Add your logo and stamp"), to: "/settings/company"),
+        label: t("Add your logo and stamp"), icon: .imageIcon, tint: .violet, to: "/settings/company"),
       Step(
         done: !(company?.obj("payment")?.str("bankDetails") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-          .isEmpty, label: t("Add your bank and IBAN"), to: "/settings/payments"),
-      Step(done: hasClients, label: t("Add your first client"), to: "/clients/new"),
-      Step(done: hasInvoices, label: t("Create your first invoice"), to: "/invoices/new"),
-      Step(done: imported || hasInvoices, label: t("Import your data"), to: "/settings/import"),
+          .isEmpty, label: t("Add your bank and IBAN"), icon: .landmark, tint: .green, to: "/settings/payments"),
+      Step(done: hasClients, label: t("Add your first client"), icon: .userPlus, tint: .blue, to: "/clients/new"),
+      Step(done: hasInvoices, label: t("Create your first invoice"), icon: .filePlus2, tint: .primary, to: "/invoices/new"),
+      Step(done: imported || hasInvoices, label: t("Import your data"), icon: .fileUp, tint: .gray, to: "/settings/import"),
     ]
-  }
-
-  /// `ProgressRing`: the steps done of all, round.
-  private func ring(done: Int, total: Int) -> some View {
-    ZStack {
-      Circle().stroke(palette.primary(100), lineWidth: 3.5)
-      Circle()
-        .trim(from: 0, to: total > 0 ? CGFloat(done) / CGFloat(total) : 0)
-        .stroke(palette.primary(600), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-        .rotationEffect(.degrees(-90))
-      Text(verbatim: "\(done)/\(total)").font(.web(12, .semibold, tabular: true)).foregroundStyle(palette.primary(800))
-    }
-    .frame(width: 34, height: 34)
-    .padding(3)
-    .accessibilityHidden(true)
   }
 }

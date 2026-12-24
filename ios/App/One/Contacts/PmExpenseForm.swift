@@ -132,7 +132,7 @@ struct PmExpenseFormPage: View {
       }
       .stickyActions {
         WebButton(t("Cancel"), variant: .ghost) { finish() }
-        WebButton(t("Record expense"), loading: saving) { Task { await save() } }
+        WebButton(t("Save"), loading: saving) { Task { await save() } }
       }
     } else {
       WebPage { Card { DataLoadingRow() } }

@@ -39,13 +39,16 @@ private struct UnsavedChangesModifier: ViewModifier {
   @Environment(ShellRouter.self) private var router: ShellRouter?
   /// "" outside a page (a sheet's form has its own Close).
   @Environment(\.pagePath) private var pagePath
+  /// The page is a form, which has the screen to itself.
+  @State private var isForm = false
 
   func body(content: Content) -> some View {
     let asks = dirty && !pagePath.isEmpty
     content
       .onChange(of: dirty, initial: true) { _, now in UnsavedChanges.shared.set(token.id, now) }
       .navigationBarBackButtonHidden(asks)
-      .toolbarVisibility(asks ? .hidden : .automatic, for: .tabBar)
+      .onPreferenceChange(FormOnPageKey.self) { [$isForm] now in $isForm.wrappedValue = now }
+      .toolbarVisibility(asks || isForm ? .hidden : .automatic, for: .tabBar)
       .toolbar {
         if asks, let router {
           ToolbarItem(placement: .topBarLeading) {

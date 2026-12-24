@@ -529,10 +529,8 @@ enum CtTone {
   case plain, danger, success, highlight
 }
 
-/// One of the web's figure cards (`Figure`, the cheque tiles): a 12pt
-/// label, the value (20pt, 600, tabular), an optional bar and a hint; with
-/// `alert` the card turns red (cheques overdue). With `action` it opens
-/// something (the last payment).
+/// A figure at the top of a page (`FigureRow`); with `alert` it is red
+/// (cheques overdue). With `action` it opens something (the last payment).
 struct CtFigure: View {
   let label: String
   let value: String
@@ -545,77 +543,18 @@ struct CtFigure: View {
   @Environment(\.palette) private var palette
 
   var body: some View {
-    if let action {
-      Button {
-        Haptics.play(.tap)
-        action()
-      } label: {
-        card
-      }
-      .buttonStyle(.plain)
-    } else {
-      card
-    }
+    FigureRow(
+      label, value: value, hint: hint, color: valueColor, share: share,
+      shareColor: share.map { CtCreditBar.color($0, palette) }, action: action)
   }
 
-  private var card: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
-    return VStack(alignment: .leading, spacing: 4) {
-      Text(label)
-        .font(.web(12, .medium))
-        .foregroundStyle(labelColor)
-        .lineLimit(2)
-      Text(value)
-        .font(.web(20, .semibold, tabular: true))
-        .foregroundStyle(valueColor)
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .environment(\.layoutDirection, .leftToRight)
-      if let share {
-        CtCreditBar(share: share).padding(.top, 4)
-      }
-      if let hint, !hint.isEmpty {
-        Text(hint)
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-          .lineLimit(3)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .topLeading)
-    .padding(16)
-    .background(fill, in: shape)
-    .border(borderColor, in: shape)
-    .boxShadow(WebShadow.xs, in: shape)
-    .contentShape(shape)
-  }
-
-  private var isAlert: Bool { alert }
-
-  private var fill: Color {
-    if isAlert { return palette[.red(50)].opacity(0.6) }
-    if tone == .highlight { return palette.primary(50) }
-    return palette.surface
-  }
-
-  private var borderColor: Color {
-    if isAlert { return palette[.red(200)] }
-    if tone == .highlight { return palette.primary(200) }
-    return palette.slate(200)
-  }
-
-  private var labelColor: Color {
-    if isAlert { return palette[.red(700)] }
-    if tone == .highlight { return palette.primary(700) }
-    return palette.slate(500)
-  }
-
-  private var valueColor: Color {
-    if isAlert { return palette[.red(700)] }
+  private var valueColor: Color? {
+    if alert { return palette[.red(700)] }
     switch tone {
-    case .plain: return palette.slate(900)
+    case .plain: return nil
     case .danger: return palette[.red(600)]
     case .success: return palette[.emerald(600)]
-    case .highlight: return palette.primary(800)
+    case .highlight: return palette.primary(700)
     }
   }
 }
@@ -630,7 +569,7 @@ struct CtCreditBar: View {
       ZStack(alignment: .leading) {
         Capsule().fill(palette.slate(100))
         Capsule()
-          .fill(color)
+          .fill(Self.color(share, palette))
           .frame(width: proxy.size.width * min(1, max(0, share)))
       }
     }
@@ -638,14 +577,14 @@ struct CtCreditBar: View {
     .accessibilityLabel(Text(t("Credit used")))
   }
 
-  private var color: Color {
+  static func color(_ share: Double, _ palette: Palette) -> Color {
     if share > 1 { return palette[.red(500)] }
     if share >= 0.75 { return palette[.amber(500)] }
     return palette[.emerald(500)]
   }
 }
 
-/// Figures two to a row, as the web's grids on a phone.
+/// The figures of a page, in one group.
 struct CtFigureGrid<Content: View>: View {
   private let content: Content
 
@@ -653,14 +592,7 @@ struct CtFigureGrid<Content: View>: View {
     self.content = content()
   }
 
-  var body: some View {
-    LazyVGrid(
-      columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)],
-      alignment: .leading, spacing: 12
-    ) {
-      content
-    }
-  }
+  var body: some View { FigureGroup { content } }
 }
 
 /// A note on a page: slate (information), amber (a warning) or red (a void payment).

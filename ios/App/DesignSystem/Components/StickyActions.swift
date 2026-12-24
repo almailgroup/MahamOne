@@ -1,27 +1,90 @@
 import SwiftUI
 
-/// An editor's main buttons (Cancel, Save…) in a bar floating at the bottom
-/// of the screen where the tab bar was (`src/components/ui/sticky-actions.tsx`):
-/// Liquid Glass like the tab bar, a 16pt radius, 10pt padding, the buttons
-/// at the end. Tinted buttons are glass that blends with the bar; the
-/// others take a fill, since glass can't sit on glass. The tab bar makes
-/// way while it is on screen.
-///
-///     EditorForm()
-///       .stickyActions {
-///         WebButton(t("Cancel"), variant: .outline) { … }
-///         WebButton(t("Save")) { … }
-///       }
 extension View {
-  func stickyActions<Buttons: View>(@ViewBuilder _ buttons: () -> Buttons) -> some View {
-    safeAreaInset(edge: .bottom, spacing: 0) {
-      StickyActions(content: buttons)
-    }
-    // An editor has the whole screen: its buttons are where the tab bar was.
-    .toolbarVisibility(.hidden, for: .tabBar)
+  /// A form's buttons, where the iPhone's own apps have them: the main one
+  /// (Save) at the end of the title bar, always in reach, and the others
+  /// ("Save and mark as sent") in the page's "⋯". Cancel is the back button,
+  /// which asks first when something would be lost (`unsavedChanges`). The
+  /// tab bar makes way while a form is on screen.
+  ///
+  ///     EditorForm()
+  ///       .stickyActions {
+  ///         WebButton(t("Cancel"), variant: .outline) { … }
+  ///         WebButton(t("Save")) { … }
+  ///       }
+  func stickyActions<Buttons: View>(@ViewBuilder _ buttons: @escaping () -> Buttons) -> some View {
+    modifier(FormActions(buttons: buttons))
   }
 }
 
+/// A form is on the page: the tab bar is out of the way, whatever else on
+/// the page has a say in it (`unsavedChanges`).
+struct FormOnPageKey: PreferenceKey {
+  static var defaultValue: Bool { false }
+
+  static func reduce(value: inout Bool, nextValue: () -> Bool) {
+    value = value || nextValue()
+  }
+}
+
+private struct FormActions<Buttons: View>: ViewModifier {
+  @ViewBuilder let buttons: () -> Buttons
+  @Environment(ShellRouter.self) private var router: ShellRouter?
+  @Environment(\.palette) private var palette
+  @State private var found: [PageAction] = []
+  /// The page's "⋯", which the form's other buttons join.
+  @State private var menu = PageMenuParts()
+
+  func body(content: Content) -> some View {
+    let main = found.first { $0.isButton && $0.primary }
+    content
+      .environment(menu)
+      .background { PageActionsHost(actions: $found, content: buttons) }
+      .onChange(of: found) { _, now in menu.form = Self.others(now) }
+      .toolbar {
+        // With nothing to go back to, Cancel has its own button.
+        if router?.path.isEmpty ?? true, let cancel = found.first(where: { Self.leaves($0) }) {
+          ToolbarItem(placement: .cancellationAction) {
+            Button(cancel.title) { cancel.run() }
+          }
+        }
+        if let main {
+          ToolbarSpacer(.fixed, placement: .topBarTrailing)
+          ToolbarItem(placement: .topBarTrailing) {
+            Button {
+              main.run()
+            } label: {
+              if main.loading {
+                ProgressView().tint(palette.onPrimary)
+              } else {
+                Text(main.title).fontWeight(.semibold).lineLimit(1)
+              }
+            }
+            .buttonStyle(.glassProminent)
+            .tint(palette.primarySolid)
+            .disabled(!main.enabled || main.loading)
+            .accessibilityLabel(Text(main.title))
+          }
+        }
+      }
+      .toolbarVisibility(.hidden, for: .tabBar)
+      .preference(key: FormOnPageKey.self, value: true)
+  }
+
+  /// Everything but the main button and the way out.
+  private static func others(_ actions: [PageAction]) -> [PageAction] {
+    let main = actions.first { $0.isButton && $0.primary }
+    return actions.filter { $0.id != main?.id && !leaves($0) }
+  }
+
+  private static func leaves(_ action: PageAction) -> Bool {
+    action.title == t("Cancel") || action.title == t("Close")
+  }
+}
+
+/// Buttons in a bar floating at the bottom of the screen where the tab bar
+/// was (what to do with the tasks chosen, "You have unsaved changes"):
+/// Liquid Glass, a 16pt radius, the buttons at the end.
 struct StickyActions<Content: View>: View {
   private let content: Content
   @Environment(ShellChrome.self) private var chrome: ShellChrome?

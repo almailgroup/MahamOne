@@ -215,7 +215,7 @@ struct AcNotice: View {
   }
 }
 
-/// The web's `Stat`: a card with a label, a figure and a hint.
+/// A figure at the top of a page (`FigureRow`), in a `FigureGroup`.
 struct AcStat: View {
   let label: String
   let value: String
@@ -231,23 +231,7 @@ struct AcStat: View {
   }
 
   var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(label).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
-        Text(value)
-          .font(.web(24, .semibold, tabular: true))
-          .foregroundStyle(tone.map { palette.color($0) } ?? palette.slate(900))
-          .lineLimit(1)
-          .minimumScaleFactor(0.6)
-          .padding(.top, 8)
-          .environment(\.layoutDirection, .leftToRight)
-        if let hint {
-          Text(hint).font(.web(12)).foregroundStyle(palette.slate(500)).padding(.top, 4)
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(20)
-    }
+    FigureRow(label, value: value, hint: hint, color: tone.map { palette.color($0) })
   }
 }
 
@@ -439,19 +423,24 @@ struct AcAsOfPicker: View {
   }
 }
 
-/// The toolbar of a report: its controls stacked, a line below.
+/// The controls of a report, a line below: its period and what it shows. Its
+/// buttons (Export, Print) are in the page's "⋯".
 struct AcToolbar<Content: View>: View {
   let content: Content
   @Environment(\.palette) private var palette
+  @Environment(PageMenuParts.self) private var menu: PageMenuParts?
 
   init(@ViewBuilder content: () -> Content) {
     self.content = content()
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) { content }
+    FilterStack { content }
+      .environment(\.selectLook, .chipOnCard)
+      .environment(\.buttonsInPageMenu, menu != nil)
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(16)
-      .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 10)
+      .overlay(alignment: .bottom) { Rectangle().fill(palette.separator).frame(height: 1) }
   }
 }

@@ -107,7 +107,7 @@ struct DcContactFormPage: View {
       }
       .stickyActions {
         WebButton(t("Cancel"), variant: .ghost) { cancel() }
-        WebButton(t(copy.saveLabel), loading: saving) { Task { await save(copy) } }
+        WebButton(t("Save"), loading: saving) { Task { await save(copy) } }
       }
     } else if missing {
       WebPage {

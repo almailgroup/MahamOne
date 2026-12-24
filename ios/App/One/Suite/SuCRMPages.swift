@@ -238,7 +238,7 @@ struct SuPipelinePage: View {
   }
 }
 
-/// Open quotes, Won, Win rate and To follow up, two to a row.
+/// Open quotes, Won, Win rate and To follow up.
 private struct SuPipelineFigures: View {
   let summaries: [SuStageSummary]
   let winRate: Double?
@@ -246,15 +246,14 @@ private struct SuPipelineFigures: View {
   let format: CompanyFormat
 
   var body: some View {
-    let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
     let open = summaries.first { $0.stage == .open }
     let won = summaries.first { $0.stage == .won }
-    LazyVGrid(columns: columns, spacing: 12) {
-      SuFigure(label: t("Open quotes"), value: format.money(open?.value ?? 0), hint: hint(open))
-      SuFigure(label: t("Won"), value: format.money(won?.value ?? 0), hint: hint(won))
-      SuFigure(label: t("Win rate"), value: winRate.map { format.percent($0) } ?? "—", hint: t("Last 12 months"))
-      SuFigure(
-        label: t("To follow up"), value: format.quantity(Double(followUps)),
+    FigureGroup {
+      FigureRow(t("Open quotes"), value: format.money(open?.value ?? 0), hint: hint(open))
+      FigureRow(t("Won"), value: format.money(won?.value ?? 0), hint: hint(won))
+      FigureRow(t("Win rate"), value: winRate.map { format.percent($0) } ?? "—", hint: t("Last 12 months"))
+      FigureRow(
+        t("To follow up"), value: format.quantity(Double(followUps)),
         hint: tp(SuPipeline.followUpDays, "Sent {count} day ago or more", "Sent {count} days ago or more"))
     }
   }

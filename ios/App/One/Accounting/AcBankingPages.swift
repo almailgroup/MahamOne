@@ -321,13 +321,15 @@ struct AcBankAccountPage: View {
     let lists = data.lists
     let rec = data.rec
     let dateSuffix = rec.statementDate.map { " · " + format.date($0) } ?? ""
-    AcStat(
-      t("Statement balance") + dateSuffix,
-      value: rec.statementBalance.map { format.acMoney(card ? -$0 : $0) } ?? "—")
-    AcStat(t("In your books") + dateSuffix, value: format.acMoney(card ? -rec.bookBalance : rec.bookBalance))
-    AcStat(
-      t("Difference"), value: rec.difference.map { format.acMoney(abs($0)) } ?? "—", hint: differenceHint(rec),
-      tone: (rec.difference ?? 0) != 0 ? Token.amber(700) : nil)
+    FigureGroup {
+      AcStat(
+        t("Statement balance") + dateSuffix,
+        value: rec.statementBalance.map { format.acMoney(card ? -$0 : $0) } ?? "—")
+      AcStat(t("In your books") + dateSuffix, value: format.acMoney(card ? -rec.bookBalance : rec.bookBalance))
+      AcStat(
+        t("Difference"), value: rec.difference.map { format.acMoney(abs($0)) } ?? "—", hint: differenceHint(rec),
+        tone: (rec.difference ?? 0) != 0 ? Token.amber(700) : nil)
+    }
     ListCard {
       Segmented(
         selection: $tab,

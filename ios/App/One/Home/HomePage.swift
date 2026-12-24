@@ -32,6 +32,8 @@ struct TodayPage: View {
     .pageTitle(t("Today"), large: true)
     .toolbar {
       ToolbarItem(placement: .topBarLeading) { CompanyTitleMenu() }
+      // Scrolled, the bar keeps the company's name alone: there is no room for both.
+      ToolbarItem(placement: .principal) { Text(verbatim: "").accessibilityHidden(true) }
       ToolbarItemGroup(placement: .topBarTrailing) {
         if model.changes.shows(model.one) { UpdatesBell() }
         if !create.first.isEmpty { CreateButton(actions: create.first, rest: create.rest) }

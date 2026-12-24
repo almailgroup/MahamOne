@@ -70,7 +70,9 @@ jobs:
       # Without AXe such a screenshot shows the page only, and the summary says so.
       - name: Install AXe (simulator taps)
         continue-on-error: true
-        run: brew install cameroncooke/axe/axe
+        # Homebrew's own check of the formula sometimes fails the first time.
+        run: |
+          brew install cameroncooke/axe/axe || { sleep 10; brew update; brew install cameroncooke/axe/axe; }
 
       - name: Build for the simulator
         working-directory: ios

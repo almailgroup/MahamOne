@@ -218,9 +218,11 @@ struct AcSalesReport: View {
   private func taxCards(_ code: String, range: AcRange, format: CompanyFormat) -> some View {
     let one = model.one
     let tax = AcReports.tax(one.records(.documents), one.records(.clients), currency: code, range: range)
-    AcStat(t("Net sales"), value: money(tax.net, code, format))
-    AcStat(t("Tax collected"), value: money(tax.tax, code, format))
-    AcStat(t("Gross"), value: money(tax.gross, code, format))
+    FigureGroup {
+      AcStat(t("Net sales"), value: money(tax.net, code, format))
+      AcStat(t("Tax collected"), value: money(tax.tax, code, format))
+      AcStat(t("Gross"), value: money(tax.gross, code, format))
+    }
     ListCard {
       Text(
         tp(
@@ -717,14 +719,12 @@ struct AcReceivablesReport: View {
         .disabled(rows.isEmpty)
       }
     }
-    ForEach(Self.bands.indices, id: \.self) { index in
-      AcLineRow(label: t(Self.bands[index].label), value: format.money(bandTotal(own, index)), divider: false)
-        .background(palette.surface, in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-        .border(palette.slate(200), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
+    FigureGroup {
+      ForEach(Self.bands.indices, id: \.self) { index in
+        AcLineRow(label: t(Self.bands[index].label), value: format.money(bandTotal(own, index)))
+      }
+      AcLineRow(label: t("Total held"), value: format.money(total), strong: true)
     }
-    AcLineRow(label: t("Total held"), value: format.money(total), strong: true, tone: .primary(800), divider: false)
-      .background(palette.primary(50), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
-      .border(palette.primary(200), in: RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous))
     ListCard {
       if rows.isEmpty {
         WebEmptyState(
@@ -958,6 +958,7 @@ struct AcInventoryReport: View {
         }
         CsvExport.share(CsvExport(name: "stock-on-hand-\(asAt)", headers: headers, rows: rows))
       }
+      .inPageMenu()
     } rows: {
       ForEach(items.map(Rec.init)) { record in
         let level = levels[record.id]
@@ -1025,6 +1026,7 @@ struct AcInventoryReport: View {
             name: "stock-valuation-\(asAt)",
             headers: [t("SKU"), t("Item"), t("Quantity"), t("Average cost"), t("Value")], rows: rows))
       }
+      .inPageMenu()
     } rows: {
       if items.isEmpty {
         AcCardText(t("No stock on that date."), centered: true)
@@ -1107,6 +1109,7 @@ struct AcInventoryReport: View {
         WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
           CsvExport.share(movementsCsv(item, rows: rows.shown))
         }
+        .inPageMenu()
       }
     } rows: {
       if rows.shown.isEmpty, rows.opening == nil {
@@ -1264,6 +1267,7 @@ struct AcInventoryReport: View {
                 headers: [t("SKU"), t("Item"), t("On hand"), t("Reorder level"), t("Suggested order"), t("Vendor")],
                 rows: rows))
           }
+          .inPageMenu()
         }
       }
       .padding(16)
@@ -1373,6 +1377,7 @@ struct AcInventoryReport: View {
           WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
             CsvExport.share(issuedCsv(rows))
           }
+          .inPageMenu()
         }
       }
     }

@@ -22,7 +22,8 @@ struct ListCard<Header: View, Rows: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       if Header.self != EmptyView.self {
-        VStack(alignment: .leading, spacing: 12) { header }
+        FilterStack { header }
+          .environment(\.selectLook, .chipOnPage)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       Card {
@@ -109,7 +110,8 @@ struct ListRow<Leading: View, Status: View>: View {
               .lineLimit(1)
               .environment(\.layoutDirection, .leftToRight)
           }
-          HStack(spacing: 4) { status }
+          // Two of them stand over one another, so the name keeps its room.
+          VStack(alignment: .trailing, spacing: 4) { status }
         }
         .fixedSize()
       }

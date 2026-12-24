@@ -81,27 +81,20 @@ private struct PeOverviewView: View {
         }
       }
       VStack(alignment: .leading, spacing: 20) {
-        VStack(spacing: 12) {
-          PePair {
-            PeStat(label: t("Employees"), value: format.count(data.contacts.count), icon: .usersRound) {
-              router.push(.employees)
-            }
-          } second: {
-            PeStat(label: t("Away today"), value: format.count(data.away.count), icon: .plane) {
-              router.push(.leave)
-            }
+        FigureGroup {
+          PeStat(label: t("Employees"), value: format.count(data.contacts.count)) {
+            router.push(.employees)
           }
-          PePair {
-            PeStat(label: t("Joined in the last 30 days"), value: format.count(data.joiners), icon: .userPlus) {
-              router.push(.employees)
-            }
-          } second: {
-            PeStat(
-              label: t("Papers to renew"), value: format.count(data.papers), icon: .fileWarning,
-              tone: data.papers > 0 ? .amber(700) : nil
-            ) {
-              router.push(.complianceDocuments)
-            }
+          PeStat(label: t("Away today"), value: format.count(data.away.count)) {
+            router.push(.leave)
+          }
+          PeStat(label: t("Joined in the last 30 days"), value: format.count(data.joiners)) {
+            router.push(.employees)
+          }
+          PeStat(
+            label: t("Papers to renew"), value: format.count(data.papers), tone: data.papers > 0 ? .amber(700) : nil
+          ) {
+            router.push(.complianceDocuments)
           }
         }
         awayCard(data, format: format)

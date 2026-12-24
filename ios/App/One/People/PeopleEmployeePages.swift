@@ -123,11 +123,8 @@ private struct PeEmployeesView: View {
         }
       } else {
         VStack(alignment: .leading, spacing: 24) {
-          VStack(spacing: 16) {
-            PeHeadcountCard(summary: summary, format: format)
-            PeKuwaitiShareCard(share: summary.kuwaitiShare, target: people.kuwaitizationTarget, format: format)
-            PePapersCard(count: withExpiring, format: format)
-          }
+          PeStaffFigures(
+            summary: summary, target: people.kuwaitizationTarget, withExpiring: withExpiring, format: format)
           ListCard {
             Segmented(
               selection: $view,
@@ -335,123 +332,51 @@ private struct PeDocumentCell: View {
   }
 }
 
-/// Headcount, with the count of each category.
-private struct PeHeadcountCard: View {
+/// The headcount (with each category's), the Kuwaiti share against the
+/// company's target (opening where the target is set), and the employees
+/// with a paper expiring or expired (opening the register).
+private struct PeStaffFigures: View {
   let summary: PePeople.Workforce
-  let format: CompanyFormat
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 8) {
-        Text(t("Headcount")).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
-        Text(format.count(summary.headcount))
-          .font(.web(24, .semibold, tabular: true))
-          .foregroundStyle(palette.slate(900))
-        FlowLayout(spacing: 12, lineSpacing: 4) {
-          ForEach(PePeople.categoryFilters.filter { summary.count($0) > 0 }, id: \.self) { filter in
-            HStack(spacing: 4) {
-              Text(PePeople.categoryLabel(filter) + ":")
-              Text(format.count(summary.count(filter)))
-                .font(.web(12, .medium, tabular: true))
-                .foregroundStyle(palette.slate(700))
-            }
-            .font(.web(12, tabular: true))
-            .foregroundStyle(palette.slate(500))
-          }
-        }
-      }
-      .padding(20)
-    }
-  }
-}
-
-/// The Kuwaiti share of the staff against the company's target.
-private struct PeKuwaitiShareCard: View {
-  let share: Double?
   let target: Double?
+  let withExpiring: Int
   let format: CompanyFormat
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
+    let share = summary.kuwaitiShare
     let below = target != nil && share != nil && (share ?? 0) < (target ?? 0)
-    Card {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack(spacing: 8) {
-          Text(t("Kuwaiti staff")).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
-          Spacer(minLength: 0)
-          // The web's gear: the Kuwaitisation target and the reminder days (Settings → Compliance).
-          WebButton(icon: .settings2, label: t("Compliance settings"), variant: .ghost, size: .iconSmall) {
-            router.push(.settings(section: "compliance"))
-          }
-        }
-        Text(share.map { format.percent($0) } ?? "—")
-          .font(.web(24, .semibold, tabular: true))
-          .foregroundStyle(below ? palette[.amber(700)] : palette.slate(900))
-        GeometryReader { proxy in
-          ZStack(alignment: .leading) {
-            Capsule().fill(palette.slate(100))
-            Capsule()
-              .fill(below ? palette[.amber(500)] : palette[.emerald(500)])
-              .frame(width: proxy.size.width * min(100, share ?? 0) / 100)
-            if let target {
-              Rectangle()
-                .fill(palette.slate(700))
-                .frame(width: 2)
-                .padding(.leading, max(0, proxy.size.width * min(100, target) / 100 - 2))
-            }
-          }
-        }
-        .frame(height: 8)
-        .clipShape(Capsule())
-        .padding(.top, 4)
-        Text(note(below: below))
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
+    FigureGroup {
+      FigureRow(t("Headcount"), value: format.count(summary.headcount), hint: categories)
+      FigureRow(
+        t("Kuwaiti staff"), value: share.map { format.percent($0) } ?? "—", hint: note(below: below),
+        color: below ? palette[.amber(700)] : nil, share: (share ?? 0) / 100,
+        shareColor: below ? palette[.amber(500)] : palette[.emerald(500)], target: target.map { $0 / 100 }
+      ) {
+        router.push(.settings(section: "compliance"))
       }
-      .padding(20)
+      FigureRow(
+        t("Papers to renew"), value: format.count(withExpiring),
+        hint: withExpiring > 0
+          ? t("Employees with a document expiring or expired.") : t("Every employee’s papers are valid."),
+        color: withExpiring > 0 ? palette[.amber(700)] : nil
+      ) {
+        router.push(.complianceDocuments)
+      }
     }
+  }
+
+  /// "Kuwaiti 1 · Expatriate 2".
+  private var categories: String {
+    PePeople.categoryFilters.filter { summary.count($0) > 0 }
+      .map { "\(PePeople.categoryLabel($0)) \(format.count(summary.count($0)))" }
+      .joined(separator: " · ")
   }
 
   private func note(below: Bool) -> String {
     guard let target else { return t("Without domestic workers. Set a target to track it.") }
     let vars = ["target": format.percent(target)]
     return below ? t("Below the {target} target.", vars) : t("Meets the {target} target.", vars)
-  }
-}
-
-/// Employees with a paper expiring or expired, and the way to the register.
-private struct PePapersCard: View {
-  let count: Int
-  let format: CompanyFormat
-  @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 8) {
-        Text(t("Papers to renew")).font(.web(14, .medium)).foregroundStyle(palette.slate(500))
-        Text(format.count(count))
-          .font(.web(24, .semibold, tabular: true))
-          .foregroundStyle(count > 0 ? palette[.amber(700)] : palette.slate(900))
-        Text(count > 0 ? t("Employees with a document expiring or expired.") : t("Every employee’s papers are valid."))
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-        Button {
-          Haptics.play(.tap)
-          router.push(.complianceDocuments)
-        } label: {
-          Text(t("Open the register"))
-            .font(.web(12, .medium))
-            .foregroundStyle(palette.primary(700))
-            .frame(minHeight: 32)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-      }
-      .padding(20)
-    }
   }
 }
 

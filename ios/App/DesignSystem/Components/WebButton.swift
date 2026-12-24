@@ -188,6 +188,8 @@ struct WebButton: View {
   private let action: () -> Void
   /// In a page's header: the button says what it is, and the header draws it (`PageActionsHost`).
   @Environment(\.collectsPageActions) private var collected
+  /// With a page's report: the button is in the page's "⋯" (`PageMenuParts`).
+  @Environment(\.buttonsInPageMenu) private var inPageMenu
 
   init(
     _ title: String, icon: Icon? = nil, variant: ButtonVariant = .primary, size: ButtonSize = .md,
@@ -223,12 +225,17 @@ struct WebButton: View {
   var body: some View {
     if collected {
       PageActionProbe(
-        title: accessibility, icon: icon, primary: variant == .primary, danger: variant == .danger, loading: loading,
+        title: accessibility, icon: icon, primary: variant == .primary, danger: deletes, loading: loading,
         action: tapped)
+    } else if inPageMenu {
+      PageMenuButton(title: accessibility, icon: icon, danger: deletes, loading: loading, action: tapped)
     } else {
       button
     }
   }
+
+  /// Red in a menu: it deletes something.
+  private var deletes: Bool { variant == .danger || role == .destructive || icon == .trash2 }
 
   private func tapped() {
     Haptics.play(haptic)

@@ -106,14 +106,14 @@ struct PwPayRunActions: View {
       draftButtons(run)
       registerButton(run)
     case "approved":
-      payslipsButton(run)
-      registerButton(run)
-      salaryFileButton
+      payslipsButton(run).pageTile()
       approvedButtons
-    case "paid":
-      payslipsButton(run)
+      salaryFileButton.pageTile()
       registerButton(run)
-      salaryFileButton
+    case "paid":
+      payslipsButton(run).pageTile()
+      salaryFileButton.pageTile()
+      registerButton(run)
       paidButtons
     default: EmptyView()
     }
@@ -176,6 +176,7 @@ struct PwPayRunActions: View {
         DateFieldTyping.use()
         dialog = .pay
       }
+      .pageTile()
       WebButton(t("Reopen"), icon: .rotateCcw, variant: .outline, size: .sm) {
         DateFieldTyping.use()
         confirming = .reopen

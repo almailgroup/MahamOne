@@ -118,9 +118,8 @@ extension InvRow where Badges == EmptyView {
 
 // MARK: Figures
 
-/// The web's `Stat`: a card (20pt padding) with the label (14pt, 500,
-/// slate-500), the figure (24pt, 600, tight; red-700 when it calls for
-/// attention) and a hint (12pt slate-500, or a primary-700 link).
+/// A figure at the top of a page (`FigureRow`): red when it calls for
+/// attention; with `onHint` a tap opens what the hint names.
 struct InvStat: View {
   let label: String
   let value: String
@@ -128,54 +127,13 @@ struct InvStat: View {
   var danger = false
   var onHint: (() -> Void)?
   @Environment(\.palette) private var palette
-  @Environment(\.layoutDirection) private var direction
 
   var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(label)
-          .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(500))
-        Text(value)
-          .font(.web(24, .semibold, tabular: true))
-          .tracking(direction == .rightToLeft ? 0 : -0.6)
-          .foregroundStyle(danger ? palette[.red(700)] : palette.slate(900))
-          .lineLimit(1)
-          .minimumScaleFactor(0.7)
-          .padding(.top, 8)
-        hintView
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(20)
-    }
-  }
-
-  @ViewBuilder
-  private var hintView: some View {
-    if let hint, let onHint {
-      Button {
-        Haptics.play(.tap)
-        onHint()
-      } label: {
-        Text(hint)
-          .font(.web(12))
-          .foregroundStyle(palette.primary(700))
-          .frame(minHeight: 28, alignment: .leading)
-          .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .padding(.top, 2)
-    } else if let hint {
-      Text(hint)
-        .font(.web(12))
-        .foregroundStyle(palette.slate(500))
-        .padding(.top, 4)
-    }
+    FigureRow(label, value: value, hint: hint, color: danger ? palette[.red(700)] : nil, action: onHint)
   }
 }
 
-/// The figures above a list (`grid gap-4 sm:grid-cols-3`): one under the
-/// other on a phone, 16pt apart, 24pt above what follows.
+/// The figures above a list, in one group.
 struct InvStats<Content: View>: View {
   private let content: Content
 
@@ -184,8 +142,7 @@ struct InvStats<Content: View>: View {
   }
 
   var body: some View {
-    VStack(spacing: 16) { content }
-      .padding(.bottom, 24)
+    FigureGroup { content }.padding(.bottom, 20)
   }
 }
 

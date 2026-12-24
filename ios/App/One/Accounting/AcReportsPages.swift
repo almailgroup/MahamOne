@@ -69,119 +69,56 @@ enum AcReportList {
   }
 }
 
-/// `/reports` (`report = 'profit-and-loss'`): Profit and loss straight away,
-/// with the report select above it, as the web opens it.
+/// `/reports`: every report by its group, each opening its page, and the
+/// year-end close with the accounting ones.
 struct AcReportsPage: View {
-  var body: some View {
-    AcReportPage(name: "profit-and-loss")
-  }
-}
-
-/// The reports' header: title, description and the year-end close.
-struct AcReportsHeader: View {
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
 
   var body: some View {
-    PageHeader(t("Reports"), description: t("Financial statements, sales, purchases and stock, from your own books.")) {
-      WebButton(t("Year-end close"), icon: .calendarCheck, variant: .outline) { router.push(.yearEnd) }
+    WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
+      PageHeader(t("Reports"))
+      ForEach(AcReportList.groups.indices, id: \.self) { index in
+        let group = AcReportList.groups[index]
+        GroupedSection(t(group.title)) {
+          ForEach(group.items.indices, id: \.self) { row in
+            GroupedRow(t(group.items[row].label)) { router.push(.report(group.items[row].id)) }
+          }
+          if group.title == "Accounting" {
+            GroupedRow(t("Year-end close")) { router.push(.yearEnd) }
+          }
+        }
+      }
     }
-    .padding(.bottom, -16)
   }
 }
 
-/// `/reports` and `/reports/:report`: the report chosen from a select, as on
-/// a phone. A link's filters (`?account=`, `?item=`) apply to the report it
-/// opened; another report chosen opens without them, as the web navigates
-/// to `/reports/<id>` with no query. While the page is open the report
-/// language holds from report to report (`ReportLanguageProvider`), and the
-/// sales and purchases reports share their dates and currency (one
-/// `SalesReports` for all of them).
+/// `/reports/:report`: one report, with a link's filters (`?account=`, `?item=`).
 struct AcReportPage: View {
-  @State private var current: String
-  @State private var params: [String: String]
-  /// The language the reports are read, printed and exported in: English, Arabic or both.
+  private let id: String
+  private let params: [String: String]
+  /// The language the report is read, printed and exported in: English, Arabic or both.
   @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
   @Environment(AppModel.self) private var model
 
   init(name: String) {
     let parsed = AcReportList.parse(name)
-    _current = State(initialValue: AcReportList.ids.contains(parsed.id) ? parsed.id : "profit-and-loss")
-    _params = State(initialValue: parsed.params)
+    id = AcReportList.ids.contains(parsed.id) ? parsed.id : "profit-and-loss"
+    params = parsed.params
   }
 
   var body: some View {
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
-      AcReportsHeader()
-      AcReportPicker(selection: choice)
+      PageHeader(t(AcReportList.label(id)), breadcrumb: t("Reports"))
+        .padding(.bottom, -16)
       // While the records are still coming (or their download failed): the progress or Try
       // again, not statements of zeros.
       if suLoading(model, empty: true) {
         SuLoadingCard()
       } else {
-        AcReportContent(id: current, params: params, language: $language)
-          // The sales and purchases reports are one: their dates and currency carry over.
-          .id(AcReportList.sales.contains(current) ? "sales" : current)
+        AcReportContent(id: id, params: params, language: $language)
       }
     }
-  }
-
-  /// Another report: opened without the filters of the link this page was opened with.
-  private var choice: Binding<String> {
-    Binding(
-      get: { current },
-      set: { picked in
-        guard picked != current else { return }
-        params = [:]
-        current = picked
-      })
-  }
-}
-
-/// The report select (`<Select>` with an `<optgroup>` per group): the
-/// reports under their group's heading, the chosen one checked.
-struct AcReportPicker: View {
-  @Binding var selection: String
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    Menu {
-      ForEach(AcReportList.groups.indices, id: \.self) { index in
-        let group = AcReportList.groups[index]
-        Section(t(group.title)) {
-          ForEach(group.items.indices, id: \.self) { item in
-            option(group.items[item].id, label: t(group.items[item].label))
-          }
-        }
-      }
-    } label: {
-      HStack(spacing: 8) {
-        Text(t(AcReportList.label(selection)))
-          .foregroundStyle(palette.slate(900))
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        IconView(.chevronDown, size: 16).foregroundStyle(palette.slate(400))
-      }
-      .padding(.horizontal, 12)
-      .modifier(InputChrome(focused: false))
-      .contentShape(Rectangle())
-    }
-    .menuIndicator(.hidden)
-    .menuStyle(.button)
-    .buttonStyle(.plain)
-    .accessibilityLabel(Text(t("Report")))
-  }
-
-  /// One report: checked when it is the one shown; a new choice plays the selection haptic.
-  private func option(_ id: String, label: String) -> some View {
-    Toggle(
-      label,
-      isOn: Binding(
-        get: { selection == id },
-        set: { on in
-          guard on, selection != id else { return }
-          Haptics.play(.selection)
-          selection = id
-        }))
   }
 }
 

@@ -582,17 +582,19 @@ private struct SuChangesTable: View {
 }
 
 /// `DocumentApprovals`: on a document's page, its latest approval request (waiting, rejected or approved),
-/// to decide or take back there as on Approvals.
+/// to decide or take back there as on Approvals. One that waits stands at the top of the page; one already
+/// decided goes further down, with the document's history (`waiting`: which of the two this place is for).
 struct SuDocumentApprovals: View {
   let docId: String
+  let waiting: Bool
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
     let latest = model.one.records(.approvals).filter { $0.str("subjectId") == docId }
       .sorted { $0.str("requestedAt") > $1.str("requestedAt") }.first
-    if let latest, ["pending", "rejected", "approved"].contains(latest.str("status")) {
-      let pending = latest.str("status") == "pending"
+    let pending = latest?.str("status") == "pending"
+    if let latest, pending == waiting, ["pending", "rejected", "approved"].contains(latest.str("status")) {
       Card {
         CardHeader(pending ? t("Waiting for approval") : t("Approval request"))
         CardBody {

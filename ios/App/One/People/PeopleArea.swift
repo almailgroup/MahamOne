@@ -138,79 +138,17 @@ struct PeNotFound: View {
 
 // MARK: - Pieces of the pages
 
-/// A figure on its card: the label, the value, a hint (`Stat`, and the overview's `Figure`).
+/// A figure at the top of a page (`FigureRow`), in a `FigureGroup`.
 struct PeStat: View {
   let label: String
   let value: String
   var hint: String?
-  var icon: Icon?
   var tone: Token?
-  var small = false
   var action: (() -> Void)?
   @Environment(\.palette) private var palette
 
   var body: some View {
-    if let action {
-      Button {
-        Haptics.play(.tap)
-        action()
-      } label: {
-        card
-      }
-      .buttonStyle(PressedScale())
-    } else {
-      card
-    }
-  }
-
-  private var card: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 8) {
-          if let icon {
-            IconView(icon, size: 16).foregroundStyle(palette.slate(400))
-          }
-          Text(label)
-            .font(.web(icon == nil ? 14 : 12, .medium))
-            .foregroundStyle(palette.slate(500))
-            .lineLimit(2)
-        }
-        Text(value)
-          .font(.web(small ? 20 : 24, .semibold, tabular: true))
-          .foregroundStyle(tone.map { palette.color($0) } ?? palette.slate(900))
-          .lineLimit(1)
-          .minimumScaleFactor(0.6)
-          .padding(.top, 8)
-        if let hint {
-          Text(hint)
-            .font(.web(12))
-            .foregroundStyle(palette.slate(500))
-            .padding(.top, 4)
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-      .padding(icon == nil ? 20 : 14)
-    }
-    .frame(maxHeight: .infinity)
-  }
-}
-
-/// Two cards side by side, as tall as each other (a 2-column grid on a phone).
-struct PePair<First: View, Second: View>: View {
-  private let first: First
-  private let second: Second
-
-  init(@ViewBuilder first: () -> First, @ViewBuilder second: () -> Second) {
-    self.first = first()
-    self.second = second()
-  }
-
-  var body: some View {
-    HStack(alignment: .top, spacing: 12) {
-      first.frame(maxWidth: .infinity, maxHeight: .infinity)
-      second.frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-    .fixedSize(horizontal: false, vertical: true)
+    FigureRow(label, value: value, hint: hint, color: tone.map { palette.color($0) }, action: action)
   }
 }
 

@@ -497,7 +497,7 @@ struct DocumentPage: View {
     } content: {
       if let doc {
         let progress = self.progress(doc)
-        SuDocumentApprovals(docId: doc.rid)
+        SuDocumentApprovals(docId: doc.rid, waiting: true)
         InfoCard(t("Details"), rows: summary(doc, status: status, format: format, currency: currency))
         if type == .invoice || type == .bill {
           DocumentWaitingChequesNote(doc: doc, format: format)
@@ -539,6 +539,7 @@ struct DocumentPage: View {
               editable: DcWrite.can([.attachments, .activities]) && DcWrite.edits(model))
           }
         }
+        SuDocumentApprovals(docId: doc.rid, waiting: false)
         DocumentActivityCard(docId: doc.rid, format: format)
       }
     }

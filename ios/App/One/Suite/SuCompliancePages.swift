@@ -46,50 +46,34 @@ struct SuPaperGate {
 
 // MARK: The header and its tabs
 
-/// "Compliance" with the Calendar / Documents tabs, and Vehicles with the
-/// register's extras (`ComplianceHeader`).
-private struct SuComplianceHeader: View {
+/// "Compliance" with its buttons in the title bar, and Calendar, Documents
+/// and (with the register's extras) Vehicles to choose from.
+private struct SuComplianceHeader<Actions: View>: View {
   let current: Route
   let extras: Bool
+  @ViewBuilder let actions: () -> Actions
   @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      PageHeader(t("Compliance"), description: t("Deadlines, licences and staff papers that need renewing."))
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 24) {
-          tab(t("Calendar"), .complianceCalendar)
-          tab(t("Documents"), .complianceDocuments)
-          if extras { tab(t("Vehicles"), .vehicles) }
-        }
-      }
-      .padding(.top, -8)
-      .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
+      PageHeader(
+        t("Compliance"), description: t("Deadlines, licences and staff papers that need renewing."), actions: actions)
+      Segmented(selection: tab, options: options)
     }
-    .padding(.bottom, 24)
+    .padding(.bottom, 20)
   }
 
-  private func tab(_ title: String, _ route: Route) -> some View {
-    let active = route == current
-    return Button {
-      guard !active else { return }
-      Haptics.play(.selection)
-      router.replaceTop(with: route)
-    } label: {
-      Text(title)
-        .font(.web(14, .medium))
-        .foregroundStyle(active ? palette.primary(700) : palette.slate(500))
-        .padding(.horizontal, 4)
-        .padding(.bottom, 10)
-        .frame(minHeight: 44, alignment: .bottom)
-        .overlay(alignment: .bottom) {
-          Rectangle().fill(active ? palette.primary(600) : Color.clear).frame(height: 2)
-        }
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(active ? .isSelected : [])
+  private var options: [SegmentOption<Route>] {
+    var all = [
+      SegmentOption(Route.complianceCalendar, t("Calendar")), SegmentOption(Route.complianceDocuments, t("Documents")),
+    ]
+    if extras { all.append(SegmentOption(Route.vehicles, t("Vehicles"))) }
+    return all
+  }
+
+  /// Another tab takes this page's place.
+  private var tab: Binding<Route> {
+    Binding(get: { current }, set: { route in if route != current { router.replaceTop(with: route) } })
   }
 }
 
@@ -126,6 +110,7 @@ struct SuExpiryBadge: View {
 struct SuComplianceCalendarPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  @Environment(\.palette) private var palette
   @State private var renewing: SwRenewing?
   @State private var adding: SwDocDraft?
 
@@ -138,19 +123,17 @@ struct SuComplianceCalendarPage: View {
     let entries = register.entries.filter { papers.shows($0) }
     let items = calendar(register, entries: entries)
     WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
-      SuComplianceHeader(current: .complianceCalendar, extras: register.extras)
-        .padding(.bottom, -24)
-      if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
-        FlowLayout(spacing: 8, lineSpacing: 8) {
-          WebButton(t("Settings"), icon: .settings2, variant: .outline, size: .sm) {
+      SuComplianceHeader(current: .complianceCalendar, extras: register.extras) {
+        if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
+          WebButton(t("Compliance settings"), icon: .settings2, variant: .outline) {
             router.push(.settings(section: "compliance"))
           }
-          WebButton(t("Add document"), icon: .filePlus2, size: .sm) {
+          WebButton(t("Add document"), icon: .filePlus2) {
             adding = SwDocDraft.new(companyId: companyId, [:])
           }
         }
-        .padding(.bottom, -8)
       }
+      .padding(.bottom, -24)
       // Until the whole copy is here: the company record can come before its papers.
       if suLoading(model, empty: true) {
         SuLoadingCard()
@@ -198,15 +181,13 @@ struct SuComplianceCalendarPage: View {
     let format = model.one.format
     let overdue = items.filter { $0.status == .overdue }.count
     let dueIn30 = items.filter { $0.status != .overdue && $0.status != .done && $0.daysLeft <= 30 }.count
-    VStack(spacing: 16) {
-      SuStat(t("Overdue"), value: format.quantity(Double(overdue)), danger: overdue > 0) {
-        Text(t("Deadlines missed and documents expired"))
-      }
-      SuStat(t("Due in 30 days"), value: format.quantity(Double(dueIn30))) {
-        Text(t("Not done yet"))
-      }
-      SuStat(t("Tracked documents"), value: format.quantity(Double(tracked))) {
-        SuLink(t("Open the register"), size: 12) { router.push(.complianceDocuments) }
+    FigureGroup {
+      FigureRow(
+        t("Overdue"), value: format.quantity(Double(overdue)), hint: t("Deadlines missed and documents expired"),
+        color: overdue > 0 ? palette[.red(700)] : nil)
+      FigureRow(t("Due in 30 days"), value: format.quantity(Double(dueIn30)), hint: t("Not done yet"))
+      FigureRow(t("Tracked documents"), value: format.quantity(Double(tracked)), hint: t("Open the register")) {
+        router.push(.complianceDocuments)
       }
     }
   }
@@ -455,16 +436,13 @@ struct SuComplianceDocumentsPage: View {
     let drivers = papers.people ? register.missing : []
     let format = model.one.format
     WebPage(refresh: { [model] in await model.one.sync() }) {
-      SuComplianceHeader(current: .complianceDocuments, extras: register.extras)
-      if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents, let companyId = register.company?.rid {
-        HStack {
-          Spacer(minLength: 0)
-          WebButton(t("Add document"), icon: .plus, size: .md) {
+      SuComplianceHeader(current: .complianceDocuments, extras: register.extras) {
+        if canEdit, let companyId = register.company?.rid {
+          WebButton(t("Add document"), icon: .plus) {
             let overrides: [String: JSONValue] = owner.isEmpty ? [:] : ["ownerType": .string(owner)]
             editing = SwDocDraft.new(companyId: companyId, overrides)
           }
         }
-        .padding(.top, -8)
       }
       if suLoading(model, empty: rows.isEmpty) {
         SuLoadingCard()
@@ -1040,10 +1018,10 @@ struct SuVehiclesPage: View {
   var body: some View {
     let register = SuRegister(model.one)
     WebPage(refresh: { [model] in await model.one.sync() }) {
-      SuComplianceHeader(current: .vehicles, extras: register.extras)
-      if register.extras {
-        SwVehicleActions(register: register, linking: $linking) { editing = $0 }
-          .padding(.top, -8)
+      SuComplianceHeader(current: .vehicles, extras: register.extras) {
+        if register.extras {
+          SwVehicleActions(register: register, linking: $linking) { editing = $0 }
+        }
       }
       // Until the whole copy is here: the company record can come before its papers.
       if suLoading(model, empty: true) {

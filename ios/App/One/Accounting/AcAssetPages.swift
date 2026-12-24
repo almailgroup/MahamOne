@@ -50,12 +50,14 @@ struct AcAssetsPage: View {
         }
       }
       .padding(.bottom, -16)
-      AcStat(t("Cost of assets in use"), value: format.acMoney(cost))
-      AcStat(
-        t("Accumulated depreciation"), value: format.acMoney(depreciated),
-        hint: lastRun.map { t("Depreciation posted up to {date}", ["date": format.date($0.text("date"))]) }
-          ?? t("No depreciation posted yet"))
-      AcStat(t("Book value"), value: format.acMoney(cost - depreciated))
+      FigureGroup {
+        AcStat(t("Cost of assets in use"), value: format.acMoney(cost))
+        AcStat(
+          t("Accumulated depreciation"), value: format.acMoney(depreciated),
+          hint: lastRun.map { t("Depreciation posted up to {date}", ["date": format.date($0.text("date"))]) }
+            ?? t("No depreciation posted yet"))
+        AcStat(t("Book value"), value: format.acMoney(cost - depreciated))
+      }
       if canNew, unlinkedBillLines > 0 {
         AcNotice(
           tp(

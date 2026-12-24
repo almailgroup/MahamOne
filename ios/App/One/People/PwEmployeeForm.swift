@@ -49,7 +49,7 @@ struct PwEmployeeFormPage: View {
     .stickyActions {
       if loaded && !missing {
         WebButton(t("Cancel"), variant: .ghost) { leave() }
-        WebButton(t("Save employee"), loading: saving) { Task { await save() } }
+        WebButton(t("Save"), loading: saving) { Task { await save() } }
       }
     }
     .onAppear(perform: load)
