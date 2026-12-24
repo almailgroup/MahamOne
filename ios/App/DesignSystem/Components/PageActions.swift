@@ -92,6 +92,7 @@ extension View {
     environment(\.collectsPageActions, false)
       .environment(\.pageActionTile, false)
       .environment(\.asksAI, false)
+      .environment(\.hasMenuGlow, false)
       .environment(\.cardDepth, nil)
       .environment(\.buttonsInPageMenu, false)
       .environment(\.selectLook, .field)

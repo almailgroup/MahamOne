@@ -64,7 +64,7 @@ struct WebPage<Content: View>: View {
       .defaultScrollAnchor(PreviewMode.isOn ? PreviewMode.options.scroll.map { UnitPoint(x: 0.5, y: $0) } : nil)
     #endif
     .modifier(PullToRefresh(action: refresh))
-    .background(palette.grouped.ignoresSafeArea())
+    .background { PageBackdrop() }
   }
 }
 

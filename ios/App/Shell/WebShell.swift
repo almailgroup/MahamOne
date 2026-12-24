@@ -11,6 +11,8 @@ struct WebShell: View {
   @State private var router = ShellRouter()
   @State private var suite = SuiteState()
   @State private var chrome = ShellChrome()
+  /// The light behind the menu.
+  @State private var glow = MenuGlow()
 
   var body: some View {
     ShellTabs()
@@ -51,6 +53,7 @@ struct WebShell: View {
     .environment(router)
     .environment(suite)
     .environment(chrome)
+    .environment(glow)
     // Date fields in the company's format and order (`company.dateFormat`, `fmt.locale`).
     .environment(\.dateFieldFormat, DateFieldFormat(format: model.one.format.dateFormat, locale: model.one.format.locale))
     // The shell asked to open a page over changes not saved yet (`useUnsavedGuard`).
@@ -266,6 +269,10 @@ private struct ShellTabs: View {
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
   @Environment(ShellChrome.self) private var chrome
+  @Environment(MenuGlow.self) private var glow
+  @Environment(\.scenePhase) private var scenePhase
+  /// When the app was last left, for the light to rise again after a while away.
+  @State private var left: Date?
   /// An item picked in search, and whether its dialog is open (`ItemOpener`).
   @State private var openedItem: String?
   @State private var itemShown = false
@@ -286,7 +293,7 @@ private struct ShellTabs: View {
           }
         }
         Tab(t("Tasks"), systemImage: "checklist", value: ShellTab.tasks) {
-          TasksDepartment()
+          TasksDepartment().environment(\.hasMenuGlow, router.tab == .tasks)
         }
         Tab(t("More"), systemImage: "ellipsis", value: ShellTab.more) {
           ShellStack(tab: .more) { MoreHub() }
@@ -305,6 +312,18 @@ private struct ShellTabs: View {
       }
     }
     .animation(WebMotion.fade, value: chrome.searchOpen)
+    // The light rises behind the menu once the first screen is up, and after a while away.
+    .task {
+      try? await Task.sleep(for: .milliseconds(450))
+      if !Task.isCancelled { glow.rise() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .background { left = Date() }
+      if phase == .active, let left {
+        if Date().timeIntervalSince(left) > 120 { glow.rise() }
+        self.left = nil
+      }
+    }
     .modifier(AIAssistantHost())
     .modifier(ShellItemOpener(id: openedItem, isPresented: $itemShown, router: router))
     #if DEBUG
@@ -318,7 +337,21 @@ private struct ShellTabs: View {
   static var peopleName: String { LanguageStore.shared.isArabic ? t("Employees") : t("People") }
 
   private var selection: Binding<ShellTab> {
-    Binding(get: { router.tab }, set: { router.select($0) })
+    Binding(
+      get: { router.tab },
+      set: { next in
+        if next != router.tab { glow.tap(at: place(of: next)) }
+        router.select(next)
+      })
+  }
+
+  /// Where a tab's button is along the bottom, from the left.
+  private func place(of tab: ShellTab) -> Double {
+    var tabs: [ShellTab] = [.today, .sales, .tasks, .more]
+    if suite.opensPeople || router.tab == .people { tabs.insert(.people, at: 2) }
+    guard let index = tabs.firstIndex(of: tab) else { return 0.5 }
+    let place = 0.08 + 0.84 * (Double(index) + 0.5) / Double(tabs.count)
+    return LanguageStore.shared.isArabic ? 1 - place : place
   }
 }
 
@@ -332,6 +365,7 @@ private struct ShellStack<Root: View>: View {
     NavigationStack(path: router.pages(tab)) {
       root()
         .environment(\.pagePath, Route.home.path)
+        .environment(\.hasMenuGlow, router.tab == tab && router.pages(tab).wrappedValue.isEmpty)
         .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
         .navigationDestination(for: Route.self) { route in
           RouteView(route: route)
@@ -354,6 +388,8 @@ private struct LinkedPage: ViewModifier {
   func body(content: Content) -> some View {
     let inFront = router.tab == tab && router.path.last == route
     content.environment(\.linkPath, inFront ? route.path : "")
+      // A form has no menu under it.
+      .environment(\.hasMenuGlow, inFront && !route.isForm)
   }
 }
 
