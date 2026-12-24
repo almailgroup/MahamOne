@@ -8,6 +8,10 @@ import Speech
 // says), and its voices to read an answer aloud. No sound is kept, and none
 // goes to Maham One or to the AI service: only the words, as if typed.
 
+/// The microphone and the voice are opened and closed here, off the main thread: each takes a moment
+/// and would hold the screen. In the order asked for, so closing one never silences the other.
+private let audio = DispatchQueue(label: "com.almailgroup.mahamone.speech", qos: .userInitiated)
+
 /// The language spoken to the assistant.
 enum SpeechLanguage: String, Sendable, CaseIterable {
   case english = "en"
@@ -29,10 +33,21 @@ enum SpeechLanguage: String, Sendable, CaseIterable {
     return found.first { $0.supportsOnDeviceRecognition } ?? found.first
   }
 
-  /// The best voice there is for it.
-  nonisolated func voice() -> AVSpeechSynthesisVoice? {
-    let mine = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(rawValue) }
-    return mine.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: wanted[0])
+  /// The best voice there is for it, by its identifier; of voices as good, the one wanted first.
+  nonisolated func voice() -> String? {
+    let known = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+      voice.language.hasPrefix(rawValue) && !voice.voiceTraits.contains(.isNoveltyVoice)
+    }
+    let quality = known.map { $0.quality.rawValue }.max() ?? 0
+    let best = known.filter { $0.quality.rawValue == quality }
+    for language in wanted {
+      let voices = best.filter { $0.language == language }
+      guard let first = voices.first else { continue }
+      // The one iOS itself uses for the language, when it is among them.
+      let usual = AVSpeechSynthesisVoice(language: language)?.identifier
+      return voices.first { $0.identifier == usual }?.identifier ?? first.identifier
+    }
+    return best.first?.identifier ?? AVSpeechSynthesisVoice(language: wanted[0])?.identifier
   }
 }
 
@@ -45,7 +60,7 @@ enum SpeechEvent: Sendable {
 
 /// One stretch of listening: the microphone into the recognizer, and what it
 /// hears as a stream. Its callbacks come on Apple's own threads, so nothing
-/// here belongs to the main one.
+/// here belongs to the main one; the microphone is touched only on `audio`.
 nonisolated final class SpeechListener: @unchecked Sendable {
   private let engine = AVAudioEngine()
   private let request = SFSpeechAudioBufferRecognitionRequest()
@@ -61,11 +76,29 @@ nonisolated final class SpeechListener: @unchecked Sendable {
   var level: Double { lock.withLock { loud } }
 
   /// Starts listening; `hints` are names likely to be said, given only to a recognizer on this iPhone.
-  func start(_ language: SpeechLanguage, hints: [String]) throws -> AsyncStream<SpeechEvent> {
-    guard let recognizer = language.recognizer(), recognizer.isAvailable else { throw SpeechProblem.unavailable }
+  func start(_ language: SpeechLanguage, hints: [String]) async throws -> AsyncStream<SpeechEvent> {
+    try await withCheckedThrowingContinuation { (opened: CheckedContinuation<AsyncStream<SpeechEvent>, any Error>) in
+      audio.async {
+        do {
+          let events = try self.open(language, hints: hints)
+          opened.resume(returning: events)
+        } catch {
+          opened.resume(throwing: error)
+        }
+      }
+    }
+  }
+
+  private func open(_ language: SpeechLanguage, hints: [String]) throws -> AsyncStream<SpeechEvent> {
+    guard let recognizer = language.recognizer(), recognizer.isAvailable else {
+      // A language this iPhone can't hear by itself needs Apple, and so the internet.
+      throw Connectivity.online ? SpeechProblem.unavailable : SpeechProblem.offline
+    }
     self.recognizer = recognizer
     let session = AVAudioSession.sharedInstance()
     try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+    // Else no tap is felt while it listens, nor that it has started to.
+    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
     try session.setActive(true, options: .notifyOthersOnDeactivation)
     request.shouldReportPartialResults = true
     request.taskHint = .dictation
@@ -81,7 +114,7 @@ nonisolated final class SpeechListener: @unchecked Sendable {
       throw SpeechProblem.unavailable
     }
     let (stream, events) = AsyncStream.makeStream(of: SpeechEvent.self)
-    self.events = events
+    lock.withLock { self.events = events }
     nonisolated(unsafe) let request = self.request
     input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
       request.append(buffer)
@@ -105,34 +138,37 @@ nonisolated final class SpeechListener: @unchecked Sendable {
       try engine.start()
     } catch {
       end()
-      throw SpeechProblem.unavailable
-    }
-    // It was over before the microphone opened (the recognizer failed at once): closed again.
-    if lock.withLock({ stopped }) {
-      engine.stop()
-      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+      throw SpeechProblem.busy
     }
     return stream
   }
 
   /// No more sound; what was heard so far is finished.
   func finish() {
-    engine.stop()
-    request.endAudio()
+    audio.async {
+      self.engine.stop()
+      self.request.endAudio()
+    }
   }
 
-  /// Everything off, the microphone given back.
+  /// Everything off, the microphone given back. While it still opens, it is closed right after.
   func end() {
     lock.lock()
     let first = !stopped
     stopped = true
+    let events = self.events
     lock.unlock()
     guard first else { return }
+    events?.finish()
+    audio.async { self.close() }
+  }
+
+  private func close() {
     task?.cancel()
     task = nil
     if tapped { engine.inputNode.removeTap(onBus: 0) }
+    tapped = false
     if engine.isRunning { engine.stop() }
-    events?.finish()
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 
@@ -158,15 +194,18 @@ nonisolated final class SpeechListener: @unchecked Sendable {
   }
 }
 
-enum SpeechProblem: Error { case unavailable }
+/// Why it can't listen: not in this language here, no internet for it, or the microphone is in use (a call).
+enum SpeechProblem: Error { case unavailable, offline, busy }
 
 /// Listening to the person, as the panel shows it.
 @MainActor
 @Observable
 final class AssistantVoice {
-  enum Problem: Equatable { case notAllowed, unavailable, nothingHeard }
+  enum Problem: Equatable { case notAllowed, unavailable, offline, busy, nothingHeard }
 
   private(set) var listening = false
+  /// The microphone is open: what is said before that isn't heard.
+  private(set) var ready = false
   /// Permission was given: before it, its question comes up over the app, which is no reason to stop.
   private(set) var permitted = false
   private(set) var words = ""
@@ -201,9 +240,10 @@ final class AssistantVoice {
   func start(hints: [String], heard: @escaping @MainActor (String) -> Void) {
     let before = run
     stop()
-    problem = nil
-    words = ""
     listening = true
+    // The app's language may have changed since the last time.
+    let kept = Self.remembered
+    if kept != language { language = kept }
     let language = self.language
     run = Task { [weak self] in
       // The one before gives the microphone back first.
@@ -217,10 +257,9 @@ final class AssistantVoice {
       let listener = SpeechListener()
       let events: AsyncStream<SpeechEvent>
       do {
-        // The microphone takes a moment to open: not on the main thread.
-        events = try await Task.detached { try listener.start(language, hints: hints) }.value
+        events = try await listener.start(language, hints: hints)
       } catch {
-        if !Task.isCancelled { fail(.unavailable) }
+        if !Task.isCancelled { fail(Self.problem(error)) }
         return
       }
       guard !Task.isCancelled else {
@@ -228,6 +267,7 @@ final class AssistantVoice {
         return
       }
       self.listener = listener
+      ready = true
       Haptics.play(.open)
       var ending = finishing(after: Self.patience)
       var broken = false
@@ -247,12 +287,24 @@ final class AssistantVoice {
       self.listener = nil
       let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
       if said.isEmpty {
-        fail(broken ? .unavailable : .nothingHeard)
+        let cause: Problem = Connectivity.online ? .unavailable : .offline
+        fail(broken ? cause : .nothingHeard)
       } else {
         listening = false
+        ready = false
         Haptics.play(.tap)
         heard(said)
       }
+    }
+  }
+
+  /// Why the microphone didn't open; an error of Apple's own is another app or a call holding it.
+  private static func problem(_ error: any Error) -> Problem {
+    guard let known = error as? SpeechProblem else { return .busy }
+    switch known {
+    case .unavailable: return .unavailable
+    case .offline: return .offline
+    case .busy: return .busy
     }
   }
 
@@ -277,20 +329,22 @@ final class AssistantVoice {
     }
   }
 
-  /// Stops and forgets what was heard.
+  /// Stops and forgets what was heard. The run is kept: the next one waits for it to be over.
   func stop() {
     run?.cancel()
-    run = nil
     listener?.end()
     listener = nil
     listening = false
+    ready = false
     words = ""
+    problem = nil
   }
 
   #if DEBUG
     /// Preview mode: as it looks while listening, without a microphone.
     func showPreview(_ text: String) {
       listening = true
+      ready = true
       words = text
       previewLevel = 0.6
     }
@@ -301,6 +355,7 @@ final class AssistantVoice {
   private func fail(_ problem: Problem) {
     listener = nil
     listening = false
+    ready = false
     self.problem = problem
     Haptics.play(.warning)
   }
@@ -315,23 +370,42 @@ final class AssistantVoice {
 final class AssistantSpeaker: NSObject, AVSpeechSynthesizerDelegate {
   private(set) var speaking = false
   @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
+  /// What is being read, or is about to be.
+  @ObservationIgnored private var current: AVSpeechUtterance?
 
   override init() {
     super.init()
     synthesizer.delegate = self
   }
 
-  func speak(_ text: String) {
+  /// Whether most of its letters are Arabic: a name or two in the other language don't change the voice.
+  static func mostlyArabic(_ text: String) -> Bool {
+    var arabic = 0
+    var latin = 0
+    for scalar in text.unicodeScalars {
+      if (0x0600...0x06FF).contains(scalar.value) {
+        arabic += 1
+      } else if scalar.isASCII && scalar.properties.isAlphabetic {
+        latin += 1
+      }
+    }
+    return arabic == latin ? LanguageStore.shared.isArabic : arabic > latin
+  }
+
+  /// Reads it with an Arabic or an English voice; the phone's own words are in the app's language.
+  func speak(_ text: String, arabic: Bool = LanguageStore.shared.isArabic) {
     stop()
     guard !text.isEmpty else { return }
-    let arabic = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
     let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = (arabic ? SpeechLanguage.arabic : .english).voice()
-    let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
-    try? session.setActive(true)
+    current = utterance
     speaking = true
-    synthesizer.speak(utterance)
+    Task {
+      let voice = await Self.open(arabic ? .arabic : .english)
+      // Stopped meanwhile, or something else is read now.
+      guard current === utterance else { return }
+      utterance.voice = voice.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+      synthesizer.speak(utterance)
+    }
   }
 
   func stop() {
@@ -341,11 +415,67 @@ final class AssistantSpeaker: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func ended() {
+    current = nil
     speaking = false
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    Self.close()
+  }
+
+  /// The iPhone's sound made ready for reading, and the voice to read with.
+  private nonisolated static func open(_ language: SpeechLanguage) async -> String? {
+    await withCheckedContinuation { (opened: CheckedContinuation<String?, Never>) in
+      audio.async {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+        try? session.setActive(true)
+        opened.resume(returning: language.voice())
+      }
+    }
+  }
+
+  private nonisolated static func close() {
+    audio.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
   }
 
   nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    Task { @MainActor in if self.speaking { self.ended() } }
+    let finished = ObjectIdentifier(utterance)
+    Task { @MainActor in
+      // Not one read before it.
+      guard let current = self.current, ObjectIdentifier(current) == finished else { return }
+      self.ended()
+    }
+  }
+}
+
+extension AIMarkdown {
+  /// An answer as it is read aloud: its words, without Markdown's signs or a link's address.
+  static func spoken(_ source: String) -> String {
+    blocks(source).flatMap { lines(of: $0) }.joined(separator: "\n")
+  }
+
+  private static func lines(of block: Block) -> [String] {
+    switch block {
+    case .paragraph(let text), .quote(let text): return [words(text.joined(separator: "\n"))]
+    case .heading(let line): return [words(line)]
+    case .list(_, _, let items): return items.flatMap { lines(of: $0) }
+    case .code(let code): return [code]
+    case .table(let head, let rows):
+      return ([head] + rows).map { row in row.map { words($0) }.joined(separator: ", ") }
+    case .rule: return []
+    }
+  }
+
+  private static func lines(of item: ListItem) -> [String] {
+    [words(item.text)] + item.children.flatMap { lines(of: $0) }
+  }
+
+  private static func words(_ line: String) -> String { words(inline(line)) }
+
+  private static func words(_ pieces: [Inline]) -> String {
+    pieces.map { piece -> String in
+      switch piece {
+      case .text(let text), .code(let text): return text
+      case .link(_, let children), .strong(let children), .em(let children): return words(children)
+      }
+    }.joined()
   }
 }

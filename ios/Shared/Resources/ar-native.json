@@ -179,5 +179,15 @@
   "Task, was due {when}": "مهمة، كان موعدها {when}",
   "Task, due at {when}": "مهمة، موعدها {when}",
   "This one is still a draft. Open it, check it, then send it from its page: that issues it.": "لا يزال هذا المستند مسودة. افتحه وراجعه ثم أرسله من صفحته، فيصدر عندها.",
-  "{number} has nothing left to pay.": "لم يتبقَّ مبلغ للدفع على {number}."
+  "{number} has nothing left to pay.": "لم يتبقَّ مبلغ للدفع على {number}.",
+  "It is ready. Open it when you want.": "جاهز. افتحه متى شئت.",
+  "Is this the one you mean?": "هل هذا ما تقصده؟",
+  "{number} is still a draft. Send it first.": "لا يزال {number} مسودة. أرسله أولاً.",
+  "{number} is a quote. Only invoices get reminders to pay.": "{number} عرض سعر، والتذكير بالدفع للفواتير فقط.",
+  "{name} is here as a vendor only. Make them a client too on their page, or start without them.": "{name} مسجّل هنا كمورد فقط. اجعله عميلاً أيضاً من صفحته، أو ابدأ بدونه.",
+  "{name} is here as a client only. Make them a vendor too on their page, or start without them.": "{name} مسجّل هنا كعميل فقط. اجعله مورداً أيضاً من صفحته، أو ابدأ بدونه.",
+  "I can open pages, find records, tell you the figures and start new records. For other questions, the owner or an admin can turn on the AI service.": "أستطيع فتح الصفحات والبحث عن السجلات وذكر الأرقام وبدء سجلات جديدة. وللأسئلة الأخرى، يمكن للمالك أو أحد المديرين تشغيل خدمة الذكاء الاصطناعي.",
+  "One moment…": "لحظة من فضلك…",
+  "Connect to the internet to speak to me in this language.": "اتصل بالإنترنت للتحدث معي بهذه اللغة.",
+  "End the call or close what is using the microphone, then try again.": "أنهِ المكالمة أو أغلق ما يستخدم الميكروفون، ثم حاول مرة أخرى."
 }

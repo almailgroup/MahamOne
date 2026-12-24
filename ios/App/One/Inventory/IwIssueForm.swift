@@ -13,6 +13,8 @@ struct IwIssueFormPage: View {
   @State private var warehouseId: String
   @State private var date = ISODates.today()
   @State private var employeeId: String?
+  /// The employee it was opened for: nothing filled in yet.
+  @State private var openedFor: String?
   @State private var notes = ""
   @State private var rows: [IwIssueRow] = [IwIssueRow()]
   @State private var saving = false
@@ -25,7 +27,9 @@ struct IwIssueFormPage: View {
   init() {
     _warehouseId = State(initialValue: IwIntent.takeIssueWarehouse() ?? "")
     // `?employee=`: opened from an employee's Issued items.
-    _employeeId = State(initialValue: NewIntent.takeEmployee())
+    let employee = NewIntent.takeEmployee()
+    _employeeId = State(initialValue: employee)
+    _openedFor = State(initialValue: employee)
   }
 
   var body: some View {
@@ -82,11 +86,16 @@ struct IwIssueFormPage: View {
       }
     }
     .task(id: remoteKey) { await loadRecipients() }
-    .unsavedChanges(!notes.isEmpty || rows.count > 1 || rows.contains { !$0.productId.isEmpty })
+    .unsavedChanges(dirty)
+  }
+
+  private var dirty: Bool {
+    if !notes.isEmpty || employeeId != openedFor || rows.count > 1 { return true }
+    return rows.contains { !$0.productId.isEmpty }
   }
 
   /// Asks first when something was filled in.
-  private func cancel() { router.guarded { router.back(or: .stockIssues) } }
+  private func cancel() { router.guarded(if: dirty) { router.back(or: .stockIssues) } }
 
   /// Warehouses the person may issue from; a sub-warehouse they look after first.
   private func issueSources(_ inventory: InvInventory, link: IwStockIssues.Link?) -> [JSONValue] {

@@ -581,7 +581,7 @@ struct IwItemFormPage: View {
   }
 
   /// Asks first when something was filled in.
-  private func cancel() { router.guarded { router.back(or: .products) } }
+  private func cancel() { router.guarded(if: dirty) { router.back(or: .products) } }
 
   private func start() {
     guard draft == nil, model.one.hasData else { return }
@@ -590,7 +590,11 @@ struct IwItemFormPage: View {
     // The name and the price said to the assistant.
     let said = NewIntent.takeFilled()
     if !said.name.isEmpty { fresh.product.set("name", .string(said.name)) }
-    if let price = said.amount { fresh.product.set("unitPrice", .number(price)) }
+    // An item's price is in the company's currency: one said in another is left to be typed.
+    let currency = model.one.company?.str("currency") ?? "KWD"
+    if let price = said.amount, said.currency == nil || said.currency == currency {
+      fresh.product.set("unitPrice", .number(price))
+    }
     draft = fresh
   }
 

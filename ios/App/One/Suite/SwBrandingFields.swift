@@ -103,7 +103,7 @@ struct SwPictureField: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(200), lineWidth: 1))
             .accessibilityLabel(Text(label))
         }
-        PhotosPicker(selection: $item, matching: .images) {
+        PhotoPickButton(selection: $item) {
           HStack(spacing: 6) {
             IconView(.upload, size: 16)
             Text(upload).font(.web(14, .medium))

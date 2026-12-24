@@ -76,7 +76,7 @@ struct DcEditorPage: View {
   var body: some View {
     content
       .task(id: model.one.revision) { await load() }
-      .task(id: hintKey) { await suggest() }
+      .task(id: hintKey) { suggest() }
       // Changes not saved yet: the language or company switch asks first.
       .unsavedChanges(dirty)
       .dcConfirm($confirm)
@@ -158,8 +158,7 @@ struct DcEditorPage: View {
         missing = one.hasData && one.phase == .ready
         return
       }
-      doc = found
-      original = found
+      show(found, original: found)
     } else {
       guard let company = one.company else { return }
       let kind = type
@@ -179,17 +178,26 @@ struct DcEditorPage: View {
           return kind.isPurchase && !ordered.isEmpty ? DcEditorPage.ordering(ctx, draft, ordered) : draft
         }
         guard doc == nil else { return }
-        original = draft
-        doc =
+        let started =
           ordered.isEmpty
           ? DcEditorPage.filled(draft, note: said.note, amount: said.amount, currency: said.currency) : draft
+        show(started, original: draft)
       } catch {
         DcWrite.fail(model, error)
       }
     }
+  }
+
+  /// The form's document, with what else the form shows from the start (the taxes a new line takes,
+  /// the number it would get): all at once, so the whole form is drawn once as the page comes in.
+  private func show(_ started: JSONValue, original: JSONValue) {
+    let one = model.one
     if let company = one.company {
-      defaultTaxes = (try? await one.write { ctx in DcDocuments.defaultTaxes(ctx, company) }) ?? []
+      defaultTaxes = one.peek { ctx in DcDocuments.defaultTaxes(ctx, company) } ?? []
     }
+    numberHint = suggestion(for: started) ?? ""
+    self.original = original
+    doc = started
   }
 
   /// The first line with what was said to the assistant.
@@ -248,17 +256,23 @@ struct DcEditorPage: View {
     return DcDocuments.applying(draft, [("items", .array(lines))])
   }
 
-  /// The number a new document would get (`suggestNumber`), shown until it has one.
-  private func suggest() async {
-    guard let doc, doc.str("number").isEmpty, let company = model.one.company else { return }
-    let contact = model.one.record(.clients, doc.str("clientId"))
+  /// The number a new document would get, when its date or its contact changes it.
+  private func suggest() {
+    guard let doc, let hint = suggestion(for: doc), hint != numberHint else { return }
+    numberHint = hint
+  }
+
+  /// `suggestNumber`: shown until the document has a number; nil once it has one.
+  private func suggestion(for doc: JSONValue) -> String? {
+    let one = model.one
+    guard doc.str("number").isEmpty, let company = one.company else { return nil }
+    let contact = one.record(.clients, doc.str("clientId"))
     let date = doc.str("issueDate")
     let kind = type.rawValue
-    numberHint =
-      (try? await model.one.write { ctx in
-        DcDocuments.suggestNumber(
-          ctx, company: company, type: kind, issueDate: date, clientNumber: contact?.str("number") ?? "")
-      }) ?? ""
+    return one.peek { ctx in
+      DcDocuments.suggestNumber(
+        ctx, company: company, type: kind, issueDate: date, clientNumber: contact?.str("number") ?? "")
+    } ?? ""
   }
 
   // MARK: The contact

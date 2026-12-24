@@ -373,17 +373,36 @@ struct AssistantListening: View {
   let restart: () -> Void
   @Environment(\.palette) private var palette
 
+  /// What is heard, or whether to speak yet.
+  private var shown: String {
+    if !voice.words.isEmpty { return Self.newest(voice.words) }
+    return voice.ready ? t("Listening… say what you need") : t("One moment…")
+  }
+
+  /// The end of what was heard once it is long, so the newest words always show. It is cut about a
+  /// line at a time: the rest doesn't move with every word.
+  private static func newest(_ text: String) -> String {
+    let most = 140
+    let line = 40
+    let over = text.count - most
+    guard over > 0 else { return text }
+    let rest = text.dropFirst((over + line - 1) / line * line)
+    guard let space = rest.firstIndex(of: " ") else { return "…" + String(rest) }
+    return "…" + String(rest[rest.index(after: space)...])
+  }
+
   var body: some View {
     VStack(spacing: 20) {
-      Text(voice.words.isEmpty ? t("Listening… say what you need") : voice.words)
+      Text(shown)
         .font(.web(22, .semibold))
         .foregroundStyle(voice.words.isEmpty ? palette.slate(500) : palette.slate(900))
         .multilineTextAlignment(.center)
         .lineLimit(5)
+        .truncationMode(.head)
         .minimumScaleFactor(0.7)
         .frame(maxWidth: .infinity, minHeight: 84)
         .contentTransition(.opacity)
-        .animation(WebMotion.fade, value: voice.words)
+        .animation(WebMotion.fade, value: shown)
       HStack(spacing: 12) {
         round("xmark", t("Cancel")) { voice.stop() }
         Spacer()
@@ -463,13 +482,15 @@ private struct ListeningLight: View {
 
   var body: some View {
     let tint = GlowTint(palette)
+    // It shows that the voice is heard, so Low Power Mode draws it half as often instead of not at all.
+    let pace: Double = ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 30 : 1.0 / 60
     Group {
       if reduceMotion {
         LinearGradient(
           colors: [tint.color(warmth: 0, opacity: 0), tint.color(warmth: 0.2, opacity: tint.rest)], startPoint: .top,
           endPoint: .bottom)
       } else {
-        TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
+        TimelineView(.animation(minimumInterval: pace)) { timeline in
           Canvas { context, size in
             VoiceDrawing(tint: tint, time: timeline.date.timeIntervalSince(began), level: voice.level)
               .draw(&context, size: size)
@@ -566,6 +587,8 @@ struct AssistantVoiceProblem: View {
     case .notAllowed: t("Allow the microphone and speech recognition for Maham One in Settings to speak to me.")
     case .unavailable:
       t("I can’t listen in this language on this iPhone. Check that Dictation is on in Settings, General, Keyboard.")
+    case .offline: t("Connect to the internet to speak to me in this language.")
+    case .busy: t("End the call or close what is using the microphone, then try again.")
     case .nothingHeard: t("I didn’t hear anything. Tap the microphone and try again.")
     }
   }

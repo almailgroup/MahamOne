@@ -272,6 +272,9 @@ final class SearchRecordIndex {
   @ObservationIgnored private var building = false
   @ObservationIgnored private var again: (model: AppModel, people: Bool)?
 
+  /// The index has the records as they were at `revision`, or newer.
+  func covers(_ revision: Int) -> Bool { entries != nil && (builtRevision ?? -1) >= revision }
+
   /// Builds the index if the records, the company, the role or the
   /// language changed since the last build.
   func refresh(_ model: AppModel, people: Bool) {

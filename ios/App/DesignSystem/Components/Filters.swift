@@ -29,15 +29,24 @@ struct FilterStack: Layout {
   var spacing: CGFloat = 12
   var chipSpacing: CGFloat = 8
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+  /// The lines as last arranged, and for which width: the controls are measured once, not again
+  /// to be placed. SwiftUI starts it afresh when the controls change.
+  struct Cache {
+    var width: CGFloat?
+    var lines: [Line] = []
+  }
+
+  func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
     let asked = proposal.width ?? .infinity
     let width = asked.isFinite ? asked : subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-    let lines = arrange(width: width, subviews: subviews)
+    let lines = arranged(width: width, subviews: subviews, cache: &cache)
     return CGSize(width: width, height: lines.last.map { $0.y + $0.height } ?? 0)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    for line in arrange(width: bounds.width, subviews: subviews) {
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+    for line in arranged(width: bounds.width, subviews: subviews, cache: &cache) {
       var x = bounds.minX
       for (index, size) in line.items {
         subviews[index].place(
@@ -48,12 +57,19 @@ struct FilterStack: Layout {
     }
   }
 
-  private struct Line {
+  struct Line {
     var items: [(index: Int, size: CGSize)] = []
     var y: CGFloat = 0
     var width: CGFloat = 0
     var height: CGFloat = 0
     var chips = false
+  }
+
+  private func arranged(width: CGFloat, subviews: Subviews, cache: inout Cache) -> [Line] {
+    if cache.width == width { return cache.lines }
+    cache.lines = arrange(width: width, subviews: subviews)
+    cache.width = width
+    return cache.lines
   }
 
   private func arrange(width: CGFloat, subviews: Subviews) -> [Line] {

@@ -2,666 +2,932 @@ import Foundation
 
 /// Reads what was said or typed to the assistant, in English or Arabic, on
 /// the phone: nothing is sent anywhere for it. What it doesn't know is `ask`.
+///
+/// Three rules decide: a question is answered only when every word of it is
+/// understood; a record is started only by words that ask for one, or tell
+/// that money moved; and all else goes to the AI service.
 public enum AssistantParser {
-  /// One thing the app has: its list, and the form that makes a new one.
-  struct Thing {
-    let page: String
-    let create: String?
-    let words: [String]
-    /// The words folded, each split into its parts, the longest first.
-    let phrases: [[String]]
-
-    init(_ page: String, _ create: String? = nil, _ words: String) {
-      self.page = page
-      self.create = create
-      self.words = words.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-      phrases = self.words.map { SpokenWords.tokens($0).map(SpokenWords.bare) }.sorted { $0.count > $1.count }
-    }
-  }
-
-  static let things: [Thing] = [
-    // The longer names before the words in them ("credit note" before "note").
-    Thing("/proformas", "proforma", "proforma invoice, proforma invoices, proforma, proformas, فاتورة مبدئية, فواتير مبدئية, فاتورة أولية"),
-    Thing("/recurring", "recurring", "recurring invoice, recurring invoices, recurring, فاتورة متكررة, فواتير متكررة, الفواتير الدورية"),
-    Thing(
-      "/bills", "bill",
-      "bill, bills, vendor bill, supplier bill, supplier invoice, vendor invoice, purchase invoice, فاتورة شراء, فاتورة مورد, فاتورة مشتريات, فواتير الموردين, فواتير المشتريات, فواتير الشراء"),
-    Thing("/invoices", "invoice", "invoice, invoices, sales invoice, فاتورة, فواتير, فاتوره بيع, فواتير المبيعات"),
-    Thing("/quotes", "quote", "quote, quotes, quotation, quotations, estimate, price offer, عرض سعر, عروض الأسعار, عرض اسعار, تسعيرة"),
-    Thing("/sales-orders", "sales_order", "sales order, sales orders, أمر بيع, أوامر البيع, طلب بيع"),
-    Thing("/delivery-notes", "delivery_note", "delivery note, delivery notes, سند تسليم, سندات التسليم, إذن تسليم"),
-    Thing("/credits", "credit", "credit note, credit notes, إشعار دائن, إشعارات دائنة"),
-    Thing("/purchase-orders", "purchase_order", "purchase order, purchase orders, lpo, أمر شراء, أوامر الشراء, طلب شراء"),
-    Thing("/vendor-credits", "vendor_credit", "vendor credit, vendor credits, إشعار دائن من المورد"),
-    Thing("/cheques?tab=issued", nil, "issued cheques, cheques issued, الشيكات الصادرة"),
-    Thing("/cheques", nil, "cheque, cheques, check book, checks, post dated cheques, pdc, شيك, شيكات"),
-    Thing(
-      "/payments-made", "payment_out",
-      "payment made, payments made, vendor payment, supplier payment, payment voucher, سند صرف, سندات الصرف, دفعة لمورد, المدفوعات للموردين"),
-    Thing(
-      "/payments", "payment_in",
-      "payment received, payments received, payment, payments, receipt, receipts, receipt voucher, دفعة, دفعات, سند قبض, سندات القبض, المقبوضات, مدفوعات"),
-    Thing("/expenses", "expense", "expense, expenses, مصروف, مصاريف, مصروفات"),
-    Thing("/clients", "client", "client, clients, customer, customers, عميل, عملاء, زبون, زبائن"),
-    Thing("/vendors", "vendor", "vendor, vendors, supplier, suppliers, مورد, موردين, موردون"),
-    Thing("/products?filter=low", nil, "low stock, نواقص المخزون, أصناف ناقصة"),
-    Thing("/products", "product", "product, products, item, items, service, صنف, أصناف, منتج, منتجات, خدمة, بضاعة"),
-    Thing("/inventory/count", nil, "stock count, جرد, جرد المخزون"),
-    Thing("/inventory", nil, "inventory, stock, warehouse, warehouses, المخزون, المخزن, مخازن, مستودع"),
-    Thing("/banking", nil, "banking, bank, bank accounts, البنك, البنوك, الحسابات البنكية"),
-    Thing("/reports/profit-and-loss", nil, "profit and loss, p l, income statement, profit, الأرباح والخسائر, الأرباح, قائمة الدخل"),
-    Thing("/reports/balance-sheet", nil, "balance sheet, الميزانية, الميزانية العمومية, المركز المالي"),
-    Thing("/reports/cash-flow", nil, "cash flow, التدفق النقدي, التدفقات النقدية"),
-    Thing("/reports/trial-balance", nil, "trial balance, ميزان المراجعة"),
-    Thing("/reports/aging", nil, "receivables aging, receivables, aging, أعمار الديون, الذمم المدينة"),
-    Thing("/reports/payables", nil, "payables aging, payables, الذمم الدائنة"),
-    Thing("/reports", nil, "report, reports, تقارير, تقرير"),
-    Thing("/accounts", nil, "chart of accounts, شجرة الحسابات, دليل الحسابات"),
-    Thing("/journals", "journal", "manual journal, journal entry, journal, journals, قيد يومية, قيد, قيود"),
-    Thing("/assets", "asset", "fixed asset, fixed assets, asset, assets, أصل ثابت, الأصول الثابتة, الأصول"),
-    Thing("/payroll/leave", nil, "leave, leaves, annual leave, sick leave, vacation, vacations, إجازة, إجازات"),
-    Thing("/payroll/loans", nil, "staff loan, staff loans, loan, loans, سلفة, سلف, قرض, قروض"),
-    Thing("/payroll", nil, "payroll, salaries, salary, pay run, pay runs, payslips, رواتب, راتب, الرواتب, مسير الرواتب, معاشات"),
-    Thing("/people/letters", "letter", "employee letter, letter, letters, salary certificate, شهادة راتب, خطاب, خطابات, كتاب, كتب الموظفين"),
-    Thing("/employees", "employee", "employee, employees, staff, worker, workers, موظف, موظفة, موظفين, الموظفون, عامل, عمال"),
-    Thing("/compliance/vehicles", nil, "vehicle, vehicles, car, cars, مركبة, مركبات, سيارة, سيارات"),
-    Thing(
-      "/compliance/documents", nil,
-      "expiring documents, expiring papers, licence, licences, license, licenses, papers, documents, رخصة, رخص, تراخيص, وثائق, مستندات, أوراق"),
-    Thing("/compliance", nil, "compliance, deadline, deadlines, موعد, مواعيد, المواعيد النهائية"),
-    Thing("/crm", nil, "pipeline, crm, deal, deals, follow ups, صفقة, صفقات, المتابعات"),
-    Thing("/approvals", nil, "approval, approvals, approval requests, موافقة, موافقات, طلبات الموافقة"),
-    Thing("/files", nil, "file, files, ملف, ملفات"),
-    Thing("/notifications", nil, "updates, notifications, تحديثات, إشعارات, تنبيهات"),
-    Thing("/settings/team", nil, "team, members, الفريق, فريق العمل"),
-    Thing("/settings", nil, "settings, إعدادات, الإعدادات"),
-    Thing("tasks", "task", "task, tasks, to do, todo, مهمة, مهام, تاسك"),
-  ]
-
-  // MARK: Words
-
-  private static func set(_ words: String) -> Set<String> {
-    Set(words.split(separator: ",").map { SearchNormalize.normalize($0.trimmingCharacters(in: .whitespaces)) })
-  }
-
-  private static func phrases(_ words: String) -> [[String]] {
-    words.split(separator: ",").map { SpokenWords.tokens(String($0)) }.sorted { $0.count > $1.count }
-  }
-
-  private static let createVerbs = set(
-    "create, make, new, add, start, record, raise, prepare, write, register, enter, draft, generate, انشئ, أنشئ, انشاء, إنشاء, اعمل, سوي, سو, سوّي, اضف, أضف, ضيف, اضافة, إضافة, سجل, سجّل, تسجيل, اكتب, جديد, جديدة, حضر, جهز, أصدر, اصدر")
-  private static let showVerbs = set(
-    "show, open, go, see, view, list, display, take, bring, افتح, فتح, اعرض, ورني, وريني, شوف, أرني, ارني, روح, اذهب, عطني, اعطني, أعطني, طلع, طالع")
-  private static let findVerbs = set("find, search, look, lookup, where, ابحث, دور, دوّر, بحث, وين, أين, اين")
-  private static let sendVerbs = set("send, email, mail, ارسل, أرسل, دز, ابعث, طرش")
-  private static let deleteVerbs = set("delete, remove, cancel, void, erase, احذف, حذف, امسح, الغ, الغي, ألغِ, إلغاء")
-  private static let receivedVerbs = set("received, receive, collected, got, استلمت, استلمنا, وصلني, وصلنا, قبضت, قبضنا, حصلت")
-  private static let paidVerbs = set("paid, spent, pay, bought, دفعت, دفعنا, صرفت, صرفنا, اشتريت, ادفع")
-  /// Someone else paid, by the verb itself in Arabic.
-  private static let theyPaidVerbs = set("دفع, دفعوا, دفعلي, دفعلنا, سدد, سددوا, حول, حولوا, حوللي")
-  private static let paidUs = phrases(
-    "paid me, paid us, pay me, pays me, دفع لي, دفع لنا, دفعلي, دفعلنا, دفعوا لي, دفعوا لنا, دفعت لي, دفعت لنا, حول لي, حول لنا, حوللي")
-  private static let clientWords = set("client, customer, clients, customers, عميل, زبون, عملاء, زبائن")
-  /// "What should I do if a client refuses to pay?" asks for advice, not for the day's list.
-  private static let conditions = set("if, when, because, about, لو, اذا, إذا, لما, عن")
-  /// Asked how something is done, or why: never the thing itself.
-  private static let guideStarts = phrases(
-    "how do i, how do you, how can i, how to, how should, what does, why, when, can i, can you explain, explain, tell me how, help me understand, do i, does, كيف, كيفية, شلون, ليش, لماذا, شنو معنى, اشرح, هل, متى")
-  /// Before a price said without its currency ("at 150").
-  private static let priceWords = set(
-    "at, worth, amount, price, priced, cost, costing, costs, total, value, بسعر, سعر, بمبلغ, مبلغ, بقيمة, قيمة, ب, السعر, المبلغ, القيمة")
-  private static let numberWords = set("number, no, رقم")
-  private static let months = set(
-    "january, february, march, april, may, june, july, august, september, october, november, december, jan, feb, mar, apr, jun, jul, aug, sep, sept, oct, nov, dec, يناير, فبراير, مارس, ابريل, أبريل, مايو, يونيو, يوليو, اغسطس, أغسطس, سبتمبر, اكتوبر, أكتوبر, نوفمبر, ديسمبر")
-  private static let helpStarts = phrases(
-    "how do i, how do you, how can i, how to, how should, what is, what are, what does, why, when, can i, can you explain, explain, tell me how, help me understand, is it, do i, does, كيف, كيفية, شلون, ليش, لماذا, ما هو, ما هي, شنو معنى, اشرح, هل, متى")
-  private static let filler = set(
-    "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, new, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, is, are, that, this, let, lets, against, his, her, their, about, up, has, have, had, "
-      + "من, الى, إلى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, أبي, ابغى, أبغى, اريد, أريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, مهام, رقم, كل, جميع, هذا, هذه, الان, الآن, اليوم, صفحة, قائمة, و, حساب, مرحبا, السلام, عليكم")
-  /// Around who to remind: "remind late clients to pay" names nobody.
-  private static let lateSaid = set(
-    "late, overdue, unpaid, clients, client, customers, customer, everyone, them, who, pay, paying, payment, invoice, invoices, their, still, owe, owes, "
-      + "المتأخرين, المتاخرين, المتأخر, المتأخرة, متأخر, العملاء, العميل, عملاء, عميل, الزبائن, الزبون, بالدفع, الدفع, بالسداد, السداد, يدفع, يدفعون, الفواتير, الفاتورة, فاتورة, اللي, الذين")
-  private static let methods: [(method: String, words: [[String]])] = [
-    ("knet", phrases("knet, k net, k-net, كي نت, كينت, الكي نت")),
-    ("cash", phrases("cash, in cash, نقدا, نقد, كاش, نقدي")),
-    ("cheque", phrases("cheque, check, by cheque, شيك, بشيك")),
-    ("bank_transfer", phrases("bank transfer, transfer, wire, تحويل, حوالة, تحويل بنكي")),
-    ("wamd", phrases("wamd, ومض")),
-    ("card", phrases("credit card, visa, mastercard, فيزا, بطاقة")),
-    ("link", phrases("payment link, link, رابط, رابط دفع")),
-  ]
-
-  private static let reportSaid = phrases(
-    "daily report, report of the day, today s report, todays report, morning report, my day, the day, what s new, whats new, what is new, brief me, briefing, daily brief, good morning, what happened, how are we doing, how is business, how s business, summary, تقرير اليوم, التقرير اليومي, ملخص اليوم, ملخص, صباح الخير, مساء الخير, شنو الجديد, ما الجديد, شنو صار, شنو عندي اليوم, ماذا لدي اليوم, وش عندي اليوم, شنو عندي")
-  private static let nextSaid = phrases(
-    "what should i do, what do i do, what to do, what can i do, what next, what s next, whats next, next step, next steps, what needs me, what needs attention, needs my attention, do first, guide me, help me start, start my day, what is urgent, what s urgent, anything urgent, شنو اسوي, شنو أسوي, ماذا افعل, ماذا أفعل, وش اسوي, الخطوة التالية, الخطوات التالية, ما التالي, شنو المطلوب, ما المطلوب, شنو الحين, ابدأ يومي, ساعدني ابدأ, ارشدني, شنو المستعجل")
-  private static let muchSaid = phrases("how much, how many, what do, what s, whats, what is, total, كم, شكثر, قد ايش, مجموع, اجمالي, إجمالي")
-  private static let cashSaid = phrases(
-    "cash, in the bank, bank balance, money do we have, money do i have, cash balance, balance, رصيد البنك, الرصيد, رصيد, النقد, بالبنك, في البنك, الكاش, فلوس عندنا, الفلوس")
-  private static let owedSaid = phrases(
-    "owe us, owe me, owes us, owes me, owed to us, owed to me, who owes, clients owe, customers owe, unpaid invoices total, receivable, لنا عند العملاء, على العملاء, يطلبونا, نطلب, نطلبهم, منو يطلبنا, منو ما دفع, من لم يدفع, المستحقات, ديون العملاء, لنا عند")
-  private static let weOweSaid = phrases(
-    "we owe, do i owe, i owe, bills to pay, to pay, علينا, للموردين, نطلع حق الموردين, المستحق علينا")
-  private static let salesSaid = phrases(
-    "sales, sold, sell, revenue, invoiced, turnover, بعنا, مبيعاتنا, المبيعات, مبيعات, الايراد, الإيرادات, دخلنا")
-  private static let leaveSaid = phrases(
-    "who is off, who s off, whos off, on leave, who is away, off today, من في اجازة, منو باجازة, منو بإجازة, منو في إجازة, المجازين")
-  private static let remindSelf = phrases("remind me to, remind me, remember to, ذكرني ان, ذكرني أن, ذكرني, فكرني")
-  private static let remindThem = phrases(
-    "send a reminder, send reminder, send reminders, payment reminder, remind, chase, تذكير, ارسل تذكير, أرسل تذكير, ذكر, ذكّر, طالب")
-  private static let balanceSaid = phrases("balance, owe, owes, owed, statement, رصيد, عليه, عليها, يطلب, باقي على, كشف حساب, كم على, المتبقي")
-  private static let whatsappSaid = phrases("whatsapp, whats app, on whatsapp, واتساب, واتس, الواتس, واتس اب")
-
-  private static let states: [(state: String, words: [[String]])] = [
-    ("overdue", phrases("overdue, late, past due, متأخر, متأخرة, المتأخرة, المتاخرين, متاخرات, فات موعدها")),
-    ("unpaid", phrases("unpaid, not paid, outstanding, open, غير مدفوعة, غير المدفوعة, ما اندفعت, المستحقة, لم تدفع")),
-    ("draft", phrases("draft, drafts, مسودة, مسودات, المسودات")),
-    ("paid", phrases("paid, مدفوعة, المدفوعة")),
-    ("accepted", phrases("accepted, مقبولة, المقبولة")),
-    ("expired", phrases("expired, منتهية, المنتهية")),
-  ]
-  /// The states each list can be opened on.
-  private static let listStates: [String: Set<String>] = [
-    "/invoices": ["overdue", "unpaid", "draft", "paid"], "/bills": ["overdue", "unpaid", "draft", "paid"],
-    "/quotes": ["draft", "accepted", "expired"], "/proformas": ["draft", "accepted", "expired"],
-    "/sales-orders": ["draft"], "/purchase-orders": ["draft"], "/credits": ["draft"], "/vendor-credits": ["draft"],
-    "/delivery-notes": ["draft"],
-  ]
-
-  // MARK: Reading
-
-  /// A sentence as it is worked through: which words have been understood.
-  private struct Sentence {
-    let raw: [String]
-    let words: [String]
-    let bare: [String]
-    var used: [Bool]
-
-    init(_ text: String) {
-      var raw: [String] = []
-      var words: [String] = []
-      for piece in AssistantNumbers.joinDigits(text).split(whereSeparator: \.isWhitespace) {
-        let folded = SpokenWords.tokens(String(piece))
-        for (index, token) in folded.enumerated() {
-          // A word of several parts ("what's") keeps its spelling on the first.
-          raw.append(folded.count == 1 ? Self.clean(piece) : (index == 0 ? Self.clean(piece) : ""))
-          words.append(token)
-        }
-      }
-      self.raw = raw
-      self.words = words
-      bare = words.map(SpokenWords.bare)
-      used = [Bool](repeating: false, count: words.count)
-    }
-
-    private static func clean(_ piece: Substring) -> String {
-      piece.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?؟،؛\"“”'()"))
-    }
-
-    /// Where a phrase is said, its words not yet taken.
-    func place(of phrase: [String], bare folded: Bool = false, attached: Bool = false) -> Range<Int>? {
-      let list = folded ? bare : words
-      guard !phrase.isEmpty, phrase.count <= list.count else { return nil }
-      for start in 0...(list.count - phrase.count) {
-        let range = start..<(start + phrase.count)
-        if range.contains(where: { used[$0] }) { continue }
-        let same = zip(range, phrase).allSatisfy { index, word in
-          list[index] == word
-            || (attached && index == start && SpokenWords.variants(words[index]).contains(word))
-        }
-        if same { return range }
-      }
-      return nil
-    }
-
-    func says(_ phrases: [[String]]) -> Bool { phrases.contains { place(of: $0) != nil } }
-
-    mutating func take(_ range: Range<Int>) { for index in range { used[index] = true } }
-
-    @discardableResult
-    mutating func take(first phrases: [[String]]) -> Bool {
-      for phrase in phrases {
-        if let range = place(of: phrase) {
-          take(range)
-          return true
-        }
-      }
-      return false
-    }
-
-    func has(_ set: Set<String>) -> Bool { words.indices.contains { !used[$0] && set.contains(words[$0]) } }
-
-    mutating func take(_ set: Set<String>) {
-      for index in words.indices where !used[index] && set.contains(words[index]) { used[index] = true }
-    }
-
-    /// The words left, as they were written.
-    var rest: String {
-      raw.indices.filter { !used[$0] && !raw[$0].isEmpty }.map { raw[$0] }.joined(separator: " ")
-    }
-
-    /// The words left, without those that say nothing at either end.
-    func trimmed(_ filler: Set<String>) -> String {
-      var indices = raw.indices.filter { !used[$0] && !raw[$0].isEmpty }
-      while let last = indices.last, filler.contains(words[last]) { indices.removeLast() }
-      while let first = indices.first, filler.contains(words[first]) { indices.removeFirst() }
-      return indices.map { raw[$0] }.joined(separator: " ")
-    }
-  }
-
-  /// What was asked. `names`: the clients, vendors and employees the person may see; `today`: "2026-12-24".
-  public static func parse(_ text: String, names: [AssistantName] = [], today: String = ISODates.today())
-    -> AssistantCommand
-  {
-    var said = Sentence(text)
-    guard !said.words.isEmpty else { return .ask }
-    let help = starts(said, with: helpStarts)
-
-    let guide = starts(said, with: guideStarts)
-
-    // Asked about the day, or what to do.
-    if !guide, said.words.count <= 9, !said.has(conditions), said.says(nextSaid) { return .next }
-    var asked = said
-    if !guide, said.words.count <= 9, asked.take(first: reportSaid), !asked.has(createVerbs) {
-      if thing(in: asked, creating: false).map({ $0.thing.page == "/reports" }) ?? true { return .report }
-    }
-    if help { return .ask }
-
-    // "Remind me to call the bank tomorrow": a task.
-    if said.take(first: remindSelf) { return .create(task(&said, today: today)) }
-
-    let deleting = said.has(deleteVerbs)
-    let sending = said.has(sendVerbs)
-    let onWhatsapp = said.says(whatsappSaid)
-
-    // "Send a reminder to Blue Harbour."
-    if !deleting, said.says(remindThem) {
-      said.take(first: remindThem)
-      drop(&said, verbs: [sendVerbs, showVerbs])
-      _ = takeThing(&said, creating: false)
-      return .record(said.trimmed(filler.union(lateSaid)), .remind)
-    }
-    if deleting {
-      drop(&said, verbs: [deleteVerbs])
-      _ = takeThing(&said, creating: false)
-      return .record(said.trimmed(filler), .delete)
-    }
-
-    // "How much…" (a page's own name, "balance sheet", is not a question)
-    let page = thing(in: said, creating: false)
-    if (page?.range.count ?? 0) < 2, said.says(muchSaid) || said.says(owedSaid) || said.says(leaveSaid) || said.says(balanceSaid) {
-      if !said.has(createVerbs), let figure = figure(said, names: names) { return figure }
-    }
-
-    // A new record: asked for in so many words, or told as it happened ("paid 20 KD for fuel").
-    // "Write a polite apology…" is for the AI service: a record is named close to its verb, or with an amount.
-    let creating = said.has(createVerbs) && !writesText(said)
-    let received = said.has(receivedVerbs) || theyPaid(said, names)
-    let paid = said.has(paidVerbs)
-    let amounts = AssistantNumbers.find(said.words)
-    let named = thing(in: said, creating: true)
-    if creating || paysVendor(said, names) || ((received || paid) && !amounts.isEmpty) || (named?.thing.create != nil && amounts.contains { $0.money })
-    {
-      if let draft = draft(&said, names: names, today: today, received: received, paid: paid, creating: creating) {
-        return .create(draft)
-      }
-    }
-
-    if sending || onWhatsapp {
-      drop(&said, verbs: [sendVerbs, showVerbs])
-      said.take(first: whatsappSaid)
-      _ = takeThing(&said, creating: false)
-      let who = said.trimmed(filler)
-      return who.isEmpty ? .ask : .record(who, onWhatsapp ? .whatsapp : .send)
-    }
-
-    // "Show overdue invoices", "open payroll", "find Blue Harbour".
-    let showing = said.has(showVerbs) || said.has(findVerbs)
-    drop(&said, verbs: [showVerbs, findVerbs])
-    let whole = said
-    if let thing = takeThing(&said, creating: false) {
-      var page = thing.page
-      let allowed = listStates[thing.page] ?? []
-      if let state = states.first(where: { allowed.contains($0.state) && said.says($0.words) }) {
-        said.take(first: state.words)
-        page += "?status=\(state.state)"
-      } else if page == "/cheques", said.says(phrases("this week, week, هذا الاسبوع, الاسبوع")) {
-        said.take(first: phrases("this week, week, هذا الاسبوع, الاسبوع"))
-        page += "?filter=week"
-      }
-      let rest = said.trimmed(filler)
-      if rest.isEmpty { return .open(page: page) }
-      // "Invoice 107", "Blue Harbour's invoices".
-      if showing || rest.split(separator: " ").count <= 4 { return .find(rest) }
-      return .ask
-    }
-    if let state = states.first(where: { $0.state == "overdue" }), whole.says(state.words), showing || whole.words.count <= 3 {
-      return .open(page: "/invoices?status=overdue")
-    }
-    let rest = said.trimmed(filler)
-    if rest.isEmpty { return .ask }
-    if showing { return .find(rest) }
-    // A name or a number on its own.
-    if said.words.count <= 5, !AssistantNames.matches(rest, among: names).isEmpty { return .find(rest) }
-    if said.words.count <= 2, rest.contains(where: \.isNumber) { return .find(rest) }
-    return .ask
+  /// What was asked. `names`: the clients, vendors and employees the person may see; `today`:
+  /// "2026-12-24"; `dinar`: the currency plain "dinar" means, the company's own.
+  public static func parse(
+    _ text: String, names: [AssistantName] = [], today: String = ISODates.today(), dinar: String = "KWD"
+  ) -> AssistantCommand {
+    var reading = AssistantReading(text, names: names, today: today, dinar: dinar)
+    return reading.command()
   }
 
   /// Where something is done, for a question the AI service can't be asked: the thing it is about.
   public static func subject(of text: String) -> (page: String, create: String?)? {
-    thing(in: Sentence(text), creating: true).map { ($0.thing.page, $0.thing.create) }
-  }
-
-  // MARK: Parts
-
-  private static func starts(_ said: Sentence, with phrases: [[String]]) -> Bool {
-    var words = said.words[...]
-    // "Hi, how do I…", "please, …".
-    while let first = words.first, ["hi", "hey", "hello", "please", "ok", "okay", "maham", "مرحبا", "لو", "سمحت"].contains(first) {
-      words = words.dropFirst()
-    }
-    return phrases.contains { phrase in
-      words.starts(with: phrase)
-        && !(phrase == ["what", "is"] && AssistantParser.asksFigure(said)) && !AssistantParser.asksWhoOwes(said)
-    }
-  }
-
-  private static func asksFigure(_ said: Sentence) -> Bool {
-    said.says(cashSaid) || said.says(owedSaid) || said.says(weOweSaid) || said.says(salesSaid) || said.says(balanceSaid)
-  }
-
-  private static func asksWhoOwes(_ said: Sentence) -> Bool { said.says(owedSaid) || said.says(leaveSaid) }
-
-  /// "Write a message to a customer": words are wanted, not a record.
-  private static func writesText(_ said: Sentence) -> Bool {
-    guard said.has(set("write, draft, prepare, اكتب, حضر, جهز")) else { return false }
-    return said.says(phrases(
-      "message, email, reply, apology, text, note to, paragraph, post, announcement, رسالة, رد, اعتذار, نص, ايميل, إعلان, منشور"))
-  }
-
-  private static func drop(_ said: inout Sentence, verbs: [Set<String>]) { for set in verbs { said.take(set) } }
-
-  /// The thing named, the one with the most words; the earliest of those as long.
-  private static func thing(in said: Sentence, creating: Bool) -> (thing: Thing, range: Range<Int>)? {
-    var best: (thing: Thing, range: Range<Int>)?
-    for thing in things where !creating || thing.create != nil {
-      for phrase in thing.phrases {
-        guard let range = said.place(of: phrase, bare: true, attached: true) else { continue }
-        if let found = best, found.range.count > range.count { continue }
-        if let found = best, found.range.count == range.count, found.range.lowerBound <= range.lowerBound { continue }
-        best = (thing, range)
-      }
-    }
-    return best
-  }
-
-  private static func takeThing(_ said: inout Sentence, creating: Bool) -> Thing? {
-    guard let found = thing(in: said, creating: creating) else { return nil }
-    said.take(found.range)
-    return found.thing
-  }
-
-  private static func figure(_ said: Sentence, names: [AssistantName]) -> AssistantCommand? {
-    if said.says(leaveSaid) { return .figure(.leave) }
-    // Someone's own balance before everyone's.
-    if said.says(balanceSaid) || said.says(owedSaid) {
-      var left = said
-      left.take(first: balanceSaid)
-      left.take(first: muchSaid)
-      left.take(filler)
-      let who = AssistantNames.matches(left.rest, among: names.filter { $0.kind != .employee })
-      if let first = who.first { return .balance(name: who.count == 1 ? first.name : left.trimmed(filler)) }
-    }
-    if said.says(states[0].words) { return .figure(.overdue) }
-    if said.says(owedSaid) { return .figure(.owed) }
-    if said.says(weOweSaid) { return .figure(.bills) }
-    if said.says(salesSaid) { return .figure(.sales) }
-    if said.says(cashSaid) { return .figure(.cash) }
-    guard let thing = thing(in: said, creating: false)?.thing else { return nil }
-    switch thing.page {
-    case "/bills": return .figure(.bills)
-    case "/invoices": return .figure(.owed)
-    case "/banking": return .figure(.cash)
-    case "tasks": return .figure(.tasks)
-    case "/payroll/leave": return .figure(.leave)
-    default: return .open(page: thing.page)
-    }
-  }
-
-  /// "Blue Harbour paid me 250", "client paid 300 cash": the money came in.
-  private static func theyPaid(_ said: Sentence, _ names: [AssistantName]) -> Bool {
-    if said.says(paidUs) { return true }
-    func client(_ words: some Sequence<String>) -> Bool {
-      // Without the verb and the amount, which are no part of a name.
-      let words = words.filter {
-        !filler.contains($0) && !theyPaidVerbs.contains($0) && !AssistantNumbers.currency.contains($0)
-          && AssistantNumbers.digits($0) == nil
-      }
-      if words.contains(where: { clientWords.contains(SpokenWords.bare($0)) }) { return true }
-      let text = words.joined(separator: " ")
-      return !AssistantNames.matches(text, among: names.filter { $0.kind == .customer }).isEmpty
-        && AssistantNames.matches(text, among: names.filter { $0.kind == .vendor }).isEmpty
-    }
-    if said.has(theyPaidVerbs) { return client(said.words) }
-    // Who is said before "paid" paid; who is said after it was paid.
-    guard let verb = said.words.firstIndex(of: "paid") else { return false }
-    return client(said.words[..<verb])
-  }
-
-  /// "Pay Gulf Paper": a payment to them, whatever the amount.
-  private static func paysVendor(_ said: Sentence, _ names: [AssistantName]) -> Bool {
-    guard let first = said.words.first(where: { !filler.contains($0) }), ["pay", "ادفع", "سدد"].contains(first)
-    else { return false }
-    let rest = said.words.filter { !filler.contains($0) }.dropFirst().joined(separator: " ")
-    return !AssistantNames.matches(rest, among: names.filter { $0.kind == .vendor }).isEmpty
-  }
-
-  /// Whether a number said without its currency is an amount: not a quantity ("3 chairs"), a day
-  /// ("12 March") or a record's number ("bill 4521").
-  private static func isAmount(
-    _ found: AssistantNumbers.Found, _ said: Sentence, after thing: Range<Int>?, oneLine: Bool
-  ) -> Bool {
-    let start = found.range.lowerBound
-    let end = found.range.upperBound
-    if end < said.words.count, months.contains(said.words[end]) { return false }
-    if start > 0, months.contains(said.words[start - 1]) || numberWords.contains(said.words[start - 1]) { return false }
-    if let thing, thing.upperBound == start, found.value == found.value.rounded() { return false }
-    guard oneLine else { return true }
-    // A document's line: only what is said as its price, or last.
-    if start > 0, priceWords.contains(said.words[start - 1]) || said.words[start].hasPrefix("ب") { return true }
-    return end == said.words.count || ["for", "عن", "مقابل"].contains(said.words[end])
-  }
-
-  /// The documents and items a price goes into.
-  private static let priced: Set<String> = [
-    "invoice", "quote", "proforma", "sales_order", "delivery_note", "credit", "recurring", "bill", "purchase_order",
-    "vendor_credit", "product",
-  ]
-
-  private static func draft(
-    _ said: inout Sentence, names: [AssistantName], today: String, received: Bool, paid: Bool, creating: Bool
-  ) -> AssistantDraft? {
-    let makes = said.words.contains("make")
-    drop(&said, verbs: [createVerbs, receivedVerbs, paidVerbs, showVerbs])
-    if received { said.take(theyPaidVerbs) }
-    var draft = AssistantDraft(kind: "")
-    let vendors = names.filter { $0.kind == .vendor }
-    let customers = names.filter { $0.kind == .customer }
-    func says(_ names: [AssistantName]) -> Bool {
-      var trial = said
-      return named(&trial, names) != nil
-    }
-    let found = thing(in: said, creating: true)
-    if let found {
-      said.take(found.range)
-      draft.kind = found.thing.create ?? ""
-    }
-    if draft.kind == "task" { return task(&said, today: today) }
-    if received || paid, !creating {
-      // Told as it happened: the word says what was paid, or who, not what to make.
-      switch draft.kind {
-      case "client", "vendor", "employee", "product": draft.kind = ""
-      case "invoice": draft.kind = !received ? "" : says(vendors) && !says(customers) ? "bill" : "payment_in"
-      case "bill": if !received { draft.kind = "" }
-      default: break
-      }
-    }
-
-    let amounts = AssistantNumbers.find(said.words).filter { found in !found.range.contains { said.used[$0] } }
-    let making = ["client", "vendor", "employee", "product", "letter"].contains(draft.kind)
-    let plain = amounts.first {
-      isAmount($0, said, after: found?.range, oneLine: priced.contains(draft.kind))
-    }
-    if let amount = amounts.first(where: \.money) ?? (making && draft.kind != "product" ? nil : plain) {
-      draft.amount = amount.value
-      if amount.money { draft.currency = "KWD" }
-      let start = amount.range.lowerBound
-      let from = start > 0 && AssistantNumbers.currency.contains(said.words[start - 1]) ? start - 1 : start
-      said.take(from..<amount.range.upperBound)
-    }
-    if draft.kind.hasPrefix("payment") || draft.kind == "expense" || received || paid {
-      for method in methods where said.says(method.words) {
-        said.take(first: method.words)
-        draft.method = method.method
-        break
-      }
-    }
-    if making {
-      // A new contact's own name is what is left, whoever it sounds like.
-      if draft.kind == "letter" {
-        draft.name = named(&said, names.filter { $0.kind == .employee }) ?? said.trimmed(filler)
-      } else {
-        draft.name = said.trimmed(filler)
-      }
-      return draft
-    }
-
-    if draft.kind.isEmpty {
-      if received {
-        draft.kind = "payment_in"
-      } else if paid {
-        // Paid a vendor, or paid for something.
-        var trial = said
-        let vendor = named(&trial, vendors)
-        draft.kind = vendor == nil ? "expense" : "payment_out"
-      } else {
-        return nil
-      }
-    } else if draft.kind == "payment_in", paid, !received {
-      var trial = said
-      if named(&trial, customers) == nil, named(&trial, vendors) != nil { draft.kind = "payment_out" }
-    }
-    if draft.kind == "payment_in", !received {
-      // "Payment to Gulf Paper" goes out.
-      var trial = said
-      if named(&trial, customers) == nil, let vendor = named(&trial, vendors) {
-        draft.kind = "payment_out"
-        draft.name = vendor
-        said = trial
-      } else if makes, !says(customers) {
-        // "Make a payment": to someone; one received is recorded.
-        draft.kind = "payment_out"
-      }
-    }
-    let buying = ["bill", "expense", "purchase_order", "payment_out", "vendor_credit"].contains(draft.kind)
-    if draft.name.isEmpty { draft.name = named(&said, buying ? vendors : customers) ?? "" }
-    said.take(phrases("tomorrow, today, اليوم, باجر, غدا").reduce(into: Set<String>()) { $0.formUnion($1) })
-    let rest = said.trimmed(filler)
-    if draft.name.isEmpty, !rest.isEmpty, draft.kind != "expense" {
-      // Someone not known: the words after "for" or "to", else all of them.
-      let parts = splitName(said)
-      draft.name = parts.name
-      draft.note = parts.note
-    } else {
-      draft.note = rest
-    }
-    // A number alone says nothing of what it is for.
-    if draft.note.allSatisfy({ $0.isNumber || $0.isPunctuation || $0.isWhitespace }) { draft.note = "" }
-    return draft
-  }
-
-  /// The one of `names` said, by its own name, its words taken; nil when none is, or several are as likely.
-  private static func named(_ said: inout Sentence, _ names: [AssistantName]) -> String? {
-    let left = said.words.indices.filter { !said.used[$0] && !filler.contains(said.words[$0]) }
-    let text = left.map { said.words[$0] }.joined(separator: " ")
-    let found = AssistantNames.matches(text, among: names)
-    guard found.count == 1, let name = found.first else { return nil }
-    let tokens = name.tokens.flatMap { $0 }
-    var took = false
-    for index in left where tokens.contains(where: { SpokenWords.close(said.words[index], $0) }) {
-      said.used[index] = true
-      took = true
-    }
-    if !took {
-      // Heard in the other language's letters: the words that sound like part of the name.
-      for index in left {
-        // As said, or without the "to" written on it.
-        let heard = [said.words[index], SpokenWords.variants(said.words[index]).last ?? ""].map(SpokenWords.sound)
-        if heard.contains(where: { sound in !sound.isEmpty && name.sounds.contains { $0.contains(sound) } }) {
-          said.used[index] = true
-        }
-      }
-    }
-    return name.name
-  }
-
-  /// "Alpha Trading for cleaning": who, and what for.
-  private static func splitName(_ said: Sentence) -> (name: String, note: String) {
-    let forWords: Set<String> = ["for", "عن", "مقابل"]
-    let indices = said.raw.indices.filter { !said.used[$0] && !said.raw[$0].isEmpty }
-    var groups: [[Int]] = [[]]
-    for index in indices {
-      if forWords.contains(said.words[index]) { groups.append([]) } else { groups[groups.count - 1].append(index) }
-    }
-    let texts = groups.map { group -> String in
-      var group = group[...]
-      while let first = group.first, filler.contains(said.words[first]) { group = group.dropFirst() }
-      while let last = group.last, filler.contains(said.words[last]) { group = group.dropLast() }
-      return group.map { said.raw[$0] }.joined(separator: " ")
-    }.filter { !$0.isEmpty }
-    return (texts.first ?? "", texts.dropFirst().joined(separator: " "))
-  }
-
-  // MARK: Tasks and days
-
-  private static let weekdays: [(day: Int, words: [[String]])] = [
-    (1, phrases("on sunday, sunday, يوم الاحد, الأحد")), (2, phrases("on monday, monday, يوم الاثنين, الاثنين")),
-    (3, phrases("on tuesday, tuesday, يوم الثلاثاء, الثلاثاء")),
-    (4, phrases("on wednesday, wednesday, يوم الاربعاء, الأربعاء")),
-    (5, phrases("on thursday, thursday, يوم الخميس, الخميس")), (6, phrases("on friday, friday, يوم الجمعة, الجمعة")),
-    (7, phrases("on saturday, saturday, يوم السبت, السبت")),
-  ]
-
-  private static func task(_ said: inout Sentence, today: String) -> AssistantDraft {
-    var draft = AssistantDraft(kind: "task")
-    draft.due = day(&said, today: today)
-    draft.note = said.trimmed(set("to, a, an, the, please, for, called, named, me, ان, أن, اني, باسم, عنوانها, من, فضلك, لي"))
-    return draft
-  }
-
-  /// The day said, its words taken: "tomorrow", "next week", "on Sunday".
-  private static func day(_ said: inout Sentence, today: String) -> String? {
-    if said.take(first: phrases("the day after tomorrow, day after tomorrow, after tomorrow, بعد غد, بعد باجر, بعد بكرة")) {
-      return ISODates.addDays(today, 2)
-    }
-    if said.take(first: phrases("tomorrow, باجر, بكرة, بكره, غدا, غداً")) { return ISODates.addDays(today, 1) }
-    if said.take(first: phrases("next week, in a week, الاسبوع القادم, الاسبوع الجاي, الأسبوع القادم")) {
-      return ISODates.addDays(today, 7)
-    }
-    for weekday in weekdays where said.take(first: weekday.words) {
-      for ahead in 1...7 {
-        let date = ISODates.addDays(today, ahead)
-        if self.weekday(date) == weekday.day { return date }
-      }
-    }
-    if said.take(first: phrases("today, tonight, اليوم, الليلة")) { return today }
-    return nil
+    AssistantSentence(text).thing(creating: true).map { ($0.thing.page, $0.thing.create) }
   }
 
   /// 1 for Sunday to 7 for Saturday.
   static func weekday(_ date: String) -> Int? {
     // 4 January 1970 was a Sunday.
     ISODates.daysBetween("1970-01-04", date).map { (($0 % 7) + 7) % 7 + 1 }
+  }
+}
+
+/// The contacts one sentence may be about, each part of it looked for among them once.
+final class AssistantPeople {
+  private let said: [String]
+  private let all: [AssistantName]
+  /// Those any word of the sentence may name: a company has thousands, and they are asked for many times.
+  private lazy var names = AssistantNames.near(said, among: all)
+  private var found: [String: [(name: AssistantName, score: Double)]] = [:]
+
+  init(_ names: [AssistantName], said: [String]) {
+    self.said = said
+    all = names
+  }
+
+  func matches(_ text: String, _ kinds: Set<AssistantName.Kind>) -> [(name: AssistantName, score: Double)] {
+    guard !text.isEmpty, !names.isEmpty else { return [] }
+    let all = found[text] ?? AssistantNames.scored(text, among: names)
+    found[text] = all
+    let some = all.filter { kinds.contains($0.name.kind) }
+    let best = Set(AssistantNames.best(some).map(\.id))
+    var seen: Set<String> = []
+    return some.filter { best.contains($0.name.id) && seen.insert($0.name.id).inserted }
+  }
+}
+
+/// One sentence being read.
+struct AssistantReading {
+  typealias W = AssistantWords
+
+  var said: AssistantSentence
+  let people: AssistantPeople
+  let today: String
+  let dinar: String
+  /// "I want…": the thing itself may follow.
+  var wants = false
+  /// "Can you…", "please": a question mark after it asks for nothing.
+  var polite = false
+  /// "Tell me…": a question follows.
+  var asking = false
+
+  init(_ text: String, names: [AssistantName], today: String, dinar: String) {
+    said = AssistantSentence(text)
+    people = AssistantPeople(names, said: said.words)
+    self.today = today
+    self.dinar = dinar
+  }
+
+  // MARK: What was asked
+
+  mutating func command() -> AssistantCommand {
+    guard !said.isEmpty else { return .ask }
+    let greeted = takeLead()
+    if said.isEmpty { return greeted ? .report : .ask }
+    if isName() { return .find(text(said.trimmed(W.filler))) }
+    // A task keeps its own words, whatever they would mean alone.
+    if let task = reminder() ?? newTask() { return .create(task) }
+    if let day = day() { return day }
+    if explains || refuses { return .ask }
+    if asks { return answer() }
+    if said.take(first: W.remindSelf) { return .create(task()) }
+    if let answer = contactDetails() { return answer }
+    if let reminder = remind() { return reminder }
+    if writesText || tellsWish { return .ask }
+    if let other = unable() { return other }
+    if let figure = figure() { return figure }
+    if let deletion = delete() { return deletion }
+    if let page = payroll() { return page }
+    if let record = newRecord() { return record }
+    if let sending = send() { return sending }
+    return look()
+  }
+
+  /// Takes the greeting and the politeness before what is asked ("good morning, can you please…").
+  /// Whether it wished a good day: said alone, the day is told.
+  private mutating func takeLead() -> Bool {
+    var greeted = false
+    while let first = said.first {
+      if let range = said.phrase(W.telling, at: first), said.words.count > range.upperBound {
+        // "Remind me to…" is a task, "remind me who…" a question.
+        let reminds = said.phrase(W.remindSelf, at: first) != nil
+        if reminds, said.phrase(W.questionStarts, at: range.upperBound) == nil { return greeted }
+        said.take(range)
+        asking = true
+      } else if let range = said.phrase(W.greetings, at: first) {
+        greeted = greeted || said.phrase(W.dayGreetings, at: first) != nil
+        said.take(range)
+      } else if let range = said.phrase(W.mayI, at: first), said.isOne(range.upperBound, of: W.seeing) {
+        said.take(range)
+        polite = true
+      } else if let range = said.phrase(W.polite, at: first) {
+        wants = said.phrase(W.wanting, at: first) == range
+        polite = true
+        said.take(range)
+      } else if let range = said.phrase(W.wanting, at: first) {
+        wants = true
+        said.take(range)
+      } else {
+        break
+      }
+    }
+    if polite { said.hearAsked(W.commands) }
+    return greeted
+  }
+
+  // MARK: Kinds of sentences
+
+  /// The first word that says something.
+  var lead: Int? { said.left.first { !said.isOnly($0, in: W.filler) } }
+
+  /// "How do I…", "why…": explained by the AI service.
+  private var explains: Bool {
+    guard let first = said.first, said.phrase(W.figureHow, at: first) == nil,
+      let guide = said.phrase(W.guides, at: first)
+    else { return false }
+    // "Show me how much we owe" asks for a figure.
+    return said.phrase(W.figureHow, at: guide.upperBound - 1) == nil
+  }
+
+  /// "Don't send it", "لا ترسل": nothing is asked for.
+  private var refuses: Bool {
+    guard let first = said.first else { return false }
+    return said.phrase(W.refusing, at: first) != nil
+      || (said.words[first] == "لا" && said.word(first + 1).hasPrefix("ت"))
+  }
+
+  /// A question, wherever its question word stands.
+  private var asks: Bool {
+    guard let first = said.first else { return false }
+    if asking { return true }
+    if let place = said.phrase(W.whereIs, at: first) {
+      // "وين اقدر اجدد الرخصة": where something is done, not where a record is.
+      return ["اقدر", "نقدر", "ممكن", "احصل", "اروح", "يمكن", "وصل", "وصلت", "صار", "صارت", "راح", "راحت"].contains(
+        said.word(place.upperBound))
+    }
+    if said.phrase(W.questionStarts, at: first) != nil || said.says(W.questionWords) { return true }
+    guard said.marked, !polite, !wants, let lead else { return false }
+    return !said.isOne(lead, of: W.createVerbs.union(W.showVerbs).union(W.findVerbs).union(W.sendVerbs))
+  }
+
+  /// "Write a message to a customer", "send happy…": words are wanted, not a record.
+  private var writesText: Bool {
+    guard let lead, said.isOne(lead, of: W.writeVerbs) else { return false }
+    if let letter = said.thing(creating: true), letter.thing.create == "letter" {
+      // The app's letters are for its employees.
+      return said.has(W.clientWords) || someone([.customer, .vendor]) != nil
+    }
+    guard let text = said.place(of: W.texts), document() == nil,
+      !["by", "via", "on", "through"].contains(said.word(text.lowerBound - 1))
+    else { return false }
+    // "An invoice for contract work" is an invoice; "a product description" is a description.
+    guard let thing = said.things(creating: true).first else { return true }
+    return text.lowerBound < thing.range.lowerBound
+      || (thing.thing.create == "product" && text.lowerBound == thing.range.upperBound)
+  }
+
+  /// "Sandline wants to cancel…": told of someone, not asked for.
+  private var tellsWish: Bool {
+    guard let wish = said.place(of: W.othersWish) else { return false }
+    let verbs = W.createVerbs.union(W.showVerbs).union(W.sendVerbs).union(W.deleteVerbs)
+    return !said.left.contains { $0 < wish && said.isOne($0, of: verbs) }
+  }
+
+  // MARK: Someone
+
+  /// Someone known, and the words that said so.
+  struct Someone {
+    let names: [AssistantName]
+    let words: [Int]
+    /// The one meant; nil when several are as likely.
+    var only: AssistantName? { names.count == 1 ? names[0] : nil }
+  }
+
+  func someone(_ kinds: Set<AssistantName.Kind>) -> Someone? { someone(kinds, among: said.left) }
+
+  func someone(_ kinds: Set<AssistantName.Kind>, among indices: [Int]) -> Someone? {
+    let left = indices.filter { !said.isOnly($0, in: W.filler) && !AssistantNumbers.isCurrency(said.words[$0]) }
+    let found = people.matches(left.map { said.words[$0] }.joined(separator: " "), kinds).map(\.name)
+    guard !found.isEmpty else { return nil }
+    let tokens = Set(found.flatMap { $0.tokens.flatMap { $0 } })
+    let telling = tokens.subtracting(AssistantNames.common)
+    let close = left.filter { index in tokens.contains { SpokenWords.close(said.words[index], $0) } }
+    var best: [Int] = []
+    var group: [Int] = []
+    let written = Set(found.flatMap { SpokenWords.tokens($0.name) })
+    // "The clinic for Northwind": of two as long, the one its name starts with.
+    let openings = Set(found.flatMap { $0.tokens.compactMap(\.first) })
+    func opens(_ group: [Int]) -> Bool {
+      group.contains { word in openings.contains { SpokenWords.close(said.words[word], $0) } }
+    }
+    for index in close {
+      // The words of one name stand together ("House of Flowers").
+      if let last = group.last, !(last + 1..<index).allSatisfy({ written.contains(said.words[$0]) }) { group = [] }
+      group.append(index)
+      let says = group.contains { word in telling.contains { SpokenWords.close(said.words[word], $0) } }
+      if says, group.count > best.count || (group.count == best.count && opens(group) && !opens(best)) { best = group }
+    }
+    if best.isEmpty { best = heard(found, among: left) }
+    guard let first = best.first, let last = best.last else { return nil }
+    var words = indices.filter { ($0 >= first && $0 <= last) }
+    // "شركة ساندلاين", "Sandline Company": the kind of company is part of the name.
+    let kind = ["company", "co", "group", "trading", "est", "wll", "llc", "شركه", "موسسه", "مجموعه", "محل", "مكتب"]
+    if indices.contains(first - 1),
+      kind.contains(said.word(first - 1)) || kind.contains(SpokenWords.variants(said.word(first - 1)).last ?? "")
+    {
+      words.insert(first - 1, at: 0)
+    }
+    if indices.contains(last + 1), kind.contains(said.word(last + 1)) { words.append(last + 1) }
+    return Someone(names: found, words: words)
+  }
+
+  /// Heard in the other language's letters: the words in a row that sound most like the name.
+  private func heard(_ names: [AssistantName], among left: [Int]) -> [Int] {
+    let sounds = names.flatMap(\.sounds)
+    var best: [Int] = []
+    var most = 0
+    for start in left.indices {
+      for end in start..<min(start + 5, left.count) {
+        let run = left[start...end]
+        var words = run.map { said.words[$0] }
+        for _ in 0..<2 {
+          let sound = SpokenWords.sound(words.joined(separator: " "))
+          for own in sounds where sound.utf8.count >= 4 {
+            let score = own.hasPrefix(sound) ? sound.utf8.count : sound.contains(own) ? own.utf8.count : 0
+            if score > most || (score == most && score > 0 && run.count < best.count) {
+              most = score
+              best = Array(run)
+            }
+          }
+          // The "to" written on the first.
+          words[0] = SpokenWords.variants(words[0]).last ?? words[0]
+        }
+      }
+    }
+    return best
+  }
+
+  /// The sentence is a name, and nothing else ("Blue Harbour").
+  private func isName() -> Bool {
+    let left = said.trimmed(W.filler)
+    guard !left.isEmpty, said.left.count <= 5 else { return false }
+    let text = left.map { said.words[$0] }.joined(separator: " ")
+    let found = people.matches(text, [.customer, .vendor, .employee])
+    guard let first = found.first, let who = someone([.customer, .vendor, .employee], among: left),
+      Set(left).isSubset(of: who.words)
+    else { return false }
+    // "Cash" is the cash, even when a client is called Cash Converters.
+    let telling = !said.things().isEmpty || said.says(W.cashSaid) || said.says(W.salesSaid) || said.says(W.balanceSaid)
+    return first.score >= 0.9 || !telling
+  }
+
+  // MARK: Numbers
+
+  var numbers: [AssistantNumbers.Found] {
+    AssistantNumbers.find(said.counted).filter { found in !found.range.contains { said.used[$0] } }
+  }
+
+  /// A document said with its number ("invoice 107", "INV-0107").
+  struct Document {
+    /// The number as written.
+    let text: String
+    /// `CreateAction.id`; "" when only the number was said.
+    let kind: String
+    let range: Range<Int>
+  }
+
+  func document() -> Document? {
+    let numbers = self.numbers
+    for each in said.things() {
+      guard let kind = each.thing.create, W.numbered.contains(kind) else { continue }
+      var index = each.range.upperBound
+      while W.numberWords.contains(said.word(index)) { index += 1 }
+      guard index < said.words.count, !said.used[index] else { continue }
+      // "Invoice 250 KD" says its price, "invoices 2025" a year.
+      let number = numbers.first { $0.range.contains(index) }
+      if number?.money == true || (each.many && number.map(isYear) == true) { continue }
+      // "Invoice 3 chairs at 25 KD": how many.
+      if numbers.contains(where: \.money), counts(said.word(number?.range.upperBound ?? 0)) { continue }
+      let written = said.words[index].contains(where: \.isNumber)
+      if written
+        || (number.map { $0.value == $0.value.rounded() && $0.value > 0 && $0.value < 1e12 } == true
+          && number?.range.lowerBound == index)
+      {
+        guard written else {
+          let end = number?.range.upperBound ?? index + 1
+          return Document(text: String(Int(number?.value ?? 0)), kind: kind, range: each.range.lowerBound..<end)
+        }
+        // "INV 2026 0107": said in pieces, the last one written with its zeros.
+        var end = index + 1
+        while said.word(end).hasPrefix("0"), said.word(end).allSatisfy(\.isNumber), !said.used[end] { end += 1 }
+        let text = said.raw[index..<end].joined(separator: " ")
+        return Document(text: text, kind: kind, range: each.range.lowerBound..<end)
+      }
+    }
+    // Letters and digits: a number of ours, not an amount.
+    let code = said.left.first { index in
+      let word = said.words[index]
+      guard word.count >= 4, word.filter(\.isNumber).count >= 2, AssistantNumbers.digits(word) == nil else {
+        return false
+      }
+      return word.contains("-") || word.first?.isLetter == true
+    }
+    return code.map { Document(text: said.raw[$0], kind: "", range: $0..<($0 + 1)) }
+  }
+
+  /// Whether a word right after a number is what it counts: one that is nothing else here.
+  private func counts(_ next: String) -> Bool {
+    let known = [
+      W.filler, W.forWords, W.fromWords, W.toWords, W.days, W.sendVerbs, W.channels, W.deleteVerbs, W.receivedVerbs,
+      W.paidVerbs, W.payVerbs, W.theyPaidVerbs, W.lateSaid,
+    ]
+    guard !next.isEmpty, !next.contains(where: \.isNumber), !AssistantNumbers.isCurrency(next) else { return false }
+    return !known.contains { AssistantSentence.matches(next, $0) }
+      && someone([.customer, .vendor])?.words.contains { said.words[$0] == next } != true
+  }
+
+  func isYear(_ number: AssistantNumbers.Found) -> Bool {
+    number.digits && !number.money && number.value >= 2000 && number.value < 2100
+      && number.value == number.value.rounded()
+  }
+
+  // MARK: Time
+
+  enum Time { case none, today, month, ahead, other }
+
+  /// The time asked about, its words taken.
+  private func takeTime(_ said: inout AssistantSentence) -> Time {
+    var time = Time.none
+    for number in AssistantNumbers.find(said.counted)
+    where isYear(number) && !number.range.contains(where: { said.used[$0] }) {
+      said.take(number.range)
+      time = .other
+    }
+    // "الشهر" alone is this month; "الشهر الماضي" is not.
+    if said.says(W.otherTimes) || said.has(W.months) { time = .other }
+    if time == .none, said.says(W.ahead) { time = .ahead }
+    if time == .none, said.says(W.thisMonth) || said.words.contains("الشهر") { time = .month }
+    if time == .none, said.says(W.now) { time = .today }
+    // "This week" is ahead, though "week" is in another list.
+    if time == .other, said.says(W.ahead), !said.has(W.months) {
+      var rest = said
+      rest.take(all: W.ahead)
+      if !rest.says(W.otherTimes) { time = .ahead }
+    }
+    for phrases in [W.ahead, W.thisMonth, W.otherTimes, W.now] { said.take(all: phrases) }
+    for index in said.left
+    where W.months.contains(said.words[index]) || said.words[index] == "الشهر" || said.words[index] == "شهر" {
+      said.take(index)
+    }
+    return time
+  }
+
+  // MARK: Questions
+
+  /// Every word left is one of these phrases or things, or says nothing by itself.
+  private func covers(
+    _ sentence: AssistantSentence, _ phrases: [[[String]]] = [], things: Set<String> = [], anyThing: Bool = false,
+    words: Set<String> = []
+  ) -> Bool {
+    leftovers(sentence, phrases, things: things, anyThing: anyThing, words: words).isEmpty
+  }
+
+  private func leftovers(
+    _ sentence: AssistantSentence, _ phrases: [[[String]]] = [], things: Set<String> = [], anyThing: Bool = false,
+    words: Set<String> = []
+  ) -> [Int] {
+    var rest = sentence
+    for list in phrases { rest.take(all: list) }
+    for each in rest.things() where anyThing || things.contains(each.thing.page) { rest.take(each.range) }
+    _ = takeTime(&rest)
+    return rest.left.filter { index in
+      let word = rest.words[index]
+      return !W.quiet.contains(word) && !W.quiet.contains(rest.bare[index]) && !words.contains(word)
+        && !rest.isOne(index, of: W.showVerbs)
+    }
+  }
+
+  private mutating func answer() -> AssistantCommand {
+    if let document = document() { return .find(document.text) }
+    return contactDetails() ?? figure(asked: true) ?? askedList() ?? .ask
+  }
+
+  /// "How many invoices", "كم فاتورة": the list says, not a sum of money.
+  private var counts: Bool {
+    if said.says(W.phrases("how many, number of, عدد")) { return true }
+    guard let how = said.place(of: W.phrases("كم"))?.upperBound, let thing = said.thing() else { return false }
+    return thing.range.lowerBound == how && !thing.many && !said.words[how].hasPrefix("ال")
+  }
+
+  /// "What is a balance sheet?" asks what it means, "what is our balance?" how much it is.
+  private var defines: Bool {
+    guard let first = said.first,
+      let what = said.phrase(W.phrases("what is, what s, whats, what are, شنو, وش, ايش, ما هو, ما هي"), at: first)
+    else { return false }
+    if ["a", "an"].contains(said.word(what.upperBound)) { return true }
+    let own = W.set("our, my, the, we, i, us, me, عندنا, عندي, لنا, لدينا, علينا, شركتنا, الشركة, رصيدنا, مبيعاتنا")
+    if said.words.contains(where: { own.contains($0) }) || said.says(W.late) { return false }
+    if said.says(W.phrases("bank balance, cash balance, رصيد البنك")) { return false }
+    if let page = said.thing()?.thing.page, state(for: page) != nil { return false }
+    var rest = said
+    return takeTime(&rest) == .none
+  }
+
+  /// A figure of the company or of one client, when all that was said is about it.
+  private func figure(asked: Bool = false) -> AssistantCommand? {
+    if let lead, said.isOne(lead, of: W.sendVerbs) || W.channels.contains(said.words[lead]) { return nil }
+    var sentence = said
+    let time = takeTime(&sentence)
+    let thing = said.thing()
+
+    // Who is on leave today; one's own days are on the leave page.
+    let leave = "/payroll/leave"
+    if said.says(W.leaveSaid) || thing?.thing.page == leave {
+      let who = someone([.employee])
+      var rest = said
+      who?.words.forEach { rest.take($0) }
+      let people = W.everyone.union(W.set("employee, employees, staff, worker, workers, موظف, موظفين, الموظفين"))
+      let words = W.leftSaid.union(people).union(W.createVerbs).union(W.set("days, day, يوم, ايام"))
+      let over = leftovers(rest, [W.leaveSaid], things: [leave], words: words)
+      if said.says(W.leaveSaid) {
+        return over.isEmpty ? time == .none || time == .today ? .figure(.leave) : .open(page: leave) : nil
+      }
+      if who != nil, over.isEmpty { return .open(page: leave) }
+      if said.has(W.leftSaid), let first = over.first, let last = over.last, last - first == over.count - 1,
+        over.count <= 3
+      {
+        return .open(page: leave)
+      }
+      return over.isEmpty && asked && !defines ? (counts ? .figure(.leave) : .open(page: leave)) : nil
+    }
+
+    if let one = oneContact(asked: asked) { return one }
+    if let name = whoOwes() { return .balance(name: name) }
+
+    let invoices: Set<String> = ["/invoices", "/clients", "/payments"]
+    let bills: Set<String> = ["/bills", "/vendors", "/payments-made"]
+    if said.says(W.late) {
+      let around = [W.late, W.much, W.owedSaid, W.weOweSaid, W.newestFirst]
+      let page = thing?.thing.page ?? "/invoices"
+      guard covers(said, around, things: invoices.union(bills).union([page]), words: W.everyone.union(W.dueWords))
+      else { return nil }
+      // Asked for the money, or only for what is late: the sum; else its list.
+      let sum = said.says(W.phrases("how much, total, كم, شكثر, مجموع, اجمالي")) && !counts
+      let what = thing == nil && said.says(W.phrases("what s, whats, what is, شنو"))
+      if page == "tasks" { return asked ? .figure(.tasks) : .open(page: page) }
+      if bills.contains(page) { return .open(page: "/bills?status=overdue") }
+      if invoices.contains(page) {
+        return (sum || what) && time != .other ? .figure(.overdue) : .open(page: "/invoices?status=overdue")
+      }
+      return asked ? .open(page: page + status("overdue", for: page)) : nil
+    }
+    if defines { return nil }
+    if said.says(W.owedSaid),
+      covers(
+        said, [W.much, W.owedSaid], things: invoices,
+        words: W.clientWords.union(W.everyone).union(["most", "اكثر", "اكثرهم", "شي"]))
+    {
+      return time == .other ? .open(page: "/invoices?status=unpaid") : .figure(.owed)
+    }
+    if said.says(W.weOweSaid),
+      covers(
+        said, [W.much, W.weOweSaid], things: bills.union(["/invoices"]),
+        words: W.vendorWords.union(W.everyone).union(["need", "لازم", "المفروض"]))
+    {
+      return time == .other ? .open(page: "/bills") : .figure(.bills)
+    }
+    if said.says(W.salesSaid),
+      covers(said, [W.much, W.salesSaid, W.summarySaid], things: ["/invoices"], words: W.actions)
+    {
+      return time == .none || time == .month ? .figure(.sales) : .open(page: "/invoices")
+    }
+    if said.says(W.cashSaid), thing == nil || thing?.thing.page == "/banking",
+      covers(said, [W.much, W.cashSaid], things: ["/banking"])
+    {
+      return time == .other ? .open(page: "/banking") : .figure(.cash)
+    }
+
+    // "How much are my invoices", "how many employees do we have".
+    guard asked, let thing, said.says(W.phrases("how much, how many, number of, total, كم, شكثر, عدد, مجموع, اجمالي"))
+    else { return nil }
+    let page = thing.thing.page
+    let state = self.state(for: page)
+    guard covers(said, [W.much, state?.words ?? [], W.newestFirst], things: [page], words: W.newWords.union(W.actions))
+    else { return nil }
+    let list = AssistantCommand.open(page: page + (state.map { "?status=\($0.state)" } ?? ""))
+    if page == "tasks" { return .figure(.tasks) }
+    if counts { return list }
+    let unpaid = state == nil || state?.state == "unpaid"
+    switch page {
+    case "/bills": return unpaid && time != .other ? .figure(.bills) : list
+    case "/invoices":
+      if state == nil, time == .month { return .figure(.sales) }
+      return unpaid && time != .other ? .figure(.owed) : list
+    case "/banking": return time == .other ? list : .figure(.cash)
+    default: return list
+    }
+  }
+
+  /// One client or vendor named: what is open with them, or their page.
+  private func oneContact(asked: Bool) -> AssistantCommand? {
+    // The words that are about the question, not part of a name.
+    var words = said
+    let groups = [
+      W.much, W.balanceSaid, W.owedSaid, W.weOweSaid, W.salesSaid, W.cashSaid, W.summarySaid, W.late, W.paySaid,
+      W.phrases("not, no, ما, لا, بعد"),
+    ]
+    for group in groups { words.take(all: group) }
+    words.takeThings()
+    _ = takeTime(&words)
+    let left = words.left.filter { !W.quiet.contains(words.words[$0]) && !W.lastSaid.contains(words.words[$0]) }
+    guard let who = someone([.customer, .vendor], among: left) else {
+      // Someone of the staff: their own page has it.
+      guard asked, let who = someone([.employee], among: left), let one = who.only else { return nil }
+      var rest = said
+      who.words.forEach { rest.take($0) }
+      return covers(rest, [W.much, W.balanceSaid], anyThing: true) ? .find(one.name) : nil
+    }
+    var rest = said
+    who.words.forEach { rest.take($0) }
+    let name = who.only?.name ?? text(who.words)
+    let sales = said.says(W.salesSaid) || said.has(W.lastSaid)
+    if sales {
+      return covers(rest, [W.much, W.salesSaid], anyThing: true, words: W.lastSaid.union(W.actions)) ? .find(name) : nil
+    }
+    if rest.says(W.summarySaid), covers(rest, [W.summarySaid], anyThing: true) { return .find(name) }
+    // "Did Sandline pay?": what is still open with them says.
+    let paid = asked && rest.says(W.paySaid) && !rest.says(W.much) && numbers.isEmpty
+    let owes = rest.says(W.balanceSaid) || rest.says(W.owedSaid) || rest.says(W.weOweSaid) || rest.says(W.late)
+    if paid || owes {
+      let around =
+        [W.much, W.owedSaid, W.weOweSaid, W.balanceSaid, W.late] + (paid ? [W.paySaid, W.questionWords] : [])
+      let documents: Set<String> = ["/invoices", "/bills", "/clients", "/vendors", "/payments"]
+      if covers(rest, around, things: documents, words: W.set("yet, لا, ولا, بعد, للحين")) {
+        return .balance(name: name)
+      }
+      return nil
+    }
+    guard asked, !rest.things().isEmpty else { return nil }
+    let states = W.states.flatMap(\.words)
+    return covers(rest, [W.much, states], anyThing: true, words: W.actions) ? .find(name) : nil
+  }
+
+  /// "How much does Mark Trading owe us?": the name said, though nobody knows it.
+  private func whoOwes() -> String? {
+    guard let owe = said.place(of: W.set("owe")),
+      let does = said.left.last(where: { $0 < owe && ["does", "do"].contains(said.words[$0]) })
+    else { return nil }
+    let who = said.left.filter { $0 > does && $0 < owe }
+    let nobody = W.clientWords.union(W.vendorWords).union(W.everyone).union(W.quiet)
+    guard !who.isEmpty, who.count <= 5, !who.contains(where: { nobody.contains(said.words[$0]) }) else { return nil }
+    var rest = said
+    who.forEach { rest.take($0) }
+    return covers(rest, [W.much, W.balanceSaid, W.owedSaid]) ? text(who) : nil
+  }
+
+  /// "Which bills are unpaid?", "do we have cheques this week?": the list says.
+  private func askedList() -> AssistantCommand? {
+    guard !defines, let thing = said.thing() else { return nil }
+    var rest = said
+    rest.take(thing.range)
+    let page = thing.thing.page
+    let state = self.state(for: page)
+    let around = [W.phrases("are there, is there, which, what, شنو, هل, منو"), state?.words ?? [], W.newestFirst]
+    guard covers(rest, around, words: W.newWords.union(W.actions).union(W.listWords)) else { return nil }
+    if page == "tasks" { return .figure(.tasks) }
+    return .open(page: page + (state.map { "?status=\($0.state)" } ?? week(page)))
+  }
+
+  /// The state said, of those the page's list can be opened on.
+  private func state(for page: String) -> (state: String, words: [[String]])? {
+    let allowed = W.listStates[page] ?? []
+    return W.states.first { allowed.contains($0.state) && said.says($0.words) }
+  }
+
+  private func status(_ state: String, for page: String) -> String {
+    W.listStates[page]?.contains(state) == true ? "?status=\(state)" : ""
+  }
+
+  private func week(_ page: String) -> String { page == "/cheques" && said.says(W.weekSaid) ? "?filter=week" : "" }
+
+  /// A contact's number or address: it is on their own page.
+  private func contactDetails() -> AssistantCommand? {
+    guard let detail = said.place(of: W.contactSaid), !said.has(W.sendVerbs), document() == nil else { return nil }
+    let word = said.words[detail.lowerBound]
+    let of = ["of", "for", "address", "number"].contains(said.word(detail.upperBound))
+    // "Email Blue Harbour" and "invoice 107 by email" send.
+    if detail.lowerBound == lead, detail.count == 1, W.channels.contains(word), !of { return nil }
+    if ["by", "via", "on", "through", "and", "على", "علي", "عبر"].contains(said.word(detail.lowerBound - 1)) {
+      return nil
+    }
+    var rest = said
+    rest.take(detail)
+    guard let who = someone([.customer, .vendor, .employee], among: rest.left) else {
+      // Someone nobody knows: only when they were looked for.
+      guard let lead, said.isOne(lead, of: W.findVerbs) else { return nil }
+      rest.take(lead)
+      let name = rest.trimmed(W.filler)
+      return name.isEmpty || name.count > 4 ? nil : .find(text(name))
+    }
+    who.words.forEach { rest.take($0) }
+    return covers(rest, [W.much, W.contactSaid, W.whereIs], words: W.findVerbs)
+      ? .find(who.only?.name ?? text(who.words)) : nil
+  }
+
+  // MARK: The day
+
+  /// Asked about the day, or what to do, and about nothing else.
+  private func day() -> AssistantCommand? {
+    for (phrases, answer) in [(W.nextSaid, AssistantCommand.next), (W.reportSaid, .report)] {
+      var rest = said
+      guard rest.says(phrases) else { continue }
+      rest.take(all: phrases)
+      if rest.left.allSatisfy({ W.dayFiller.contains(rest.words[$0]) }) { return answer }
+    }
+    return nil
+  }
+
+  // MARK: What is done with a record
+
+  /// Only words understood stand before it: a name, a record, a day.
+  func stands(_ index: Int) -> Bool {
+    var before = said
+    before.takeThings()
+    var left = before.left.filter { $0 < index && !said.isOnly($0, in: W.filler) && !W.days.contains(said.words[$0]) }
+    let counted = numbers.flatMap { Array($0.range) }
+    left.removeAll {
+      counted.contains($0) || W.showVerbs.contains(said.words[$0]) || W.sendVerbs.contains(said.words[$0])
+    }
+    if left.isEmpty { return true }
+    guard let who = someone([.customer, .vendor, .employee], among: left) else { return false }
+    return Set(left).isSubset(of: who.words)
+  }
+
+  /// "Send a reminder to Blue Harbour", "remind late clients to pay".
+  private mutating func remind() -> AssistantCommand? {
+    var rest = said
+    let creates = said.place(of: W.createVerbs)
+    if let noun = said.place(of: W.reminders) {
+      rest.take(all: W.reminders)
+      // "Set a reminder to call the bank" is a task.
+      let next = said.word(noun.upperBound)
+      let named = next.isEmpty || next.hasPrefix("ل") || W.forWords.contains(next) || W.toWords.contains(next)
+      let sets = lead.map { said.isOne($0, of: W.taskVerbs) } == true && !said.words[noun].contains("payment")
+      let task = ["to", "ان"].contains(next) || (sets && !named)
+      // "Set a reminder to pay the rent": something to do, not someone who is late.
+      let does = sets && next == "to" && said.isOne(noun.upperBound + 1, of: W.commands.union(W.payVerbs))
+      if task, someone([.customer]) == nil, does || lateWords(after: noun.upperBound) == false {
+        rest = said
+        rest.take(0..<noun.upperBound)
+        said = rest
+        return .create(self.task())
+      }
+    } else {
+      guard let verb = said.place(of: W.remindVerbs.union(W.chaseVerbs)), creates.map({ $0 > verb }) ?? true,
+        stands(verb)
+      else { return nil }
+      if W.chaseVerbs.contains(said.words[verb]) {
+        let after = said.left.filter { $0 > verb }
+        guard someone([.customer], among: after) != nil || document() != nil || lateWords(after: verb + 1) else {
+          return nil
+        }
+      }
+      rest.take(verb)
+    }
+    rest.take(W.sendVerbs)
+    rest.take(W.taskVerbs)
+    rest.take(W.showVerbs)
+    let whatsapp = takeWhatsapp(&rest)
+    for each in rest.things() where ["/invoices", "/payments", "/clients"].contains(each.thing.page) {
+      rest.take(each.range)
+    }
+    let around = W.filler.union(W.lateSaid)
+    let left = rest.trimmed(around)
+    let who = someone([.customer], among: left)
+    let others = left.filter { index in
+      who?.words.contains(index) != true && !around.contains(said.words[index])
+        && !said.words[index].contains(where: \.isNumber)
+    }
+    // "Remind Sami about the keys": no invoice is waiting for that.
+    if who != nil
+      ? !others.isEmpty
+      : others.count > 4
+        || said.left.contains(where: {
+          ["about", "to", "that", "عن", "ان"].contains(said.words[$0]) && $0 > (others.first ?? .max)
+        })
+    {
+      return .ask
+    }
+    return .record(text(left), whatsapp && !left.isEmpty ? .whatsapp : .remind)
+  }
+
+  private func lateWords(after index: Int) -> Bool {
+    said.left.contains {
+      $0 >= index && W.lateSaid.contains(said.words[$0]) && !["who", "them", "their"].contains(said.words[$0])
+    }
+  }
+
+  private func takeWhatsapp(_ rest: inout AssistantSentence) -> Bool {
+    guard let place = rest.place(of: W.whatsapp) else { return false }
+    rest.take(place)
+    return true
+  }
+
+  /// Never done here: the record is found, and the person deletes it there.
+  private func delete() -> AssistantCommand? {
+    guard let verb = said.place(of: W.deleteVerbs.union(W.cancelVerbs)) else { return nil }
+    if let creates = said.place(of: W.createVerbs), creates < verb { return nil }
+    guard stands(verb) else { return nil }
+    // "Remove the discount from invoice 107" changes it.
+    if let change = change() { return change }
+    let thing = said.thing()
+    var rest = said
+    rest.take(verb)
+    if let thing { rest.take(thing.range) }
+    if W.cancelVerbs.contains(said.words[verb]), thing == nil, document() == nil,
+      someone([.customer, .vendor, .employee]) == nil
+    {
+      return .ask
+    }
+    takeAmounts(&rest)
+    let vague = W.lastSaid.union(W.allOfIt)
+    for index in rest.left where vague.contains(rest.words[index]) { rest.take(index) }
+    return .record(text(rest.trimmed(W.filler)), .delete)
+  }
+
+  private func takeAmounts(_ rest: inout AssistantSentence) {
+    for number in numbers where number.money { rest.take(number.range) }
+  }
+
+  /// Something done to a record that exists ("add 50 KD to invoice 107"): the person does it there.
+  func change() -> AssistantCommand? {
+    guard let document = document(), !document.kind.isEmpty else { return nil }
+    let into = W.set("to, on, in, into, from, على, في, من, الى")
+    let start = document.range.lowerBound
+    let before = said.word(start - 1) == "the" ? said.word(start - 2) : said.word(start - 1)
+    guard into.contains(before) || (start > 0 && said.words[start].hasPrefix("ل")) else { return nil }
+    // A payment, a task or an expense may be for it.
+    let own = ["payment_in", "payment_out", "expense", "task", "credit"]
+    if let first = said.things(creating: true).first, own.contains(first.thing.create ?? "") { return nil }
+    return .find(document.text)
+  }
+
+  /// "Print invoice 107", "approve bill 4521": done on its own page.
+  private func unable() -> AssistantCommand? {
+    guard let lead, said.isOne(lead, of: W.otherVerbs) else { return nil }
+    if let who = someone([.customer, .vendor, .employee]), who.words.contains(lead) { return nil }
+    guard let document = document() else { return .ask }
+    return .find(document.text)
+  }
+
+  /// "Pay salaries", "run payroll": the page where it is done.
+  private func payroll() -> AssistantCommand? {
+    guard let lead, said.isOne(lead, of: W.set("pay, run, process, start, do, prepare, ادفع, سو, سوي, جهز, اصرف"))
+    else { return nil }
+    guard let thing = said.thing(), thing.thing.page == "/payroll" else { return nil }
+    var rest = said
+    rest.take(lead)
+    return covers(rest, things: ["/payroll"], words: W.set("new, جديد, جديدة")) ? .open(page: "/payroll") : nil
+  }
+
+  // MARK: Sending
+
+  /// "Send invoice 107", "email Sandline": only an invoice, or a quote by its number, can be sent.
+  private func send() -> AssistantCommand? {
+    var rest = said
+    let sends = said.place(of: W.sendVerbs)
+    let channel = said.left.first { index in
+      guard
+        W.channels.contains(said.words[index]) || W.channels.contains(said.bare[index])
+          || W.channels.contains(SpokenWords.bare(said.words[index]))
+      else { return false }
+      let before = said.word(index - 1)
+      return index == lead || sends != nil || ["by", "via", "on", "through", "and", "علي", "عبر", "ب"].contains(before)
+        || said.words[index].hasPrefix("بال") || self.document() != nil
+    }
+    guard sends != nil || channel != nil, stands(sends ?? channel ?? 0) || self.document() != nil else { return nil }
+    // Nothing is sent another day.
+    if said.says(W.phrases("tomorrow, next week, باجر, بكرة")) || W.weekdays.contains(where: { said.says($0.words) }) {
+      return .ask
+    }
+    let whatsapp = takeWhatsapp(&rest)
+    let thing = said.thing()
+    let document = self.document()
+    rest.take(W.sendVerbs)
+    rest.take(W.channels)
+    rest.take(W.showVerbs)
+    if let thing { rest.take(thing.range) }
+    takeAmounts(&rest)
+    for index in rest.left where W.lastSaid.contains(rest.words[index]) { rest.take(index) }
+    let left = rest.trimmed(W.filler)
+    guard !left.isEmpty else { return .ask }
+    let who = someone([.customer], among: left)
+    let action: AssistantRecordAction = whatsapp ? .whatsapp : .send
+    switch thing?.thing.create {
+    case nil where thing == nil, "invoice":
+      break
+    case "quote" where document != nil:
+      break
+    default:
+      // Another paper is sent from its own page.
+      if let document { return .find(document.text) }
+      return (who?.only).map { .find($0.name) } ?? .ask
+    }
+    let others = left.filter { index in
+      who?.words.contains(index) != true && !said.isOnly(index, in: W.filler)
+        && !said.words[index].contains(where: \.isNumber)
+        && !["copy", "pdf", "نسخه"].contains(said.words[index])
+    }
+    let known = who != nil || document != nil || left.contains { said.words[$0].contains(where: \.isNumber) }
+    if thing == nil ? !known || !others.isEmpty : others.count > 4 { return .ask }
+    return .record(text(left), action)
+  }
+
+  // MARK: Pages and records
+
+  /// "Show overdue invoices", "open payroll", "find Blue Harbour", "Blue Harbour's invoices".
+  private mutating func look() -> AssistantCommand {
+    let place = said.place(of: W.whereIs)
+    let list = said.place(of: W.phrases("a list of, list of, قائمة"))
+    let first = lead
+    let finds = place != nil || first.map { said.isOne($0, of: W.findVerbs) } == true
+    let gives = first.map { said.isOne($0, of: W.giving) } == true
+    let shows = finds || wants || list != nil || first.map { said.isOne($0, of: W.showVerbs) } == true
+    if let place { said.take(place) }
+    if let list {
+      said.take(list)
+      said.take(W.createVerbs)
+    }
+    // The verbs at the start ("go to", "take me to"), and "invoices list".
+    while let index = lead, said.isOne(index, of: W.showVerbs.union(W.findVerbs)) { said.take(index) }
+    guard !said.isEmpty else { return .ask }
+    if let document = document() { return .find(document.text) }
+
+    let ends = W.filler.union(W.days)
+    // "تقرير الأرباح": which report.
+    let named = said.things()
+    if named.count > 1, let report = named.first, report.thing.page == "/reports" { said.take(report.range) }
+    guard let thing = said.thing() else {
+      let rest = said.trimmed(ends)
+      if let state = state(for: "/invoices"), covers(said, [state.words]), shows || said.words.count <= 3 {
+        return .open(page: "/invoices?status=\(state.state)")
+      }
+      guard !rest.isEmpty else { return .ask }
+      if finds, rest.count <= 6 { return .find(text(rest)) }
+      // "215", "250 KD".
+      let numbered = rest.contains { said.words[$0].contains(where: \.isNumber) }
+      if numbered,
+        rest.allSatisfy({ said.words[$0].contains(where: \.isNumber) || AssistantNumbers.isCurrency(said.words[$0]) })
+      {
+        return .find(text(rest))
+      }
+      if let who = someone([.customer, .vendor, .employee], among: rest), Set(rest).isSubset(of: who.words) {
+        return .find(text(rest))
+      }
+      let one = ["a", "an", "some"].contains(said.first.map { said.words[$0] } ?? "")
+      return shows && !gives && !one && rest.count <= 4 ? .find(text(rest)) : .ask
+    }
+
+    var page = thing.thing.page
+    let one = ["a", "an"].contains(said.word(thing.range.lowerBound - 1))
+    said.take(thing.range)
+    if page.hasPrefix("/reports") { said.take(all: W.phrases("report, reports, تقرير, تقارير")) }
+    if let state = state(for: page) {
+      said.take(first: state.words)
+      page += "?status=\(state.state)"
+    } else if page == "/clients", said.says(W.late) {
+      page = "/invoices?status=overdue"
+      said.take(first: W.late)
+    } else if page == "tasks" {
+      said.take(all: W.late)
+    }
+    page += week(page)
+    said.take(W.newWords)
+    for index in said.left where W.listWords.contains(said.words[index]) { said.take(index) }
+    // A list isn't opened on a sum or a day: it is opened as it is.
+    let sums = numbers.filter(\.money)
+    let compares = said.has(W.comparing)
+    if compares { said.take(W.comparing) }
+    sums.forEach { said.take($0.range) }
+    var rest = said
+    _ = takeTime(&rest)
+    let left = rest.trimmed(ends)
+    if left.isEmpty {
+      if let sum = sums.first, !compares { return .find(text(Array(sum.range))) }
+      return .open(page: page)
+    }
+    if let who = someone([.customer, .vendor, .employee], among: left) {
+      let others = left.filter { !who.words.contains($0) && !said.isOnly($0, in: W.filler) }
+      return shows || others.isEmpty ? .find(text(who.words)) : .ask
+    }
+    if left.allSatisfy({ said.words[$0].contains(where: \.isNumber) }) { return .find(text(left)) }
+    // "Show Alpha's invoices": looked for, though nobody knows them.
+    return shows && !gives && !one && left.count <= 4 ? .find(text(left)) : .ask
+  }
+
+  /// Words to look for, as they were said.
+  func text(_ indices: [Int]) -> String {
+    let written = said.text(indices, plain: true)
+    guard let first = indices.first, someone([.customer, .vendor, .employee], among: indices) != nil else {
+      return written
+    }
+    // "لبلو هاربر": without the "to" written on it.
+    return AssistantReading.withoutTo(written, said.words[first])
   }
 }

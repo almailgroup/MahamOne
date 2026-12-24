@@ -247,7 +247,7 @@ struct SwSetupPage: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(palette.slate(200), lineWidth: 1))
             .accessibilityLabel(Text(t("Logo")))
         }
-        PhotosPicker(selection: $logoItem, matching: .images) {
+        PhotoPickButton(selection: $logoItem) {
           HStack(spacing: 6) {
             IconView(.upload, size: 16)
             Text(draft.logo == nil ? t("Upload logo") : t("Change logo")).font(.web(14, .medium))

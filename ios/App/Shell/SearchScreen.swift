@@ -20,6 +20,7 @@ struct SearchScreen: View {
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
   @Environment(AppModel.self) private var model
+  @Environment(ShellChrome.self) private var chrome
   @Environment(\.palette) private var palette
   @State private var query = ""
   /// The pages and actions, and what they were made for.
@@ -120,7 +121,13 @@ struct SearchScreen: View {
       .scrollDismissesKeyboard(.interactively)
     }
     .background(palette.surface.ignoresSafeArea())
-    .task { focused = true }
+    // The screen first, then the keyboard: making the first one holds the app a while, and the tap
+    // that opened search would seem to do nothing until it is ready.
+    .task {
+      try? await Task.sleep(for: .milliseconds(200))
+      // Not when it was closed again meanwhile.
+      if !Task.isCancelled, chrome.searchOpen { focused = true }
+    }
     // What search knows is made again when the records, the role or the language change.
     .onChange(of: refreshKey, initial: true) { _, _ in refresh() }
     // A pause in the typing, or a new index: search again, off the main thread.

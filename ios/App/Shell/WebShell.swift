@@ -270,7 +270,6 @@ private struct ChangeFeedWatcher: View {
 
 /// The five tabs, and what opens over them: search, Ask AI and an item's dialog.
 private struct ShellTabs: View {
-  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
   @Environment(ShellChrome.self) private var chrome
@@ -304,7 +303,7 @@ private struct ShellTabs: View {
           ShellStack(tab: .more) { MoreHub() }
         }
       }
-      .modifier(AssistantAccessory(shown: barShown))
+      .modifier(AssistantAccessory())
 
       if chrome.searchOpen {
         SearchScreen(
@@ -345,11 +344,6 @@ private struct ShellTabs: View {
     #endif
   }
 
-  /// The assistant's bar over the tabs: with a company open, but not over a form.
-  private var barShown: Bool {
-    AssistantDay.hasCompany(model) && (router.tab == .tasks || router.path.last?.isForm != true)
-  }
-
   /// Short enough for a tab in Arabic too ("Employees" there).
   static var peopleName: String { LanguageStore.shared.isArabic ? t("Employees") : t("People") }
 
@@ -373,8 +367,9 @@ private struct ShellTabs: View {
 }
 
 /// The assistant's bar, in the iPhone's own place for one over the tab bar.
+/// Whether it shows is read here, not by the tabs: a page opened or left
+/// doesn't draw all five of them again.
 private struct AssistantAccessory: ViewModifier {
-  let shown: Bool
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
@@ -387,6 +382,11 @@ private struct AssistantAccessory: ViewModifier {
       // iOS 26.0 can't put it away: always there, empty until a company is open.
       content.tabViewBottomAccessory { bar }
     }
+  }
+
+  /// With a company open, but not over a form.
+  private var shown: Bool {
+    AssistantDay.hasCompany(model) && (router.tab == .tasks || router.path.last?.isForm != true)
   }
 
   @ViewBuilder

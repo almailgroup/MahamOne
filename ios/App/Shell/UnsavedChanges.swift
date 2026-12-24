@@ -14,6 +14,7 @@ final class UnsavedChanges {
   var any: Bool { !forms.isEmpty }
 
   func set(_ id: UUID, _ dirty: Bool) {
+    guard forms.contains(id) != dirty else { return }
     if dirty { forms.insert(id) } else { forms.remove(id) }
   }
 
@@ -46,6 +47,9 @@ private struct UnsavedChangesModifier: ViewModifier {
     let asks = dirty && !pagePath.isEmpty
     content
       .onChange(of: dirty, initial: true) { _, now in UnsavedChanges.shared.set(token.id, now) }
+      // Back on screen with what was typed still in it: marked again, after "Discard changes" on a
+      // page over it took every mark away.
+      .onAppear { UnsavedChanges.shared.set(token.id, dirty) }
       .navigationBarBackButtonHidden(asks)
       .onPreferenceChange(FormOnPageKey.self) { [$isForm] now in $isForm.wrappedValue = now }
       .toolbarVisibility(asks || isForm ? .hidden : .automatic, for: .tabBar)

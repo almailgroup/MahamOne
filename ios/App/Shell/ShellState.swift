@@ -7,6 +7,14 @@ enum ShellTab: String, CaseIterable, Hashable, Sendable {
   case today, sales, people, tasks, more
 }
 
+/// The pages opened in one tab, over its first one: an object of its own, so
+/// a page opened or left draws only its own tab again.
+@MainActor
+@Observable
+final class ShellPages {
+  var routes: [Route] = []
+}
+
 /// Where the shell is: the tab on screen, and in each tab the pages opened
 /// over its first one, each with the iPhone's own back button. A tab keeps
 /// its pages while another is on screen. Pages read it with
@@ -16,13 +24,15 @@ enum ShellTab: String, CaseIterable, Hashable, Sendable {
 final class ShellRouter {
   /// The tab on screen.
   private(set) var tab: ShellTab = .today
-  /// The pages opened in each tab, over its first page.
-  private var stacks: [ShellTab: [Route]] = [:]
+  /// The pages opened in each tab, over its first page: every tab has its own.
+  private let stacks: [ShellTab: ShellPages] = [
+    .today: ShellPages(), .sales: ShellPages(), .people: ShellPages(), .tasks: ShellPages(), .more: ShellPages(),
+  ]
 
   /// The pages over the first one, in the tab on screen.
   var path: [Route] {
-    get { stacks[tab] ?? [] }
-    set { stacks[tab] = newValue }
+    get { stacks[tab]?.routes ?? [] }
+    set { stacks[tab]?.routes = newValue }
   }
 
   /// The page on screen; a tab's first page counts as Home.
@@ -53,7 +63,7 @@ final class ShellRouter {
 
   /// The pages of one tab, for its `NavigationStack`.
   func pages(_ tab: ShellTab) -> Binding<[Route]> {
-    Binding(get: { self.stacks[tab] ?? [] }, set: { self.stacks[tab] = $0 })
+    Binding(get: { self.stacks[tab]?.routes ?? [] }, set: { self.stacks[tab]?.routes = $0 })
   }
 
   /// A tap on the tab bar.
@@ -70,12 +80,17 @@ final class ShellRouter {
 
   /// Another company opened: the pages of the one left go, in the tabs not on screen too.
   func leaveOtherTabs() {
-    stacks = stacks.filter { $0.key == tab }
+    closePages(but: tab)
+  }
+
+  /// Every tab back to its first page, but the one kept.
+  private func closePages(but kept: ShellTab? = nil) {
+    for (tab, pages) in stacks where tab != kept && !pages.routes.isEmpty { pages.routes = [] }
   }
 
   /// Back to Today, with nothing open anywhere.
   func reset() {
-    stacks = [:]
+    closePages()
     tab = .today
   }
 
@@ -143,7 +158,7 @@ final class ShellRouter {
     }
     let place = ShellPlaces.place(of: route, people: showsPeople())
     // The same form, left empty in that tab, starts again with what it is given now.
-    if route.isForm, stacks[place.tab]?.last == route, !UnsavedChanges.shared.any { generation += 1 }
+    if route.isForm, stacks[place.tab]?.routes.last == route, !UnsavedChanges.shared.any { generation += 1 }
     tab = place.tab
     path = place.parents + [route]
   }
@@ -161,7 +176,7 @@ final class ShellRouter {
     // In the other company the page opens afresh, even the one on screen:
     // nothing of the company left (a form's draft) stays.
     generation += 1
-    stacks = [:]
+    closePages()
     place(route)
   }
 
@@ -184,6 +199,12 @@ final class ShellRouter {
     } else {
       action()
     }
+  }
+
+  /// A form's own Cancel: asks only over that form's changes, never those of another one left open
+  /// under it or in another tab, which going back doesn't lose.
+  func guarded(if dirty: Bool, _ action: @escaping () -> Void) {
+    if dirty { guarded(action) } else { action() }
   }
 
   /// Search, a menu's "+": the page over the one on screen, so Back leads back to it; asks first
@@ -461,9 +482,13 @@ final class SuiteState {
   }
 
   /// The app opens nothing of the web: an action is offered once its form
-  /// is native (an area answers its route; each form checks it may save).
+  /// is native (each form checks it may save). Told from its address alone:
+  /// a form made only to see that it is there would take what waits for the
+  /// next one (`NewIntent`, `IwIntent`).
   static func hasNativeForm(_ action: CreateAction) -> Bool {
-    AreaPages.page(for: Route(path: action.to)) != nil
+    let route = Route(path: action.to)
+    // A new costing is a form too, though not one with the screen to itself (`isForm`).
+    return route.isForm || route == .newCosting
   }
 
   /// What the create menu offers (`createGroups`): the current app's groups

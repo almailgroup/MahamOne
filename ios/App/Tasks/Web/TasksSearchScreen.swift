@@ -122,7 +122,11 @@ struct TasksSearchScreen: View {
     }
     .background(palette.surface.ignoresSafeArea())
     .signOutDialog(isPresented: $signingOut)
-    .task { focused = true }
+    // The screen first, then the keyboard: making the first one holds the app a while.
+    .task {
+      try? await Task.sleep(for: .milliseconds(200))
+      if !Task.isCancelled { focused = true }
+    }
     // Content search, 200ms after typing stops.
     .task(id: query) {
       let term = query.trimmingCharacters(in: .whitespacesAndNewlines)

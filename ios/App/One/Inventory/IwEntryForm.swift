@@ -21,6 +21,8 @@ struct IwEntryFormPage: View {
   @State private var error: String?
   /// Send stock: the sub-warehouse the page was opened to send stock to.
   @State private var sendTo: String?
+  /// The item the page was opened with: nothing filled in yet.
+  @State private var openedItem: String
 
   init() {
     let intent = IwIntent.takeEntry()
@@ -29,6 +31,7 @@ struct IwEntryFormPage: View {
     _toWarehouseId = State(initialValue: intent.to ?? "")
     _rows = State(initialValue: [IwEntryRow(productId: intent.item ?? "")])
     _sendTo = State(initialValue: intent.to)
+    _openedItem = State(initialValue: intent.item ?? "")
   }
 
   static let kinds = ["adjustment", "transfer", "opening"]
@@ -62,11 +65,16 @@ struct IwEntryFormPage: View {
           .disabled(kind == "transfer" && active.count < 2)
       }
     }
-    .unsavedChanges(!notes.isEmpty || !reference.isEmpty || rows.count > 1 || rows.contains { $0.quantity != 0 })
+    .unsavedChanges(dirty)
+  }
+
+  private var dirty: Bool {
+    if !notes.isEmpty || !reference.isEmpty || rows.count > 1 { return true }
+    return rows.contains { $0.productId != openedItem || $0.quantity != 0 || $0.unitCost != 0 }
   }
 
   /// Asks first when something was filled in.
-  private func cancel() { router.guarded { router.back(or: .inventory) } }
+  private func cancel() { router.guarded(if: dirty) { router.back(or: .inventory) } }
 
   // MARK: Words
 

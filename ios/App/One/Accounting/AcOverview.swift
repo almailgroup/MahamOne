@@ -59,7 +59,8 @@ struct AcLayoutPicker: View {
 
 /// `Overview`: the period, and the cards this person shows.
 struct AcOverviewSection: View {
-  let figures: AcDashboardFigures
+  /// The books the dashboard's figures were worked out from.
+  let books: AcBooks
   /// Kept by the dashboard, whose Invoiced vs collected follows the period.
   @Binding var prefs: DashboardPrefs?
   @Environment(AppModel.self) private var model
@@ -67,7 +68,6 @@ struct AcOverviewSection: View {
 
   var body: some View {
     let one = model.one
-    let books = one.acBooks
     let format = one.format
     let companyId = one.companyId ?? ""
     let prefs = self.prefs ?? Self.load(companyId)
@@ -131,13 +131,12 @@ struct AcOverviewSection: View {
       }
       if let rows = ledgerFigures.watchlist {
         AcWatchlistCard(
-          rows: rows, watched: prefs.watchlist, range: range,
+          rows: rows, watched: prefs.watchlist, all: books.accounts, range: range,
           description: t(
             "Balances on {date}; income and expenses for the period", ["date": format.date(range.to)]),
           onChange: { list in save(companyId) { $0.watchlist = list } }, hide: hide(companyId, .watchlist))
       }
     }
-    .onChange(of: companyId) { _, _ in self.prefs = nil }
   }
 
   /// `useDashboardPrefs`: this person's choices for the company, on this iPhone.
@@ -762,6 +761,8 @@ private struct AcMoneyAccountsCard: View {
 private struct AcWatchlistCard: View {
   let rows: [WatchRow]
   let watched: [String]
+  /// The chart of accounts, to pick from.
+  let all: [AcAccount]
   let range: DashboardRange
   let description: String
   let onChange: ([String]) -> Void
@@ -774,7 +775,7 @@ private struct AcWatchlistCard: View {
     let format = model.one.format
     // Accounts that are gone are dropped when the list next changes.
     let kept = watched.filter { id in rows.contains { $0.account.id == id } }
-    let accounts = model.one.acBooks.accounts.filter { !$0.archived && !kept.contains($0.id) }
+    let accounts = all.filter { !$0.archived && !kept.contains($0.id) }
     Card {
       AcOverviewHeader(title: t("Watchlist"), description: description, hide: hide)
       VStack(alignment: .leading, spacing: 10) {

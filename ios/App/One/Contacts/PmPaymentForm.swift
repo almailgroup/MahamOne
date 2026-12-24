@@ -250,6 +250,12 @@ struct PmPaymentFormPage: View {
         if let filled = payment, !clientId.isEmpty {
           let open = openDocs(filled)
           autoApply(open.filter { $0.id == said.document } + open.filter { $0.id != said.document })
+          // At that document's own exchange rate, as its page's Record payment.
+          if let paid = open.first(where: { $0.id == said.document })?.doc,
+            let rate = paid.number("exchangeRate"), rate > 0
+          {
+            payment?.set("exchangeRate", .number(rate))
+          }
         }
       }
     } catch {

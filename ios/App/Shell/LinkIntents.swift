@@ -3,8 +3,9 @@ import MahamKit
 
 /// What a page opened by its web address starts with, as the web's page reads
 /// its address when it opens: a new document's `?client=`, a payment's
-/// `?client=` and `?method=`, an expense's `?vendor=`, an item's `?kind=`, a
-/// stock entry's `?kind=`, `?from=`, `?to=` and `?item=`, items issued's
+/// `?client=` and `?method=`, an expense's `?vendor=` (and the app's own
+/// `?method=`, as said to the assistant), an item's `?kind=`, a stock
+/// entry's `?kind=`, `?from=`, `?to=` and `?item=`, items issued's
 /// `?warehouse=` and `?employee=`, landed costs' `?bill=`, a fixed asset's
 /// `?source=bill`, a letter's `?employee=`; and the type, department or kind
 /// a page opens on (`/templates?type=`, `/people/directory?department=`,
@@ -32,7 +33,9 @@ enum LinkIntents {
         NewIntent.start(client: asked["client"], method: asked["method"])
       }
     case .newExpense:
-      if let vendor = asked["vendor"] { NewIntent.start(client: vendor) }
+      if asked["vendor"] != nil || asked["method"] != nil {
+        NewIntent.start(client: asked["vendor"], method: asked["method"])
+      }
     case .newProduct:
       // `kind === 'stock' || kind === 'non_stock' ? kind : 'service'`.
       if let kind = asked["kind"], kind == "stock" || kind == "non_stock" { IwIntent.newItem(kind: kind) }

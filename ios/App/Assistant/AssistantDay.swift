@@ -127,13 +127,13 @@ enum AssistantDay {
 
   // MARK: What to do next
 
-  /// What to do next, without what was done today or put off.
-  static func steps(_ model: AppModel, _ suite: SuiteState) -> [AssistantStep] {
+  /// What to do next, without what was done today or put off, unless `all` of it is asked for.
+  static func steps(_ model: AppModel, _ suite: SuiteState, all: Bool = false) -> [AssistantStep] {
     let today = ISODates.today()
     let later = AssistantLater.shared
     let tasks = taskSteps(model)
     let company = hasCompany(model) ? companySteps(model, suite, today: today) : ([], [])
-    return (company.0 + tasks.late + company.1 + tasks.today).filter { !later.hides($0.id, today: today) }
+    return (company.0 + tasks.late + company.1 + tasks.today).filter { all || !later.hides($0.id, today: today) }
   }
 
   /// The company's: the urgent ones, then the rest.
@@ -147,8 +147,11 @@ enum AssistantDay {
     let edits = suite.access(.books).canEdit
     let papers = suite.access(.compliance).canEdit
     let staff = people && suite.access(.people).canEdit
+    // May change without any record changing.
+    let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    return one.memo("assistant.steps|\(today)|\(books)|\(compliance)|\(people)|\(edits)|\(papers)|\(staff)|\(language)") {
+    let access = "\(books)|\(compliance)|\(people)|\(edits)|\(papers)|\(staff)|\(approver)"
+    return one.memo("assistant.steps|\(today)|\(access)|\(language)") {
       var red: [AssistantStep] = []
       var rest: [AssistantStep] = []
       let waiting = approvals(model)
@@ -218,9 +221,11 @@ enum AssistantDay {
     let name = one.contactName(clientId)
     let same = clientId.isEmpty ? [alert] : overdue[clientId] ?? [alert]
     var detail = joined(alert.amount, alert.status)
-    if same.count > 1, let currency = alert.currency, same.allSatisfy({ $0.currency == currency }) {
-      let total = one.format.money(HomeMoney.sum(same.compactMap(\.value), currency: currency), currency)
-      detail = joined(total, tp(same.count, "{count} overdue invoice", "{count} overdue invoices"))
+    if same.count > 1 {
+      var amounts: [String: [Double]] = [:]
+      for each in same { amounts[each.currency ?? one.format.currency, default: []].append(each.value ?? 0) }
+      detail = joined(
+        written(sums(amounts), one) ?? "", tp(same.count, "{count} overdue invoice", "{count} overdue invoices"))
     }
     let title = name.isEmpty ? alert.title : t("Remind {name} to pay", ["name": name])
     return AssistantStep(
@@ -258,6 +263,12 @@ enum AssistantDay {
   private static func taskSteps(_ model: AppModel) -> (late: [AssistantStep], today: [AssistantStep]) {
     guard model.tasks.me != nil else { return ([], []) }
     let plan = model.tasks.plan
+    let later = AssistantLater.shared
+    let today = ISODates.today()
+    // The first few of those not put off, so the ones after them get their turn.
+    func shown(_ tasks: [TaskItem]) -> [TaskItem] {
+      Array(tasks.filter { !later.hides("task:\($0.id)", today: today) }.prefix(5))
+    }
     func step(_ task: TaskItem, late: Bool) -> AssistantStep {
       let due = task.dueAt.map {
         $0.formatted(
@@ -270,7 +281,7 @@ enum AssistantDay {
         } ?? t("Task"),
         button: AssistantVerb.open, icon: .listChecks, tint: late ? .red : .blue, act: .task(task.id))
     }
-    return (plan.overdue.prefix(5).map { step($0, late: true) }, plan.today.prefix(5).map { step($0, late: false) })
+    return (shown(plan.overdue).map { step($0, late: true) }, shown(plan.today).map { step($0, late: false) })
   }
 
   // MARK: The figures
@@ -285,31 +296,45 @@ enum AssistantDay {
         AssistantFact(
           id: "cash", title: t("Cash and bank"), value: cash.map { format.acMoney($0) } ?? "…", icon: .landmark,
           tint: .green, path: "/banking"))
-      let money = one.memo("assistant.money|\(one.day)") { DayMoney(one) }
-      if money.receivedCount > 0 {
+      // A row for each currency there is: just the company's own, for most.
+      func currencies(_ amounts: [String: Double]) -> [String] {
+        amounts.isEmpty ? [format.currency] : inOrder(amounts.keys, one)
+      }
+      let money = dayMoney(one)
+      for currency in inOrder(money.received.keys, one) {
         facts.append(
           AssistantFact(
-            id: "received", title: t("Received since yesterday"), value: format.money(money.received),
-            detail: tp(money.receivedCount, "{count} payment", "{count} payments"), icon: .banknote, tint: .green,
-            path: "/payments"))
+            id: "received:\(currency)", title: t("Received since yesterday"),
+            value: format.money(money.received[currency] ?? 0, currency),
+            detail: tp(money.payments[currency] ?? 0, "{count} payment", "{count} payments"), icon: .banknote,
+            tint: .green, path: "/payments"))
       }
-      facts.append(
-        AssistantFact(
-          id: "owed", title: t("Clients owe you"), value: format.money(money.owed),
-          detail: money.late > 0 ? t("{amount} of it is late", ["amount": format.money(money.late)]) : nil,
-          icon: .arrowDownLeft, tint: .primary, path: "/reports/aging"))
-      if money.bills > 0 {
+      let owed = open("invoice", one)
+      let late = open("invoice", one, late: true)
+      for currency in currencies(owed) {
         facts.append(
           AssistantFact(
-            id: "bills", title: t("Bills to pay"), value: format.money(money.bills), icon: .arrowUpRight, tint: .amber,
-            path: "/bills?status=unpaid"))
+            id: "owed:\(currency)", title: t("Clients owe you"), value: format.money(owed[currency] ?? 0, currency),
+            detail: late[currency].map { t("{amount} of it is late", ["amount": format.money($0, currency)]) },
+            icon: .arrowDownLeft, tint: .primary, path: "/reports/aging"))
       }
-      facts.append(
-        AssistantFact(
-          id: "sales", title: t("Invoiced this month"), value: format.money(money.sales),
-          detail: money.salesBefore > 0
-            ? t("{amount} by this day last month", ["amount": format.money(money.salesBefore)]) : nil,
-          icon: .chartColumn, tint: .blue, path: "/invoices"))
+      let bills = open("bill", one)
+      for currency in inOrder(bills.keys, one) {
+        facts.append(
+          AssistantFact(
+            id: "bills:\(currency)", title: t("Bills to pay"), value: format.money(bills[currency] ?? 0, currency),
+            icon: .arrowUpRight, tint: .amber, path: "/bills?status=unpaid"))
+      }
+      for currency in currencies(money.sales.merging(money.salesBefore) { now, _ in now }) {
+        facts.append(
+          AssistantFact(
+            id: "sales:\(currency)", title: t("Invoiced this month"),
+            value: format.money(money.sales[currency] ?? 0, currency),
+            detail: money.salesBefore[currency].map {
+              t("{amount} by this day last month", ["amount": format.money($0, currency)])
+            },
+            icon: .chartColumn, tint: .blue, path: "/invoices"))
+      }
     }
     if suite.opensPeople {
       let away = onLeave(one)
@@ -334,15 +359,83 @@ enum AssistantDay {
     return facts
   }
 
-  /// The company's money on a day, in its own currency.
+  /// What is open with one contact in one currency.
+  struct Owing: Hashable {
+    let id: String
+    let currency: String
+    var amount = 0.0
+  }
+
+  /// Who owes the most ("invoice"), or is owed the most ("bill"): the company's own currency first,
+  /// then the others.
+  static func debtors(_ type: String, _ one: OneData, late: Bool = false) -> [Owing] {
+    let base = one.format.currency
+    let today = one.day
+    return one.memo("assistant.debtors|\(type)|\(late)|\(today)") {
+      var sums: [Owing: [Double]] = [:]
+      for doc in one.records(.documents) where doc.str("type") == type {
+        let status = doc.str("status")
+        let balance = doc.obj("totals")?.num("balance") ?? 0
+        guard status == "sent" || status == "partial", balance > 0 else { continue }
+        if late, (doc.text("dueDate") ?? "9999") >= today { continue }
+        sums[Owing(id: doc.str("clientId"), currency: doc.text("currency") ?? base), default: []].append(balance)
+      }
+      return sums.map {
+        Owing(id: $0.key.id, currency: $0.key.currency, amount: HomeMoney.sum($0.value, currency: $0.key.currency))
+      }
+      .sorted { a, b in
+        if a.currency != b.currency { return a.currency == base || (b.currency != base && a.currency < b.currency) }
+        return a.amount == b.amount ? a.id < b.id : a.amount > b.amount
+      }
+    }
+  }
+
+  /// What is still to be paid on invoices or bills in each currency, of everyone or of one contact.
+  static func open(_ type: String, _ one: OneData, late: Bool = false, of contact: String? = nil) -> [String: Double] {
+    var amounts: [String: [Double]] = [:]
+    for each in debtors(type, one, late: late) where contact == nil || each.id == contact {
+      amounts[each.currency, default: []].append(each.amount)
+    }
+    return sums(amounts)
+  }
+
+  /// Each currency added up by itself; one that comes to nothing is left out.
+  static func sums(_ amounts: [String: [Double]]) -> [String: Double] {
+    var sums: [String: Double] = [:]
+    for (currency, values) in amounts {
+      let sum = HomeMoney.sum(values, currency: currency)
+      if sum != 0 { sums[currency] = sum }
+    }
+    return sums
+  }
+
+  /// The company's own currency first, then the others by their code.
+  static func inOrder(_ currencies: some Sequence<String>, _ one: OneData) -> [String] {
+    let own = one.format.currency
+    return currencies.sorted { a, b in
+      if a == own || b == own { return a == own && b != own }
+      return a < b
+    }
+  }
+
+  /// "KD 1,250.000 + US$ 300.00"; nil when there is nothing.
+  static func written(_ sums: [String: Double], _ one: OneData) -> String? {
+    guard !sums.isEmpty else { return nil }
+    let format = one.format
+    return inOrder(sums.keys, one).map { format.money(sums[$0] ?? 0, $0) }.joined(separator: " + ")
+  }
+
+  static func dayMoney(_ one: OneData) -> DayMoney {
+    one.memo("assistant.money|\(one.day)") { DayMoney(one) }
+  }
+
+  /// What came in and what was invoiced, in each currency.
   struct DayMoney {
-    var owed = 0.0
-    var late = 0.0
-    var bills = 0.0
-    var received = 0.0
-    var receivedCount = 0
-    var sales = 0.0
-    var salesBefore = 0.0
+    var received: [String: Double] = [:]
+    /// How many payments that was.
+    var payments: [String: Int] = [:]
+    var sales: [String: Double] = [:]
+    var salesBefore: [String: Double] = [:]
 
     @MainActor
     init(_ one: OneData, today: String = ISODates.today()) {
@@ -351,36 +444,29 @@ enum AssistantDay {
       let month = String(today.prefix(7))
       let before = String(ISODates.addDays("\(month)-01", -1).prefix(7))
       let day = String(today.suffix(2))
-      var lates: [Double] = []
-      var sold: [Double] = []
-      var soldBefore: [Double] = []
-      for doc in one.records(.documents) where doc.str("type") == "invoice" && (doc.text("currency") ?? base) == base {
+      var sold: [String: [Double]] = [:]
+      var soldBefore: [String: [Double]] = [:]
+      for doc in one.records(.documents) where doc.str("type") == "invoice" {
         let status = doc.str("status")
         guard status != "draft", status != "void", status != "cancelled" else { continue }
-        let balance = doc.obj("totals")?.num("balance") ?? 0
-        if status == "sent" || status == "partial", balance > 0, let due = doc.text("dueDate"), due < today {
-          lates.append(balance)
-        }
+        let currency = doc.text("currency") ?? base
+        let total = doc.obj("totals")?.num("total") ?? 0
         let issued = doc.str("issueDate")
-        if issued.hasPrefix(month), issued <= today { sold.append(doc.obj("totals")?.num("total") ?? 0) }
+        if issued.hasPrefix(month), issued <= today { sold[currency, default: []].append(total) }
         // As far into last month as today is into this one.
-        if issued.hasPrefix(before), issued.suffix(2) <= day { soldBefore.append(doc.obj("totals")?.num("total") ?? 0) }
+        if issued.hasPrefix(before), issued.suffix(2) <= day { soldBefore[currency, default: []].append(total) }
       }
-      var taken: [Double] = []
+      var taken: [String: [Double]] = [:]
       for payment in one.records(.payments)
-      where !payment.flag("voided") && payment.str("direction") != "out" && payment.str("method") != "credit_note"
-        && (payment.text("currency") ?? base) == base
-      {
+      where !payment.flag("voided") && payment.str("direction") != "out" && payment.str("method") != "credit_note" {
         let date = payment.str("date")
-        if date >= yesterday, date <= today { taken.append(payment.num("amount")) }
+        guard date >= yesterday, date <= today else { continue }
+        taken[payment.text("currency") ?? base, default: []].append(payment.num("amount"))
       }
-      owed = HomeMoney.open("invoice", one)
-      bills = HomeMoney.open("bill", one)
-      late = HomeMoney.sum(lates, currency: base)
-      received = HomeMoney.sum(taken, currency: base)
-      receivedCount = taken.count
-      sales = HomeMoney.sum(sold, currency: base)
-      salesBefore = HomeMoney.sum(soldBefore, currency: base)
+      received = AssistantDay.sums(taken)
+      payments = taken.mapValues(\.count)
+      sales = AssistantDay.sums(sold)
+      salesBefore = AssistantDay.sums(soldBefore)
     }
   }
 

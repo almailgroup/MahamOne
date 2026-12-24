@@ -156,17 +156,24 @@ final class AIAssistantStore {
     turns += [asked, answer]
   }
 
-  /// Whether the next answer was asked for by voice.
-  func said(byVoice: Bool) { spoken = byVoice }
+  /// Something is asked, by voice or not: why it couldn't listen before no longer matters.
+  func said(byVoice: Bool) {
+    spoken = byVoice
+    voice.clearProblem()
+  }
 
   static let speaksKey = "almail-assistant-speaks"
   static let morningKey = "almail-assistant-morning"
 
-  /// Reads the answer to a spoken question aloud, when the person turned that on.
-  func speakIfAsked(_ text: String) {
-    guard spoken, UserDefaults.standard.bool(forKey: Self.speaksKey) else { return }
-    speaker.speak(text)
+  /// Reads the answer to a spoken question aloud, when the person turned that on; never over an
+  /// open microphone.
+  func speakIfAsked(_ text: String, arabic: Bool = LanguageStore.shared.isArabic) {
+    guard spoken, !voice.listening, UserDefaults.standard.bool(forKey: Self.speaksKey) else { return }
+    speaker.speak(text, arabic: arabic)
   }
+
+  /// The panel something was asked in is still open: its answer may be read aloud.
+  private func stillOpen(since asked: Place) -> Bool { isOpen && place == asked }
 
   /// `newChat`: the typed question goes too.
   func newChat() {
@@ -219,6 +226,7 @@ final class AIAssistantStore {
     act: (@MainActor (AssistantCommand) async -> AssistantReply)?
   ) {
     let forEpoch = epoch
+    let asked = place
     // Never what was answered here: it holds the company's names and figures.
     let messages = AIChat.historyBefore(turns.filter { !local.contains($0.id) }, id: id)
     let tokens = AITokens(
@@ -246,14 +254,17 @@ final class AIAssistantStore {
             turn.text = reply.text
             turn.status = .done
           }
-          if reply.act == nil { self.speakIfAsked(reply.text) }
+          if reply.act == nil, self.stillOpen(since: asked) { self.speakIfAsked(reply.text) }
         } else {
           let text = AssistantReplyBlock.visible(result.text)
           self.update(id) { turn in
             turn.text = text.isEmpty ? t("I couldn’t do that. Say it another way?") : text
             turn.status = .done
           }
-          self.speakIfAsked(text)
+          if self.stillOpen(since: asked) {
+            let words = AIMarkdown.spoken(text)
+            self.speakIfAsked(words, arabic: AssistantSpeaker.mostlyArabic(words))
+          }
         }
       } catch {
         guard let self, self.epoch == forEpoch else { return }

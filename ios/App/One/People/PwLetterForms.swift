@@ -78,7 +78,9 @@ struct PwLetterFormPage: View {
 
   var body: some View {
     WebPage {
-      PageHeader(title, description: subtitle, breadcrumb: t("Letters"), onBreadcrumb: { router.guarded { router.back() } })
+      PageHeader(
+        title, description: subtitle, breadcrumb: t("Letters"),
+        onBreadcrumb: { router.guarded(if: dirty) { router.back() } })
       if let doneId, let letter = model.one.record(.employeeLetters, doneId) {
         FlowLayout(spacing: 8, lineSpacing: 6) {
           if PwLetterAccess.pending(model.one, doneId) != nil {
@@ -107,7 +109,7 @@ struct PwLetterFormPage: View {
     .stickyActions { actions }
     .onAppear(perform: start)
     .task(id: draft?.json) { await refreshPreview() }
-    .unsavedChanges(changed && doneId == nil)
+    .unsavedChanges(dirty)
     .pwConfirm(
       $confirmingIssue, title: t("Issue this letter?"),
       description: t(
@@ -135,7 +137,7 @@ struct PwLetterFormPage: View {
   private var actions: some View {
     let one = model.one
     if let doneId {
-      WebButton(t("Close"), variant: .outline) { router.guarded { router.back() } }
+      WebButton(t("Close"), variant: .outline) { router.back() }
       if let letter = one.record(.employeeLetters, doneId), letter.str("status") == "issued" {
         PrintPageButton(
           title: t("Print"), variant: .primary, size: .md, page: .letters, path: "/people/letters/\(doneId)/print",
@@ -165,6 +167,9 @@ struct PwLetterFormPage: View {
       }
     }
   }
+
+  /// Changes not saved yet; a letter issued or sent has none left.
+  private var dirty: Bool { changed && doneId == nil }
 
   private var title: String {
     guard let draft else { return t("New letter") }

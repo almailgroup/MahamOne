@@ -74,6 +74,33 @@ enum DcDraftFiles {
   }
 }
 
+/// A button that opens the iPhone's photos, to pick one. The picker is put
+/// behind it only once it is asked for: it wakes the photo library as soon as
+/// it is drawn, which would hold the form it is on while that opens.
+struct PhotoPickButton<Face: View>: View {
+  @Binding var selection: PhotosPickerItem?
+  @ViewBuilder let label: () -> Face
+  /// How often it was tapped.
+  @State private var asked = 0
+  @State private var picking = false
+
+  var body: some View {
+    Button {
+      asked += 1
+    } label: {
+      label()
+    }
+    .background {
+      if asked > 0 {
+        Color.clear
+          .photosPicker(isPresented: $picking, selection: $selection, matching: .images)
+          // Opened once it is there, so the first tap opens it as every other does.
+          .onChange(of: asked, initial: true) { picking = true }
+      }
+    }
+  }
+}
+
 /// The files picked so far, each opening in the iPhone's viewer and
 /// removable, then Take a photo, Add a photo and Add a PDF.
 struct DcDraftAttachmentList: View {
@@ -138,7 +165,7 @@ struct DcDraftAttachmentList: View {
           if UIImagePickerController.isSourceTypeAvailable(.camera) {
             WebButton(t("Take a photo"), icon: .camera, variant: .outline, size: .sm, loading: busy) { camera = true }
           }
-          PhotosPicker(selection: $photo, matching: .images) {
+          PhotoPickButton(selection: $photo) {
             Label(t("Add a photo"), systemImage: "photo")
               .font(.web(14, .medium))
               .foregroundStyle(palette.slate(700))

@@ -50,7 +50,7 @@ struct CtCertificateSheet: View {
           }
           Field(t("Scan of the certificate"), hint: file?.name ?? t("PDF or photo, up to 10 MB."), optional: true) {
             FlowLayout(spacing: 8) {
-              PhotosPicker(selection: $photo, matching: .images) {
+              PhotoPickButton(selection: $photo) {
                 Label(t("Add a photo"), systemImage: "photo")
                   .font(.web(14, .medium))
                   .foregroundStyle(palette.slate(700))

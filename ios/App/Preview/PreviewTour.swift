@@ -28,7 +28,8 @@
       guard PreviewMode.isOn, PreviewMode.options.tour, !Self.started else { return }
       Self.started = true
       say("launch", "\(Self.sinceLaunch()) ms to the first screen")
-      _ = await StallMeter.measure(seconds: 3)
+      // The first screen settles; `-MahamTourWait 12` leaves the sampler time to be on as well.
+      _ = await StallMeter.measure(seconds: max(3, UserDefaults.standard.double(forKey: "MahamTourWait")))
       for (name, step) in steps {
         let figures = await StallMeter.measure(seconds: 1.6) { step() }
         say(name, figures)

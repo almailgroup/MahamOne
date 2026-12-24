@@ -8,7 +8,7 @@ import SwiftUI
 // against collected and the recent activity.
 
 /// The dashboard's figures (`dashboardFigures`, `cashAccounts`).
-struct AcDashboardFigures {
+struct AcDashboardFigures: Sendable {
   let aging: AcAging
   let otherCurrencies: [(currency: String, amount: Double)]
   let overdue: [(doc: JSONValue, days: Int)]
@@ -31,16 +31,14 @@ struct AcDashboardFigures {
   static let chequeDays = 14
 
   /// `dashboardFigures(input, months)`: the chart's months are the last 12,
-  /// or in the overview layout the months of its period (`spans`).
-  @MainActor
-  static func build(_ one: OneData, spans: [MonthSpan]? = nil) -> AcDashboardFigures {
-    let books = one.acBooks
+  /// or in the overview layout the months of its period (`spans`). From the
+  /// records alone, so it runs off the main thread (`AcDashboardWork`).
+  static func build(
+    books: AcBooks, company: JSONValue?, documents docs: [JSONValue], payments: [JSONValue], clients: [JSONValue],
+    expenses: [JSONValue], taxRates: [JSONValue], vatReturns: [JSONValue], spans: [MonthSpan]?, today now: String
+  ) -> AcDashboardFigures {
     let base = books.currency
     let precision = books.precision
-    let now = AcDate.today
-    let docs = one.records(.documents)
-    let payments = one.records(.payments)
-    let clients = one.records(.clients)
     func isOpen(_ doc: JSONValue) -> Bool {
       let status = doc.str("status")
       return (status == "sent" || status == "partial") && (doc.obj("totals")?.num("balance") ?? 0) > 0
@@ -122,12 +120,15 @@ struct AcDashboardFigures {
     var balances: [String: Int] = [:]
     for line in books.lines { balances[line.accountId, default: 0] += line.amount }
     let cashAccounts = books.accounts.filter { $0.type == "asset_cash" && !$0.archived }
+    let vatDue = vatToFile(
+      books: books, company: company, documents: docs, expenses: expenses, taxRates: taxRates, vatReturns: vatReturns,
+      now: now)
     return AcDashboardFigures(
       aging: aging, otherCurrencies: otherOrder.map { (currency: $0, amount: others[$0] ?? 0) }, overdue: overdue,
       overdueTotal: overdueTotal, billsDue: billsDue, billsDueTotal: sumBase(billsDue), billsOverdue: billsOverdue,
       billsOverdueTotal: sumBase(billsOverdue.map { $0.doc }), chequesIn: dueCheques(false), chequesOut: dueCheques(true),
       invoiced: invoiced, collected: collected, months: months, quotesWaiting: quotes,
-      vatDue: vatToFile(one, books: books, now: now), cashTotal: cashAccounts.reduce(0) { $0 + (balances[$1.id] ?? 0) },
+      vatDue: vatDue, cashTotal: cashAccounts.reduce(0) { $0 + (balances[$1.id] ?? 0) },
       cashAccounts: cashAccounts.count)
   }
 
@@ -138,20 +139,106 @@ struct AcDashboardFigures {
   }
 
   /// The last ended VAT period, until it is marked as filed (when taxes are on).
-  @MainActor
-  static func vatToFile(_ one: OneData, books: AcBooks, now: String) -> (period: AcRange, due: String)? {
-    let company = one.company
-    let taxesOn = company?["taxesEnabled"]?.bool ?? !one.records(.taxRates).isEmpty
+  static func vatToFile(
+    books: AcBooks, company: JSONValue?, documents: [JSONValue], expenses: [JSONValue], taxRates: [JSONValue],
+    vatReturns: [JSONValue], now: String
+  ) -> (period: AcRange, due: String)? {
+    let taxesOn = company?["taxesEnabled"]?.bool ?? !taxRates.isEmpty
     guard taxesOn else { return nil }
     let vat = AcVatSettings(company: company, settings: books.settings)
     guard vat.registered else { return nil }
     let period = AcVat.periodOf(AcDate.addDays(AcVat.periodOf(now, vat).from, -1), vat)
-    if one.records(.vatReturns).contains(where: { $0.str("periodStart") == period.from }) { return nil }
+    if vatReturns.contains(where: { $0.str("periodStart") == period.from }) { return nil }
     let active =
-      one.records(.documents).contains { AcLedger.isPosted($0) && $0.str("issueDate") <= period.to }
-      || one.records(.expenses).contains { $0.str("date") <= period.to }
+      documents.contains { AcLedger.isPosted($0) && $0.str("issueDate") <= period.to }
+      || expenses.contains { $0.str("date") <= period.to }
     guard active else { return nil }
     return (period, AcVat.dueDate(period, vat.format))
+  }
+}
+
+/// The dashboard's figures, worked out off the main thread: thousands of records take a while, and
+/// they change with every sync while the page may be open under another tab. The page keeps
+/// showing what was last worked out until the new figures are ready.
+@MainActor
+@Observable
+final class AcDashboardWork {
+  /// What the figures are for.
+  struct Key: Hashable {
+    /// The company, the person and their role, the day and the language: with another of any of
+    /// them, nothing worked out before is shown.
+    let scope: String
+    let company: String?
+    let revision: Int
+    /// The overview's period; nil in the classic layout.
+    let range: DashboardRange?
+
+    @MainActor
+    init(_ one: OneData, range: DashboardRange?) {
+      let role = one.copyRole.map { String(describing: $0) } ?? ""
+      let language = LanguageStore.shared.isArabic ? "ar" : "en"
+      // `day` moves when the date changes, so the page asks again then.
+      scope = [one.companyId ?? "", one.userId ?? "", role, one.day, AcDate.today, language].joined(separator: "|")
+      company = one.companyId
+      revision = one.revision
+      self.range = range
+    }
+  }
+
+  struct Made {
+    let key: Key
+    let figures: AcDashboardFigures
+    let books: AcBooks
+  }
+
+  @ObservationIgnored private var last: Made?
+  /// Moves when new figures are ready, for the page to draw them.
+  private var turn = 0
+
+  /// What to show now: the figures last worked out for this company and day; the first time, made
+  /// here when the books are built already; nil while they are not.
+  func shown(_ one: OneData, _ key: Key) -> Made? {
+    _ = turn
+    if let last, last.key.scope == key.scope { return last }
+    guard let books = AcBooksCache.ready(one) else { return nil }
+    let figures = AcDashboardFigures.build(
+      books: books, company: one.company, documents: one.records(.documents), payments: one.records(.payments),
+      clients: one.records(.clients), expenses: one.records(.expenses), taxRates: one.records(.taxRates),
+      vatReturns: one.records(.vatReturns), spans: key.range?.months, today: AcDate.today)
+    let made = Made(key: key, figures: figures, books: books)
+    last = made
+    return made
+  }
+
+  /// Works out the figures for `key` unless they are there already.
+  func prepare(_ one: OneData, _ key: Key) async {
+    if last?.key == key { return }
+    // The records change several times in a sync: once they rest, while the last figures show.
+    if let last, last.key.scope == key.scope, last.key.revision != key.revision {
+      try? await Task.sleep(for: .milliseconds(150))
+    }
+    guard !Task.isCancelled else { return }
+    let books = await AcBooksCache.prepared(one)
+    // Changed again meanwhile: the page asks for those.
+    guard !Task.isCancelled, one.companyId == key.company, one.revision == key.revision else { return }
+    let company = one.company
+    let documents = one.records(.documents)
+    let payments = one.records(.payments)
+    let clients = one.records(.clients)
+    let expenses = one.records(.expenses)
+    let taxRates = one.records(.taxRates)
+    let vatReturns = one.records(.vatReturns)
+    let spans = key.range?.months
+    let today = AcDate.today
+    let work = Task.detached(priority: .userInitiated) {
+      AcDashboardFigures.build(
+        books: books, company: company, documents: documents, payments: payments, clients: clients,
+        expenses: expenses, taxRates: taxRates, vatReturns: vatReturns, spans: spans, today: today)
+    }
+    let figures = await work.value
+    guard !Task.isCancelled else { return }
+    last = Made(key: key, figures: figures, books: books)
+    turn &+= 1
   }
 }
 
@@ -161,48 +248,53 @@ struct AcDashboardPage: View {
   @Environment(\.palette) private var palette
   /// The overview's choices (period, hidden cards, watchlist), read once; the period sets the chart too.
   @State private var prefs: DashboardPrefs?
+  @State private var work = AcDashboardWork()
 
   var body: some View {
-    let format = model.one.format
+    let one = model.one
+    let format = one.format
     // `if (!data || !cash) return <Spinner …/>` (dashboard.tsx): nothing of
     // the dashboard until the company's records are here, never zeros, "All
     // caught up" or the setup steps of a company still downloading.
     let loading = suLoading(model, empty: true)
+    let key = loading ? nil : AcDashboardWork.Key(one, range: range(one))
+    let made = key.flatMap { work.shown(one, $0) }
     WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
       PageHeader(t("Dashboard"), description: subtitle(format))
         .padding(.bottom, -16)
       if !loading { AcLayoutPicker() }
-      if loading {
-        SuLoadingCard()
+      if let made {
+        dashboard(made, format)
       } else {
-        dashboard(format)
+        SuLoadingCard()
       }
     }
+    .task(id: key) {
+      if let key { await work.prepare(model.one, key) }
+    }
+    .onChange(of: one.companyId) { _, _ in prefs = nil }
+  }
+
+  /// The overview's period; nil in the classic layout.
+  private func range(_ one: OneData) -> DashboardRange? {
+    guard AcOverviewLayout.isOverview(one) else { return nil }
+    let end = AcSettings(company: one.company).fiscalYearEnd
+    let period = (prefs ?? AcOverviewSection.load(one.companyId ?? "")).period
+    return BooksOverview.dashboardRange(
+      period, now: AcDate.today, yearEnd: FiscalYearEnd(month: end.month, day: end.day))
   }
 
   /// The cards, in the web's order on a phone (its `order-1`, `order-2`,
   /// `order-3`): the payroll note and the four key figures, then "Finish
   /// setting up", then the rest.
   @ViewBuilder
-  private func dashboard(_ format: CompanyFormat) -> some View {
-    let one = model.one
-    let overview = AcOverviewLayout.isOverview(one)
-    let books = one.acBooks
-    let range =
-      overview
-      ? BooksOverview.dashboardRange(
-        (prefs ?? AcOverviewSection.load(one.companyId ?? "")).period, now: AcDate.today,
-        yearEnd: FiscalYearEnd(month: books.fiscalYearEnd.month, day: books.fiscalYearEnd.day)) : nil
-    // Once per day, period and change of the records, not at each draw (a sync's tick, a tap).
-    let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    let figures = one.memo("ac.figures|\(AcDate.today)|\(String(describing: range?.months))|\(language)") {
-      AcDashboardFigures.build(one, spans: range?.months)
-    }
+  private func dashboard(_ made: AcDashboardWork.Made, _ format: CompanyFormat) -> some View {
+    let figures = made.figures
     AcPayrollNote()
     keyFigures(figures, format: format)
     AcSetupChecklist()
-    if overview {
-      AcOverviewSection(figures: figures, prefs: $prefs)
+    if AcOverviewLayout.isOverview(model.one) {
+      AcOverviewSection(books: made.books, prefs: $prefs)
     } else {
       AcReceivablesCard(figures: figures)
     }
@@ -212,7 +304,8 @@ struct AcDashboardPage: View {
     // Only for those who may open Maham People: never staff or viewers.
     AcPayrollCard()
     AcLowStockCard()
-    AcInvoicedCard(figures: figures, period: range?.period)
+    // The period its months were worked out for, so the words and the chart always agree.
+    AcInvoicedCard(figures: figures, period: made.key.range?.period)
     AcActivityCard()
   }
 

@@ -110,7 +110,7 @@ struct TasksProfilePage: View {
     let has = !(me.avatarURL ?? "").isEmpty
     return VStack(alignment: .leading, spacing: 6) {
       FlowLayout(spacing: 8, lineSpacing: 8) {
-        PhotosPicker(selection: $picture, matching: .images) {
+        PhotoPickButton(selection: $picture) {
           GlassLabel {
             HStack(spacing: 6) {
               if pictureBusy {

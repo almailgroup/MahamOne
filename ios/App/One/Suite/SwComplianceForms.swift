@@ -696,7 +696,7 @@ struct SwFileRows: View {
           if UIImagePickerController.isSourceTypeAvailable(.camera) {
             WebButton(t("Take a photo"), icon: .camera, variant: .outline, size: .sm) { camera = true }
           }
-          PhotosPicker(selection: $photo, matching: .images) {
+          PhotoPickButton(selection: $photo) {
             Label(t("Add a photo"), systemImage: "photo")
               .font(.web(14, .medium))
               .foregroundStyle(palette.slate(700))

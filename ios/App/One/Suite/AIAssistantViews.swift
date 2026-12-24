@@ -1,3 +1,5 @@
+import AVFAudio
+import Combine
 import MahamKit
 import SwiftUI
 import UIKit
@@ -122,6 +124,29 @@ struct AIAssistantHost: ViewModifier {
         if was && !on && model.one.syncState != nil { ai.forget() }
       }
       .modifier(AssistantMorning())
+      .modifier(AssistantQuiet(speaker: ai.speaker))
+  }
+}
+
+/// Reading aloud ends when the app is left or a call comes: the figures are never read on later,
+/// when nobody asked.
+private struct AssistantQuiet: ViewModifier {
+  let speaker: AssistantSpeaker
+
+  /// A call or another app's sound; Apple tells it on any thread.
+  private static let interruptions = NotificationCenter.default
+    .publisher(for: AVAudioSession.interruptionNotification)
+    .receive(on: DispatchQueue.main)
+
+  func body(content: Content) -> some View {
+    content
+      .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+        speaker.stop()
+      }
+      .onReceive(Self.interruptions) { note in
+        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        if type == AVAudioSession.InterruptionType.began.rawValue { speaker.stop() }
+      }
   }
 }
 
@@ -346,7 +371,12 @@ struct AIAssistantPanel: View {
 
   private func ask(_ text: String, byVoice: Bool = false) {
     let ai = model.ai
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering else { return }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    if ai.answering {
+      // An earlier answer is still being written: what was said waits in the box.
+      if byVoice { ai.draft = AIChat.draft(ai.draft, adding: text) }
+      return
+    }
     ai.said(byVoice: byVoice)
     let brain = self.brain
     Task { await brain.ask(text, path: path) }

@@ -203,6 +203,19 @@ struct DcEditorForm: View {
   let onCancel: () -> Void
   let onSave: (String) -> Void
   @Environment(AppModel.self) private var model
+  /// Whether the cards under the lines are drawn. On a phone they are below the fold and come once
+  /// the page has slid in: their text boxes would hold the tap that opened the form. Saving and its
+  /// checks read the document, never the cards, and what a check points at is in the first two.
+  @State private var whole = DcEditorForm.wholeAtOnce
+
+  /// An iPad has room for more of the form as it opens: no card comes in under the eye there.
+  private static var wholeAtOnce: Bool {
+    #if DEBUG
+      // Preview mode's screenshots of what is below the fold.
+      if PreviewMode.isOn, PreviewMode.options.scroll != nil { return true }
+    #endif
+    return UIDevice.current.userInterfaceIdiom != .phone
+  }
 
   var body: some View {
     let one = model.one
@@ -215,18 +228,26 @@ struct DcEditorForm: View {
         type: type, isNew: isNew, doc: $doc, errors: $errors, numberHint: numberHint, onContact: onContact,
         onNewContact: onNewContact)
       DcLinesCard(type: type, doc: $doc, errors: $errors, result: result, defaultTaxes: defaultTaxes)
-      if type.priced {
-        DcTotalsCard(type: type, doc: $doc, result: result, defaultTaxes: defaultTaxes, contact: contact, exempt: exempt)
-      }
-      if type.isPurchase {
-        DcPurchaseFilesCard(type: type, ownerId: doc.rid, files: $files)
-      }
-      DcNotesCard(type: type, doc: $doc)
-      if !type.isPurchase {
-        DcDesignCard(type: type, doc: $doc)
+      if whole {
+        if type.priced {
+          DcTotalsCard(
+            type: type, doc: $doc, result: result, defaultTaxes: defaultTaxes, contact: contact, exempt: exempt)
+        }
+        if type.isPurchase {
+          DcPurchaseFilesCard(type: type, ownerId: doc.rid, files: $files)
+        }
+        DcNotesCard(type: type, doc: $doc)
+        if !type.isPurchase {
+          DcDesignCard(type: type, doc: $doc)
+        }
       }
     }
     .stickyActions { actions }
+    .task {
+      guard !whole else { return }
+      try? await Task.sleep(for: .milliseconds(400))
+      whole = true
+    }
   }
 
   private var title: String {

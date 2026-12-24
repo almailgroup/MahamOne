@@ -65,7 +65,8 @@ struct MenuGlowView: View {
       .opacity(settled || reduceMotion ? 1 : 0)
       if let playing, !reduceMotion {
         TimelineView(.animation) { timeline in
-          let progress = min(1, timeline.date.timeIntervalSince(playing.since) / rise.length)
+          // A frame may be dated a moment before it began.
+          let progress = min(1, max(0, timeline.date.timeIntervalSince(playing.since) / rise.length))
           Canvas { context, size in
             GlowDrawing(tint: tint, rise: rise, progress: progress).draw(&context, size: size)
           }
@@ -85,7 +86,8 @@ struct MenuGlowView: View {
         return
       }
       played = rise.id
-      if !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled { playing = Playing(since: rise.at) }
+      // From now, not from the tap: a page that took a moment to build still sees the whole rise.
+      if !reduceMotion && !ProcessInfo.processInfo.isLowPowerModeEnabled { playing = Playing(since: Date()) }
       withAnimation(.easeInOut(duration: rise.length * 0.6).delay(rise.length * 0.3)) { settled = true }
       try? await Task.sleep(for: .seconds(rise.length + 0.05))
       if !Task.isCancelled { playing = nil }

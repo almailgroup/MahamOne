@@ -123,7 +123,7 @@ struct SwSignatureField: View {
         if busy { ProgressView() }
       }
       FlowLayout(spacing: 8, lineSpacing: 8) {
-        PhotosPicker(selection: $item, matching: .images) {
+        PhotoPickButton(selection: $item) {
           HStack(spacing: 6) {
             IconView(.upload, size: 16)
             Text(t("Upload signature")).font(.web(14, .medium))

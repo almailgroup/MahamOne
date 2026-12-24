@@ -399,6 +399,12 @@ enum AcBooksCache {
 
   private static func key(_ one: OneData) -> String { "\(one.companyId ?? "")|\(one.revision)" }
 
+  /// The books as they are now, when they are built already.
+  static func ready(_ one: OneData) -> AcBooks? {
+    let key = key(one)
+    return key == self.key ? cached : nil
+  }
+
   /// The same, built off the main thread: Today asks for them once it is on screen, so the pages
   /// that need them open at once.
   static func prepared(_ one: OneData) async -> AcBooks {

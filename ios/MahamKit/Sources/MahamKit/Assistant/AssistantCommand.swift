@@ -105,27 +105,86 @@ public enum AssistantNames {
       "التجارية", "للتجارة", "خدمات", "الكويت", "الدولية", "و",
     ].map { SpokenWords.bare(SearchNormalize.normalize($0)) })
 
+  /// The words said, asked about each name's words. Many names have the same ones: looked for once.
+  private final class Heard {
+    private let forms: Set<String>
+    private var known: [String: Bool] = [:]
+
+    init(_ words: [String]) { forms = Set(words.flatMap(SpokenWords.variants)) }
+
+    func says(_ token: String) -> Bool {
+      if let said = known[token] { return said }
+      let said = forms.contains(token) || forms.contains { SpokenWords.isNear($0, token) }
+      known[token] = said
+      return said
+    }
+  }
+
   /// The best matches for the words said, the closest first: several when
   /// they are equally close. `said` is any text; words that are no one's name are ignored.
   public static func matches(_ said: String, among names: [AssistantName]) -> [AssistantName] {
-    let words = SpokenWords.tokens(said).map(SpokenWords.bare).filter { !$0.isEmpty }
+    best(scored(said, among: names))
+  }
+
+  /// Everyone who may be meant, with how close they are.
+  static func scored(_ said: String, among names: [AssistantName]) -> [(name: AssistantName, score: Double)] {
+    let spoken = SpokenWords.tokens(said)
+    let words = spoken.map(SpokenWords.bare).filter { !$0.isEmpty }
     guard !words.isEmpty else { return [] }
-    let sound = SpokenWords.sound(said)
     // "لساندلاين": "to" written on the name.
-    let attached = SpokenWords.tokens(said).map { SpokenWords.variants($0).last ?? $0 }.joined(separator: " ")
-    let sounds = [sound, SpokenWords.sound(attached)]
-    var best = 0.0
+    let attached = spoken.map { SpokenWords.variants($0).last ?? $0 }
+    let sounds = [SpokenWords.sound(said), SpokenWords.sound(attached.joined(separator: " "))]
+    let runs = self.runs(spoken, attached)
+    let heard = Heard(words)
     var found: [(name: AssistantName, score: Double)] = []
     for name in names {
-      let score = Self.score(name, words: words, sounds: sounds)
-      guard score >= 0.45 else { continue }
-      if score > best { best = score }
-      found.append((name, score))
+      let score = Self.score(name, heard: heard, sounds: sounds, runs: runs)
+      if score >= 0.45 { found.append((name, score)) }
     }
+    return found
+  }
+
+  /// Those a part of what was said may mean: a word is close to one of theirs, or sounds like their start.
+  static func near(_ spoken: [String], among names: [AssistantName]) -> [AssistantName] {
+    let heard = Heard(spoken.map(SpokenWords.bare).filter { !$0.isEmpty })
+    var sounds: Set<String> = []
+    for (index, word) in spoken.enumerated() {
+      for form in SpokenWords.variants(word) {
+        let sound = SpokenWords.sound(form)
+        // "Al", "Bu": one letter tells nothing, with the next word it does.
+        let next = sound.utf8.count < 2 && index + 1 < spoken.count ? spoken[index + 1] : ""
+        sounds.insert(next.isEmpty ? sound : SpokenWords.sound("\(form) \(next)"))
+      }
+    }
+    sounds = sounds.filter { $0.utf8.count >= 2 }
+    return names.filter { name in
+      name.tokens.contains { $0.contains { !common.contains($0) && heard.says($0) } }
+        || name.sounds.contains { own in sounds.contains { own.hasPrefix($0) || $0.hasPrefix(own) } }
+    }
+  }
+
+  static func best(_ found: [(name: AssistantName, score: Double)]) -> [AssistantName] {
+    let best = found.map(\.score).max() ?? 0
     return found.filter { $0.score >= best - 0.001 }.map(\.name)
   }
 
-  static func score(_ name: AssistantName, words: [String], sounds: [String]) -> Double {
+  /// How a few words in a row sound: a name said in Arabic letters among other words. Only long
+  /// enough ones: "client" sounds like the start of "Clean Time".
+  private static func runs(_ spoken: [String], _ attached: [String]) -> [String] {
+    var runs: [String] = []
+    for start in spoken.indices {
+      for end in (start + 1)...min(start + 4, spoken.count) {
+        guard spoken[start..<end].allSatisfy({ $0.contains { ("\u{0600}"..."\u{06FF}").contains($0) } }) else { break }
+        for words in [spoken, attached] {
+          let sound = SpokenWords.sound(words[start..<end].joined(separator: " "))
+          if sound.utf8.count >= 5, !runs.contains(sound) { runs.append(sound) }
+        }
+      }
+    }
+    return runs
+  }
+
+  private static func score(_ name: AssistantName, heard: Heard, sounds: [String], runs: [String]) -> Double {
     var best = 0.0
     for tokens in name.tokens where !tokens.isEmpty {
       var said = 0.0
@@ -136,7 +195,7 @@ public enum AssistantNames {
         let common = common.contains(token) || token.count < 2
         let weight = common ? 0.25 : 1.0
         all += weight
-        if words.contains(where: { SpokenWords.close($0, token) }) {
+        if heard.says(token) {
           said += weight
           if !common { telling = true }
         }
@@ -153,6 +212,9 @@ public enum AssistantNames {
           } else if own.hasPrefix(heard) {
             best = max(best, 0.5 + 0.35 * Double(heard.utf8.count) / Double(own.utf8.count))
           }
+        }
+        for heard in runs where own.hasPrefix(heard) {
+          best = max(best, 0.5 + 0.35 * Double(heard.utf8.count) / Double(own.utf8.count))
         }
       }
     }
@@ -176,7 +238,8 @@ enum SpokenWords {
 
   /// Without the Arabic article: "العميل" and "عميل" are one word.
   static func bare(_ token: String) -> String {
-    if token.count >= 4 {
+    // "اللي" (who, which) is a word of its own.
+    if token.count >= 4, token != "اللي" {
       for prefix in ["وال", "بال", "لل"] where token.hasPrefix(prefix) && token.count - prefix.count >= 2 {
         return String(token.dropFirst(prefix.count))
       }
@@ -194,12 +257,14 @@ enum SpokenWords {
 
   /// `said` is the name's word, give or take what a microphone or a thumb gets wrong.
   static func close(_ said: String, _ token: String) -> Bool {
-    if variants(said).contains(token) { return true }
-    let length = token.count
-    guard length >= 5 else { return false }
-    return variants(said).contains { word in
-      abs(word.count - length) <= 2 && distance(word, token) <= (length >= 8 ? 2 : 1)
-    }
+    variants(said).contains { $0 == token || isNear($0, token) }
+  }
+
+  /// A letter or two apart, in a word long enough to tell.
+  static func isNear(_ word: String, _ token: String) -> Bool {
+    let length = token.unicodeScalars.count
+    guard length >= 5, abs(word.unicodeScalars.count - length) <= 2 else { return false }
+    return distance(word, token) <= (length >= 8 ? 2 : 1)
   }
 
   static func distance(_ a: String, _ b: String) -> Int {
@@ -235,9 +300,9 @@ enum SpokenWords {
         case "j", "g", "ج", "غ": add("g")
         case "h", "ح", "ه", "خ": add("h")
         case "d", "د", "ض": add("d")
-        case "z", "ذ", "ز", "ظ": add("z")
         case "r", "ر": add("r")
-        case "s", "س", "ص", "ش": add("s")
+        // "Desert" is written "ديزرت".
+        case "s", "س", "ص", "ش", "z", "ذ", "ز", "ظ": add("s")
         case "f", "v", "ف": add("f")
         case "k", "c", "q", "ك", "ق": add("k")
         case "l", "ل": add("l")

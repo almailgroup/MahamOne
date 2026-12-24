@@ -67,7 +67,9 @@ jobs:
           tail -3 build.log
           exit $status
 
+      # Each number of documents is gone through twice: for the figures, then for where the time goes.
       - name: Take the tour
+        timeout-minutes: 25
         working-directory: ios
         env:
           DEVICE: ${{ steps.sim.outputs.udid }}

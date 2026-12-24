@@ -34,6 +34,12 @@ enum PmExpenseSaving {
         if let known = said.currency { filled.set("currency", .string(known)) }
       }
       if !said.note.isEmpty { filled.set("description", .string(said.note)) }
+      // Paid in cash: from the cash account, one of those Paid from offers. Any other way of paying
+      // keeps the default, the bank.
+      if handed.method == "cash" {
+        let cash = PmUI.accounts(one).first { $0.str("role") == "cash" && !$0.flag("archived") }
+        if let cash { filled.set("paidFromAccountId", .string(cash.rid)) }
+      }
       return (blank, filled)
     } catch {
       PmUI.fail(model, error)
@@ -126,8 +132,10 @@ struct PmExpenseFormPage: View {
   var body: some View {
     content
       .task { await load() }
-      .unsavedChanges(draft != nil && (draft != original || files.dirty))
+      .unsavedChanges(dirty)
   }
+
+  private var dirty: Bool { draft != nil && (draft != original || files.dirty) }
 
   @ViewBuilder
   private var content: some View {
@@ -170,7 +178,7 @@ struct PmExpenseFormPage: View {
   }
 
   /// Asks first when something was filled in.
-  private func cancel() { router.guarded { finish() } }
+  private func cancel() { router.guarded(if: dirty) { finish() } }
 
   private func save() async {
     guard let draft, !saving else { return }
