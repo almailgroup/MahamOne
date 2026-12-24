@@ -30,6 +30,10 @@ import {
 import { CloudPermissionError } from '@/cloud/outbox';
 import type { MemberRole } from '@/cloud/roles';
 import type { ApprovalRequest, ApprovalRules, Company, PayRun } from './types';
+import { addDaysISO, today } from '@/lib/dates';
+
+/** Longer after now than any rule here lets a request wait. */
+const LONG_AFTER = addDaysISO(today(), 60);
 
 /**
  * Salary approval by the Super Admin (#10): with the owner's switch on, a
@@ -406,7 +410,7 @@ describe('salary approval switched on', () => {
     await signedInAs(company, 'accountant');
     const request = await requestPayrollApproval(run.id);
     await signedInAs(company, 'owner');
-    expect(await expirePending(company.id, '2026-12-31')).toBe(1);
+    expect(await expirePending(company.id, LONG_AFTER)).toBe(1);
     expect(await db.approvals.get(request.id)).toMatchObject({
       status: 'cancelled',
       expired: true,
@@ -443,14 +447,14 @@ describe('salary approval switched on', () => {
     await db.syncState.update(company.id, { permissions: { apps: { people: 'none' } } });
     // The cloud would refuse them the pay run's (no access to People): it is
     // left to those who decide it, and the other expires all the same.
-    expect(await expirePending(company.id, '2026-12-31')).toBe(1);
+    expect(await expirePending(company.id, LONG_AFTER)).toBe(1);
     expect(await db.approvals.get(books.id)).toMatchObject({ status: 'cancelled', expired: true });
     expect(await db.approvals.get(payroll.id)).toMatchObject({ status: 'pending' });
     expect(await db.outbox.where('[table+id]').equals(['approvals', books.id]).count()).toBe(1);
     expect(await db.outbox.where('[table+id]').equals(['approvals', payroll.id]).count()).toBe(0);
     // An approver who sees payroll expires it.
     await signedInAs(company, 'owner');
-    expect(await expirePending(company.id, '2026-12-31')).toBe(1);
+    expect(await expirePending(company.id, LONG_AFTER)).toBe(1);
     expect(await db.approvals.get(payroll.id)).toMatchObject({
       status: 'cancelled',
       expired: true,

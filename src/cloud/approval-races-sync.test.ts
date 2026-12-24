@@ -28,6 +28,7 @@ import { carryOut } from '@/features/approvals/decide';
 import type { ApprovalRules, InvoiceDocument, Payment } from '@/db/types';
 import { approvalRulesOf, type MemberRole } from './roles';
 import { FakeCloud } from './testing/fake-cloud';
+import { addDaysISO, today } from '@/lib/dates';
 import { SyncManager } from './manager';
 import { parkedEntries, startDownload, startUpload, syncCompany, type SyncContext } from './sync';
 
@@ -146,7 +147,7 @@ describe('scans of a cheque asked for', () => {
     });
     // Weeks later the laptop expires it before it syncs.
     await on('laptop');
-    expect(await expirePending(c.companyId, '2026-12-31')).toBe(1);
+    expect(await expirePending(c.companyId, addDaysISO(today(), 60))).toBe(1);
     await syncCompany(c.companyId, ctx(OWNER));
     expect(server.record(c.companyId, 'approvals', request.id)).toMatchObject({
       status: 'applied',
