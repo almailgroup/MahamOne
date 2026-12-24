@@ -21,6 +21,22 @@ final class AIAssistantStore {
   private var epoch = 0
   private let client = AIClient()
 
+  /// Answers worked out on the phone, by their turn; neither they nor what was asked for them
+  /// ever goes to the AI service with a later question.
+  private(set) var replies: [String: AssistantReply] = [:]
+  private var local: Set<String> = []
+  let voice = AssistantVoice()
+  let speaker = AssistantSpeaker()
+  /// The panel opens listening.
+  var startsListening = false
+  /// One step at a time, in the bar over the tabs.
+  var guiding = false
+  /// The last question was spoken.
+  private var spoken = false
+  /// The panel closes because the assistant is opening something.
+  @ObservationIgnored private var acting = false
+  @ObservationIgnored private var afterClosing: (@MainActor () -> Void)?
+
   var answering: Bool { AIChat.isAnswering(turns) }
 
   /// `claimConversation(key, access)`: another person or company forgets
@@ -47,9 +63,22 @@ final class AIAssistantStore {
   func forget(close: Bool = true) {
     stop()
     epoch += 1
+    empty()
+    if close {
+      isOpen = false
+      guiding = false
+      afterClosing = nil
+    }
+  }
+
+  private func empty() {
     turns = []
+    replies = [:]
+    local = []
     draft = ""
-    if close { isOpen = false }
+    spoken = false
+    voice.stop()
+    speaker.stop()
   }
 
   /// Signed out: nobody's conversation is kept.
@@ -57,6 +86,7 @@ final class AIAssistantStore {
     forget()
     owner = nil
     granted = nil
+    AssistantLater.shared.clear()
   }
 
   /// `openAssistant(question)`: a question from elsewhere goes in the box, never sent from here.
@@ -65,12 +95,72 @@ final class AIAssistantStore {
     isOpen = true
   }
 
+  /// The day's report, in a new conversation.
+  func openReport() {
+    if !turns.isEmpty { newChat() }
+    isOpen = true
+  }
+
+  /// The panel, listening at once.
+  func listen() {
+    startsListening = true
+    isOpen = true
+  }
+
+  /// Closes the panel and does `action`: at once, so the page is there as the panel goes, or, when
+  /// a form with changes will ask first, once it has gone (a question can't show under it).
+  func close(then action: @escaping @MainActor () -> Void) {
+    voice.stop()
+    acting = isOpen
+    if isOpen, UnsavedChanges.shared.any {
+      afterClosing = action
+      isOpen = false
+    } else {
+      isOpen = false
+      action()
+    }
+  }
+
+  /// The panel has gone.
+  func closed() {
+    voice.stop()
+    // What it is doing is still read to the end.
+    if !acting { speaker.stop() }
+    acting = false
+    startsListening = false
+    let action = afterClosing
+    afterClosing = nil
+    action?()
+  }
+
+  // MARK: Answered on the phone
+
+  /// A question answered here: both stay in the conversation, and never go anywhere.
+  func answered(_ text: String, with reply: AssistantReply) {
+    let asked = AIChat.Turn(id: UUID().uuidString, role: .user, text: text)
+    let answer = AIChat.Turn(id: UUID().uuidString, role: .model, text: reply.text, status: .done)
+    local.formUnion([asked.id, answer.id])
+    replies[answer.id] = reply
+    turns += [asked, answer]
+  }
+
+  /// Whether the next answer was asked for by voice.
+  func said(byVoice: Bool) { spoken = byVoice }
+
+  static let speaksKey = "almail-assistant-speaks"
+  static let morningKey = "almail-assistant-morning"
+
+  /// Reads the answer to a spoken question aloud, when the person turned that on.
+  func speakIfAsked(_ text: String) {
+    guard spoken, UserDefaults.standard.bool(forKey: Self.speaksKey) else { return }
+    speaker.speak(text)
+  }
+
   /// `newChat`: the typed question goes too.
   func newChat() {
     stop()
     epoch += 1
-    turns = []
-    draft = ""
+    empty()
   }
 
   /// `stopAnswer`: what was written so far stays, marked stopped.
@@ -80,28 +170,45 @@ final class AIAssistantStore {
   }
 
   /// `sendQuestion(text, system, known)`.
-  func send(_ text: String, system: String, known: [AIKnownValue], language: InterfaceLanguage, auth: AuthService?) {
+  /// `act`: what the app does when the answer names something to do (`AssistantReplyBlock`).
+  func send(
+    _ text: String, system: String, known: [AIKnownValue], language: InterfaceLanguage, auth: AuthService?,
+    act: (@MainActor (AssistantCommand) async -> AssistantReply)? = nil
+  ) {
     guard !answering, let asked = AIChat.question(text, id: UUID().uuidString, known: known, language: language)
     else { return }
     let reply = AIChat.Turn(id: UUID().uuidString, role: .model, text: "", status: .streaming)
     turns += [asked, reply]
-    answer(reply.id, system: system, known: known, auth: auth)
+    answer(reply.id, system: system, known: known, auth: auth, act: act)
   }
 
   /// `retryAnswer(id, system, known)`: asks again for an answer that failed or was stopped.
-  func retry(_ id: String, system: String, known: [AIKnownValue], auth: AuthService?) {
+  func retry(
+    _ id: String, system: String, known: [AIKnownValue], auth: AuthService?,
+    act: (@MainActor (AssistantCommand) async -> AssistantReply)? = nil
+  ) {
     guard !answering else { return }
     update(id) { turn in
       turn.text = ""
       turn.status = .streaming
       turn.error = nil
     }
-    answer(id, system: system, known: known, auth: auth)
+    answer(id, system: system, known: known, auth: auth, act: act)
   }
 
-  private func answer(_ id: String, system: String, known: [AIKnownValue], auth: AuthService?) {
+  /// The question an answer is for.
+  func question(before id: String) -> String {
+    guard let index = turns.firstIndex(where: { $0.id == id }), index > 0 else { return "" }
+    return turns[index - 1].text
+  }
+
+  private func answer(
+    _ id: String, system: String, known: [AIKnownValue], auth: AuthService?,
+    act: (@MainActor (AssistantCommand) async -> AssistantReply)?
+  ) {
     let forEpoch = epoch
-    let messages = AIChat.historyBefore(turns, id: id)
+    // Never what was answered here: it holds the company's names and figures.
+    let messages = AIChat.historyBefore(turns.filter { !local.contains($0.id) }, id: id)
     let tokens = AITokens(
       current: { [auth] in try await auth?.validSession().accessToken },
       refresh: { [auth] in try await auth?.refresh().accessToken })
@@ -111,12 +218,30 @@ final class AIAssistantStore {
         let result = try await client.stream(messages: messages, system: system, known: known, token: tokens) {
           _, text in
           guard let self, self.epoch == forEpoch, !Task.isCancelled else { return }
-          self.update(id) { $0.text = text }
+          self.update(id) { $0.text = AssistantReplyBlock.visible(text) }
         }
         guard let self, self.epoch == forEpoch else { return }
-        self.update(id) { turn in
-          turn.text = result.text
-          turn.status = .done
+        if let act, let command = AssistantReplyBlock.command(result.text) {
+          let reply = await act(command)
+          guard self.epoch == forEpoch else { return }
+          // From here on it is an answer of the phone's: it and its question stay here.
+          if let index = self.turns.firstIndex(where: { $0.id == id }), index > 0 {
+            self.local.insert(self.turns[index - 1].id)
+          }
+          self.local.insert(id)
+          self.replies[id] = reply
+          self.update(id) { turn in
+            turn.text = reply.text
+            turn.status = .done
+          }
+          if reply.act == nil { self.speakIfAsked(reply.text) }
+        } else {
+          let text = AssistantReplyBlock.visible(result.text)
+          self.update(id) { turn in
+            turn.text = text.isEmpty ? t("I couldn’t do that. Say it another way?") : text
+            turn.status = .done
+          }
+          self.speakIfAsked(text)
         }
       } catch {
         guard let self, self.epoch == forEpoch else { return }

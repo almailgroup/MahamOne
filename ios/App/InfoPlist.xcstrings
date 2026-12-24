@@ -90,6 +90,42 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "Info.plist: shown when iOS asks for permission",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maham One listens when you tap the microphone, so you can tell the assistant what to do."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستمع Maham One عندما تضغط على الميكروفون، لتخبر المساعد بما تريد."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "comment": "Info.plist: shown when iOS asks for permission",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maham One turns what you say into words for the assistant. When this iPhone can't do that itself, Apple does it."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحوّل Maham One كلامك إلى نص للمساعد. وعندما لا يستطيع هذا الـ iPhone ذلك بنفسه، تقوم Apple به."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

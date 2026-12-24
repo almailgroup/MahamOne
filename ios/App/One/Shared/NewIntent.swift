@@ -11,8 +11,31 @@ enum NewIntent {
 
   /// The contact (client or vendor) and, for a payment, the way of paying.
   static func start(client: String? = nil, method: String? = nil) {
+    filled = nil
     self.client = client
     self.method = method
+  }
+
+  /// What the assistant was told, for the form it opens: a contact's or an item's name, the
+  /// amount, and what it is for.
+  struct Filled {
+    var name = ""
+    var amount: Double?
+    var note = ""
+    var at = Date()
+  }
+
+  private static var filled: Filled?
+
+  static func fill(name: String, amount: Double?, note: String) {
+    filled = Filled(name: name, amount: amount, note: note)
+  }
+
+  static func takeFilled() -> Filled {
+    defer { filled = nil }
+    // Only for the form it opened, never one opened later some other way.
+    guard let filled, Date().timeIntervalSince(filled.at) < 20 else { return Filled() }
+    return filled
   }
 
   private static var items: [(productId: String, quantity: Double)] = []
@@ -45,6 +68,7 @@ enum NewIntent {
     items = []
     employee = nil
     letterKind = nil
+    filled = nil
   }
 
   static func takeEmployee() -> String? {

@@ -1,0 +1,337 @@
+import AVFoundation
+import Foundation
+import MahamKit
+import Speech
+
+// Hearing and speaking: Apple's own speech recognition, in English and
+// Arabic, on this iPhone when it can (else by Apple, as the permission
+// says), and its voices to read an answer aloud. No sound is kept, and none
+// goes to Maham One or to the AI service: only the words, as if typed.
+
+/// The language spoken to the assistant.
+enum SpeechLanguage: String, Sendable, CaseIterable {
+  case english = "en"
+  case arabic = "ar"
+
+  /// Kuwait's first where the iPhone knows it.
+  private var wanted: [String] {
+    switch self {
+    case .english: ["en-GB", "en-US", "en-AE", "en-IN"]
+    case .arabic: ["ar-KW", "ar-SA", "ar-AE", "ar-QA", "ar-EG"]
+    }
+  }
+
+  /// The recognizer for it: one that works without sending anything first, then any there is.
+  nonisolated func recognizer() -> SFSpeechRecognizer? {
+    let known = Set(SFSpeechRecognizer.supportedLocales().map { $0.identifier.replacingOccurrences(of: "_", with: "-") })
+    var found = wanted.filter { known.contains($0) }.compactMap { SFSpeechRecognizer(locale: Locale(identifier: $0)) }
+    if found.isEmpty, let any = SFSpeechRecognizer(locale: Locale(identifier: rawValue)) { found = [any] }
+    return found.first { $0.supportsOnDeviceRecognition } ?? found.first
+  }
+
+  /// The best voice there is for it.
+  nonisolated func voice() -> AVSpeechSynthesisVoice? {
+    let mine = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix(rawValue) }
+    return mine.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: wanted[0])
+  }
+}
+
+/// What listening tells the screen.
+enum SpeechEvent: Sendable {
+  case words(String, final: Bool)
+  /// How loud it is, 0 to 1.
+  case level(Double)
+  /// `quiet`: only nothing was heard, else it can't listen here (Dictation is off, say).
+  case failed(quiet: Bool)
+}
+
+/// One stretch of listening: the microphone into the recognizer, and what it
+/// hears as a stream. Its callbacks come on Apple's own threads, so nothing
+/// here belongs to the main one.
+nonisolated final class SpeechListener: @unchecked Sendable {
+  private let engine = AVAudioEngine()
+  private let request = SFSpeechAudioBufferRecognitionRequest()
+  private var task: SFSpeechRecognitionTask?
+  private var recognizer: SFSpeechRecognizer?
+  private let lock = NSLock()
+  private var stopped = false
+  private var tapped = false
+
+  /// Starts listening; `hints` are names likely to be said, given only to a recognizer on this iPhone.
+  func start(_ language: SpeechLanguage, hints: [String]) throws -> AsyncStream<SpeechEvent> {
+    guard let recognizer = language.recognizer(), recognizer.isAvailable else { throw SpeechProblem.unavailable }
+    self.recognizer = recognizer
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(.record, mode: .measurement, options: .duckOthers)
+    try session.setActive(true, options: .notifyOthersOnDeactivation)
+    request.shouldReportPartialResults = true
+    request.taskHint = .dictation
+    if recognizer.supportsOnDeviceRecognition {
+      request.requiresOnDeviceRecognition = true
+      request.contextualStrings = Array(hints.prefix(100))
+    }
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    // No microphone (a simulator): putting a tap on it would crash.
+    guard format.sampleRate > 0, format.channelCount > 0 else {
+      end()
+      throw SpeechProblem.unavailable
+    }
+    let (stream, events) = AsyncStream.makeStream(of: SpeechEvent.self, bufferingPolicy: .bufferingNewest(40))
+    nonisolated(unsafe) let request = self.request
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+      request.append(buffer)
+      events.yield(.level(Self.loudness(buffer)))
+    }
+    tapped = true
+    task = recognizer.recognitionTask(with: request) { result, error in
+      if let result {
+        events.yield(.words(result.bestTranscription.formattedString, final: result.isFinal))
+        if result.isFinal { events.finish() }
+      } else if let error {
+        // Apple's codes for silence and for being stopped.
+        let quiet = [203, 209, 216, 301, 1110].contains((error as NSError).code)
+        events.yield(.failed(quiet: quiet))
+        events.finish()
+      }
+    }
+    events.onTermination = { [weak self] _ in self?.end() }
+    engine.prepare()
+    do {
+      try engine.start()
+    } catch {
+      events.finish()
+      end()
+      throw SpeechProblem.unavailable
+    }
+    return stream
+  }
+
+  /// No more sound; what was heard so far is finished.
+  func finish() {
+    engine.stop()
+    request.endAudio()
+  }
+
+  /// Everything off, the microphone given back.
+  func end() {
+    lock.lock()
+    let first = !stopped
+    stopped = true
+    lock.unlock()
+    guard first else { return }
+    task?.cancel()
+    task = nil
+    if tapped { engine.inputNode.removeTap(onBus: 0) }
+    if engine.isRunning { engine.stop() }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  private static func loudness(_ buffer: AVAudioPCMBuffer) -> Double {
+    guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+    var sum: Float = 0
+    for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
+    let decibels = 10 * log10(Double(sum) / Double(buffer.frameLength) + 1e-10)
+    return min(1, max(0, (decibels + 50) / 40))
+  }
+
+  /// Asks for the microphone and speech recognition, the first time.
+  static func allowed() async -> Bool {
+    let speech = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+      SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
+    }
+    guard speech else { return false }
+    return await AVAudioApplication.requestRecordPermission()
+  }
+}
+
+enum SpeechProblem: Error { case unavailable }
+
+/// Listening to the person, as the panel shows it.
+@MainActor
+@Observable
+final class AssistantVoice {
+  enum Problem: Equatable { case notAllowed, unavailable, nothingHeard }
+
+  private(set) var listening = false
+  /// Permission was given: before it, its question comes up over the app, which is no reason to stop.
+  private(set) var permitted = false
+  private(set) var words = ""
+  private(set) var problem: Problem?
+  /// How loud it is, smoothed; read only by the light while it listens.
+  @ObservationIgnored private(set) var level = 0.0
+  var language: SpeechLanguage {
+    didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.languageKey(LanguageStore.shared.isArabic)) }
+  }
+
+  @ObservationIgnored private var listener: SpeechListener?
+  @ObservationIgnored private var run: Task<Void, Never>?
+
+  /// Said, then this long without a word: that was all.
+  private static let pause = Duration.milliseconds(1500)
+  /// Nothing said at all.
+  private static let patience = Duration.seconds(8)
+
+  init() { language = Self.remembered }
+
+  /// Remembered apart for the app in English and in Arabic.
+  private static func languageKey(_ arabic: Bool) -> String { "almail-assistant-speech:\(arabic ? "ar" : "en")" }
+
+  private static var remembered: SpeechLanguage {
+    let arabic = LanguageStore.shared.isArabic
+    return UserDefaults.standard.string(forKey: languageKey(arabic)).flatMap(SpeechLanguage.init(rawValue:))
+      ?? (arabic ? .arabic : .english)
+  }
+
+  /// Listens until the person stops talking, then hands over what was said.
+  func start(hints: [String], heard: @escaping @MainActor (String) -> Void) {
+    stop()
+    problem = nil
+    words = ""
+    level = 0
+    listening = true
+    let language = self.language
+    run = Task { [weak self] in
+      guard await SpeechListener.allowed() else {
+        self?.fail(.notAllowed)
+        return
+      }
+      guard !Task.isCancelled, let self else { return }
+      permitted = true
+      let listener = SpeechListener()
+      let events: AsyncStream<SpeechEvent>
+      do {
+        // The microphone takes a moment to open: not on the main thread.
+        events = try await Task.detached { try listener.start(language, hints: hints) }.value
+      } catch {
+        fail(.unavailable)
+        return
+      }
+      guard !Task.isCancelled else {
+        listener.end()
+        return
+      }
+      self.listener = listener
+      Haptics.play(.open)
+      var ending = finishing(after: Self.patience)
+      var broken = false
+      for await event in events {
+        switch event {
+        case .words(let text, _):
+          guard text != words, !text.isEmpty else { continue }
+          words = text
+          ending.cancel()
+          ending = finishing(after: Self.pause)
+        case .level(let now): level += (now - level) * (now > level ? 0.5 : 0.15)
+        case .failed(let quiet): broken = !quiet
+        }
+      }
+      ending.cancel()
+      listener.end()
+      guard !Task.isCancelled, self.listener === listener else { return }
+      self.listener = nil
+      let said = words.trimmingCharacters(in: .whitespacesAndNewlines)
+      if said.isEmpty {
+        fail(broken ? .unavailable : .nothingHeard)
+      } else {
+        listening = false
+        Haptics.play(.tap)
+        heard(said)
+      }
+    }
+  }
+
+  private func finishing(after time: Duration) -> Task<Void, Never> {
+    Task { [weak self] in
+      try? await Task.sleep(for: time)
+      if !Task.isCancelled { self?.done() }
+    }
+  }
+
+  /// That was all: what was heard is used.
+  func done() {
+    guard let listener else {
+      stop()
+      return
+    }
+    listener.finish()
+    // The last words normally come within a moment; without them, what is there is used.
+    Task {
+      try? await Task.sleep(for: .milliseconds(900))
+      listener.end()
+    }
+  }
+
+  /// Stops and forgets what was heard.
+  func stop() {
+    run?.cancel()
+    run = nil
+    listener?.end()
+    listener = nil
+    listening = false
+    words = ""
+    level = 0
+  }
+
+  #if DEBUG
+    /// Preview mode: as it looks while listening, without a microphone.
+    func showPreview(_ text: String) {
+      listening = true
+      words = text
+      level = 0.6
+    }
+  #endif
+
+  func clearProblem() { problem = nil }
+
+  private func fail(_ problem: Problem) {
+    listener = nil
+    listening = false
+    self.problem = problem
+    Haptics.play(.warning)
+  }
+
+  /// The other language, listening again in it.
+  func other() -> SpeechLanguage { language == .english ? .arabic : .english }
+}
+
+/// Reads answers aloud.
+@MainActor
+@Observable
+final class AssistantSpeaker: NSObject, AVSpeechSynthesizerDelegate {
+  private(set) var speaking = false
+  @ObservationIgnored private let synthesizer = AVSpeechSynthesizer()
+
+  override init() {
+    super.init()
+    synthesizer.delegate = self
+  }
+
+  func speak(_ text: String) {
+    stop()
+    guard !text.isEmpty else { return }
+    let arabic = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = (arabic ? SpeechLanguage.arabic : .english).voice()
+    let session = AVAudioSession.sharedInstance()
+    try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+    try? session.setActive(true)
+    speaking = true
+    synthesizer.speak(utterance)
+  }
+
+  func stop() {
+    guard speaking else { return }
+    synthesizer.stopSpeaking(at: .immediate)
+    ended()
+  }
+
+  private func ended() {
+    speaking = false
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    Task { @MainActor in if self.speaking { self.ended() } }
+  }
+}

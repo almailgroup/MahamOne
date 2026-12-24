@@ -2,11 +2,12 @@ import MahamKit
 import SwiftUI
 import UIKit
 
-// The AI assistant on every page (src/features/ai/assistant.tsx and
-// assistant-panel.tsx): the Ask AI button and its panel, for companies kept
-// in the cloud once the owner or an admin turned it on. It is sent only what
-// is typed, the app and page the person is on, their role and the app's
-// language, never a record; ID numbers, IBANs and the like are hidden first.
+// The assistant on every page. The day's report, the company's figures and
+// records, and opening forms are worked out on this iPhone (App/Assistant).
+// Any other question goes to the AI service, once the owner or an admin
+// turned it on (src/features/ai): it is sent only what is typed or said, the
+// app and page the person is on, their role and the app's language, never a
+// record; ID numbers, IBANs and the like are hidden first.
 
 enum AIAssistant {
   /// `useAiAvailability() === 'on'`: the company's switch on, kept in the
@@ -77,174 +78,201 @@ enum AIAssistant {
   }
 }
 
-/// The panel over the shell, and whose conversation it is: another person,
-/// company or role forgets it, and so does the switch turned off.
+/// The panel over the shell, the bar's place over the tabs, the report that opens by itself in the
+/// morning, and whose conversation it is: another person, company or role forgets it.
 struct AIAssistantHost: ViewModifier {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
+  @Environment(ShellChrome.self) private var chrome
 
   func body(content: Content) -> some View {
     @Bindable var ai = model.ai
-    let owner = "\(model.one.userId ?? ""):\(model.one.companyId ?? "")"
+    let owner = AssistantDay.owner(model)
     let access = AIAssistant.accessKey(known: suite.roleKnown, role: suite.role, limits: model.one.myLimits)
-    let available = AIAssistant.available(model)
+    let company = AssistantDay.hasCompany(model)
     content
       // ⌘J opens it too, as Ctrl J or ⌘J does on the web (a keyboard on an iPad or iPhone).
       .background {
-        if available {
-          Button(t("Ask AI")) { ai.open() }
+        if company {
+          Button(t("AI assistant")) { ai.open() }
             .keyboardShortcut("j", modifiers: .command)
             .opacity(0)
             .accessibilityHidden(true)
         }
       }
-      .sheet(isPresented: $ai.isOpen) {
-        Group {
-          AIAssistantPanel(path: router.currentPath)
-            .environment(model)
-            .environment(router)
-            .environment(suite)
-            .presentationDragIndicator(.visible)
-        }
-        .ownPage()
+      .sheet(isPresented: $ai.isOpen, onDismiss: { ai.closed() }) {
+        AIAssistantPanel(path: router.currentPath)
+          .environment(model)
+          .environment(router)
+          .environment(suite)
+          .environment(chrome)
+          .ownPage()
       }
       .task(id: "\(owner) \(access ?? "")") {
-        if model.one.userId != nil { ai.claim(owner, access: access) } else { ai.forget() }
+        if model.one.userId != nil {
+          AssistantLater.shared.open(owner)
+          ai.claim(owner, access: access)
+        } else {
+          ai.forget()
+        }
       }
-      .onChange(of: available, initial: true) { _, on in
-        // Not while the company is still opening (its link not read yet).
-        if !on && model.one.syncState != nil { ai.forget() }
+      // The company's switch turned off, or this person taken off it: what the AI said goes.
+      .onChange(of: AIAssistant.available(model)) { was, on in
+        if was && !on && model.one.syncState != nil { ai.forget() }
       }
+      .modifier(AssistantMorning())
   }
 }
 
-/// The panel: the conversation, the questions to start with, and the box.
+/// The daily report opens by itself the first time the app is opened each day, once the company's
+/// records are here and nothing else is being done. The panel's menu turns it off.
+private struct AssistantMorning: ViewModifier {
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(ShellChrome.self) private var chrome
+  @Environment(\.scenePhase) private var scenePhase
+  @AppStorage(AIAssistantStore.morningKey) private var morning = true
+
+  func body(content: Content) -> some View {
+    content.task(id: "\(scenePhase == .active) \(AssistantDay.ready(model)) \(AssistantDay.owner(model))") {
+      guard morning, scenePhase == .active, AssistantDay.hasCompany(model), AssistantDay.ready(model) else { return }
+      #if DEBUG
+        // Pictures show what they ask for.
+        if PreviewMode.isOn { return }
+      #endif
+      let key = "almail-assistant-seen:\(AssistantDay.owner(model))"
+      let today = ISODates.today()
+      guard UserDefaults.standard.string(forKey: key) != today else { return }
+      // The first screen settles first; someone already doing something isn't interrupted.
+      try? await Task.sleep(for: .milliseconds(1100))
+      guard !Task.isCancelled else { return }
+      let free =
+        router.tab == .today && router.path.isEmpty && !chrome.searchOpen && !chrome.keyboardVisible
+        && !model.ai.isOpen && model.pendingLink == nil && !UnsavedChanges.shared.any
+      UserDefaults.standard.set(today, forKey: key)
+      if free { model.ai.openReport() }
+    }
+  }
+}
+
+/// The assistant: the day's report and what can be said, then the conversation, with the box to
+/// type in and the microphone. What the company's records answer is worked out here; other
+/// questions go to the AI service, when the company turned it on.
 struct AIAssistantPanel: View {
   let path: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite
+  @Environment(ShellChrome.self) private var chrome
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
   @FocusState private var typing: Bool
+  @State private var detent = PresentationDetent.large
+  @AppStorage(AIAssistantStore.morningKey) private var morning = true
+  @AppStorage(AIAssistantStore.speaksKey) private var speaks = false
+
+  private var brain: AssistantBrain { AssistantBrain(model: model, router: router, suite: suite, chrome: chrome) }
 
   var body: some View {
     let ai = model.ai
-    let context = AIAssistant.context(suite, path: path)
-    VStack(spacing: 0) {
-      header(context.place.page, empty: ai.turns.isEmpty)
-      Divider().overlay(palette.slate(100))
+    NavigationStack {
       ScrollViewReader { proxy in
         ScrollView {
-          VStack(alignment: .leading, spacing: 16) {
+          VStack(alignment: .leading, spacing: 20) {
             if ai.turns.isEmpty {
-              welcome(context.starters)
+              AssistantReport(brain: brain)
+              AssistantSuggestions(brain: brain, path: path)
             } else {
               ForEach(ai.turns) { turn in
-                AITurnView(turn: turn, answering: ai.answering) { retry(turn.id, context.system) }
+                AITurnView(turn: turn, reply: ai.replies[turn.id], brain: brain, answering: ai.answering) {
+                  retry(turn.id)
+                }
               }
             }
             Color.clear.frame(height: 1).id("end")
           }
-          .padding(16)
+          .padding(.horizontal, 16)
+          .padding(.vertical, 12)
         }
         .scrollDismissesKeyboard(.interactively)
-        .onChange(of: ai.turns.last?.text) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
-        .onChange(of: ai.turns.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+        .onChange(of: ai.turns.last?.text) { _, _ in
+          // The daily report is read from its top.
+          if let last = ai.turns.last, ai.replies[last.id]?.report != true { proxy.scrollTo("end", anchor: .bottom) }
+        }
+        .onChange(of: ai.turns.count) { _, _ in
+          detent = .large
+          withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+        }
       }
-      Divider().overlay(palette.slate(100))
-      composer(system: context.system)
-    }
-    .background(palette.surface)
-    .environment(\.openURL, OpenURLAction { url in follow(url) })
-  }
-
-  private func header(_ page: String, empty: Bool) -> some View {
-    HStack(spacing: 8) {
-      IconView(.sparkles, size: 16)
-        .foregroundStyle(palette.primary(700))
-        .frame(width: 32, height: 32)
-        .background(palette.primary(50), in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(t("AI assistant")).font(.web(14, .semibold)).foregroundStyle(palette.slate(900))
-        Text(page).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+      .background(palette.grouped.ignoresSafeArea())
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        if ai.voice.listening {
+          AssistantListening(voice: ai.voice) { listen() }
+            .transition(.opacity)
+        } else {
+          composer
+        }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      WebButton(t("New chat"), icon: .squarePen, variant: .ghost, size: .sm) { model.ai.newChat() }
-        .disabled(empty)
-      WebButton(icon: .x, label: t("Close"), variant: .ghost, size: .iconSmall) { dismiss() }
-    }
-    .padding(.leading, 16)
-    .padding(.trailing, 8)
-    .padding(.vertical, 10)
-  }
-
-  private func welcome(_ starters: [String]) -> some View {
-    VStack(alignment: .leading, spacing: 16) {
-      VStack(alignment: .leading, spacing: 6) {
-        Text(t("Ask how to do something in Maham One.")).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
-        Text(
-          t(
-            "The assistant sees only what you type and the page you are on, not your records. Don’t type Civil IDs, IBANs or salaries."
-          )
-        )
-        .font(.web(14))
-        .foregroundStyle(palette.slate(500))
-        .fixedSize(horizontal: false, vertical: true)
-      }
-      VStack(spacing: 8) {
-        ForEach(starters, id: \.self) { question in
+      .animation(WebMotion.fade, value: ai.voice.listening)
+      .navigationTitle(t("AI assistant"))
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        ToolbarItem(placement: .topBarLeading) {
           Button {
-            Haptics.play(.tap)
-            ask(question, system: AIAssistant.context(suite, path: path).system)
+            dismiss()
           } label: {
-            Text(question)
-              .font(.web(14))
-              .foregroundStyle(palette.slate(700))
-              .multilineTextAlignment(.leading)
-              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-              .padding(.horizontal, 12)
-              .overlay(RoundedRectangle(cornerRadius: 12).stroke(palette.slate(200), lineWidth: 1))
-              .contentShape(Rectangle())
+            Image(systemName: "xmark")
           }
-          .buttonStyle(.plain)
-          // Offline, nothing is asked (`disabled={!online}`).
-          .disabled(!OnlineStatus.shared.online)
-          .opacity(OnlineStatus.shared.online ? 1 : 0.5)
+          .accessibilityLabel(Text(t("Close")))
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+          Menu {
+            if !ai.turns.isEmpty {
+              Button {
+                ai.newChat()
+              } label: {
+                Label(t("Daily report"), systemImage: "sun.max")
+              }
+            }
+            Section {
+              Toggle(t("Show the report every morning"), isOn: $morning)
+              Toggle(t("Read answers to me when I speak"), isOn: $speaks)
+            }
+          } label: {
+            Image(systemName: "ellipsis")
+          }
+          .accessibilityLabel(Text(t("More actions")))
         }
       }
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel(Text(t("Suggested questions")))
+    }
+    .presentationDetents([.medium, .large], selection: $detent)
+    .presentationDragIndicator(.visible)
+    .environment(\.openURL, OpenURLAction { url in follow(url) })
+    .onAppear {
+      guard ai.startsListening else { return }
+      ai.startsListening = false
+      detent = .medium
+      listen()
+    }
+    // Nothing listens while the app is away.
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+      if ai.voice.listening && ai.voice.permitted { ai.voice.stop() }
     }
   }
 
-  private func composer(system: String) -> some View {
+  private var composer: some View {
     @Bindable var ai = model.ai
-    let online = OnlineStatus.shared.online
+    let empty = ai.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     return VStack(spacing: 8) {
-      if !online {
-        // The web's amber notice above the box while the device is offline.
-        HStack(spacing: 8) {
-          IconView(.wifiOff, size: 16)
-          Text(t("The AI assistant needs an internet connection.")).fixedSize(horizontal: false, vertical: true)
-          Spacer(minLength: 0)
-        }
-        .font(.web(14))
-        .foregroundStyle(palette[.amber(900)])
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(palette[.amber(50)], in: RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-      }
+      AssistantVoiceProblem(voice: ai.voice)
       HStack(alignment: .bottom, spacing: 8) {
-        TextField(t("Ask how to do something in Maham One…"), text: $ai.draft, axis: .vertical)
-          .font(.web(16))
+        TextField(t("Ask or tell me what to do"), text: $ai.draft, axis: .vertical)
+          .font(.web(17))
           .lineLimit(1...6)
           .focused($typing)
           .submitLabel(.send)
-          .onSubmit { ask(ai.draft, system: system) }
+          .onSubmit { ask(ai.draft) }
           // `maxLength`, counted as the browser counts (UTF-16 units: a vowel mark is one).
           .onChange(of: ai.draft) { _, text in
             if text.utf16.count > AIConfig.maxQuestionLength {
@@ -259,54 +287,91 @@ struct AIAssistantPanel: View {
               ai.draft = kept
             }
           }
-          .padding(.horizontal, 10)
-          .padding(.vertical, 8)
+          .padding(.leading, 14)
+          .padding(.vertical, 11)
           .accessibilityLabel(Text(t("Your question")))
-        if ai.answering {
-          WebButton(icon: .square, label: t("Stop"), variant: .outline, size: .icon) { ai.stop() }
-        } else {
-          WebButton(icon: .arrowUp, label: t("Send"), size: .icon) { ask(ai.draft, system: system) }
-            .disabled(ai.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !online)
+        Group {
+          if ai.answering {
+            round("stop.fill", t("Stop"), filled: false) { ai.stop() }
+          } else if empty {
+            round("mic.fill", t("Speak to the assistant"), filled: true) { listen() }
+          } else {
+            round("arrow.up", t("Send"), filled: true) { ask(ai.draft) }
+          }
         }
+        .padding(4)
       }
-      .padding(6)
-      .background(palette.slate(50), in: RoundedRectangle(cornerRadius: 16))
-      .overlay(RoundedRectangle(cornerRadius: 16).stroke(palette.slate(200), lineWidth: 1))
-      Text(t("AI can make mistakes. Check important answers."))
-        .font(.web(12))
-        .foregroundStyle(palette.slate(500))
+      .background(palette.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+      .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(palette.separator, lineWidth: 1))
+      if AIAssistant.available(model), !ai.turns.isEmpty {
+        Text(t("AI can make mistakes. Check important answers."))
+          .font(.web(12))
+          .foregroundStyle(palette.slate(500))
+      }
     }
     .padding(.horizontal, 12)
-    .padding(.top, 12)
-    .padding(.bottom, 8)
+    .padding(.top, 8)
+    .padding(.bottom, 10)
+    .background(palette.grouped.opacity(0.94).ignoresSafeArea())
   }
 
-  private func ask(_ text: String, system: String) {
+  private func round(_ symbol: String, _ name: String, filled: Bool, action: @escaping () -> Void) -> some View {
+    Button {
+      Haptics.play(.tap)
+      action()
+    } label: {
+      Image(systemName: symbol)
+        .font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(filled ? palette.onPrimary : palette.slate(700))
+        .frame(width: 38, height: 38)
+        .background(filled ? palette.primarySolid : palette.fill, in: Circle())
+        .contentShape(Circle().inset(by: -4))
+    }
+    .buttonStyle(PressedScale())
+    .accessibilityLabel(Text(name))
+  }
+
+  /// The microphone: what is said is asked, as if typed.
+  private func listen() {
     let ai = model.ai
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering, Connectivity.online
-    else { return }
-    ai.send(
-      text, system: system, known: model.one.aiKnownValues,
-      language: LanguageStore.shared.isArabic ? .ar : .en, auth: model.services?.auth)
-    ai.draft = ""
+    typing = false
+    ai.speaker.stop()
+    ai.voice.start(hints: brain.spokenNames) { said in
+      ask(said, byVoice: true)
+    }
   }
 
-  private func retry(_ id: String, _ system: String) {
-    model.ai.retry(id, system: system, known: model.one.aiKnownValues, auth: model.services?.auth)
+  private func ask(_ text: String, byVoice: Bool = false) {
+    let ai = model.ai
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !ai.answering else { return }
+    ai.said(byVoice: byVoice)
+    let brain = self.brain
+    Task { await brain.ask(text, path: path) }
+  }
+
+  private func retry(_ id: String) {
+    let ai = model.ai
+    let brain = self.brain
+    let said = ai.question(before: id)
+    ai.retry(
+      id, system: brain.system(path), known: model.one.aiKnownValues, auth: model.services?.auth,
+      act: { await brain.act(on: $0, said: said) })
   }
 
   /// A link in an answer: a page of Maham One opens here; nothing opens the website.
   private func follow(_ url: URL) -> OpenURLAction.Result {
     if MahamLinks.isTasks(url) {
-      dismiss()
       // The exact page of Maham Tasks, in the app (as a company link opens it).
-      suite.tasksLink = url.path + (url.query.map { "?" + $0 } ?? "")
-      suite.department = .tasks
+      model.ai.close { [router, suite] in
+        router.guarded {
+          suite.tasksLink = url.path + (url.query.map { "?" + $0 } ?? "")
+          suite.department = .tasks
+        }
+      }
       return .handled
     }
     if let path = MahamLinks.path(url) {
-      dismiss()
-      router.push(path: path)
+      brain.perform(.path(path))
       return .handled
     }
     // Another of Maham's sites never opens the website; another https site opens in the browser.
@@ -318,6 +383,9 @@ struct AIAssistantPanel: View {
 /// A question as it was sent, or an answer as it is written.
 private struct AITurnView: View {
   let turn: AIChat.Turn
+  /// What was worked out on the phone for it.
+  let reply: AssistantReply?
+  let brain: AssistantBrain
   let answering: Bool
   let onRetry: () -> Void
   @Environment(AppModel.self) private var model
@@ -327,7 +395,7 @@ private struct AITurnView: View {
     if turn.role == .user {
       VStack(alignment: .trailing, spacing: 4) {
         Text(turn.text)
-          .font(.web(14))
+          .font(.web(16))
           .foregroundStyle(palette.onPrimary)
           .padding(.horizontal, 14)
           .padding(.vertical, 8)
@@ -350,6 +418,18 @@ private struct AITurnView: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .trailing)
+    } else if let reply {
+      VStack(alignment: .leading, spacing: 12) {
+        if !reply.report && !turn.text.isEmpty {
+          Text(turn.text)
+            .font(.web(17))
+            .foregroundStyle(palette.slate(900))
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        }
+        AssistantReplyBody(reply: reply, brain: brain)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
     } else {
       VStack(alignment: .leading, spacing: 8) {
         if !turn.text.isEmpty {
@@ -405,7 +485,7 @@ private struct AIAnswerMarkdown: View {
         blockView(block)
       }
     }
-    .font(.web(14))
+    .font(.web(16))
     .foregroundStyle(palette.slate(800))
     .textSelection(.enabled)
   }
@@ -414,7 +494,7 @@ private struct AIAnswerMarkdown: View {
   private func blockView(_ block: AIMarkdown.Block) -> some View {
     switch block {
     case .heading(let line):
-      Text(inline(line)).font(.web(14, .semibold)).foregroundStyle(palette.slate(900)).autoDirection(line)
+      Text(inline(line)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900)).autoDirection(line)
     case .paragraph(let lines):
       Text(inline(lines.joined(separator: "\n"))).autoDirection(lines.first ?? "")
     case .list(let ordered, let start, let items):

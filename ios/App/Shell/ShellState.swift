@@ -316,6 +316,8 @@ final class SuiteState {
   var flags = NavFlags()
   /// A Maham Tasks address to open there ("/tasks?filter=overdue"), from a link.
   var tasksLink: String?
+  /// A task to make there, its form filled in (the assistant).
+  var newTask: AssistantDraft?
 
   private let defaults: UserDefaults
 

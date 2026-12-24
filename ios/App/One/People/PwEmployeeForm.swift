@@ -114,6 +114,10 @@ struct PwEmployeeFormPage: View {
     }
     openedDepartment = draft.text("department")
     opened = draft.fields
+    if id == nil {
+      let said = NewIntent.takeFilled().name
+      if !said.isEmpty { draft.fields["name"] = .string(said) }
+    }
     loaded = true
   }
 

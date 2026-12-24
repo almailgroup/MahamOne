@@ -12,7 +12,8 @@
   //                            sample company (PreviewData), no network
   //   -MahamRoute /invoices    the page, as a web address (default `/`, the Today tab);
   //                            /tab/sales, /tab/people or /tab/more opens that tab
-  //   -MahamOverlay search     none | search
+  //   -MahamOverlay search     none | search | report (the assistant) | voice (listening) |
+  //                            guide (one step at a time) | answer (a question answered)
   //   -MahamDepartment tasks   one (Maham One, default) | tasks (Maham Tasks)
   //   -MahamTheme midnight     a theme (ThemeID's raw value: classic, gulf, deep-sea…)
   //   -MahamScheme dark        light | dark | system
@@ -30,7 +31,7 @@
   /// What a launch asks preview mode for.
   struct PreviewOptions: Sendable, Equatable {
     enum Overlay: String, Sendable, CaseIterable {
-      case none, search
+      case none, search, report, voice, guide, answer
     }
 
     enum Scheme: String, Sendable {

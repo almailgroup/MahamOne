@@ -22,6 +22,7 @@ struct TodayPage: View {
     let create = QuickCreate.actions(suite)
     return WebPage(spacing: 24, refresh: { [model] in await model.refreshAll() }) {
       SearchFieldButton(prompt: t("Search invoices, clients, people")) { chrome.searchOpen = true }
+      if AssistantDay.hasCompany(model) { AssistantCard() }
       NeedsYouSection()
       // A new company's first steps, until they are done or put away.
       if suite.access(.books).canOpen, !suLoading(model, empty: true) { AcSetupChecklist() }

@@ -559,10 +559,10 @@ struct IwItemFormPage: View {
       }
     }
     .onAppear {
-      if draft == nil, model.one.hasData { draft = IwItemDraft.new(model.one, kind: kind) }
+      start()
     }
     .onChange(of: model.one.revision) { _, _ in
-      if draft == nil, model.one.hasData { draft = IwItemDraft.new(model.one, kind: kind) }
+      start()
     }
     .stickyActions {
       WebButton(t("Cancel"), variant: .outline) { router.back(or: .products) }
@@ -570,6 +570,16 @@ struct IwItemFormPage: View {
         WebButton(t("Save"), loading: saving || draft?.readingPictures == true) { save() }
       }
     }
+  }
+
+  private func start() {
+    guard draft == nil, model.one.hasData else { return }
+    var fresh = IwItemDraft.new(model.one, kind: kind)
+    // The name and the price said to the assistant.
+    let said = NewIntent.takeFilled()
+    if !said.name.isEmpty { fresh.product.set("name", .string(said.name)) }
+    if let price = said.amount { fresh.product.set("unitPrice", .number(price)) }
+    draft = fresh
   }
 
   private func save() {

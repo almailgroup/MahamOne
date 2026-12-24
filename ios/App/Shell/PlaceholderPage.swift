@@ -20,7 +20,8 @@ struct RouteView: View {
     // Each page knows its own address, so a link's query (`?tab=`, `?open=`)
     // is taken by the page it names, never by one left underneath.
     .environment(\.pagePath, route.path)
-    .environment(\.asksAI, AIAssistant.available(model))
+    // Elsewhere the assistant's bar is over the tabs; a form has none.
+    .environment(\.asksAI, route.isForm && AssistantDay.hasCompany(model))
   }
 
   /// Pages of a company's records (all but Today, Add company, Settings, the bell and Not found).

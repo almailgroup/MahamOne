@@ -140,9 +140,11 @@ struct DcContactFormPage: View {
     } else {
       guard let company = one.company else { return }
       let shown = kind
+      let said = NewIntent.takeFilled().name
       let blank = try? await one.write { ctx in DcContacts.blank(ctx, company: company, kind: shown, name: "") }
-      contact = blank
       original = blank
+      contact = blank
+      if !said.isEmpty { contact?.set("name", .string(said)) }
     }
   }
 

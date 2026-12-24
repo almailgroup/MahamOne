@@ -99,7 +99,7 @@ struct SearchScreen: View {
             }
           }
           // Last, whatever was found: Ask AI with what was typed (never the first result).
-          if AIAssistant.available(model) {
+          if AssistantDay.hasCompany(model) {
             Text(t("AI assistant"))
               .font(.web(12, .semibold))
               .foregroundStyle(palette.slate(500))

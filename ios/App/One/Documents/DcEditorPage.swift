@@ -167,13 +167,15 @@ struct DcEditorPage: View {
       let ordered = NewIntent.takeItems().compactMap { item in
         one.record(.products, item.productId).map { (product: $0, quantity: item.quantity) }
       }
+      // What the assistant was told: the first line's words and price.
+      let said = NewIntent.takeFilled()
       do {
         let draft = try await one.write { ctx in
           let draft = DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
           return kind.isPurchase && !ordered.isEmpty ? DcEditorPage.ordering(ctx, draft, ordered) : draft
         }
-        doc = draft
         original = draft
+        doc = ordered.isEmpty ? DcEditorPage.filled(draft, note: said.note, amount: said.amount) : draft
       } catch {
         DcWrite.fail(model, error)
       }
@@ -181,6 +183,17 @@ struct DcEditorPage: View {
     if let company = one.company {
       defaultTaxes = (try? await one.write { ctx in DcDocuments.defaultTaxes(ctx, company) }) ?? []
     }
+  }
+
+  /// The first line with what was said to the assistant.
+  nonisolated static func filled(_ draft: JSONValue, note: String, amount: Double?) -> JSONValue {
+    var items = draft.list("items")
+    guard !items.isEmpty, amount != nil || !note.isEmpty else { return draft }
+    var line = items[0]
+    if !note.isEmpty { line.set("name", .string(note)) }
+    if let amount { line.set("unitPrice", .number(amount)) }
+    items[0] = line
+    return DcDocuments.applying(draft, [("items", .array(items))])
   }
 
   /// `draftDocument`, with the bill editor's expense account on each line.

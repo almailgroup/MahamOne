@@ -132,6 +132,8 @@ struct GroupedRowLabel: View {
   /// A count in a red (or grey) pill at the end.
   var badge: Int = 0
   var danger = false
+  /// The word of what a tap does, in a pill at the end ("Send reminder").
+  var pill: String?
   var accessory: RowAccessory = .none
   @Environment(\.palette) private var palette
 
@@ -173,6 +175,17 @@ struct GroupedRowLabel: View {
           .padding(.horizontal, 7)
           .frame(minWidth: 22, minHeight: 22)
           .background(palette.redSolid, in: Capsule())
+      }
+      if let pill, !pill.isEmpty {
+        Text(pill)
+          .font(.web(14, .semibold))
+          .foregroundStyle(palette.primary(700))
+          .lineLimit(1)
+          .padding(.horizontal, 12)
+          .frame(minHeight: 30)
+          .background(palette.fill, in: Capsule())
+          .fixedSize(horizontal: true, vertical: false)
+          .layoutPriority(1)
       }
       switch accessory {
       case .none: EmptyView()

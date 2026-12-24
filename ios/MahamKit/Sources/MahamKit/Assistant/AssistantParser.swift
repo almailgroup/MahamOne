@@ -102,6 +102,10 @@ public enum AssistantParser {
   private static let filler = set(
     "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, new, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, is, are, that, this, let, lets, against, his, her, their, about, up, "
       + "من, الى, إلى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, أبي, ابغى, أبغى, اريد, أريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, مهام, رقم, كل, جميع, هذا, هذه, الان, الآن, اليوم, صفحة, قائمة, و, حساب, مرحبا, السلام, عليكم")
+  /// Around who to remind: "remind late clients to pay" names nobody.
+  private static let lateSaid = set(
+    "late, overdue, unpaid, clients, client, customers, customer, everyone, them, who, pay, paying, payment, invoice, invoices, their, still, owe, owes, "
+      + "المتأخرين, المتاخرين, المتأخر, المتأخرة, متأخر, العملاء, العميل, عملاء, عميل, الزبائن, الزبون, بالدفع, الدفع, بالسداد, السداد, يدفع, يدفعون, الفواتير, الفاتورة, فاتورة, اللي, الذين")
   private static let methods: [(method: String, words: [[String]])] = [
     ("knet", phrases("knet, k net, k-net, كي نت, كينت, الكي نت")),
     ("cash", phrases("cash, in cash, نقدا, نقد, كاش, نقدي")),
@@ -258,7 +262,7 @@ public enum AssistantParser {
       said.take(first: remindThem)
       drop(&said, verbs: [sendVerbs, showVerbs])
       _ = takeThing(&said, creating: false)
-      return .record(said.trimmed(filler), .remind)
+      return .record(said.trimmed(filler.union(lateSaid)), .remind)
     }
     if deleting {
       drop(&said, verbs: [deleteVerbs])

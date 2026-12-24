@@ -103,6 +103,7 @@ struct AssistantParserTests {
   @Test func records() {
     #expect(parse("Send a reminder to Blue Harbour") == .record("Blue Harbour", .remind))
     #expect(parse("remind Sandline Interiors") == .record("Sandline Interiors", .remind))
+    #expect(parse("remind Blue Harbour to pay") == .record("Blue Harbour", .remind))
     #expect(parse("send invoice INV-0107") == .record("INV-0107", .send))
     #expect(parse("send INV-0107 on WhatsApp") == .record("INV-0107", .whatsapp))
     #expect(parse("delete invoice 107") == .record("107", .delete))
@@ -132,5 +133,43 @@ struct AssistantParserTests {
     #expect(value("5 dinars and 250 fils") == 5.25)
     #expect(value("خمسة دنانير ونص") == 5.5)
     #expect(value("250kd") == 250)
+  }
+
+  @Test func blocks() {
+    let answer = "Sure.\n```maham\n{\"do\":\"create\",\"kind\":\"invoice\",\"name\":\"Blue Harbour\",\"amount\":250}\n```"
+    #expect(
+      AssistantReplyBlock.command(answer)
+        == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour", amount: 250)))
+    #expect(AssistantReplyBlock.visible(answer) == "Sure.")
+    #expect(AssistantReplyBlock.visible("Sure.\n```mah") == "Sure.")
+    #expect(AssistantReplyBlock.visible("Use `code` here") == "Use `code` here")
+    #expect(AssistantReplyBlock.command("Go to **Sales**.") == nil)
+    #expect(AssistantReplyBlock.command("```maham\n{\"do\":\"wipe\"}\n```") == nil)
+    #expect(AssistantReplyBlock.command("```maham\n{\"do\":\"create\",\"kind\":\"company\"}\n```") == nil)
+    #expect(
+      AssistantReplyBlock.command("```maham\n{\"do\":\"send\",\"text\":\"INV-1\",\"how\":\"reminder\"}")
+        == .record("INV-1", .remind))
+    #expect(
+      AssistantReplyBlock.command(
+        "```maham\n{\"do\":\"create\",\"kind\":\"task\",\"note\":\"Call\",\"due\":\"tomorrow\",\"amount\":-4}\n```")
+        == .create(AssistantDraft(kind: "task", note: "Call")))
+  }
+
+  /// What the app itself offers to ask is understood in both languages.
+  @Test func suggestions() {
+    for text in ["How much do clients owe me?", "كم المستحق على العملاء؟"] {
+      #expect(AssistantParser.parse(text, names: [], today: "2026-12-24") == .figure(.owed), "\(text)")
+    }
+    for text in ["Make a new invoice", "أنشئ فاتورة جديدة"] {
+      #expect(
+        AssistantParser.parse(text, names: [], today: "2026-12-24") == .create(AssistantDraft(kind: "invoice")),
+        "\(text)")
+    }
+    for text in ["Remind late clients to pay", "ذكّر العملاء المتأخرين بالدفع"] {
+      #expect(AssistantParser.parse(text, names: [], today: "2026-12-24") == .record("", .remind), "\(text)")
+    }
+    for text in ["Who is on leave today?", "من في إجازة اليوم؟"] {
+      #expect(AssistantParser.parse(text, names: [], today: "2026-12-24") == .figure(.leave), "\(text)")
+    }
   }
 }

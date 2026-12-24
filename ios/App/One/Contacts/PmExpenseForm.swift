@@ -17,10 +17,15 @@ enum PmExpenseSaving {
     let expense = PmUI.accounts(one).first { $0.str("role") == "expense" }?.rid ?? ""
     // `?vendor=`: opened from a vendor, with the vendor filled in.
     let vendor = NewIntent.take().client.flatMap { $0.isEmpty ? nil : JSONValue.string($0) } ?? .null
+    // And what the assistant was told: how much, and what for.
+    let said = NewIntent.takeFilled()
     do {
       return try await one.write { ctx in
         PmExpenses.createExpense(
-          ctx, companyId: companyId, [("currency", currency), ("accountId", .string(expense)), ("vendorId", vendor)])
+          ctx, companyId: companyId, [
+            ("currency", currency), ("accountId", .string(expense)), ("vendorId", vendor),
+            ("amount", .number(said.amount ?? 0)), ("description", .string(said.note)),
+          ])
       }
     } catch {
       PmUI.fail(model, error)

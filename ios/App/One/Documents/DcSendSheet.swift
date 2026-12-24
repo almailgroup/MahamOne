@@ -33,6 +33,22 @@ final class DcSendState {
   var messages: [String: String] = [:]
 }
 
+/// A document to open with its message ready (the assistant's "Send reminder"): its page takes it once.
+@MainActor
+final class DcSendRequest {
+  static let shared = DcSendRequest()
+  private var wanted: (id: String, mode: DcSendState.Mode, at: Date)?
+
+  func ask(_ id: String, _ mode: DcSendState.Mode) { wanted = (id, mode, Date()) }
+
+  func take(_ id: String) -> DcSendState.Mode? {
+    guard let asked = wanted, asked.id == id else { return nil }
+    wanted = nil
+    // One left waiting (a form kept its changes) doesn't open a message later on.
+    return Date().timeIntervalSince(asked.at) < 60 ? asked.mode : nil
+  }
+}
+
 /// The types sent by email (`EMAILED`) and on WhatsApp.
 enum DcSend {
   static let emailed: [DocType] = [.invoice, .quote, .credit]
@@ -105,15 +121,19 @@ struct DcSendButtons: View {
     }
   }
 
-  /// `issueFirst`: a draft numbered on issue is issued before it goes out; then the sheet.
   private func open(_ mode: DcSendState.Mode) {
+    DcSend.open(mode, type: type, doc: doc, state: state, model: model, router: router)
+  }
+}
+
+extension DcSend {
+  /// `issueFirst`: a draft numbered on issue is issued before it goes out; then the sheet.
+  @MainActor
+  static func open(
+    _ mode: DcSendState.Mode, type: DocType, doc: JSONValue, state: DcSendState, model: AppModel, router: ShellRouter
+  ) {
     guard !state.loading else { return }
     state.loading = true
-    let model = self.model
-    let router = self.router
-    let type = self.type
-    let doc = self.doc
-    let state = self.state
     Task { @MainActor in
       defer { state.loading = false }
       do {
@@ -401,6 +421,8 @@ struct DcSendSheets: ViewModifier {
     let marking = state.markAsSent && doc.str("status") == "draft"
     let reminder = self.reminder
     state.mode = nil
+    // The assistant doesn't ask for this client's reminder again for a few days.
+    if reminder { AssistantLater.shared.reminded(doc.str("clientId")) }
     Task { @MainActor in
       if marking {
         do {

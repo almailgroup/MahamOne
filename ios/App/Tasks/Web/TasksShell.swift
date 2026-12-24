@@ -139,8 +139,10 @@ final class TasksRouter {
   /// "Pick a date and time": the sheet with the date and time, over the page.
   func pickDue(for task: TaskItem) { reschedulingDue = task }
 
-  func create(in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil, title: String = "") {
-    creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone, title: title)
+  func create(
+    in projectId: String?, status: TaskStatus = .todo, milestone: String? = nil, title: String = "", due: Date? = nil
+  ) {
+    creating = TaskCreation(projectId: projectId, status: status, milestoneId: milestone, title: title, due: due)
   }
 
   func reload() { reloadTick += 1 }
@@ -156,6 +158,7 @@ struct TaskCreation: Identifiable {
   var milestoneId: String?
   /// The title typed in a quick add before it opened the whole form.
   var title = ""
+  var due: Date?
 }
 
 /// The Tasks tab.
@@ -213,7 +216,7 @@ struct TasksShell: View {
     .sheet(item: $router.creating, onDismiss: { router.reload() }) { creation in
       TasksTaskPage(
         task: nil, projectId: creation.projectId, status: creation.status, milestoneId: creation.milestoneId,
-        title: creation.title)
+        title: creation.title, due: creation.due)
         .environment(model)
         .environment(router)
     }
@@ -259,6 +262,17 @@ struct TasksShell: View {
       suite.tasksLink = nil
       if let page = TasksPage(path: path) { router.follow(page) }
       if let id = TasksPage.taskId(in: path) { open(task: id) }
+    }
+    // A new task said to the assistant.
+    .onChange(of: suite.newTask, initial: true) { _, said in
+      guard let said else { return }
+      suite.newTask = nil
+      guard model.tasks.can.canCreate else { return }
+      // Due at the end of that working day, as a day alone means.
+      let due = said.due.flatMap { day in
+        ISO8601DateFormatter().date(from: "\(day)T17:00:00+03:00")
+      }
+      router.create(in: nil, title: said.note, due: due)
     }
     #if DEBUG
       .modifier(TasksPreviewOverlay(router: router))

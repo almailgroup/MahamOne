@@ -15,6 +15,10 @@
 
   private struct PreviewOverlayModifier: ViewModifier {
     let openSearch: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(ShellRouter.self) private var router
+    @Environment(SuiteState.self) private var suite
+    @Environment(ShellChrome.self) private var chrome
 
     /// Once a launch: nothing opens again when the shell is rebuilt.
     @MainActor private static var opened = false
@@ -32,6 +36,16 @@
       switch PreviewMode.options.overlay {
       case .none: break
       case .search: openSearch()
+      case .report: model.ai.openReport()
+      case .voice:
+        model.ai.openReport()
+        model.ai.voice.showPreview(
+          LanguageStore.shared.isArabic ? "كم المستحق على العملاء؟" : "How much do clients owe me?")
+      case .guide: model.ai.guiding = true
+      case .answer:
+        model.ai.openReport()
+        await AssistantBrain(model: model, router: router, suite: suite, chrome: chrome)
+          .ask(t("How much do clients owe me?"), path: router.currentPath)
       }
     }
   }

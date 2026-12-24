@@ -217,6 +217,7 @@ struct PmPaymentFormPage: View {
     let side = self.side
     // `?client=` and `?method=`: opened from a contact or the cheque register.
     let intent = NewIntent.take()
+    let said = NewIntent.takeFilled()
     let clientId = intent.client ?? ""
     let client = clientId.isEmpty ? nil : one.record(.clients, clientId)
     let wanted = intent.method ?? ""
@@ -237,6 +238,11 @@ struct PmPaymentFormPage: View {
       // Its starting copy too (`setOriginal`): untouched, it holds no changes.
       payment = fresh
       original = fresh
+      // The amount said to the assistant, applied to the oldest documents first.
+      if let amount = said.amount {
+        payment?.set("amount", .number(amount))
+        if let filled = payment, !clientId.isEmpty { autoApply(openDocs(filled)) }
+      }
     } catch {
       PmUI.fail(model, error)
     }

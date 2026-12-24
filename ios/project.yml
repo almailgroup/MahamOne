@@ -106,6 +106,8 @@ targets:
         NSCalendarsWriteOnlyAccessUsageDescription: Maham One adds a task's due date to your calendar when you ask it to.
         NSContactsUsageDescription: Maham One saves a client's phone and email to your contacts when you ask it to.
         NSCameraUsageDescription: Maham One uses the camera to photograph a receipt or a document when you ask it to.
+        NSMicrophoneUsageDescription: Maham One listens when you tap the microphone, so you can tell the assistant what to do.
+        NSSpeechRecognitionUsageDescription: Maham One turns what you say into words for the assistant. When this iPhone can't do that itself, Apple does it.
         # The web's fonts (App/Resources/Fonts): Inter for Latin text and
         # figures, IBM Plex Sans Arabic for Arabic (DesignSystem/Typography.swift).
         UIAppFonts:

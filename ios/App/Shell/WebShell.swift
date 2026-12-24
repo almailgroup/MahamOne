@@ -299,6 +299,7 @@ private struct ShellTabs: View {
           ShellStack(tab: .more) { MoreHub() }
         }
       }
+      .modifier(AssistantAccessory(shown: barShown))
 
       if chrome.searchOpen {
         SearchScreen(
@@ -326,11 +327,22 @@ private struct ShellTabs: View {
     }
     .modifier(AIAssistantHost())
     .modifier(ShellItemOpener(id: openedItem, isPresented: $itemShown, router: router))
+    .onChange(of: chrome.itemToOpen) { _, id in
+      guard let id else { return }
+      chrome.itemToOpen = nil
+      openedItem = id
+      itemShown = true
+    }
     #if DEBUG
       // Preview mode (App/Preview): opens the overlay the launch asks for.
       .previewOverlay(search: { chrome.searchOpen = true })
       .previewTour(router, chrome)
     #endif
+  }
+
+  /// The assistant's bar over the tabs: with a company open, but not over a form.
+  private var barShown: Bool {
+    AssistantDay.hasCompany(model) && (router.tab == .tasks || router.path.last?.isForm != true)
   }
 
   /// Short enough for a tab in Arabic too ("Employees" there).
@@ -352,6 +364,31 @@ private struct ShellTabs: View {
     guard let index = tabs.firstIndex(of: tab) else { return 0.5 }
     let place = 0.08 + 0.84 * (Double(index) + 0.5) / Double(tabs.count)
     return LanguageStore.shared.isArabic ? 1 - place : place
+  }
+}
+
+/// The assistant's bar, in the iPhone's own place for one over the tab bar.
+private struct AssistantAccessory: ViewModifier {
+  let shown: Bool
+  @Environment(AppModel.self) private var model
+  @Environment(ShellRouter.self) private var router
+  @Environment(SuiteState.self) private var suite
+  @Environment(ShellChrome.self) private var chrome
+
+  func body(content: Content) -> some View {
+    if #available(iOS 26.1, *) {
+      content.tabViewBottomAccessory(isEnabled: shown) { bar }
+    } else {
+      // iOS 26.0 can't put it away: always there, empty until a company is open.
+      content.tabViewBottomAccessory { bar }
+    }
+  }
+
+  @ViewBuilder
+  private var bar: some View {
+    if AssistantDay.hasCompany(model) {
+      AssistantBar(brain: AssistantBrain(model: model, router: router, suite: suite, chrome: chrome))
+    }
   }
 }
 

@@ -172,7 +172,7 @@ struct MoreHub: View {
   private var office: some View {
     let links = ShellMenu.office.filter { suite.shows($0) }
     let updates = model.changes.shows(model.one)
-    let ai = AIAssistant.available(model)
+    let ai = AssistantDay.hasCompany(model)
     if !links.isEmpty || updates || ai {
       GroupedSection {
         ForEach(links) { link in
@@ -186,7 +186,7 @@ struct MoreHub: View {
           }
         }
         if ai {
-          GroupedRow(t("Ask AI"), icon: .sparkles, tint: .violet, accessory: .none) { model.ai.open() }
+          GroupedRow(t("AI assistant"), icon: .sparkles, tint: .violet, accessory: .none) { model.ai.open() }
         }
       }
     }

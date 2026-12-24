@@ -548,6 +548,12 @@ struct DocumentPage: View {
     .modifier(DcActionDialogs(state: actionState))
     .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
     .modifier(DcSendSheets(type: type, doc: doc, state: sendState))
+    // Opened by the assistant to send it: its message comes up, to check first.
+    .task(id: doc == nil) {
+      guard let doc, let mode = DcSendRequest.shared.take(id) else { return }
+      try? await Task.sleep(for: .milliseconds(650))
+      DcSend.open(mode, type: type, doc: doc, state: sendState, model: model, router: router)
+    }
   }
 }
 
