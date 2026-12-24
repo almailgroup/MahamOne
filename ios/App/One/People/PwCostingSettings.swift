@@ -73,9 +73,8 @@ struct PwRateCardEditor: View {
           "The pay of each job title that posts are priced from, per person a month. Costings copy it into their posts, where it can be changed."
         )
       ) {
-        WebButton(t("Fill from salaries"), icon: .refreshCw, variant: .outline, size: .sm) { confirmingFill = true }
         if draft != nil || fromSalaries {
-          WebButton(t("Save rate card"), size: .sm, loading: busy) { Task { await save(rates) } }
+          WebButton(t("Save rate card"), size: .sm, loading: busy) { Task { await save(rates) } }.fixedSize()
         }
       }
       if fromSalaries && draft == nil {
@@ -100,16 +99,21 @@ struct PwRateCardEditor: View {
         .padding(16)
       }
       Divider().overlay(palette.slate(100))
-      WebButton(t("Add a job title"), icon: .plus, variant: .ghost, size: .sm) {
-        draft =
-          rates + [
-            PwDraft(
-              .object([
-                "id": .string(shortId()), "jobTitle": "", "category": "expat", "basic": .number(0),
-                "allowances": .number(0),
-              ]))
-          ]
+      // Under one another where a line is too short for both.
+      FlowLayout(spacing: 8, lineSpacing: 8) {
+        WebButton(t("Add a job title"), icon: .plus, variant: .ghost, size: .sm) {
+          draft =
+            rates + [
+              PwDraft(
+                .object([
+                  "id": .string(shortId()), "jobTitle": "", "category": "expat", "basic": .number(0),
+                  "allowances": .number(0),
+                ]))
+            ]
+        }
+        WebButton(t("Fill from salaries"), icon: .refreshCw, variant: .ghost, size: .sm) { confirmingFill = true }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .padding(12)
     }
     .pwConfirm(
