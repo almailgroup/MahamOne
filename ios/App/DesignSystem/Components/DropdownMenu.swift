@@ -69,7 +69,7 @@ struct DropdownMenu<Label: View, Items: View>: View {
         .font(.web(14, .medium))
         .frame(minWidth: 44, minHeight: 44)
     }
-    .buttonStyle(.webGlass(.rounded(WebRadius.md)))
+    .buttonStyle(.webGlass(.capsule))
     .modifier(OptionalAccessibilityLabel(text: accessibilityName))
     .dropdownPanel(isPresented: $open, alignment: alignment, width: width, items: items)
   }

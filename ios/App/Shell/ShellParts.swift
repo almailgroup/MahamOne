@@ -39,7 +39,7 @@ struct LanguageSwitch: View {
       .padding(.horizontal, 8)
       .frame(minWidth: 44, minHeight: 44)
     }
-    .buttonStyle(.webGlass(.rounded(WebRadius.md)))
+    .buttonStyle(.webGlass(.capsule))
     .accessibilityLabel(Text(verbatim: arabic ? "English" : "العربية"))
     .awConfirm($confirm)
   }

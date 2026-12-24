@@ -305,15 +305,14 @@ struct AcPayrollNote: View {
   }
 }
 
-/// A heading inside a card's list: 12pt uppercase slate-500.
+/// A heading inside a card's list: 13pt slate-500.
 struct AcGroupHeading: View {
   let title: String
   @Environment(\.palette) private var palette
 
   var body: some View {
-    Text(title.uppercased())
-      .font(.web(12, .semibold))
-      .tracking(0.3)
+    Text(title)
+      .font(.web(13, .medium))
       .foregroundStyle(palette.slate(500))
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, 16)

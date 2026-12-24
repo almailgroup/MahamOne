@@ -120,7 +120,7 @@ private struct GlassButtonLabel: ViewModifier {
 
 extension View {
   /// Borderless glass in a button's shape, for a menu's or a picker's trigger.
-  func glassButtonLabel(_ shape: GlassButtonShape = .rounded(WebRadius.md), tint: Color? = nil) -> some View {
+  func glassButtonLabel(_ shape: GlassButtonShape = .capsule, tint: Color? = nil) -> some View {
     modifier(GlassButtonLabel(shape: shape, tint: tint))
   }
 }
@@ -141,7 +141,7 @@ struct GlassLabel<Content: View>: View {
 ///     Button { … } label: { IconView(.x, size: 20).frame(width: 44, height: 44) }
 ///       .buttonStyle(.webGlass(.circle))
 struct WebGlassButtonStyle: ButtonStyle {
-  var shape: GlassButtonShape = .rounded(WebRadius.md)
+  var shape: GlassButtonShape = .capsule
   var tint: Color?
 
   func makeBody(configuration: Configuration) -> some View {
@@ -179,7 +179,7 @@ private struct WebGlassButtonBody: View {
 
 extension ButtonStyle where Self == WebGlassButtonStyle {
   /// Liquid Glass behind the button's own label.
-  static func webGlass(_ shape: GlassButtonShape = .rounded(WebRadius.md), tint: Color? = nil) -> WebGlassButtonStyle {
+  static func webGlass(_ shape: GlassButtonShape = .capsule, tint: Color? = nil) -> WebGlassButtonStyle {
     WebGlassButtonStyle(shape: shape, tint: tint)
   }
 }

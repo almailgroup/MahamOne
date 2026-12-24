@@ -155,7 +155,7 @@ private struct DialogFrame<DialogBody: View, Footer: View>: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      GlassIconButton(.x, label: t("Close"), shape: .rounded(WebRadius.md), haptic: nil) { close() }
+      GlassIconButton(.x, label: t("Close"), shape: .capsule, haptic: nil) { close() }
         .padding(.top, -10)
         .padding(.trailing, -10)
         .padding(.bottom, -10)

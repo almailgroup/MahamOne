@@ -54,6 +54,7 @@ CASES=(
   "purchases-light-en||Purchases, a list from More|$P -MahamRoute /menu/purchases -MahamScheme light -MahamLanguage en"
   "settings-list-light-en||Settings, its sections in groups|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "create-light-en|@364,84~2|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
+  "create-invoice-light-en|@364,84~2>Invoice~3|A new invoice opened from Today's +: no tab bar|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "search-light-en||Search|$P -MahamOverlay search -MahamScheme light -MahamLanguage en"
   "invoices-light-en||The invoices list|$P -MahamRoute /invoices -MahamScheme light -MahamLanguage en"
   "invoice-light-en||An invoice|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
@@ -346,7 +347,8 @@ for entry in "${CASES[@]}"; do
           result="page only"
           echo "  AXe isn't installed: no tap on \"$step\"."
           break
-        elif tap_control "${step%%~*}"; then
+        elif tap_control "${step%%~*}" || { sleep 3; tap_control "${step%%~*}"; } || { sleep 6; tap_control "${step%%~*}"; }; then
+          # Asked again twice: AXe now and then refuses a tap on a busy Mac.
           # "label~seconds": what the tap opens takes that long (a PDF made on the iPhone).
           if [[ $step == *~* ]]; then sleep "${step##*~}"; else sleep 1.5; fi
         else

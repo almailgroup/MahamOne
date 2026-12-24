@@ -109,7 +109,7 @@ private struct SuUpdatesFeed: View {
           } else {
             ForEach(days) { group in
               VStack(spacing: 0) {
-                SuHeading(dayLabel(group.day, format: format), size: 12)
+                SuHeading(dayLabel(group.day, format: format))
                 ListCard(rows: {
                   ForEach(group.events) { event in
                     SuChangeRow(event: event, format: format)

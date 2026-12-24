@@ -55,8 +55,7 @@ struct SwPaymentFields: View {
         if !payment.str("bankDetails").isEmpty {
           VStack(alignment: .leading, spacing: 8) {
             Text(t("Printed on documents"))
-              .font(.web(12, .medium))
-              .textCase(.uppercase)
+              .font(.web(13, .medium))
               .foregroundStyle(palette.slate(500))
             Text(payment.str("bankDetails"))
               .font(.web(14))

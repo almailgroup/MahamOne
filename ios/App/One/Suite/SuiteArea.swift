@@ -159,26 +159,23 @@ struct SuWebButton: View {
   var body: some View { EmptyView() }
 }
 
-/// A heading above a group of cards: 14pt, 600, uppercase (the calendar's months, the updates' days).
+/// A heading above a group of rows, as `GroupedTitle` (the calendar's months, the updates' days).
 struct SuHeading: View {
   let text: String
   var tone: Token = .slate(500)
-  var size: CGFloat = 14
   @Environment(\.palette) private var palette
 
-  init(_ text: String, tone: Token = .slate(500), size: CGFloat = 14) {
+  init(_ text: String, tone: Token = .slate(500)) {
     self.text = text
     self.tone = tone
-    self.size = size
   }
 
   var body: some View {
     Text(text)
-      .font(.web(size, .semibold))
-      .textCase(.uppercase)
+      .font(.web(13, .medium))
       .foregroundStyle(palette.color(tone))
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 4)
+      .padding(.horizontal, 16)
       .padding(.bottom, 8)
       .accessibilityAddTraits(.isHeader)
   }

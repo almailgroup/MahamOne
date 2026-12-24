@@ -113,7 +113,7 @@ private struct WebButtonBody: View {
 
   private var shaped: some View {
     let pressed = configuration.isPressed
-    let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
+    let shape = Capsule()
     return configuration.label
       .font(.web(size.textSize, .medium))
       .lineLimit(1)
@@ -125,7 +125,7 @@ private struct WebButtonBody: View {
         minHeight: 44)
       .background(veil(pressed), in: shape)
       .contentShape(shape)
-      .modifier(ButtonGlass(glass: glass(pressed), shape: .rounded(WebRadius.md)))
+      .modifier(ButtonGlass(glass: glass(pressed), shape: .capsule))
       .opacity(isEnabled ? 1 : 0.5)
       .animation(WebMotion.standard, value: pressed)
       .onChange(of: pressed) { _, now in

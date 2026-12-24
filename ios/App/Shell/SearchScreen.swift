@@ -74,7 +74,7 @@ struct SearchScreen: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
         }
-        .buttonStyle(.webGlass(.rounded(WebRadius.md)))
+        .buttonStyle(.webGlass(.capsule))
         .padding(.trailing, -8)
       }
       .padding(.horizontal, 16)

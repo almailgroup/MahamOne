@@ -920,8 +920,7 @@ struct CtContactDetailsCard: View {
         ForEach(blocks) { block in
           VStack(alignment: .leading, spacing: 4) {
             Text(block.label)
-              .font(.web(12, .medium))
-              .textCase(.uppercase)
+              .font(.web(13, .medium))
               .foregroundStyle(palette.slate(500))
             ForEach(Array(block.lines.enumerated()), id: \.offset) { _, line in
               Text(line)

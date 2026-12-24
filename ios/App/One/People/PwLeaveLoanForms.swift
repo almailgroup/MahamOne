@@ -71,7 +71,7 @@ struct PwRecordLeaveButton: View {
     } else if balance {
       WebButton(t("Set the leave balance"), icon: .slidersHorizontal, variant: .outline, size: .sm) { start() }
     } else {
-      WebButton(t("Record leave"), icon: .calendarPlus, size: .sm, haptic: .press) { start() }
+      WebButton(t("Record leave"), icon: .plus, size: .sm, haptic: .press) { start() }
     }
   }
 

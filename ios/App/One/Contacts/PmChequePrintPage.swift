@@ -696,7 +696,7 @@ struct PmChequeTestPrintPage: View {
         .foregroundStyle(palette.slate(700))
         .frame(width: 44, height: 44)
     }
-    .buttonStyle(.webGlass(.rounded(WebRadius.md)))
+    .buttonStyle(.webGlass(.capsule))
     .accessibilityLabel(Text(label))
   }
 
