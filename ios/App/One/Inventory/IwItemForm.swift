@@ -530,8 +530,8 @@ struct IwUnitPicker: View {
   }
 }
 
-/// `/products?new=1` on a phone: a new item, its form as a page with Cancel
-/// and Save in the bar at the bottom.
+/// `/products?new=1` on a phone: a new item, its form as a page with
+/// Save at the end of the title bar.
 struct IwItemFormPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router

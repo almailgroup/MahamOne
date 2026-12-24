@@ -29,7 +29,6 @@ struct FormOnPageKey: PreferenceKey {
 
 private struct FormActions<Buttons: View>: ViewModifier {
   @ViewBuilder let buttons: () -> Buttons
-  @Environment(ShellRouter.self) private var router: ShellRouter?
   @Environment(\.palette) private var palette
   @State private var found: [PageAction] = []
   /// The page's "⋯", which the form's other buttons join.
@@ -42,12 +41,6 @@ private struct FormActions<Buttons: View>: ViewModifier {
       .background { PageActionsHost(actions: $found, content: buttons) }
       .onChange(of: found) { _, now in menu.form = Self.others(now) }
       .toolbar {
-        // With nothing to go back to, Cancel has its own button.
-        if router?.path.isEmpty ?? true, let cancel = found.first(where: { Self.leaves($0) }) {
-          ToolbarItem(placement: .cancellationAction) {
-            Button(cancel.title) { cancel.run() }
-          }
-        }
         if let main {
           ToolbarSpacer(.fixed, placement: .topBarTrailing)
           ToolbarItem(placement: .topBarTrailing) {

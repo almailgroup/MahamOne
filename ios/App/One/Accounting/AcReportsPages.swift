@@ -69,11 +69,33 @@ enum AcReportList {
   }
 }
 
+/// What was chosen on one report and holds on the next while Reports is
+/// open: the language (`ReportLanguageProvider`), and the dates and currency
+/// the sales and purchases reports share (one `SalesReports` for all of them).
+@MainActor @Observable final class AcReportChoices {
+  static let shared = AcReportChoices()
+  /// English, Arabic or both.
+  var language = LanguageStore.shared.isArabic ? "ar" : "en"
+  var preset = "this-quarter"
+  var custom = AcDate.presetRange("this-quarter", AcDate.today)
+  var currency: String?
+
+  /// Reports opened anew, or another company.
+  func reset() {
+    language = LanguageStore.shared.isArabic ? "ar" : "en"
+    preset = "this-quarter"
+    custom = AcDate.presetRange("this-quarter", AcDate.today)
+    currency = nil
+  }
+}
+
 /// `/reports`: every report by its group, each opening its page, and the
 /// year-end close with the accounting ones.
 struct AcReportsPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// Appearing the first time, not on coming back from a report.
+  @State private var opened = false
 
   var body: some View {
     WebPage(spacing: 24, refresh: { [model] in await model.one.sync() }) {
@@ -90,6 +112,11 @@ struct AcReportsPage: View {
         }
       }
     }
+    .onAppear {
+      guard !opened else { return }
+      opened = true
+      AcReportChoices.shared.reset()
+    }
   }
 }
 
@@ -97,8 +124,6 @@ struct AcReportsPage: View {
 struct AcReportPage: View {
   private let id: String
   private let params: [String: String]
-  /// The language the report is read, printed and exported in: English, Arabic or both.
-  @State private var language = LanguageStore.shared.isArabic ? "ar" : "en"
   @Environment(AppModel.self) private var model
 
   init(name: String) {
@@ -108,6 +133,7 @@ struct AcReportPage: View {
   }
 
   var body: some View {
+    @Bindable var choices = AcReportChoices.shared
     WebPage(spacing: 16, refresh: { [model] in await model.one.sync() }) {
       PageHeader(t(AcReportList.label(id)), breadcrumb: t("Reports"))
         .padding(.bottom, -16)
@@ -116,9 +142,10 @@ struct AcReportPage: View {
       if suLoading(model, empty: true) {
         SuLoadingCard()
       } else {
-        AcReportContent(id: id, params: params, language: $language)
+        AcReportContent(id: id, params: params, language: $choices.language)
       }
     }
+    .onChange(of: model.one.companyId) { _, _ in AcReportChoices.shared.reset() }
   }
 }
 

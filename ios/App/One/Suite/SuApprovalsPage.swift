@@ -582,11 +582,15 @@ private struct SuChangesTable: View {
 }
 
 /// `DocumentApprovals`: on a document's page, its latest approval request (waiting, rejected or approved),
-/// to decide or take back there as on Approvals. One that waits stands at the top of the page; one already
-/// decided goes further down, with the document's history (`waiting`: which of the two this place is for).
+/// to decide or take back there as on Approvals. One that still needs someone (waiting, or approved and not
+/// carried out yet) stands at the top of the page; one that is over goes further down, with the document's
+/// history (`top`: which of the two this place is for). One decided while the page is open stays where it
+/// was (`kept`): its card is still doing the work.
 struct SuDocumentApprovals: View {
   let docId: String
-  let waiting: Bool
+  let top: Bool
+  /// The request seen at the top since the page was opened.
+  @Binding var kept: String?
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
@@ -594,7 +598,10 @@ struct SuDocumentApprovals: View {
     let latest = model.one.records(.approvals).filter { $0.str("subjectId") == docId }
       .sorted { $0.str("requestedAt") > $1.str("requestedAt") }.first
     let pending = latest?.str("status") == "pending"
-    if let latest, pending == waiting, ["pending", "rejected", "approved"].contains(latest.str("status")) {
+    let needsSomeone = pending || latest?.str("status") == "approved"
+    if let latest, ["pending", "rejected", "approved"].contains(latest.str("status")),
+      top == (needsSomeone || latest.rid == kept)
+    {
       Card {
         CardHeader(pending ? t("Waiting for approval") : t("Approval request"))
         CardBody {
@@ -607,6 +614,7 @@ struct SuDocumentApprovals: View {
         }
       }
       .accessibilityLabel(Text(t("Approval request")))
+      .onChange(of: latest.rid, initial: true) { _, id in if top { kept = id } }
     }
   }
 }

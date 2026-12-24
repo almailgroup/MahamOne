@@ -4,7 +4,7 @@ import SwiftUI
 // The document editor (`src/apps/books/pages/documents/editor.tsx` for the
 // six sales types, `purchases/bill-editor.tsx` for bills, vendor credits and
 // purchase orders) on a phone: the header fields, the lines, the totals and
-// the notes, with Cancel and Save in the bar at the bottom. Saving goes
+// the notes, with Save at the end of the title bar. Saving goes
 // through the port of the web's `saveDocument` (MahamKit/Write/Documents),
 // with a number from the cloud's counter when the web would take one.
 

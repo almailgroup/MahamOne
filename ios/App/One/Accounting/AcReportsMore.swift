@@ -13,9 +13,8 @@ struct AcSalesReport: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
-  @State private var preset = "this-quarter"
-  @State private var custom = AcDate.presetRange("this-quarter", AcDate.today)
-  @State private var currency: String?
+  /// The dates and the currency, the same on each of these reports.
+  @Bindable private var choices = AcReportChoices.shared
 
   private var out: Bool { report == "payables" || report == "purchases" || report == "payments-made" }
 
@@ -32,13 +31,13 @@ struct AcSalesReport: View {
   var body: some View {
     let one = model.one
     let format = one.format
-    let code = currency ?? format.currency
-    let range = preset == "custom" ? custom : AcDate.presetRange(preset, AcDate.today)
+    let code = choices.currency ?? format.currency
+    let range = choices.preset == "custom" ? choices.custom : AcDate.presetRange(choices.preset, AcDate.today)
     VStack(alignment: .leading, spacing: 16) {
       Card {
         AcToolbar {
           if kind != "aging" {
-            AcRangePicker(preset: $preset, custom: $custom, options: rangeOptions)
+            AcRangePicker(preset: $choices.preset, custom: $choices.custom, options: rangeOptions)
           }
           // `CurrencySelect`: every currency, by code and name, searchable.
           Combobox(
@@ -123,8 +122,8 @@ struct AcSalesReport: View {
 
   private func currencyBinding(_ format: CompanyFormat) -> Binding<String?> {
     Binding(
-      get: { currency ?? format.currency },
-      set: { picked in if let picked, !picked.isEmpty { currency = picked } })
+      get: { choices.currency ?? format.currency },
+      set: { picked in if let picked, !picked.isEmpty { choices.currency = picked } })
   }
 
   private func money(_ value: Double, _ code: String, _ format: CompanyFormat) -> String {
@@ -132,7 +131,7 @@ struct AcSalesReport: View {
   }
 
   private func rangeText(_ range: AcRange, _ format: CompanyFormat) -> String {
-    preset == "all"
+    choices.preset == "all"
       ? t("at any time")
       : t("from {from} to {to}", ["from": format.date(range.from), "to": format.date(range.to)])
   }
@@ -1373,7 +1372,6 @@ struct AcInventoryReport: View {
         }
         ListCardFooter {
           Text("\(t("Total")) \(format.quantity(Money.toNumber(total)))").foregroundStyle(palette.slate(900))
-          Spacer(minLength: 8)
           WebButton(t("Export CSV"), icon: .download, variant: .outline, size: .sm) {
             CsvExport.share(issuedCsv(rows))
           }
