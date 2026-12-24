@@ -647,7 +647,8 @@ private struct PeDocumentsCard: View {
           }
           Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
         .padding(.bottom, 8)
       }
       if entries.isEmpty && !licenceMissing {
@@ -1128,7 +1129,7 @@ private struct PePayCard: View {
               showNumber.toggle()
             }
           }
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 4)
           .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
         }
@@ -1169,10 +1170,10 @@ struct PeValueLine: View {
         }
       }
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 11)
     .overlay(alignment: .top) {
-      if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if !first { RowSeparator() }
     }
   }
 }
@@ -2099,7 +2100,7 @@ private struct PePostedSettlement: View {
           )
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 12)
         }
       }

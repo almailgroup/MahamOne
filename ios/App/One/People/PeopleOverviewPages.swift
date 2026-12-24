@@ -186,7 +186,7 @@ private struct PeOverviewView: View {
             }
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
       }
     }
@@ -220,7 +220,7 @@ struct PePersonRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 8)
       .frame(minHeight: 52)
       .contentShape(Rectangle())

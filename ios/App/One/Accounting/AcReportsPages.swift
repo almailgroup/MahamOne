@@ -338,7 +338,7 @@ struct AcAssetScheduleEmpty: View {
       .buttonStyle(.plain)
     }
     .frame(maxWidth: .infinity)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 24)
   }
 }
@@ -367,7 +367,7 @@ struct AcProblemsNotice: View {
       .padding(12)
       .background(palette[.amber(50)], in: shape)
       .border(palette[.amber(200)], in: shape)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.top, 16)
     }
   }
@@ -450,7 +450,7 @@ struct AcReportDocumentView: View {
     }
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.top, 24)
     .padding(.bottom, 16)
   }
@@ -806,7 +806,7 @@ struct AcGeneralLedgerReport: View {
       }
       .multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.top, 24)
       .padding(.bottom, 12)
       .environment(\.layoutDirection, direction)

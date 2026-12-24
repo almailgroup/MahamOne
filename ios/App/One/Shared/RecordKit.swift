@@ -678,12 +678,11 @@ struct TextCard: View {
       Card {
         CardHeader(title)
         Text(text)
-          .font(.web(14))
+          .font(.web(16))
           .foregroundStyle(palette.slate(700))
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 20)
-          .padding(.bottom, 16)
+          .padding(16)
       }
     }
   }

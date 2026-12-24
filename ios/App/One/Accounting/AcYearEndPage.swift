@@ -188,7 +188,7 @@ struct AcYearEndPage: View {
         .foregroundStyle(palette.slate(500))
         .padding(.vertical, 12)
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.bottom, 4)
     }
   }
@@ -303,7 +303,7 @@ struct AcYearEndPage: View {
         Text(blocked)
           .font(.web(12))
           .foregroundStyle(palette.slate(500))
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.bottom, 16)
           .padding(.top, -4)
       }
@@ -419,7 +419,7 @@ struct AcYearEndPage: View {
       .font(.web(12))
       .foregroundStyle(palette.slate(500))
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.top, 4)
       .padding(.bottom, 16)
     }
@@ -444,7 +444,7 @@ struct AcYearEndPage: View {
                   close.str("status") == "closed" ? t("Closed") : t("Reopened"),
                   tone: close.str("status") == "closed" ? .green : .gray)
               }
-              .padding(.horizontal, 20)
+              .padding(.horizontal, 16)
               .padding(.vertical, 12)
             }
           }

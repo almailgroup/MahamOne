@@ -446,14 +446,14 @@ struct CtPaymentBody: View {
                   ["number": PmChequeRules.printedLeafNumber(cheque)])
               ]
             )
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
           }
           let rest = rows.after.filter { !$0.value.isEmpty }
           if !rest.isEmpty {
             CtDetailRows(rows: rest, inset: 20)
-              .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+              .overlay(alignment: .top) { RowSeparator() }
           }
         }
         .padding(.vertical, 4)
@@ -731,7 +731,7 @@ struct CtPaymentChequeApprovals: View {
           Text(pending ? t("Waiting for confirmation") : t("Cheque confirmation")).webText(.cardTitle)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .overlay(alignment: .bottom) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
         CardBody {

@@ -84,7 +84,7 @@ struct PwRateCardEditor: View {
             "Worked out on this device from the current salaries: the average of each job title. An average of one person is their salary. Save it to keep it, or change it first."
           ), tone: .slate
         )
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.top, 12)
       }
       if rates.isEmpty {

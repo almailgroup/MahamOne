@@ -462,10 +462,10 @@ struct AcJournalLinesCard: View {
         Text(debit != 0 ? t("Debit") : t("Credit")).font(.web(12)).foregroundStyle(palette.slate(500))
       }
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .overlay(alignment: .top) {
-      if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if !first { RowSeparator() }
     }
   }
 }

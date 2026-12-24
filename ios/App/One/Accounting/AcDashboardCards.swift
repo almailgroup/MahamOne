@@ -55,7 +55,7 @@ struct AcDeadlinesCard: View {
           }
         }
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 8)
     }
   }
@@ -133,7 +133,7 @@ struct AcPayrollCard: View {
           title: t("Payroll"), description: tp(employees, "{count} employee", "{count} employees"),
           link: t("Pay runs"), onLink: { router.push(.payroll) })
         content(one)
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 8)
       }
     }

@@ -291,7 +291,7 @@ struct InvIssueCard: View {
             .foregroundStyle(palette.slate(500))
         }
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.top, 16)
       .padding(.bottom, 4)
       InvFactRows(
@@ -313,7 +313,7 @@ struct InvIssueCard: View {
           .padding(.horizontal, 12)
           .padding(.vertical, 8)
           .background(palette.slate(50), in: RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous))
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.bottom, 16)
       }
     }

@@ -298,7 +298,7 @@ struct InvKeeperCard: View {
     .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .overlay(alignment: .top) {
-      if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if !first { RowSeparator() }
     }
   }
 }

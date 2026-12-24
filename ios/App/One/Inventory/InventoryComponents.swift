@@ -322,7 +322,7 @@ struct InvCardNote: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .overlay(alignment: .top) {
-        if line { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+        if line { RowSeparator() }
       }
   }
 }

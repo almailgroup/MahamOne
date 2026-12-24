@@ -454,7 +454,7 @@ struct AcAssetValue: View {
       )
       .font(.web(12))
       .foregroundStyle(palette.slate(500))
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.top, 4)
       .padding(.bottom, 16)
     }
@@ -487,7 +487,7 @@ struct AcScheduleCard: View {
         }
         .font(.web(12, .medium))
         .foregroundStyle(palette.slate(500))
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(palette.slate(50).opacity(0.6))
         ForEach(shown, id: \.period) { row in
@@ -533,7 +533,7 @@ struct AcScheduleCard: View {
     .font(.web(13, tabular: true))
     .lineLimit(1)
     .minimumScaleFactor(0.7)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 10)
     .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
   }
@@ -601,7 +601,7 @@ struct AcAssetEntries: View {
           .foregroundStyle(palette.slate(900))
           .environment(\.layoutDirection, .leftToRight)
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 10)
     }
   }

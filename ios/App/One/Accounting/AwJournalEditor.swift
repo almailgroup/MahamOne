@@ -141,7 +141,7 @@ struct AwJournalEditor: View {
         }
         Spacer()
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .overlay(alignment: .top) { Rectangle().fill(palette.slate(200)).frame(height: 1) }
       AcLineRow(label: t("Total") + " · " + t("Debit"), value: format.money(totals.debit), strong: true)
@@ -179,10 +179,10 @@ struct AwJournalEditor: View {
         }
       }
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 14)
     .overlay(alignment: .top) {
-      if number > 1 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if number > 1 { RowSeparator() }
     }
   }
 

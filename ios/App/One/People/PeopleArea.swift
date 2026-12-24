@@ -325,7 +325,7 @@ struct PeLineRow<Leading: View, Trailing: View>: View {
           .fixedSize()
       }
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 12)
     .frame(minHeight: 52)
     .contentShape(Rectangle())
@@ -424,7 +424,7 @@ struct PeCard<Actions: View, Content: View>: View {
       CardHeader(title, description: description) { actions }
       VStack(alignment: .leading, spacing: 12) { content }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
     }
   }
@@ -484,7 +484,7 @@ struct PeCardNote: View {
       .foregroundStyle(palette.slate(500))
       .multilineTextAlignment(centered ? .center : .leading)
       .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, centered ? 32 : 24)
   }
 }

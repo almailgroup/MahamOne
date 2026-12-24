@@ -507,7 +507,7 @@ struct AcAttentionCard: View {
             ) { router.push(.salesDocument(.quote, id: record.id)) }
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 8)
       }
     }
@@ -622,7 +622,7 @@ struct AcChequesCard: View {
           }
         }
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 8)
     }
   }
@@ -718,7 +718,7 @@ struct AcLowStockCard: View {
               }
             }
           }
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 8)
         }
       }
@@ -860,7 +860,7 @@ struct AcActivityCard: View {
             activityRow(record.raw)
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
       }
     }

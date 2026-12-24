@@ -816,60 +816,59 @@ struct DocumentLinesCard: View {
                 .font(.web(13, .semibold))
                 .foregroundStyle(palette.slate(600))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, 6)
             } else {
               HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
                   Text(localName(line))
-                    .font(.web(14, .medium))
+                    .font(.web(16, .medium))
                     .foregroundStyle(palette.slate(900))
                   if let description = line.text("description") {
                     Text(description)
-                      .font(.web(12))
+                      .font(.web(13))
                       .foregroundStyle(palette.slate(500))
                       .lineLimit(3)
                   }
                   if type.isPurchase {
                     if !line.list("taxes").isEmpty {
                       Text(taxesText(line))
-                        .font(.web(12))
+                        .font(.web(13))
                         .foregroundStyle(palette.slate(500))
                     }
                     Text("\(t("Category")): \(categoryText(line))")
-                      .font(.web(12))
+                      .font(.web(13))
                       .foregroundStyle(palette.slate(600))
                   }
                   Text(quantityText(line))
-                    .font(.web(12, tabular: true))
+                    .font(.web(13, tabular: true))
                     .foregroundStyle(palette.slate(500))
                   if type == .purchaseOrder {
                     // All of it billed: in green, as the web marks it.
                     let done = billed[line.rid] ?? 0
                     let all = done >= line.num("quantity") && line.num("quantity") > 0
                     Text("\(t("Billed")) \(format.quantity(done))")
-                      .font(.web(12, all ? .medium : .regular, tabular: true))
+                      .font(.web(13, all ? .medium : .regular, tabular: true))
                       .foregroundStyle(all ? palette[.emerald(700)] : palette.slate(500))
                   }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 if type.priced {
                   Text(format.money(DocRules.lineAmount(line), currency))
-                    .font(.web(14, .semibold, tabular: true))
+                    .font(.web(16, .semibold, tabular: true))
                     .foregroundStyle(palette.slate(900))
                     .environment(\.layoutDirection, .leftToRight)
                 }
               }
-              .padding(.horizontal, 20)
+              .padding(.horizontal, 16)
               .padding(.vertical, 12)
               .overlay(alignment: .top) {
-                if index > 0 { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+                if index > 0 { RowSeparator() }
               }
             }
           }
         }
-        .padding(.bottom, 4)
       }
     }
   }
@@ -987,27 +986,27 @@ private struct DocumentPaymentRow: View {
         VStack(alignment: .leading, spacing: 2) {
           FlowLayout(spacing: 6, lineSpacing: 4) {
             Text(format.date(payment.text("date")))
-              .font(.web(14, .medium))
+              .font(.web(16, .medium))
               .foregroundStyle(palette.slate(800))
             if let status = CtPayments.status(payment) {
               Badge(status: status)
             }
           }
           Text(detail)
-            .font(.web(12))
+            .font(.web(13))
             .foregroundStyle(palette.slate(500))
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         Text(format.money(amount, payment.text("currency")))
-          .font(.web(14, voided ? .regular : .medium, tabular: true))
+          .font(.web(16, voided ? .regular : .medium, tabular: true))
           .strikethrough(voided)
           .foregroundStyle(voided ? palette.slate(500) : palette.slate(900))
           .environment(\.layoutDirection, .leftToRight)
           .fixedSize()
       }
-      .padding(.horizontal, 20)
-      .padding(.vertical, 10)
+      .padding(.horizontal, 16)
+      .padding(.vertical, 12)
       .contentShape(Rectangle())
     }
     .buttonStyle(PressedFill(radius: 0, color: .slate(100)))
@@ -1082,7 +1081,7 @@ struct DocumentOrderProgressCard: View {
           }
         }
       }
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 12)
     }
   }
@@ -1268,7 +1267,7 @@ struct DocumentActivityCard: View {
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
           .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 12)
       } else {
         // A line down the side with a dot at each entry.
@@ -1295,7 +1294,7 @@ struct DocumentActivityCard: View {
         .background(alignment: .leading) {
           Rectangle().fill(palette.slate(200)).frame(width: 1).padding(.leading, 4.5)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
       }
     }

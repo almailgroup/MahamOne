@@ -262,18 +262,18 @@ struct AcLineRow: View {
 
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
-      Text(label).font(.web(14)).foregroundStyle(palette.slate(500))
+      Text(label).font(.web(16)).foregroundStyle(palette.slate(500))
       Spacer(minLength: 8)
       Text(value)
-        .font(.web(14, strong ? .semibold : .regular, tabular: true))
+        .font(.web(16, strong ? .semibold : .regular, tabular: true))
         .foregroundStyle(tone.map { palette.color($0) } ?? (strong ? palette.slate(900) : palette.slate(700)))
         .multilineTextAlignment(.trailing)
         .environment(\.layoutDirection, .leftToRight)
     }
-    .padding(.horizontal, 20)
-    .padding(.vertical, 10)
+    .padding(.horizontal, 16)
+    .padding(.vertical, 12)
     .overlay(alignment: .top) {
-      if divider { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if divider { RowSeparator() }
     }
   }
 }
@@ -295,7 +295,7 @@ struct AcCardText: View {
       .foregroundStyle(palette.slate(500))
       .multilineTextAlignment(centered ? .center : .leading)
       .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, centered ? 40 : 20)
   }
 }

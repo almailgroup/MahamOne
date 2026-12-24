@@ -207,7 +207,7 @@ struct CtEmptyText: View {
       .foregroundStyle(palette.slate(500))
       .multilineTextAlignment(centered ? .center : .leading)
       .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-      .padding(.horizontal, centered ? 24 : 20)
+      .padding(.horizontal, centered ? 24 : 16)
       .padding(.vertical, centered ? 48 : 24)
       .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
   }

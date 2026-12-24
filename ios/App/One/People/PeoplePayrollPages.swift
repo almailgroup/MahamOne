@@ -466,7 +466,7 @@ private struct PeWarningsCard<Content: View>: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 16)
       .overlay(alignment: .bottom) { Rectangle().fill(palette[.amber(100)]).frame(height: 1) }
       VStack(alignment: .leading, spacing: 0) { content }
@@ -496,7 +496,7 @@ private struct PeWarningLine: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 12)
       .contentShape(Rectangle())
     }
@@ -540,10 +540,10 @@ private struct PeOpeningsCard: View {
               .foregroundStyle(palette.slate(500))
           }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 12)
         PwOpeningsButton()
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.bottom, 12)
       }
     }
@@ -757,7 +757,7 @@ private struct PeLeaveView: View {
             .font(.web(14))
             .foregroundStyle(palette[.amber(900)])
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
             .background(palette[.amber(50)].opacity(0.6))
           }

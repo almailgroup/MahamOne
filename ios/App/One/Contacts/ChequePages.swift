@@ -343,7 +343,7 @@ struct CtChequesPage: View {
     } else {
       ForEach(requests.map(Rec.init)) { record in
         SuRequestCard(request: record.raw)
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.vertical, 16)
           .overlay(alignment: .top) { Rectangle().fill(palette.slate(100)).frame(height: 1) }
       }

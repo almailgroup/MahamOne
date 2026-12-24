@@ -182,10 +182,10 @@ struct SuValuesCard: View {
         .multilineTextAlignment(.trailing)
         .textSelection(.enabled)
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 11)
     .overlay(alignment: .top) {
-      if !first { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if !first { RowSeparator() }
     }
   }
 }

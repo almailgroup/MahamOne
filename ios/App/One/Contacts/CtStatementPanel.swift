@@ -353,7 +353,7 @@ struct CtStatementEdge: View {
     .frame(maxWidth: .infinity)
     .background(palette.slate(50))
     .overlay(alignment: .top) {
-      if strong { Rectangle().fill(palette.slate(100)).frame(height: 1) }
+      if strong { RowSeparator() }
     }
   }
 }

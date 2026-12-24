@@ -826,7 +826,7 @@ struct PmAllocationsCard: View {
           .foregroundStyle(unapplied < 0 ? palette[.red(600)] : palette.slate(500))
       }
       .font(.web(14, tabular: true))
-      .padding(.horizontal, 20)
+      .padding(.horizontal, 16)
       .padding(.vertical, 12)
     }
   }
@@ -846,7 +846,7 @@ struct PmAllocationsCard: View {
         .frame(width: 130)
         .accessibilityLabel(Text(t("Amount applied to {number}", ["number": doc.str("number")])))
     }
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 10)
   }
 

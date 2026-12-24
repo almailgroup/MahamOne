@@ -131,7 +131,7 @@ struct DcLinesCard: View {
         Text(error)
           .font(.web(14))
           .foregroundStyle(palette[.red(600)])
-          .padding(.horizontal, 20)
+          .padding(.horizontal, 16)
           .padding(.top, 12)
       }
       VStack(spacing: 12) {
@@ -1133,7 +1133,7 @@ struct DcPlaceholdersHeader: View {
       .padding(.top, 4)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    .padding(.horizontal, 20)
+    .padding(.horizontal, 16)
     .padding(.vertical, 16)
     .overlay(alignment: .bottom) {
       Rectangle().fill(palette.slate(100)).frame(height: 1)
