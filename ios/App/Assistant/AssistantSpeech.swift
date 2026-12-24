@@ -107,6 +107,11 @@ nonisolated final class SpeechListener: @unchecked Sendable {
       end()
       throw SpeechProblem.unavailable
     }
+    // It was over before the microphone opened (the recognizer failed at once): closed again.
+    if lock.withLock({ stopped }) {
+      engine.stop()
+      try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
     return stream
   }
 
@@ -194,12 +199,15 @@ final class AssistantVoice {
 
   /// Listens until the person stops talking, then hands over what was said.
   func start(hints: [String], heard: @escaping @MainActor (String) -> Void) {
+    let before = run
     stop()
     problem = nil
     words = ""
     listening = true
     let language = self.language
     run = Task { [weak self] in
+      // The one before gives the microphone back first.
+      await before?.value
       guard await SpeechListener.allowed() else {
         if !Task.isCancelled { self?.fail(.notAllowed) }
         return

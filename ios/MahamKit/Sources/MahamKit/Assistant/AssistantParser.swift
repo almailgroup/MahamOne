@@ -97,10 +97,26 @@ public enum AssistantParser {
   private static let deleteVerbs = set("delete, remove, cancel, void, erase, احذف, حذف, امسح, الغ, الغي, ألغِ, إلغاء")
   private static let receivedVerbs = set("received, receive, collected, got, استلمت, استلمنا, وصلني, وصلنا, قبضت, قبضنا, حصلت")
   private static let paidVerbs = set("paid, spent, pay, bought, دفعت, دفعنا, صرفت, صرفنا, اشتريت, ادفع")
+  /// Someone else paid, by the verb itself in Arabic.
+  private static let theyPaidVerbs = set("دفع, دفعوا, دفعلي, دفعلنا, سدد, سددوا, حول, حولوا, حوللي")
+  private static let paidUs = phrases(
+    "paid me, paid us, pay me, pays me, دفع لي, دفع لنا, دفعلي, دفعلنا, دفعوا لي, دفعوا لنا, دفعت لي, دفعت لنا, حول لي, حول لنا, حوللي")
+  private static let clientWords = set("client, customer, clients, customers, عميل, زبون, عملاء, زبائن")
+  /// "What should I do if a client refuses to pay?" asks for advice, not for the day's list.
+  private static let conditions = set("if, when, because, about, لو, اذا, إذا, لما, عن")
+  /// Asked how something is done, or why: never the thing itself.
+  private static let guideStarts = phrases(
+    "how do i, how do you, how can i, how to, how should, what does, why, when, can i, can you explain, explain, tell me how, help me understand, do i, does, كيف, كيفية, شلون, ليش, لماذا, شنو معنى, اشرح, هل, متى")
+  /// Before a price said without its currency ("at 150").
+  private static let priceWords = set(
+    "at, worth, amount, price, priced, cost, costing, costs, total, value, بسعر, سعر, بمبلغ, مبلغ, بقيمة, قيمة, ب, السعر, المبلغ, القيمة")
+  private static let numberWords = set("number, no, رقم")
+  private static let months = set(
+    "january, february, march, april, may, june, july, august, september, october, november, december, jan, feb, mar, apr, jun, jul, aug, sep, sept, oct, nov, dec, يناير, فبراير, مارس, ابريل, أبريل, مايو, يونيو, يوليو, اغسطس, أغسطس, سبتمبر, اكتوبر, أكتوبر, نوفمبر, ديسمبر")
   private static let helpStarts = phrases(
     "how do i, how do you, how can i, how to, how should, what is, what are, what does, why, when, can i, can you explain, explain, tell me how, help me understand, is it, do i, does, كيف, كيفية, شلون, ليش, لماذا, ما هو, ما هي, شنو معنى, اشرح, هل, متى")
   private static let filler = set(
-    "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, new, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, is, are, that, this, let, lets, against, his, her, their, about, up, "
+    "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, new, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, is, are, that, this, let, lets, against, his, her, their, about, up, has, have, had, "
       + "من, الى, إلى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, أبي, ابغى, أبغى, اريد, أريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, مهام, رقم, كل, جميع, هذا, هذه, الان, الآن, اليوم, صفحة, قائمة, و, حساب, مرحبا, السلام, عليكم")
   /// Around who to remind: "remind late clients to pay" names nobody.
   private static let lateSaid = set(
@@ -242,10 +258,12 @@ public enum AssistantParser {
     guard !said.words.isEmpty else { return .ask }
     let help = starts(said, with: helpStarts)
 
+    let guide = starts(said, with: guideStarts)
+
     // Asked about the day, or what to do.
-    if said.says(nextSaid) { return .next }
+    if !guide, said.words.count <= 9, !said.has(conditions), said.says(nextSaid) { return .next }
     var asked = said
-    if said.words.count <= 9, asked.take(first: reportSaid), !asked.has(createVerbs) {
+    if !guide, said.words.count <= 9, asked.take(first: reportSaid), !asked.has(createVerbs) {
       if thing(in: asked, creating: false).map({ $0.thing.page == "/reports" }) ?? true { return .report }
     }
     if help { return .ask }
@@ -279,11 +297,11 @@ public enum AssistantParser {
     // A new record: asked for in so many words, or told as it happened ("paid 20 KD for fuel").
     // "Write a polite apology…" is for the AI service: a record is named close to its verb, or with an amount.
     let creating = said.has(createVerbs) && !writesText(said)
-    let received = said.has(receivedVerbs)
+    let received = said.has(receivedVerbs) || theyPaid(said, names)
     let paid = said.has(paidVerbs)
     let amounts = AssistantNumbers.find(said.words)
     let named = thing(in: said, creating: true)
-    if creating || ((received || paid) && !amounts.isEmpty) || (named?.thing.create != nil && amounts.contains { $0.money })
+    if creating || paysVendor(said, names) || ((received || paid) && !amounts.isEmpty) || (named?.thing.create != nil && amounts.contains { $0.money })
     {
       if let draft = draft(&said, names: names, today: today, received: received, paid: paid, creating: creating) {
         return .create(draft)
@@ -411,18 +429,93 @@ public enum AssistantParser {
     }
   }
 
+  /// "Blue Harbour paid me 250", "client paid 300 cash": the money came in.
+  private static func theyPaid(_ said: Sentence, _ names: [AssistantName]) -> Bool {
+    if said.says(paidUs) { return true }
+    func client(_ words: some Sequence<String>) -> Bool {
+      // Without the verb and the amount, which are no part of a name.
+      let words = words.filter {
+        !filler.contains($0) && !theyPaidVerbs.contains($0) && !AssistantNumbers.currency.contains($0)
+          && AssistantNumbers.digits($0) == nil
+      }
+      if words.contains(where: { clientWords.contains(SpokenWords.bare($0)) }) { return true }
+      let text = words.joined(separator: " ")
+      return !AssistantNames.matches(text, among: names.filter { $0.kind == .customer }).isEmpty
+        && AssistantNames.matches(text, among: names.filter { $0.kind == .vendor }).isEmpty
+    }
+    if said.has(theyPaidVerbs) { return client(said.words) }
+    // Who is said before "paid" paid; who is said after it was paid.
+    guard let verb = said.words.firstIndex(of: "paid") else { return false }
+    return client(said.words[..<verb])
+  }
+
+  /// "Pay Gulf Paper": a payment to them, whatever the amount.
+  private static func paysVendor(_ said: Sentence, _ names: [AssistantName]) -> Bool {
+    guard let first = said.words.first(where: { !filler.contains($0) }), ["pay", "ادفع", "سدد"].contains(first)
+    else { return false }
+    let rest = said.words.filter { !filler.contains($0) }.dropFirst().joined(separator: " ")
+    return !AssistantNames.matches(rest, among: names.filter { $0.kind == .vendor }).isEmpty
+  }
+
+  /// Whether a number said without its currency is an amount: not a quantity ("3 chairs"), a day
+  /// ("12 March") or a record's number ("bill 4521").
+  private static func isAmount(
+    _ found: AssistantNumbers.Found, _ said: Sentence, after thing: Range<Int>?, oneLine: Bool
+  ) -> Bool {
+    let start = found.range.lowerBound
+    let end = found.range.upperBound
+    if end < said.words.count, months.contains(said.words[end]) { return false }
+    if start > 0, months.contains(said.words[start - 1]) || numberWords.contains(said.words[start - 1]) { return false }
+    if let thing, thing.upperBound == start, found.value == found.value.rounded() { return false }
+    guard oneLine else { return true }
+    // A document's line: only what is said as its price, or last.
+    if start > 0, priceWords.contains(said.words[start - 1]) || said.words[start].hasPrefix("ب") { return true }
+    return end == said.words.count || ["for", "عن", "مقابل"].contains(said.words[end])
+  }
+
+  /// The documents and items a price goes into.
+  private static let priced: Set<String> = [
+    "invoice", "quote", "proforma", "sales_order", "delivery_note", "credit", "recurring", "bill", "purchase_order",
+    "vendor_credit", "product",
+  ]
+
   private static func draft(
     _ said: inout Sentence, names: [AssistantName], today: String, received: Bool, paid: Bool, creating: Bool
   ) -> AssistantDraft? {
+    let makes = said.words.contains("make")
     drop(&said, verbs: [createVerbs, receivedVerbs, paidVerbs, showVerbs])
+    if received { said.take(theyPaidVerbs) }
     var draft = AssistantDraft(kind: "")
-    if let thing = takeThing(&said, creating: true), let kind = thing.create { draft.kind = kind }
+    let vendors = names.filter { $0.kind == .vendor }
+    let customers = names.filter { $0.kind == .customer }
+    func says(_ names: [AssistantName]) -> Bool {
+      var trial = said
+      return named(&trial, names) != nil
+    }
+    let found = thing(in: said, creating: true)
+    if let found {
+      said.take(found.range)
+      draft.kind = found.thing.create ?? ""
+    }
     if draft.kind == "task" { return task(&said, today: today) }
+    if received || paid, !creating {
+      // Told as it happened: the word says what was paid, or who, not what to make.
+      switch draft.kind {
+      case "client", "vendor", "employee", "product": draft.kind = ""
+      case "invoice": draft.kind = !received ? "" : says(vendors) && !says(customers) ? "bill" : "payment_in"
+      case "bill": if !received { draft.kind = "" }
+      default: break
+      }
+    }
 
     let amounts = AssistantNumbers.find(said.words).filter { found in !found.range.contains { said.used[$0] } }
     let making = ["client", "vendor", "employee", "product", "letter"].contains(draft.kind)
-    if let amount = amounts.first(where: \.money) ?? (making && draft.kind != "product" ? nil : amounts.first) {
+    let plain = amounts.first {
+      isAmount($0, said, after: found?.range, oneLine: priced.contains(draft.kind))
+    }
+    if let amount = amounts.first(where: \.money) ?? (making && draft.kind != "product" ? nil : plain) {
       draft.amount = amount.value
+      if amount.money { draft.currency = "KWD" }
       let start = amount.range.lowerBound
       let from = start > 0 && AssistantNumbers.currency.contains(said.words[start - 1]) ? start - 1 : start
       said.take(from..<amount.range.upperBound)
@@ -444,8 +537,6 @@ public enum AssistantParser {
       return draft
     }
 
-    let vendors = names.filter { $0.kind == .vendor }
-    let customers = names.filter { $0.kind == .customer }
     if draft.kind.isEmpty {
       if received {
         draft.kind = "payment_in"
@@ -461,7 +552,6 @@ public enum AssistantParser {
       var trial = said
       if named(&trial, customers) == nil, named(&trial, vendors) != nil { draft.kind = "payment_out" }
     }
-    let buying = ["bill", "expense", "purchase_order", "payment_out", "vendor_credit"].contains(draft.kind)
     if draft.kind == "payment_in", !received {
       // "Payment to Gulf Paper" goes out.
       var trial = said
@@ -469,8 +559,12 @@ public enum AssistantParser {
         draft.kind = "payment_out"
         draft.name = vendor
         said = trial
+      } else if makes, !says(customers) {
+        // "Make a payment": to someone; one received is recorded.
+        draft.kind = "payment_out"
       }
     }
+    let buying = ["bill", "expense", "purchase_order", "payment_out", "vendor_credit"].contains(draft.kind)
     if draft.name.isEmpty { draft.name = named(&said, buying ? vendors : customers) ?? "" }
     said.take(phrases("tomorrow, today, اليوم, باجر, غدا").reduce(into: Set<String>()) { $0.formUnion($1) })
     let rest = said.trimmed(filler)
@@ -482,6 +576,8 @@ public enum AssistantParser {
     } else {
       draft.note = rest
     }
+    // A number alone says nothing of what it is for.
+    if draft.note.allSatisfy({ $0.isNumber || $0.isPunctuation || $0.isWhitespace }) { draft.note = "" }
     return draft
   }
 

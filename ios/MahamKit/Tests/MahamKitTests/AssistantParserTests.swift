@@ -53,7 +53,7 @@ struct AssistantParserTests {
   @Test func newRecords() {
     #expect(
       parse("Create an invoice for Blue Harbour for 250 KD")
-        == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour Cafe", amount: 250)))
+        == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour Cafe", amount: 250, currency: "KWD")))
     #expect(
       parse("new invoice for Sandline 1,250.500 for design work")
         == .create(AssistantDraft(kind: "invoice", name: "Sandline Interiors", amount: 1250.5, note: "design work")))
@@ -62,9 +62,9 @@ struct AssistantParserTests {
         == .create(AssistantDraft(kind: "payment_in", name: "Northwind Clinic", amount: 400, method: "knet")))
     #expect(
       parse("received 400 dinars from northwind in cash")
-        == .create(AssistantDraft(kind: "payment_in", name: "Northwind Clinic", amount: 400, method: "cash")))
+        == .create(AssistantDraft(kind: "payment_in", name: "Northwind Clinic", amount: 400, currency: "KWD", method: "cash")))
     #expect(
-      parse("I paid 20 dinars for fuel") == .create(AssistantDraft(kind: "expense", amount: 20, note: "fuel")))
+      parse("I paid 20 dinars for fuel") == .create(AssistantDraft(kind: "expense", amount: 20, currency: "KWD", note: "fuel")))
     #expect(
       parse("Record payment to Gulf Paper 540 by cheque")
         == .create(AssistantDraft(kind: "payment_out", name: "Gulf Paper Supplies", amount: 540, method: "cheque")))
@@ -78,15 +78,59 @@ struct AssistantParserTests {
   @Test func newRecordsInArabic() {
     #expect(
       parse("سوي فاتورة لمقهى الميناء الأزرق بمبلغ ٢٥٠ دينار")
-        == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour Cafe", amount: 250)))
+        == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour Cafe", amount: 250, currency: "KWD")))
     #expect(
       parse("استلمت ٤٠٠ دينار من بلو هاربر كاش")
-        == .create(AssistantDraft(kind: "payment_in", name: "Blue Harbour Cafe", amount: 400, method: "cash")))
+        == .create(AssistantDraft(kind: "payment_in", name: "Blue Harbour Cafe", amount: 400, currency: "KWD", method: "cash")))
     #expect(
-      parse("سجل مصروف خمسين دينار بنزين") == .create(AssistantDraft(kind: "expense", amount: 50, note: "بنزين")))
+      parse("سجل مصروف خمسين دينار بنزين") == .create(AssistantDraft(kind: "expense", amount: 50, currency: "KWD", note: "بنزين")))
     #expect(
       parse("ابي عرض سعر جديد لساندلاين") == .create(AssistantDraft(kind: "quote", name: "Sandline Interiors")))
     #expect(parse("أضف عميل جديد اسمه نادي الصقر") == .create(AssistantDraft(kind: "client", name: "نادي الصقر")))
+  }
+
+  /// Who paid whom.
+  @Test func payments() {
+    func paid(_ kind: String, _ name: String, _ amount: Double?, currency: String? = "KWD", method: String? = nil)
+      -> AssistantCommand
+    {
+      .create(AssistantDraft(kind: kind, name: name, amount: amount, currency: currency, method: method))
+    }
+    let blue = "Blue Harbour Cafe"
+    #expect(parse("Blue Harbour paid me 250 KD") == paid("payment_in", blue, 250))
+    #expect(parse("Blue Harbour paid us 250 KD by knet") == paid("payment_in", blue, 250, method: "knet"))
+    #expect(parse("Blue Harbour has paid 250 KD by cheque") == paid("payment_in", blue, 250, method: "cheque"))
+    #expect(parse("Sandline paid 100 KD by knet") == paid("payment_in", "Sandline Interiors", 100, method: "knet"))
+    #expect(parse("Client paid 300 cash") == paid("payment_in", "", 300, currency: nil, method: "cash"))
+    #expect(parse("بلو هاربر دفع ٢٥٠ دينار") == paid("payment_in", blue, 250))
+    #expect(parse("مقهى الميناء الأزرق دفع لنا ٢٥٠ دينار") == paid("payment_in", blue, 250))
+    #expect(parse("I paid Gulf Paper 540 KD") == paid("payment_out", "Gulf Paper Supplies", 540))
+    #expect(parse("Pay Gulf Paper") == paid("payment_out", "Gulf Paper Supplies", nil, currency: nil))
+    #expect(parse("Make a payment") == paid("payment_out", "", nil, currency: nil))
+    #expect(parse("Record a payment") == paid("payment_in", "", nil, currency: nil))
+    #expect(parse("Blue Harbour paid invoice 107") == paid("payment_in", blue, nil, currency: nil))
+  }
+
+  /// Only a price goes in as one: not how many, nor a day, nor a record's number.
+  @Test func prices() {
+    func amount(_ text: String) -> Double? {
+      guard case .create(let draft) = parse(text) else { return -1 }
+      return draft.amount
+    }
+    func note(_ text: String) -> String? {
+      guard case .create(let draft) = parse(text) else { return nil }
+      return draft.note
+    }
+    #expect(amount("new invoice for Blue Harbour for 3 chairs") == nil)
+    #expect(note("new invoice for Blue Harbour for 3 chairs") == "3 chairs")
+    #expect(amount("new invoice for Blue Harbour on 12 March") == nil)
+    #expect(amount("new bill 4521 from Gulf Paper") == nil)
+    #expect(note("new bill 4521 from Gulf Paper") == "")
+    #expect(amount("new invoice for Blue Harbour for 2 consulting days at 150") == 150)
+    #expect(amount("new invoice for Blue Harbour 250") == 250)
+    #expect(amount("فاتورة جديدة لمقهى الميناء بخمسمية دينار") == 500)
+    #expect(note("فاتورة جديدة لمقهى الميناء بخمسمية دينار") == "")
+    #expect(amount("فاتورة جديدة لمقهى الميناء ب٢٥٠") == 250)
   }
 
   @Test func tasks() {
@@ -115,7 +159,7 @@ struct AssistantParserTests {
 
   @Test(arguments: [
     "How do I create an invoice?", "كيف أسجل إجازة؟", "What is PIFSS?", "Write a polite apology to a customer about a late delivery",
-    "شلون اسوي فاتورة",
+    "شلون اسوي فاتورة", "What should I do if a client refuses to pay?", "How do I export the daily report?",
   ])
   func questions(_ text: String) { #expect(parse(text) == .ask) }
 
@@ -141,7 +185,10 @@ struct AssistantParserTests {
       AssistantReplyBlock.command(answer)
         == .create(AssistantDraft(kind: "invoice", name: "Blue Harbour", amount: 250)))
     #expect(AssistantReplyBlock.visible(answer) == "Sure.")
-    #expect(AssistantReplyBlock.visible("Sure.\n```mah") == "Sure.")
+    #expect(AssistantReplyBlock.visible("Sure.\n```mah", written: true) == "Sure.")
+    // Finished, an answer keeps all its words.
+    #expect(AssistantReplyBlock.visible("Use `code`") == "Use `code`")
+    #expect(AssistantReplyBlock.visible("```\ncode\n```") == "```\ncode\n```")
     #expect(AssistantReplyBlock.visible("Use `code` here") == "Use `code` here")
     #expect(AssistantReplyBlock.command("Go to **Sales**.") == nil)
     #expect(AssistantReplyBlock.command("```maham\n{\"do\":\"wipe\"}\n```") == nil)

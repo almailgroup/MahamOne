@@ -27,9 +27,10 @@ public enum AssistantReplyBlock {
 
   static let methods: Set<String> = ["bank_transfer", "knet", "cash", "wamd", "cheque", "link", "card", "other"]
 
-  /// The answer without its block (nor the start of one still being written).
-  public static func visible(_ text: String) -> String {
+  /// The answer without its block; while it is being `written`, nor the start of one.
+  public static func visible(_ text: String, written: Bool = false) -> String {
     guard let start = text.range(of: fence) else {
+      guard written else { return text }
       // "```mah": the block is being written.
       for length in stride(from: fence.count - 1, through: 1, by: -1) where text.hasSuffix(fence.prefix(length)) {
         return trim(String(text.dropLast(length)))

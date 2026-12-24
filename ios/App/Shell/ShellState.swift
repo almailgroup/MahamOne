@@ -142,6 +142,8 @@ final class ShellRouter {
       return
     }
     let place = ShellPlaces.place(of: route, people: showsPeople())
+    // The same form, left empty in that tab, starts again with what it is given now.
+    if route.isForm, stacks[place.tab]?.last == route, !UnsavedChanges.shared.any { generation += 1 }
     tab = place.tab
     path = place.parents + [route]
   }

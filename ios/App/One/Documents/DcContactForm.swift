@@ -74,6 +74,8 @@ struct DcContactFormPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var contact: JSONValue?
   @State private var original: JSONValue?
+  /// What the page that opened it handed over.
+  @State private var handed: NewIntent.Handed?
   @State private var nameError: String?
   @State private var saving = false
   @State private var missing = false
@@ -140,8 +142,11 @@ struct DcContactFormPage: View {
     } else {
       guard let company = one.company else { return }
       let shown = kind
-      let said = NewIntent.takeFilled().name
+      let handed = self.handed ?? NewIntent.takeAll()
+      self.handed = handed
+      let said = handed.said.name
       let blank = try? await one.write { ctx in DcContacts.blank(ctx, company: company, kind: shown, name: "") }
+      guard contact == nil else { return }
       original = blank
       contact = blank
       if !said.isEmpty { contact?.set("name", .string(said)) }

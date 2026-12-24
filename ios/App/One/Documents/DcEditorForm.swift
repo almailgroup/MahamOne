@@ -87,6 +87,14 @@ enum DcOptions {
     return options
   }
 
+  /// The same, made ready in the background: naming every currency holds the first form opened.
+  static func prepare() async {
+    let language = LanguageStore.shared.isArabic ? "ar" : "en"
+    guard currencyCache[language] == nil else { return }
+    let named = await Task.detached(priority: .utility) { Geo.currencyOptions(locale: language) }.value
+    if currencyCache[language] == nil { currencyCache[language] = named.map { SelectOption($0.value, $0.label) } }
+  }
+
   /// `contactOption`: the name in the reader's language, the other name, email and city under it.
   static func contact(_ contact: JSONValue) -> ComboOption {
     let name = localName(contact)

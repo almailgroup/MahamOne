@@ -10,23 +10,31 @@ import SwiftUI
 @MainActor
 enum PmExpenseSaving {
   /// `createExpense(company.id, { currency, accountId })`: the company's currency and its expense account.
-  static func draft(_ model: AppModel) async -> JSONValue? {
+  /// `blank`: without what the assistant was told, which counts as a change not saved yet.
+  static func draft(_ model: AppModel) async -> (blank: JSONValue, filled: JSONValue)? {
     let one = model.one
     guard let companyId = one.companyId else { return nil }
     let currency = one.company?["currency"] ?? "KWD"
     let expense = PmUI.accounts(one).first { $0.str("role") == "expense" }?.rid ?? ""
     // `?vendor=`: opened from a vendor, with the vendor filled in.
-    let vendor = NewIntent.take().client.flatMap { $0.isEmpty ? nil : JSONValue.string($0) } ?? .null
+    let handed = NewIntent.takeAll()
+    let vendor = handed.client.flatMap { one.record(.clients, $0) != nil ? JSONValue.string($0) : nil } ?? .null
     // And what the assistant was told: how much, and what for.
-    let said = NewIntent.takeFilled()
+    let said = handed.said
     do {
-      return try await one.write { ctx in
+      let blank = try await one.write { ctx in
         PmExpenses.createExpense(
           ctx, companyId: companyId, [
             ("currency", currency), ("accountId", .string(expense)), ("vendorId", vendor),
-            ("amount", .number(said.amount ?? 0)), ("description", .string(said.note)),
           ])
       }
+      var filled = blank
+      if let amount = said.amount {
+        filled.set("amount", .number(amount))
+        if let known = said.currency { filled.set("currency", .string(known)) }
+      }
+      if !said.note.isEmpty { filled.set("description", .string(said.note)) }
+      return (blank, filled)
     } catch {
       PmUI.fail(model, error)
       return nil
@@ -105,6 +113,7 @@ struct PmExpenseFormPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var draft: JSONValue?
+  @State private var original: JSONValue?
   @State private var saving = false
   /// Its receipt, saved with it.
   @State private var files = DcFileChanges()
@@ -117,6 +126,7 @@ struct PmExpenseFormPage: View {
   var body: some View {
     content
       .task { await load() }
+      .unsavedChanges(draft != nil && (draft != original || files.dirty))
   }
 
   @ViewBuilder
@@ -125,7 +135,7 @@ struct PmExpenseFormPage: View {
       WebPage(spacing: 16) {
         PageHeader(
           t("Record expense"), description: t("Something paid straight away, without a bill to pay later."),
-          breadcrumb: t("Expenses"), onBreadcrumb: { finish() })
+          breadcrumb: t("Expenses"), onBreadcrumb: { cancel() })
         Card {
           CardBody {
             VStack(alignment: .leading, spacing: 16) {
@@ -136,7 +146,7 @@ struct PmExpenseFormPage: View {
         }
       }
       .stickyActions {
-        WebButton(t("Cancel"), variant: .ghost) { finish() }
+        WebButton(t("Cancel"), variant: .ghost) { cancel() }
         WebButton(t("Save"), loading: saving) { Task { await save() } }
       }
     } else {
@@ -151,11 +161,16 @@ struct PmExpenseFormPage: View {
   private func load() async {
     guard draft == nil else { return }
     if let id, let found = model.one.record(.expenses, id) {
+      original = found
       draft = found
-    } else {
-      draft = await PmExpenseSaving.draft(model)
+    } else if let made = await PmExpenseSaving.draft(model) {
+      original = made.blank
+      draft = made.filled
     }
   }
+
+  /// Asks first when something was filled in.
+  private func cancel() { router.guarded { finish() } }
 
   private func save() async {
     guard let draft, !saving else { return }
@@ -163,6 +178,7 @@ struct PmExpenseFormPage: View {
     defer { saving = false }
     if await PmExpenseSaving.save(model, draft, isNew: true, files: files) {
       files = DcFileChanges()
+      original = self.draft
       finish()
     }
   }

@@ -33,6 +33,11 @@ struct WebShell: View {
         suite.department = .tasks
       }
     }
+    // What the first form needs, once the first screen has settled.
+    .task {
+      try? await Task.sleep(for: .seconds(2))
+      if !Task.isCancelled { await DcOptions.prepare() }
+    }
     // The whole shell is rebuilt in the other language, as the web reloads;
     // the page on screen stays.
     .id(LanguageStore.shared.isArabic)

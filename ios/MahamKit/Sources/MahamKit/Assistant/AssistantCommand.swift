@@ -41,22 +41,29 @@ public struct AssistantDraft: Equatable, Sendable {
   /// Who it is for, as said (or a contact's own name when one was recognised).
   public var name: String
   public var amount: Double?
+  /// The amount's currency, when it is known ("250 KD"); else that of the form.
+  public var currency: String?
   /// What it is for ("fuel"), a task's title.
   public var note: String
   /// A payment's method (`payments.method`).
   public var method: String?
   /// "2026-12-25"
   public var due: String?
+  /// The bill or invoice a payment is for, by its id: set by the app, never said.
+  public var document: String?
 
   public init(
-    kind: String, name: String = "", amount: Double? = nil, note: String = "", method: String? = nil, due: String? = nil
+    kind: String, name: String = "", amount: Double? = nil, currency: String? = nil, note: String = "",
+    method: String? = nil, due: String? = nil, document: String? = nil
   ) {
     self.kind = kind
     self.name = name
     self.amount = amount
+    self.currency = currency
     self.note = note
     self.method = method
     self.due = due
+    self.document = document
   }
 
   /// The kinds the assistant can start.

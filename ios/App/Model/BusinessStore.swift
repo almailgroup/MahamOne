@@ -95,6 +95,8 @@ final class BusinessStore {
   }
 
   func select(_ company: Company) {
+    // What was meant for a form of the company left fills none of this one's.
+    if company.id != selectedCompanyId { NewIntent.clear() }
     selectedCompanyId = company.id
   }
 

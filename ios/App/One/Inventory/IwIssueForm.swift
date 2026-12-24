@@ -48,7 +48,7 @@ struct IwIssueFormPage: View {
           : t(
             "Hand uniforms and other items to an employee. An approver confirms it, then the stock leaves your warehouse."
           ),
-        breadcrumb: t("Issued items"), onBreadcrumb: { router.back(or: .stockIssues) })
+        breadcrumb: t("Issued items"), onBreadcrumb: { cancel() })
       if sources.isEmpty {
         Card {
           WebEmptyState(
@@ -72,7 +72,7 @@ struct IwIssueFormPage: View {
       }
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back(or: .stockIssues) }
+      WebButton(t("Cancel"), variant: .outline) { cancel() }
       // An approver the owner made Books view only for can't issue at once
       // (the save would be refused); a keeper still sends for approval.
       if IwGate.issues && !sources.isEmpty && (!approver || IwGate.edits(model)) {
@@ -82,7 +82,11 @@ struct IwIssueFormPage: View {
       }
     }
     .task(id: remoteKey) { await loadRecipients() }
+    .unsavedChanges(!notes.isEmpty || rows.count > 1 || rows.contains { !$0.productId.isEmpty })
   }
+
+  /// Asks first when something was filled in.
+  private func cancel() { router.guarded { router.back(or: .stockIssues) } }
 
   /// Warehouses the person may issue from; a sub-warehouse they look after first.
   private func issueSources(_ inventory: InvInventory, link: IwStockIssues.Link?) -> [JSONValue] {

@@ -33,6 +33,15 @@ struct AssistantStep: Identifiable {
   let act: Act
 }
 
+/// What a button does. In Arabic these are other words than the statuses and names written the
+/// same in English ("Open" is a status too, "Pay" a salary, "Record" a list).
+@MainActor
+enum AssistantVerb {
+  static var open: String { LanguageStore.shared.isArabic ? "فتح" : "Open" }
+  static var pay: String { LanguageStore.shared.isArabic ? "سداد" : "Pay" }
+  static var record: String { LanguageStore.shared.isArabic ? "تسجيل" : "Record" }
+}
+
 /// A figure of the day, with the page it comes from.
 struct AssistantFact: Identifiable {
   let id: String
@@ -136,8 +145,10 @@ enum AssistantDay {
     let compliance = suite.access(.compliance).canOpen
     let people = suite.opensPeople
     let edits = suite.access(.books).canEdit
+    let papers = suite.access(.compliance).canEdit
+    let staff = people && suite.access(.people).canEdit
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    return one.memo("assistant.steps|\(today)|\(books)|\(compliance)|\(people)|\(edits)|\(language)") {
+    return one.memo("assistant.steps|\(today)|\(books)|\(compliance)|\(people)|\(edits)|\(papers)|\(staff)|\(language)") {
       var red: [AssistantStep] = []
       var rest: [AssistantStep] = []
       let waiting = approvals(model)
@@ -150,30 +161,35 @@ enum AssistantDay {
             act: .path("/approvals")))
       }
       let alerts = HomeAlerts.collect(one, books: books, compliance: compliance, people: people)
+      // Each once: a company may have thousands of them.
+      let topics = Dictionary(grouping: alerts, by: \.topic)
+      let overdue = Dictionary(grouping: topics[.invoices] ?? []) { client(of: $0, one) }
       var clients = Set<String>()
       var counted = Set<HomeAlert.Topic>()
       for alert in alerts {
         var step: AssistantStep?
         switch alert.topic {
-        case .invoices: step = invoice(alert, alerts, one: one, edits: edits, seen: &clients)
+        case .invoices: step = invoice(alert, overdue, one: one, edits: edits, seen: &clients)
         case .bills: step = bill(alert, one: one, edits: edits)
         case .cheques:
           step = AssistantStep(
-            id: alert.key, title: alert.title, detail: joined(alert.amount, alert.status), button: t("Open"),
+            id: alert.key, title: alert.title, detail: joined(alert.amount, alert.status), button: AssistantVerb.open,
             icon: .walletCards, tint: alert.red ? .red : .amber, act: .route(alert.route))
         case .documents, .deadlines:
           // Many papers or deadlines are one step: their list.
-          let same = alerts.filter { $0.topic == alert.topic }
+          let same = topics[alert.topic] ?? []
           if same.count > 2 {
             guard counted.insert(alert.topic).inserted, let line = NeedsYouLine.lines(same, format: one.format).first
             else { continue }
             step = AssistantStep(
-              id: "\(alert.topic.rawValue):\(same.count)", title: line.title, detail: line.subtitle, button: t("Open"),
+              id: "\(alert.topic.rawValue):\(same.count)", title: line.title, detail: line.subtitle, button: AssistantVerb.open,
               icon: line.icon, tint: line.red ? .red : .amber, act: .path(line.path))
           } else {
             let paper = alert.topic == .documents
+            var renews = paper && papers
+            if case .employee = alert.route { renews = paper && staff }
             step = AssistantStep(
-              id: alert.key, title: alert.title, detail: alert.status, button: paper ? t("Renew") : t("Open"),
+              id: alert.key, title: alert.title, detail: alert.status, button: renews ? t("Renew") : AssistantVerb.open,
               icon: paper ? .fileBadge : .calendarClock, tint: alert.red ? .red : .amber, act: .route(alert.route))
           }
         }
@@ -186,20 +202,21 @@ enum AssistantDay {
 
   private static func joined(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " · ") }
 
+  /// Whose invoice an alert is about; "" when it has no client.
+  private static func client(of alert: HomeAlert, _ one: OneData) -> String {
+    guard case .salesDocument(_, let id) = alert.route else { return "" }
+    return one.record(.documents, id)?.str("clientId") ?? ""
+  }
+
   /// A client's overdue invoices are one step: a reminder for the oldest.
   private static func invoice(
-    _ alert: HomeAlert, _ alerts: [HomeAlert], one: OneData, edits: Bool, seen: inout Set<String>
+    _ alert: HomeAlert, _ overdue: [String: [HomeAlert]], one: OneData, edits: Bool, seen: inout Set<String>
   ) -> AssistantStep? {
     guard case .salesDocument(_, let id) = alert.route, let doc = one.record(.documents, id) else { return nil }
     let clientId = doc.str("clientId")
     guard clientId.isEmpty || seen.insert(clientId).inserted else { return nil }
     let name = one.contactName(clientId)
-    let same = clientId.isEmpty
-      ? [alert]
-      : alerts.filter { other in
-        guard other.topic == .invoices, case .salesDocument(_, let id) = other.route else { return false }
-        return one.record(.documents, id)?.str("clientId") == clientId
-      }
+    let same = clientId.isEmpty ? [alert] : overdue[clientId] ?? [alert]
     var detail = joined(alert.amount, alert.status)
     if same.count > 1, let currency = alert.currency, same.allSatisfy({ $0.currency == currency }) {
       let total = one.format.money(HomeMoney.sum(same.compactMap(\.value), currency: currency), currency)
@@ -208,19 +225,21 @@ enum AssistantDay {
     let title = name.isEmpty ? alert.title : t("Remind {name} to pay", ["name": name])
     return AssistantStep(
       id: clientId.isEmpty ? alert.key : "remind:\(clientId)", title: title, detail: detail,
-      button: edits ? t("Send reminder") : t("Open"), icon: .bellRing, tint: .red,
+      button: edits ? t("Send reminder") : AssistantVerb.open, icon: .bellRing, tint: .red,
       act: edits ? .send(document: id, .email(reminder: true)) : .route(alert.route))
   }
 
   private static func bill(_ alert: HomeAlert, one: OneData, edits: Bool) -> AssistantStep {
     var act = AssistantStep.Act.route(alert.route)
-    var button = t("Open")
+    var button = AssistantVerb.open
     if edits, case .purchaseDocument(_, let id) = alert.route, let doc = one.record(.documents, id),
       let vendor = doc.text("clientId"), let amount = alert.value
     {
       act = .create(
-        AssistantDraft(kind: "payment_out", name: one.contactName(vendor), amount: amount), contact: vendor)
-      button = t("Pay")
+        AssistantDraft(
+          kind: "payment_out", name: one.contactName(vendor), amount: amount,
+          currency: alert.currency ?? one.format.currency, document: id), contact: vendor)
+      button = AssistantVerb.pay
     }
     return AssistantStep(
       id: alert.key, title: alert.title, detail: joined(alert.amount, alert.status), button: button, icon: .receipt,
@@ -246,8 +265,10 @@ enum AssistantDay {
       }
       return AssistantStep(
         id: "task:\(task.id)", title: task.title,
-        detail: due.map { t(late ? "Task, was due {when}" : "Task, due at {when}", ["when": $0]) } ?? t("Task"),
-        button: t("Open"), icon: .listChecks, tint: late ? .red : .blue, act: .task(task.id))
+        detail: due.map {
+          late ? t("Task, was due {when}", ["when": $0]) : t("Task, due at {when}", ["when": $0])
+        } ?? t("Task"),
+        button: AssistantVerb.open, icon: .listChecks, tint: late ? .red : .blue, act: .task(task.id))
     }
     return (plan.overdue.prefix(5).map { step($0, late: true) }, plan.today.prefix(5).map { step($0, late: false) })
   }
@@ -264,7 +285,7 @@ enum AssistantDay {
         AssistantFact(
           id: "cash", title: t("Cash and bank"), value: cash.map { format.acMoney($0) } ?? "…", icon: .landmark,
           tint: .green, path: "/banking"))
-      let money = one.memo("assistant.money") { DayMoney(one) }
+      let money = one.memo("assistant.money|\(one.day)") { DayMoney(one) }
       if money.receivedCount > 0 {
         facts.append(
           AssistantFact(

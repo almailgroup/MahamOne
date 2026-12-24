@@ -19,6 +19,8 @@ final class AIAssistantStore {
   private var running: Task<Void, Never>?
   /// Changes with each new chat, so an answer of the old one never lands in it.
   private var epoch = 0
+  /// Counts the times the panel was closed.
+  @ObservationIgnored private var closings = 0
   private let client = AIClient()
 
   /// Answers worked out on the phone, by their turn; neither they nor what was asked for them
@@ -38,6 +40,15 @@ final class AIAssistantStore {
   @ObservationIgnored private var afterClosing: (@MainActor () -> Void)?
 
   var answering: Bool { AIChat.isAnswering(turns) }
+
+  /// Where something was asked: an answer that comes once the conversation is another one, or the
+  /// panel was closed, does nothing any more.
+  struct Place: Equatable {
+    let epoch: Int
+    let closings: Int
+  }
+
+  var place: Place { Place(epoch: epoch, closings: closings) }
 
   /// `claimConversation(key, access)`: another person or company forgets
   /// it and closes the panel; another role or other limits (`access`, nil
@@ -123,6 +134,7 @@ final class AIAssistantStore {
 
   /// The panel has gone.
   func closed() {
+    closings += 1
     voice.stop()
     // What it is doing is still read to the end.
     if !acting { speaker.stop() }
@@ -218,7 +230,7 @@ final class AIAssistantStore {
         let result = try await client.stream(messages: messages, system: system, known: known, token: tokens) {
           _, text in
           guard let self, self.epoch == forEpoch, !Task.isCancelled else { return }
-          self.update(id) { $0.text = AssistantReplyBlock.visible(text) }
+          self.update(id) { $0.text = AssistantReplyBlock.visible(text, written: true) }
         }
         guard let self, self.epoch == forEpoch else { return }
         if let act, let command = AssistantReplyBlock.command(result.text) {

@@ -175,5 +175,9 @@
   },
   "{greeting}, {name}": "{greeting}، {name}",
   "{name} has no open invoice.": "لا توجد فاتورة مفتوحة على {name}.",
-  "{name} owes you {amount}.": "المستحق على {name} هو {amount}."
+  "{name} owes you {amount}.": "المستحق على {name} هو {amount}.",
+  "Task, was due {when}": "مهمة، كان موعدها {when}",
+  "Task, due at {when}": "مهمة، موعدها {when}",
+  "This one is still a draft. Open it, check it, then send it from its page: that issues it.": "لا يزال هذا المستند مسودة. افتحه وراجعه ثم أرسله من صفحته، فيصدر عندها.",
+  "{number} has nothing left to pay.": "لم يتبقَّ مبلغ للدفع على {number}."
 }

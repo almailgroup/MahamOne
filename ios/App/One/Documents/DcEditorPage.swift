@@ -53,6 +53,8 @@ struct DcEditorPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var doc: JSONValue?
   @State private var original: JSONValue?
+  /// What the page that opened it handed over.
+  @State private var handed: NewIntent.Handed?
   @State private var defaultTaxes: [JSONValue] = []
   @State private var missing = false
   @State private var errors: [String: String] = [:]
@@ -162,20 +164,25 @@ struct DcEditorPage: View {
       guard let company = one.company else { return }
       let kind = type
       // `?client=`: opened from a contact, with the contact filled in.
-      let client = NewIntent.take().client.flatMap { one.record(.clients, $0) }
+      let handed = self.handed ?? NewIntent.takeAll()
+      self.handed = handed
+      let client = handed.client.flatMap { one.record(.clients, $0) }
       // The low stock report's order: its items, with the suggested quantities.
-      let ordered = NewIntent.takeItems().compactMap { item in
+      let ordered = handed.items.compactMap { item in
         one.record(.products, item.productId).map { (product: $0, quantity: item.quantity) }
       }
       // What the assistant was told: the first line's words and price.
-      let said = NewIntent.takeFilled()
+      let said = handed.said
       do {
         let draft = try await one.write { ctx in
           let draft = DcEditorPage.newDraft(ctx, company: company, type: kind, client: client)
           return kind.isPurchase && !ordered.isEmpty ? DcEditorPage.ordering(ctx, draft, ordered) : draft
         }
+        guard doc == nil else { return }
         original = draft
-        doc = ordered.isEmpty ? DcEditorPage.filled(draft, note: said.note, amount: said.amount) : draft
+        doc =
+          ordered.isEmpty
+          ? DcEditorPage.filled(draft, note: said.note, amount: said.amount, currency: said.currency) : draft
       } catch {
         DcWrite.fail(model, error)
       }
@@ -186,14 +193,19 @@ struct DcEditorPage: View {
   }
 
   /// The first line with what was said to the assistant.
-  nonisolated static func filled(_ draft: JSONValue, note: String, amount: Double?) -> JSONValue {
+  nonisolated static func filled(_ draft: JSONValue, note: String, amount: Double?, currency: String? = nil)
+    -> JSONValue
+  {
     var items = draft.list("items")
     guard !items.isEmpty, amount != nil || !note.isEmpty else { return draft }
     var line = items[0]
     if !note.isEmpty { line.set("name", .string(note)) }
     if let amount { line.set("unitPrice", .number(amount)) }
     items[0] = line
-    return DcDocuments.applying(draft, [("items", .array(items))])
+    var filled = DcDocuments.applying(draft, [("items", .array(items))])
+    // "250 KD" is in dinars, whatever the client usually pays in.
+    if amount != nil, let currency { filled.set("currency", .string(currency)) }
+    return filled
   }
 
   /// `draftDocument`, with the bill editor's expense account on each line.

@@ -71,6 +71,8 @@ struct PmPaymentFormPage: View {
   @Environment(ShellRouter.self) private var router
   @State private var payment: JSONValue?
   @State private var original: JSONValue?
+  /// What the page that opened it handed over.
+  @State private var handed: NewIntent.Handed?
   @State private var missing = false
   @State private var saving = false
   @State private var cashConfirmed = false
@@ -216,13 +218,16 @@ struct PmPaymentFormPage: View {
     guard let company = one.company, let companyId = one.companyId else { return }
     let side = self.side
     // `?client=` and `?method=`: opened from a contact or the cheque register.
-    let intent = NewIntent.take()
-    let said = NewIntent.takeFilled()
-    let clientId = intent.client ?? ""
-    let client = clientId.isEmpty ? nil : one.record(.clients, clientId)
+    let intent = handed ?? NewIntent.takeAll()
+    handed = intent
+    let said = intent.said
+    // Only a contact of this company.
+    let client = intent.client.flatMap { $0.isEmpty ? nil : one.record(.clients, $0) }
+    let clientId = client?.rid ?? ""
     let wanted = intent.method ?? ""
     let method = PmPaymentFormPage.methods.contains(wanted) ? wanted : "bank_transfer"
-    let currency = client?["currency"].flatMap { $0.isNull ? nil : $0 } ?? company["currency"] ?? .null
+    let known = said.amount == nil ? nil : said.currency.map(JSONValue.string)
+    let currency = known ?? client?["currency"].flatMap { $0.isNull ? nil : $0 } ?? company["currency"] ?? .null
     let cheque: JSONValue =
       method == "cheque"
       ? PmPayments.newCheque(today: ISODates.today(), [("drawer", .string(client?.str("name") ?? ""))]) : .null
@@ -235,13 +240,17 @@ struct PmPaymentFormPage: View {
             ("method", .string(method)), ("cheque", cheque),
           ])
       }
+      guard payment == nil else { return }
       // Its starting copy too (`setOriginal`): untouched, it holds no changes.
       payment = fresh
       original = fresh
-      // The amount said to the assistant, applied to the oldest documents first.
+      // The amount said to the assistant, applied to the document it is for, then the oldest.
       if let amount = said.amount {
         payment?.set("amount", .number(amount))
-        if let filled = payment, !clientId.isEmpty { autoApply(openDocs(filled)) }
+        if let filled = payment, !clientId.isEmpty {
+          let open = openDocs(filled)
+          autoApply(open.filter { $0.id == said.document } + open.filter { $0.id != said.document })
+        }
       }
     } catch {
       PmUI.fail(model, error)

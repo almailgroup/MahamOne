@@ -107,6 +107,13 @@ enum AssistantNumbers {
     word.hasPrefix("و") && word.count > 2 && arabic[word] == nil ? String(word.dropFirst()) : word
   }
 
+  /// An Arabic number with "for" written on it ("بخمسمية", "ب٢٥٠").
+  private static func withoutBy(_ word: String) -> String {
+    guard word.hasPrefix("ب"), word.count > 2 else { return word }
+    let rest = String(word.dropFirst())
+    return isNumber(rest) || hundred.contains(rest) || thousand[rest] != nil || rest == twoThousand ? rest : word
+  }
+
   private static func read(_ words: [String], from start: Int) -> Found? {
     var index = start
     var total = 0.0
@@ -114,7 +121,7 @@ enum AssistantNumbers {
     var any = false
     var money = false
     while index < words.count {
-      let word = index == start ? words[index] : withoutAnd(words[index])
+      let word = index == start ? withoutBy(words[index]) : withoutAnd(words[index])
       if let number = digits(word) {
         // Two numbers side by side are two numbers.
         if any && part != 0 { break }

@@ -33,18 +33,30 @@ final class DcSendState {
   var messages: [String: String] = [:]
 }
 
-/// A document to open with its message ready (the assistant's "Send reminder"): its page takes it once.
+/// A document to open with its message ready (the assistant's "Send reminder"): its page takes it
+/// once, also when it is on screen already.
 @MainActor
+@Observable
 final class DcSendRequest {
   static let shared = DcSendRequest()
-  private var wanted: (id: String, mode: DcSendState.Mode, at: Date)?
 
-  func ask(_ id: String, _ mode: DcSendState.Mode) { wanted = (id, mode, Date()) }
+  private struct Wanted {
+    let id: String
+    let mode: DcSendState.Mode
+    let ticket = UUID()
+    let at = Date()
+  }
 
-  func take(_ id: String) -> DcSendState.Mode? {
-    guard let asked = wanted, asked.id == id else { return nil }
+  private var wanted: Wanted?
+
+  func ask(_ id: String, _ mode: DcSendState.Mode) { wanted = Wanted(id: id, mode: mode) }
+
+  /// What a document's page watches: changes each time its message is asked for.
+  func ticket(_ id: String) -> UUID? { wanted?.id == id ? wanted?.ticket : nil }
+
+  func take(_ ticket: UUID) -> DcSendState.Mode? {
+    guard let asked = wanted, asked.ticket == ticket else { return nil }
     wanted = nil
-    // One left waiting (a form kept its changes) doesn't open a message later on.
     return Date().timeIntervalSince(asked.at) < 60 ? asked.mode : nil
   }
 }

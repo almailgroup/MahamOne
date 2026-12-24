@@ -35,13 +35,23 @@ struct AssistantBrain {
     let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !said.isEmpty, !ai.answering else { return }
     ai.draft = ""
+    let asked = ai.place
     let command = await understand(said)
     guard case .ask = command else {
       let reply = await reply(to: command, said: said)
-      ai.answered(said, with: reply)
-      if let act = reply.act { finish(act, saying: reply.text) } else { ai.speakIfAsked(reply.text) }
+      guard ai.place.epoch == asked.epoch else { return }
+      if let act = reply.act {
+        // The panel was closed meanwhile: nothing opens over what the person does now.
+        guard ai.place == asked else { return }
+        ai.answered(said, with: reply)
+        finish(act, saying: reply.text)
+      } else {
+        ai.answered(said, with: reply)
+        if ai.place == asked { ai.speakIfAsked(reply.text) }
+      }
       return
     }
+    guard ai.place.epoch == asked.epoch else { return }
     guard AIAssistant.available(model) else {
       let reply = unknown(said)
       ai.answered(said, with: reply)
@@ -54,7 +64,7 @@ struct AssistantBrain {
     }
     ai.send(
       said, system: system(path), known: one.aiKnownValues, language: LanguageStore.shared.isArabic ? .ar : .en,
-      auth: model.services?.auth, act: { await act(on: $0, said: said) })
+      auth: model.services?.auth, act: { await act(on: $0, said: said, asked: asked) })
   }
 
   /// What the AI service is told: where the person is, and what the app can start. Never a record.
@@ -62,10 +72,10 @@ struct AssistantBrain {
     AIAssistant.context(suite, path: path).system + "\n" + AssistantReplyBlock.instruction(today: ISODates.today())
   }
 
-  /// The AI service named something to do.
-  func act(on command: AssistantCommand, said: String) async -> AssistantReply {
+  /// The AI service named something to do; done only while the panel it was `asked` in is open.
+  func act(on command: AssistantCommand, said: String, asked: AIAssistantStore.Place) async -> AssistantReply {
     let reply = await reply(to: command, said: said)
-    if let act = reply.act { finish(act, saying: reply.text) }
+    if let act = reply.act, model.ai.place == asked { finish(act, saying: reply.text) }
     return reply
   }
 
@@ -174,7 +184,7 @@ struct AssistantBrain {
       let plan = model.tasks.plan
       let steps = (plan.overdue + plan.today).prefix(5).map { task in
         AssistantStep(
-          id: "task:\(task.id)", title: task.title, button: t("Open"), icon: .listChecks, tint: .teal,
+          id: "task:\(task.id)", title: task.title, button: AssistantVerb.open, icon: .listChecks, tint: .teal,
           act: .task(task.id))
       }
       return AssistantReply(
@@ -185,30 +195,33 @@ struct AssistantBrain {
     }
     guard books else { return closed }
     let format = one.format
-    let money = AssistantDay.DayMoney(one)
+    let money = one.memo("assistant.money|\(one.day)") { AssistantDay.DayMoney(one) }
     switch figure {
     case .cash:
       return AssistantReply(
         text: t("You have {amount} in the bank and cash.", ["amount": format.acMoney(HomeMoney.cash(one))]),
         steps: [page("/banking")])
     case .owed:
-      let most = debtors("invoice").prefix(3)
+      let open = debtors("invoice")
+      var lines: [String] = []
+      if let owed = total(open) { lines.append(t("Clients owe you {amount}.", ["amount": owed])) }
+      if let late = total(debtors("invoice", late: true)) {
+        lines.append(t("{amount} of it is late.", ["amount": late]))
+      }
       return AssistantReply(
-        text: money.owed > 0
-          ? "\(t("Clients owe you {amount}.", ["amount": format.money(money.owed)])) "
-            + (money.late > 0 ? t("{amount} of it is late.", ["amount": format.money(money.late)]) : "")
-          : t("No client owes you anything."),
-        steps: most.map { client($0.id, detail: format.money($0.amount)) } + [page("/invoices?status=unpaid")])
+        text: lines.isEmpty ? t("No client owes you anything.") : lines.joined(separator: " "),
+        steps: open.filter { !$0.id.isEmpty }.prefix(3).map { client($0.id, detail: format.money($0.amount, $0.currency)) }
+          + [page("/invoices?status=unpaid")])
     case .overdue:
+      let late = total(debtors("invoice", late: true))
       return AssistantReply(
-        text: money.late > 0
-          ? t("{amount} is late from your clients.", ["amount": format.money(money.late)])
-          : t("No invoice is late."), steps: [page("/invoices?status=overdue")])
+        text: late.map { t("{amount} is late from your clients.", ["amount": $0]) } ?? t("No invoice is late."),
+        steps: [page("/invoices?status=overdue")])
     case .bills:
+      let owed = total(debtors("bill"))
       return AssistantReply(
-        text: money.bills > 0
-          ? t("You have {amount} of bills to pay.", ["amount": format.money(money.bills)])
-          : t("You have no bills to pay."), steps: [page("/bills?status=unpaid")])
+        text: owed.map { t("You have {amount} of bills to pay.", ["amount": $0]) } ?? t("You have no bills to pay."),
+        steps: [page("/bills?status=unpaid")])
     case .sales:
       var text = t("You invoiced {amount} this month.", ["amount": format.money(money.sales)])
       if money.salesBefore > 0 {
@@ -219,25 +232,51 @@ struct AssistantBrain {
     }
   }
 
-  /// Who owes the most, in the company's currency.
-  private func debtors(_ type: String) -> [(id: String, amount: Double)] {
+  /// What is open with one contact in one currency.
+  private struct Owing: Hashable {
+    let id: String
+    let currency: String
+    var amount = 0.0
+  }
+
+  /// Who owes the most: the company's own currency first, then the others.
+  private func debtors(_ type: String, late: Bool = false) -> [Owing] {
     let base = one.format.currency
-    return one.memo("assistant.debtors|\(type)") {
-      var sums: [String: [Double]] = [:]
-      for doc in one.records(.documents) where doc.str("type") == type && (doc.text("currency") ?? base) == base {
+    let today = one.day
+    return one.memo("assistant.debtors|\(type)|\(late)|\(today)") {
+      var sums: [Owing: [Double]] = [:]
+      for doc in one.records(.documents) where doc.str("type") == type {
         let status = doc.str("status")
         let balance = doc.obj("totals")?.num("balance") ?? 0
-        guard status == "sent" || status == "partial", balance > 0, let id = doc.text("clientId") else { continue }
-        sums[id, default: []].append(balance)
+        guard status == "sent" || status == "partial", balance > 0 else { continue }
+        if late, (doc.text("dueDate") ?? "9999") >= today { continue }
+        sums[Owing(id: doc.str("clientId"), currency: doc.text("currency") ?? base), default: []].append(balance)
       }
-      return sums.map { (id: $0.key, amount: HomeMoney.sum($0.value, currency: base)) }
-        .sorted { $0.amount == $1.amount ? $0.id < $1.id : $0.amount > $1.amount }
+      return sums.map {
+        Owing(id: $0.key.id, currency: $0.key.currency, amount: HomeMoney.sum($0.value, currency: $0.key.currency))
+      }
+      .sorted { a, b in
+        if a.currency != b.currency { return a.currency == base || (b.currency != base && a.currency < b.currency) }
+        return a.amount == b.amount ? a.id < b.id : a.amount > b.amount
+      }
     }
+  }
+
+  /// Added up, each currency by itself: "KD 1,250.000 + US$ 300.00"; nil when nothing is open.
+  private func total(_ open: [Owing]) -> String? {
+    var order: [String] = []
+    var sums: [String: [Double]] = [:]
+    for each in open {
+      if sums[each.currency] == nil { order.append(each.currency) }
+      sums[each.currency, default: []].append(each.amount)
+    }
+    guard !order.isEmpty else { return nil }
+    return order.map { one.format.money(HomeMoney.sum(sums[$0] ?? [], currency: $0), $0) }.joined(separator: " + ")
   }
 
   private func client(_ id: String, detail: String, vendor: Bool = false) -> AssistantStep {
     AssistantStep(
-      id: "contact:\(id)", title: one.contactName(id), detail: detail, button: t("Open"), icon: .users,
+      id: "contact:\(id)", title: one.contactName(id), detail: detail, button: AssistantVerb.open, icon: .users,
       tint: vendor ? .amber : .primary, act: .route(.contact(vendor ? .vendor : .customer, id: id)))
   }
 
@@ -248,16 +287,16 @@ struct AssistantBrain {
     var ids: [(id: String, vendor: Bool)] = []
     for each in found where !ids.contains(where: { $0.id == each.id }) { ids.append((each.id, each.kind == .vendor)) }
     if ids.count > 1 { return which(ids) }
-    let format = one.format
-    let owed = debtors("invoice").first { $0.id == first.id }?.amount ?? 0
-    let owing = debtors("bill").first { $0.id == first.id }?.amount ?? 0
+    let owed = debtors("invoice").filter { $0.id == first.id }
     let shown = one.contactName(first.id)
     var lines: [String] = []
-    if owed > 0 { lines.append(t("{name} owes you {amount}.", ["name": shown, "amount": format.money(owed)])) }
-    if owing > 0 { lines.append(t("You owe {name} {amount}.", ["name": shown, "amount": format.money(owing)])) }
+    if let amount = total(owed) { lines.append(t("{name} owes you {amount}.", ["name": shown, "amount": amount])) }
+    if let amount = total(debtors("bill").filter { $0.id == first.id }) {
+      lines.append(t("You owe {name} {amount}.", ["name": shown, "amount": amount]))
+    }
     if lines.isEmpty { lines.append(t("Nothing is open with {name}.", ["name": shown])) }
     var steps: [AssistantStep] = []
-    if owed > 0, suite.access(.books).canEdit {
+    if let most = owed.first, suite.access(.books).canEdit {
       if let doc = invoices(of: first.id).first {
         steps.append(
           AssistantStep(
@@ -267,9 +306,12 @@ struct AssistantBrain {
       }
       steps.append(
         AssistantStep(
-          id: "pay:\(first.id)", title: t("Record payment received"), detail: format.money(owed), button: t("Record"),
-          icon: .banknote, tint: .green,
-          act: .create(AssistantDraft(kind: "payment_in", name: shown, amount: owed), contact: first.id)))
+          id: "pay:\(first.id)", title: t("Record payment received"),
+          detail: one.format.money(most.amount, most.currency), button: AssistantVerb.record, icon: .banknote,
+          tint: .green,
+          act: .create(
+            AssistantDraft(kind: "payment_in", name: shown, amount: most.amount, currency: most.currency),
+            contact: first.id)))
     }
     steps.append(client(first.id, detail: "", vendor: first.kind == .vendor))
     return AssistantReply(text: lines.joined(separator: " "), steps: steps)
@@ -291,7 +333,7 @@ struct AssistantBrain {
   /// A page's row, named as the search names it.
   private func page(_ path: String) -> AssistantStep {
     AssistantStep(
-      id: "page:\(path)", title: title(of: path), button: t("Open"), icon: .arrowRight, tint: .gray, act: .path(path))
+      id: "page:\(path)", title: title(of: path), button: AssistantVerb.open, icon: .arrowRight, tint: .gray, act: .path(path))
   }
 
   private func title(of path: String) -> String {
@@ -349,7 +391,7 @@ struct AssistantBrain {
         id: entry.key, title: entry.title,
         detail: [entry.subtitle ?? "", entry.amount.map { format.money($0.value, $0.currency) } ?? ""]
           .filter { !$0.isEmpty }.joined(separator: " · "),
-        button: t("Open"), icon: AssistantBrain.icon(entry), tint: .primary, act: .found(entry))
+        button: AssistantVerb.open, icon: AssistantBrain.icon(entry), tint: .primary, act: .found(entry))
     }
     if hits.count == 1 {
       return AssistantReply(text: t("Opening {page}.", ["page": first.title]), steps: Array(steps), act: .found(first))
@@ -369,13 +411,16 @@ struct AssistantBrain {
 
   // MARK: A record, and what to do with it
 
+  /// An invoice sent and not paid in full.
+  private func isOpen(_ doc: JSONValue) -> Bool {
+    let status = doc.str("status")
+    return doc.str("type") == "invoice" && (status == "sent" || status == "partial")
+      && (doc.obj("totals")?.num("balance") ?? 0) > 0
+  }
+
   /// A client's open invoices, the oldest due first.
   private func invoices(of clientId: String) -> [JSONValue] {
-    one.records(.documents).filter { doc in
-      let status = doc.str("status")
-      return doc.str("type") == "invoice" && doc.str("clientId") == clientId && (status == "sent" || status == "partial")
-        && (doc.obj("totals")?.num("balance") ?? 0) > 0
-    }.sorted { ($0.text("dueDate") ?? $0.str("issueDate")) < ($1.text("dueDate") ?? $1.str("issueDate")) }
+    one.records(.documents).filter { $0.str("clientId") == clientId && isOpen($0) }.sorted { ($0.text("dueDate") ?? $0.str("issueDate")) < ($1.text("dueDate") ?? $1.str("issueDate")) }
   }
 
   /// Invoices and quotes with this number ("INV-0107", "107").
@@ -395,8 +440,24 @@ struct AssistantBrain {
     }
   }
 
+  /// The documents meant by a number said among other words ("Blue Harbour about 107"): the
+  /// number says which one, the name whose. Nil when no number is said, or it is part of a name.
+  private func numbered(among text: String) async -> [JSONValue]? {
+    let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard let number = words.first(where: { $0.contains(where: \.isNumber) }) else { return nil }
+    let compact = SearchNormalize.compact(number)
+    // "Area 51 Trading" is a client, not a document.
+    if await match(text, [.customer]).contains(where: { SearchNormalize.compact($0.name).contains(compact) }) {
+      return nil
+    }
+    let found = numbered(number)
+    let theirs = Set(await match(words.filter { $0 != number }.joined(separator: " "), [.customer]).map(\.id))
+    return theirs.isEmpty ? found : found.filter { theirs.contains($0.str("clientId")) }
+  }
+
   private func record(_ text: String, _ action: AssistantRecordAction) async -> AssistantReply {
     if action == .delete {
+      if suite.readOnly { return AssistantReply(text: t("You can look at this company, not change it.")) }
       var reply = text.isEmpty ? AssistantReply(text: "") : await find(text)
       reply.act = nil
       reply.text = t("I don’t delete anything myself. Open the record: Delete is in its “⋯” menu.")
@@ -406,6 +467,19 @@ struct AssistantBrain {
     guard suite.access(.books).canEdit else { return AssistantReply(text: t("You can look at this company, not change it.")) }
     let mode: DcSendState.Mode = action == .whatsapp ? .whatsapp : .email(reminder: action == .remind)
     var documents = numbered(text)
+    if documents.isEmpty, let said = await numbered(among: text) {
+      // Never another invoice than the one named.
+      if said.isEmpty { return notFound(text) }
+      documents = said
+    }
+    if action == .remind, let first = documents.first {
+      documents = documents.filter { isOpen($0) }
+      if documents.isEmpty {
+        return AssistantReply(
+          text: t("{number} has nothing left to pay.", ["number": first.text("number") ?? t("Draft")]),
+          steps: [client(first.str("clientId"), detail: "")])
+      }
+    }
     if documents.isEmpty {
       if text.isEmpty {
         guard action == .remind else { return AssistantReply(text: t("Which invoice? Say its number or the client.")) }
@@ -426,15 +500,27 @@ struct AssistantBrain {
       if action == .remind { documents = [documents[0]] }
     }
     let format = one.format
+    // Numbered when it is issued: only the person issues it, on its page.
+    func waits(_ doc: JSONValue) -> Bool {
+      action != .remind && DcRules.waitsForNumber(company: one.company, doc)
+    }
     func step(_ doc: JSONValue) -> AssistantStep {
-      AssistantStep(
+      let quote = doc.str("type") == "quote"
+      return AssistantStep(
         id: "send:\(doc.rid)", title: "\(doc.text("number") ?? t("Draft")) · \(one.contactName(doc.text("clientId")))",
         detail: format.money(doc.obj("totals")?.num("total") ?? 0, doc.text("currency")),
-        button: action == .remind ? t("Send reminder") : t("Send"), icon: .send, tint: .primary,
-        act: .send(document: doc.rid, mode))
+        button: waits(doc) ? AssistantVerb.open : action == .remind ? t("Send reminder") : t("Send"), icon: .send,
+        tint: .primary,
+        act: waits(doc)
+          ? .route(.salesDocument(quote ? .quote : .invoice, id: doc.rid)) : .send(document: doc.rid, mode))
     }
     if documents.count == 1 {
       let only = step(documents[0])
+      if waits(documents[0]) {
+        return AssistantReply(
+          text: t("This one is still a draft. Open it, check it, then send it from its page: that issues it."),
+          steps: [only])
+      }
       return AssistantReply(
         text: t("Here is the message for {name}. Check it, then send it.", ["name": only.title]), steps: [only],
         act: only.act)
@@ -451,7 +537,9 @@ struct AssistantBrain {
         return AssistantReply(text: t("You can’t add tasks in Maham Tasks."))
       }
       return AssistantReply(
-        text: t("I filled in the task. Check it, then tap Save."), act: .create(draft, contact: nil))
+        text: Self.fills(draft, contact: nil)
+          ? t("I filled in the task. Check it, then tap Save.")
+          : t("Opening {page}.", ["page": tt("palette.newTask")]), act: .create(draft, contact: nil))
     }
     let groups = suite.createGroups(current: suite.currentApp(path: Route.home.path).id)
     guard let action = groups.flatMap(\.actions).first(where: { $0.id == draft.kind }) else {
@@ -478,6 +566,7 @@ struct AssistantBrain {
       } else if draft.kind == "expense" {
         // Not a vendor: what it was for.
         if draft.note.isEmpty { draft.note = draft.name }
+        draft.name = ""
       } else if kinds != [.employee] {
         // Nobody by that name yet: start with the contact, or without one.
         let vendor = kinds == [.vendor]
@@ -491,7 +580,9 @@ struct AssistantBrain {
             AssistantStep(
               id: "bare:\(draft.kind)", title: t(action.command), button: t("Start"), icon: action.icon,
               act: .create(
-                AssistantDraft(kind: draft.kind, amount: draft.amount, note: draft.note, method: draft.method),
+                AssistantDraft(
+                  kind: draft.kind, amount: draft.amount, currency: draft.currency, note: draft.note,
+                  method: draft.method),
                 contact: nil)),
           ])
       }
@@ -537,15 +628,20 @@ struct AssistantBrain {
 
   // MARK: Doing it
 
-  /// The panel closes and the page opens; what to check stays a moment over it.
+  /// The panel closes and the page opens; what to check stays a moment over it. Said only once it
+  /// has opened: a form with changes asks first, and may be kept.
   private func finish(_ act: AssistantStep.Act, saying text: String) {
-    perform(act)
-    switch act {
-    case .create(let draft, let contact) where Self.fills(draft, contact: contact): model.confirm(text)
-    case .send: model.confirm(text)
-    default: break
+    let told: @MainActor () -> Void = { [model] in
+      model.confirm(text)
+      model.ai.speakIfAsked(text)
     }
-    model.ai.speakIfAsked(text)
+    switch act {
+    case .create(let draft, let contact) where Self.fills(draft, contact: contact): perform(act, then: told)
+    case .send: perform(act, then: told)
+    default:
+      perform(act)
+      model.ai.speakIfAsked(text)
+    }
   }
 
   /// A step's button. Taken through them one by one, the next one follows.
@@ -554,10 +650,12 @@ struct AssistantBrain {
     perform(step.act)
   }
 
-  func perform(_ act: AssistantStep.Act) {
+  func perform(_ act: AssistantStep.Act, then: (@MainActor () -> Void)? = nil) {
     let ai = model.ai
     switch act {
     case .ask(let text):
+      // Tapped, not spoken: its answer isn't read aloud.
+      ai.said(byVoice: false)
       Task { await ask(text, path: router.currentPath) }
       return
     case .guide:
@@ -566,10 +664,10 @@ struct AssistantBrain {
       return
     default: break
     }
-    ai.close { [self] in go(act) }
+    ai.close { [self] in go(act, then: then) }
   }
 
-  private func go(_ act: AssistantStep.Act) {
+  private func go(_ act: AssistantStep.Act, then: (@MainActor () -> Void)?) {
     switch act {
     case .path(let path):
       if path == "tasks" {
@@ -580,9 +678,11 @@ struct AssistantBrain {
     case .route(let route): router.openHere(path: route.path)
     case .send(let id, let mode):
       guard let doc = one.record(.documents, id) else { return }
-      DcSendRequest.shared.ask(id, mode)
-      router.openHere(path: Route.salesDocument(doc.str("type") == "quote" ? .quote : .invoice, id: id).path)
-    case .create(let draft, let contact): start(draft, contact: contact)
+      router.openHere(path: Route.salesDocument(doc.str("type") == "quote" ? .quote : .invoice, id: id).path) {
+        DcSendRequest.shared.ask(id, mode)
+        then?()
+      }
+    case .create(let draft, let contact): start(draft, contact: contact, then: then)
     case .task(let id):
       router.guarded { [suite] in
         suite.tasksLink = "/tasks?task=\(id)"
@@ -603,11 +703,12 @@ struct AssistantBrain {
   }
 
   /// The form of a new record, with what was said in it.
-  private func start(_ draft: AssistantDraft, contact: String?) {
+  private func start(_ draft: AssistantDraft, contact: String?, then: (@MainActor () -> Void)?) {
     if draft.kind == "task" {
       router.guarded { [suite] in
         suite.newTask = draft
         suite.department = .tasks
+        then?()
       }
       return
     }
@@ -631,8 +732,10 @@ struct AssistantBrain {
       if router.tab == .tasks { router.go(path: path) } else { router.push(path: path) }
       // After the address is read (`LinkIntents` clears what an earlier one left).
       if Self.filled.contains(draft.kind) {
-        NewIntent.fill(name: draft.name, amount: draft.amount, note: draft.note)
+        NewIntent.fill(
+          name: draft.name, amount: draft.amount, currency: draft.currency, note: draft.note, document: draft.document)
       }
+      then?()
     }
   }
 }

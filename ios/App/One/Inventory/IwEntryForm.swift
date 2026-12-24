@@ -42,7 +42,7 @@ struct IwEntryFormPage: View {
     let from = chosenFrom(inventory, active: active)
     let to = chosenTo(active, from: from)
     WebPage {
-      PageHeader(t(title), description: t(description), breadcrumb: t("Inventory"), onBreadcrumb: { router.back(or: .inventory) })
+      PageHeader(t(title), description: t(description), breadcrumb: t("Inventory"), onBreadcrumb: { cancel() })
       VStack(alignment: .leading, spacing: 24) {
         headCard(active, from: from, to: to)
         linesCard(inventory, levels: levels, from: from, format: format)
@@ -56,13 +56,17 @@ struct IwEntryFormPage: View {
       }
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back(or: .inventory) }
+      WebButton(t("Cancel"), variant: .outline) { cancel() }
       if IwGate.entries && IwGate.edits(model) {
         WebButton(t(saveLabel), loading: saving) { save(from: from, to: to) }
           .disabled(kind == "transfer" && active.count < 2)
       }
     }
+    .unsavedChanges(!notes.isEmpty || !reference.isEmpty || rows.count > 1 || rows.contains { $0.quantity != 0 })
   }
+
+  /// Asks first when something was filled in.
+  private func cancel() { router.guarded { router.back(or: .inventory) } }
 
   // MARK: Words
 

@@ -355,7 +355,7 @@ struct AIAssistantPanel: View {
     let said = ai.question(before: id)
     ai.retry(
       id, system: brain.system(path), known: model.one.aiKnownValues, auth: model.services?.auth,
-      act: { await brain.act(on: $0, said: said) })
+      act: { [place = ai.place] in await brain.act(on: $0, said: said, asked: place) })
   }
 
   /// A link in an answer: a page of Maham One opens here; nothing opens the website.

@@ -562,9 +562,14 @@ struct DocumentPage: View {
     .modifier(PmDocumentPaymentDialogs(doc: doc, state: paymentState))
     .modifier(DcSendSheets(type: type, doc: doc, state: sendState))
     // Opened by the assistant to send it: its message comes up, to check first.
-    .task(id: doc == nil) {
-      guard let doc, let mode = DcSendRequest.shared.take(id) else { return }
-      try? await Task.sleep(for: .milliseconds(650))
+    .task(id: doc == nil ? nil : DcSendRequest.shared.ticket(id)) {
+      guard let doc, let ticket = DcSendRequest.shared.ticket(id) else { return }
+      // Once the page has slid in; left before then, nothing opens later either.
+      let stays: Void? = try? await Task.sleep(for: .milliseconds(650))
+      guard let mode = DcSendRequest.shared.take(ticket), stays != nil else { return }
+      // Opening the message of a draft that is numbered when it is issued issues it, which only
+      // the person does, by the page's own Send.
+      if mode != .email(reminder: true), DcRules.waitsForNumber(company: model.one.company, doc) { return }
       DcSend.open(mode, type: type, doc: doc, state: sendState, model: model, router: router)
     }
   }

@@ -536,6 +536,8 @@ struct IwItemFormPage: View {
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var draft: IwItemDraft?
+  /// The item as the form opened, before what was said or typed.
+  @State private var opened: JSONValue?
   @State private var saving = false
   /// The kind asked for ("New stock item"), taken once: kept across the
   /// page being drawn again before its form is filled in.
@@ -547,7 +549,7 @@ struct IwItemFormPage: View {
 
   var body: some View {
     WebPage {
-      PageHeader(t("New item"), breadcrumb: t("Products & services"), onBreadcrumb: { router.back(or: .products) })
+      PageHeader(t("New item"), breadcrumb: t("Products & services"), onBreadcrumb: { cancel() })
       if let binding = Binding($draft) {
         Card {
           CardBody {
@@ -565,16 +567,26 @@ struct IwItemFormPage: View {
       start()
     }
     .stickyActions {
-      WebButton(t("Cancel"), variant: .outline) { router.back(or: .products) }
+      WebButton(t("Cancel"), variant: .outline) { cancel() }
       if IwGate.items && IwGate.edits(model) {
         WebButton(t("Save"), loading: saving || draft?.readingPictures == true) { save() }
       }
     }
+    .unsavedChanges(dirty)
   }
+
+  private var dirty: Bool {
+    guard let draft else { return false }
+    return draft.product != opened || !draft.pictures.isEmpty || draft.opening.quantity != 0
+  }
+
+  /// Asks first when something was filled in.
+  private func cancel() { router.guarded { router.back(or: .products) } }
 
   private func start() {
     guard draft == nil, model.one.hasData else { return }
     var fresh = IwItemDraft.new(model.one, kind: kind)
+    opened = fresh.product
     // The name and the price said to the assistant.
     let said = NewIntent.takeFilled()
     if !said.name.isEmpty { fresh.product.set("name", .string(said.name)) }
