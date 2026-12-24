@@ -152,7 +152,7 @@ struct AssistantBrain {
       return AssistantReply(
         text: "\(AssistantDay.summary(steps)) \(t("I would start with this: {step}.", ["step": first.title]))",
         steps: shown)
-    case .figure(let figure): return self.figure(figure)
+    case .figure(let figure): return await self.figure(figure)
     case .balance(let name): return await balance(name)
     case .open(let page): return open(page)
     case .find(let text): return await find(text)
@@ -170,7 +170,7 @@ struct AssistantBrain {
 
   private var closed: AssistantReply { AssistantReply(text: t("That part of the company isn’t open to you.")) }
 
-  private func figure(_ figure: AssistantFigure) -> AssistantReply {
+  private func figure(_ figure: AssistantFigure) async -> AssistantReply {
     switch figure {
     case .leave:
       guard suite.opensPeople else { return closed }
@@ -198,8 +198,10 @@ struct AssistantBrain {
     let money = one.memo("assistant.money|\(one.day)") { AssistantDay.DayMoney(one) }
     switch figure {
     case .cash:
+      // The whole ledger, worked out off the screen's thread.
+      let cash = await HomeMoney.cashPrepared(one)
       return AssistantReply(
-        text: t("You have {amount} in the bank and cash.", ["amount": format.acMoney(HomeMoney.cash(one))]),
+        text: t("You have {amount} in the bank and cash.", ["amount": format.acMoney(cash)]),
         steps: [page("/banking")])
     case .owed:
       let open = debtors("invoice")
