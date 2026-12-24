@@ -77,33 +77,6 @@ enum AIAssistant {
   }
 }
 
-/// Ask AI, at the bottom corner on the end side, above the tab bar.
-struct AskAIButton: View {
-  @Environment(AppModel.self) private var model
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    if AIAssistant.available(model) && !model.ai.isOpen {
-      Button {
-        Haptics.play(.tap)
-        model.ai.open()
-      } label: {
-        HStack(spacing: 8) {
-          IconView(.sparkles, size: 20).foregroundStyle(palette.primary(600))
-          Text(t("Ask AI")).font(.web(14, .semibold)).foregroundStyle(palette.primary(700))
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 48)
-        .background(palette.surface, in: Capsule())
-        .overlay(Capsule().stroke(palette.slate(900).opacity(0.1), lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.18), radius: 14, y: 8)
-      }
-      .buttonStyle(.plain)
-      .transition(.scale.combined(with: .opacity))
-    }
-  }
-}
-
 /// The panel over the shell, and whose conversation it is: another person,
 /// company or role forgets it, and so does the switch turned off.
 struct AIAssistantHost: ViewModifier {

@@ -13,7 +13,7 @@ import SwiftUI
 /// `/cheques/layouts?bank=`.
 struct CtChequeLayoutsPage: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(SuiteState.self) private var suite: SuiteState?
@@ -82,7 +82,7 @@ struct CtChequeLayoutsPage: View {
 
   /// `(params.get('bank') ?? '').toUpperCase()`: a bank with no layout shows the first.
   private func takeBank() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath)?["bank"] else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath)?["bank"] else { return }
     bank = asked.uppercased()
   }
 }

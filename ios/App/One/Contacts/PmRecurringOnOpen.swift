@@ -168,8 +168,11 @@ struct PmRecurringOnOpen: ViewModifier {
         let router = self.router
         let suite = self.suite
         await PmDueRecurring.run(model, onScreen: onScreen) {
-          suite.department = .one
-          router.go(path: "/invoices")
+          // A form with changes on screen asks first.
+          router.guarded {
+            suite.department = .one
+            router.go(path: "/invoices")
+          }
         }
       }
   }

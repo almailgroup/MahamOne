@@ -476,7 +476,8 @@ struct DocumentPage: View {
     let status = doc.map { DocRules.displayStatus($0) } ?? ""
     let number = doc?.text("number") ?? t("Draft")
     RecordDetailPage(
-      record: doc, title: number == t("Draft") ? "\(t(type.singular)) \(number)" : number, breadcrumb: t(type.plural),
+      record: doc, title: doc == nil ? t(type.singular) : doc?.text("number") ?? "\(t(type.singular)) \(number)",
+      breadcrumb: t(type.plural),
       hero: doc.map { AnyView(DocumentHero(doc: $0, type: type, format: format)) }
     ) {
       EmptyView()

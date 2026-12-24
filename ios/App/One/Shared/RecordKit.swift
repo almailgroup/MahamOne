@@ -235,7 +235,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
   let footer: ([Rec]) -> Footer
 
   @Environment(AppModel.self) private var model
-  @Environment(ShellRouter.self) private var router
+  @Environment(\.linkPath) private var linkPath
   @State private var chip = "all"
   @State private var query = ""
   /// `query` as the list is filtered by: a moment after the typing stops (10,000 documents
@@ -350,7 +350,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
 
   /// The chip this list's address asked for (`?status=`), on opening or while open.
   private func takeChip() {
-    if let asked = ListChipRequest.shared.take(page: router.currentPath, chips: chips) { chip = asked }
+    if let asked = ListChipRequest.shared.take(page: linkPath, chips: chips) { chip = asked }
   }
 
   private var filtered: [Rec] {
@@ -428,6 +428,7 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
   let content: Content
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @Environment(\.asksAI) private var asksAI
   @State private var found: [PageAction] = []
   /// The name has scrolled away: the title bar takes it over.
   @State private var nameGone = false
@@ -478,15 +479,9 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
     .pageTitle(title, large: false)
     .toolbar {
       if hero == nil {
-        ToolbarItem(placement: .principal) {
-          Text(title)
-            .font(.web(17, .semibold))
-            .lineLimit(1)
-            .opacity(nameGone || record == nil ? 1 : 0)
-            .accessibilityHidden(!nameGone && record != nil)
-        }
+        ToolbarItem(placement: .principal) { ScrolledTitle(title: title, shown: nameGone || record == nil) }
       }
-      if record != nil, !rest.isEmpty {
+      if record != nil, asksAI || !rest.isEmpty {
         ToolbarItemGroup(placement: .topBarTrailing) { PageToolbarItems(actions: rest) }
       }
     }

@@ -469,7 +469,7 @@ struct PeEmployeePage: View {
 
 private struct PeEmployeeView: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   let id: String
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -510,7 +510,7 @@ private struct PeEmployeeView: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), let wanted = asked["tab"],
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath), let wanted = asked["tab"],
       tabs.contains(where: { $0.value == wanted })
     else { return }
     tab = wanted
@@ -525,32 +525,22 @@ private struct PeEmployeeView: View {
   }
 }
 
-/// The breadcrumb, the photo, the name with the status and category, and who they are.
+/// The photo, the name with the status and category, and who they are.
 private struct PeEmployeeHeader: View {
   let employee: PeEmployee
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
+  @Environment(\.asksAI) private var asksAI
+  @State private var found: [PageAction] = []
+  /// The name has scrolled away: the title bar takes it over.
+  @State private var nameGone = false
 
   var body: some View {
     let departments = model.one.pePeopleSettings.departments
     let line = [employee.number, employee.job, PePeople.departmentLabel(departments, employee.department)]
       .filter { !$0.isEmpty }.joined(separator: " · ")
     VStack(alignment: .leading, spacing: 8) {
-      Button {
-        Haptics.play(.tap)
-        router.back()
-      } label: {
-        HStack(spacing: 4) {
-          IconView(.chevronLeft, size: 14)
-          Text(t("Employees"))
-        }
-        .font(.web(14))
-        .foregroundStyle(palette.slate(500))
-        .frame(minHeight: 32)
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
       HStack(alignment: .center, spacing: 16) {
         PePhotoEditor(employee: employee)
         VStack(alignment: .leading, spacing: 6) {
@@ -559,6 +549,9 @@ private struct PeEmployeeHeader: View {
             .lineLimit(2)
             .minimumScaleFactor(0.8)
             .accessibilityAddTraits(.isHeader)
+            .onScrollVisibilityChange(threshold: 0.3) { shown in
+              withAnimation(WebMotion.fade) { nameGone = !shown }
+            }
           FlowLayout(spacing: 6, lineSpacing: 6) {
             Badge(PePeople.statusLabel(employee.status), tone: PePeople.statusTone(employee.status))
             Badge(PePeople.categoryLabel(employee), tone: .gray)
@@ -573,19 +566,28 @@ private struct PeEmployeeHeader: View {
           .font(.web(14))
           .foregroundStyle(palette.slate(500))
       }
-      HStack(spacing: 8) {
-        if PwKinds.can(PwKinds.employee) {
-          WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
-            router.push(.editEmployee(id: employee.id))
-          }
-        }
-        if PwKinds.can(PwKinds.employeeDelete) {
-          PwEmployeeMoreMenu(employee: employee)
-        }
-      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.bottom, 8)
+    .background { PageActionsHost(actions: $found) { actions } }
+    .pageTitle(employee.displayName, large: false)
+    .toolbar {
+      ToolbarItem(placement: .principal) { ScrolledTitle(title: employee.displayName, shown: nameGone) }
+      if asksAI || !found.isEmpty {
+        ToolbarItemGroup(placement: .topBarTrailing) { PageToolbarItems(actions: found) }
+      }
+    }
+  }
+
+  @ViewBuilder private var actions: some View {
+    if PwKinds.can(PwKinds.employee) {
+      WebButton(t("Edit"), icon: .pencil, variant: .outline, size: .sm) {
+        router.push(.editEmployee(id: employee.id))
+      }
+    }
+    if PwKinds.can(PwKinds.employeeDelete) {
+      PwEmployeeMoreMenu(employee: employee)
+    }
   }
 }
 

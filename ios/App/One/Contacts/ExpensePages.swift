@@ -78,7 +78,7 @@ enum CtExpenseInfo {
 /// first) and the total; a row opens it to change, or its details to read.
 struct CtExpensesPage: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var openId = ""
@@ -88,7 +88,7 @@ struct CtExpensesPage: View {
   init() {}
 
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), let id = asked["open"],
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath), let id = asked["open"],
       model.one.record(.expenses, id) != nil
     else { return }
     openExpense(id)

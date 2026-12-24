@@ -327,7 +327,7 @@ struct PeLettersPage: View {
 
 private struct PeLettersView: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(SuiteState.self) private var suite
   @Environment(ShellRouter.self) private var router
@@ -410,7 +410,7 @@ private struct PeLettersView: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath)?["tab"],
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath)?["tab"],
       ["print", "drafts", "issued", "void"].contains(asked)
     else { return }
     selected = []
@@ -625,7 +625,7 @@ struct PeLetterTemplatesPage: View {
 
 private struct PeLetterTemplatesView: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   /// A template being made (`templatePath('new')`), not saved yet.
@@ -689,7 +689,7 @@ private struct PeLetterTemplatesView: View {
 
   /// `LETTER_KINDS.includes(kind) ? kind : 'custom'`, where the person may make one.
   private func takeNew() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), asked["new"] != nil else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath), asked["new"] != nil else { return }
     let one = model.one
     guard one.pePeopleSettings.letters && PwKinds.can(PwKinds.templates) && PwLetters.canDraft(one.pwLink)
     else { return }

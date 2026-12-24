@@ -334,9 +334,22 @@ private struct ShellStack<Root: View>: View {
         .background(BackSwipeLock(locked: UnsavedChanges.shared.any))
         .navigationDestination(for: Route.self) { route in
           RouteView(route: route)
+            .modifier(LinkedPage(tab: tab, route: route))
             .id(router.generation)
         }
     }
+  }
+}
+
+/// Tells a page whether it is the one in front (`linkPath`), as tabs and pages change.
+private struct LinkedPage: ViewModifier {
+  let tab: ShellTab
+  let route: Route
+  @Environment(ShellRouter.self) private var router
+
+  func body(content: Content) -> some View {
+    let inFront = router.tab == tab && router.path.last == route
+    content.environment(\.linkPath, inFront ? route.path : "")
   }
 }
 

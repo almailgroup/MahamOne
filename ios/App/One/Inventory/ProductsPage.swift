@@ -15,7 +15,7 @@ enum InvProductsRequest {
 /// opens the item, read only.
 struct InvProductsPage: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -39,7 +39,7 @@ struct InvProductsPage: View {
       ) {
         if !inventory.products.isEmpty {
           let visible = filtered(inventory)
-          DropdownMenu(alignment: .end, name: t("Print")) {
+          DropdownMenu(alignment: .end, name: t("Print"), grouped: true, icon: .printer, loading: printing) {
             HStack(spacing: 6) {
               if printing { ProgressView().controlSize(.small) } else { IconView(.printer, size: 16) }
               Text(t("Print"))
@@ -95,7 +95,7 @@ struct InvProductsPage: View {
 
   /// `?filter=low` (search's "Low stock") and `?q=` on opening, once.
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath) else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath) else { return }
     if asked["filter"] == "low" { kindFilter = "low" }
     if let words = asked["q"] { query = words }
   }

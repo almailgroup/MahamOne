@@ -169,15 +169,9 @@ struct AcDashboardPage: View {
     // caught up" or the setup steps of a company still downloading.
     let loading = suLoading(model, empty: true)
     WebPage(spacing: 20, refresh: { [model] in await model.one.sync() }) {
-      VStack(alignment: .leading, spacing: 12) {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(t("Dashboard")).webText(.pageTitle).accessibilityAddTraits(.isHeader)
-          Text(subtitle(format)).font(.web(14)).foregroundStyle(palette.slate(500)).lineLimit(1)
-        }
-        if !loading {
-          AcLayoutPicker()
-        }
-      }
+      PageHeader(t("Dashboard"), description: subtitle(format))
+        .padding(.bottom, -16)
+      if !loading { AcLayoutPicker() }
       if loading {
         SuLoadingCard()
       } else {

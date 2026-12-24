@@ -280,6 +280,7 @@ struct NeedsYouLine: Identifiable {
 
   /// The matters, the urgent ones first: one alert is said as it is, several
   /// are counted, with what they come to when it is money of one currency.
+  @MainActor
   static func lines(_ alerts: [HomeAlert], format: CompanyFormat) -> [NeedsYouLine] {
     var order: [HomeAlert.Topic] = []
     for alert in alerts where !order.contains(alert.topic) { order.append(alert.topic) }
@@ -311,6 +312,7 @@ struct NeedsYouLine: Identifiable {
   /// What the alerts come to, decimal and rounded as the website does; nil
   /// for papers, or when they are in more than one currency. Cheques go both
   /// ways, so theirs are not added up.
+  @MainActor
   private static func total(_ alerts: [HomeAlert], format: CompanyFormat) -> String? {
     guard alerts.first?.topic != .cheques, let currency = alerts.first?.currency,
       alerts.allSatisfy({ $0.currency == currency })

@@ -267,7 +267,14 @@ struct AcVatReturnPage: View {
         }
       }
       .padding(.bottom, -16)
-      Badge(status: AcVat.statusMeta(status))
+      FlowLayout(spacing: 8, lineSpacing: 6) {
+        Badge(status: AcVat.statusMeta(status))
+        if writable, record == nil, period.to >= now {
+          Text(t("You can file after {date}.", ["date": format.date(period.to)]))
+            .font(.web(14))
+            .foregroundStyle(palette.slate(500))
+        }
+      }
       if !changedBoxes.isEmpty {
         AcNotice(
           tp(
@@ -347,11 +354,6 @@ struct AcVatReturnPage: View {
     } else {
       WebButton(t("Mark as filed")) { filing = true }
         .disabled(period.to >= now)
-      if period.to >= now {
-        Text(t("You can file after {date}.", ["date": format.date(period.to)]))
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-      }
     }
   }
 

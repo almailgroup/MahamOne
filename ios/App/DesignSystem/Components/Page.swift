@@ -99,6 +99,7 @@ struct PageHeader<Actions: View>: View {
   private let keepsActions: Bool
   private let actions: () -> Actions
   @Environment(\.palette) private var palette
+  @Environment(\.asksAI) private var asksAI
   @State private var found: [PageAction] = []
 
   /// `onBreadcrumb` is the back button's own work now; pages still say
@@ -137,7 +138,7 @@ struct PageHeader<Actions: View>: View {
     }
     .pageTitle(title, large: breadcrumb == nil)
     .toolbar {
-      if !found.isEmpty {
+      if asksAI || !found.isEmpty {
         ToolbarItemGroup(placement: .topBarTrailing) {
           PageToolbarItems(actions: found)
         }
@@ -157,6 +158,21 @@ extension View {
   func pageTitle(_ title: String, large: Bool) -> some View {
     navigationTitle(Text(title))
       .navigationBarTitleDisplayMode(large ? .large : .inline)
+  }
+}
+
+/// A page that shows its name in large letters itself (a record's): the title bar takes it over
+/// once it has scrolled away.
+struct ScrolledTitle: View {
+  let title: String
+  let shown: Bool
+
+  var body: some View {
+    Text(title)
+      .font(.web(17, .semibold))
+      .lineLimit(1)
+      .opacity(shown ? 1 : 0)
+      .accessibilityHidden(!shown)
   }
 }
 

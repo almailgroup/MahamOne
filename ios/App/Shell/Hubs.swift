@@ -49,8 +49,9 @@ struct SalesHub: View {
       }
       .pageTitle(t("Sales"), large: true)
       .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          CreateButton(actions: suite.allowed(ShellMenu.salesCreates))
+        let creates = suite.allowed(ShellMenu.salesCreates)
+        if !creates.isEmpty {
+          ToolbarItem(placement: .topBarTrailing) { CreateButton(actions: creates) }
         }
       }
     }
@@ -72,8 +73,9 @@ struct PeopleHub: View {
       }
       .pageTitle(t("People"), large: true)
       .toolbar {
-        ToolbarItem(placement: .topBarTrailing) {
-          CreateButton(actions: suite.allowed(ShellMenu.peopleCreates))
+        let creates = suite.allowed(ShellMenu.peopleCreates)
+        if !creates.isEmpty {
+          ToolbarItem(placement: .topBarTrailing) { CreateButton(actions: creates) }
         }
       }
     }
@@ -92,8 +94,9 @@ struct MenuGroupPage: View {
     }
     .pageTitle(t(group.title), large: true)
     .toolbar {
-      ToolbarItem(placement: .topBarTrailing) {
-        CreateButton(actions: suite.allowed(group.creates))
+      let creates = suite.allowed(group.creates)
+      if !creates.isEmpty {
+        ToolbarItem(placement: .topBarTrailing) { CreateButton(actions: creates) }
       }
     }
   }
@@ -217,12 +220,11 @@ struct MoreHub: View {
   private var app: some View {
     let arabic = LanguageStore.shared.isArabic
     return GroupedSection {
-      if !model.business.companies.isEmpty {
-        GroupedRow(t("Settings"), icon: .settings, tint: .gray) { router.push(.settings(section: nil)) }
-        if suite.access(.books).canOpen {
-          GroupedRow(t("Templates"), subtitle: t("How your documents look"), icon: .palette, tint: .violet) {
-            router.push(.templates)
-          }
+      // Without a company too: the copies kept on this iPhone are in its Cloud and sync.
+      GroupedRow(t("Settings"), icon: .settings, tint: .gray) { router.push(.settings(section: nil)) }
+      if !model.business.companies.isEmpty, suite.access(.books).canOpen {
+        GroupedRow(t("Templates"), subtitle: t("How your documents look"), icon: .palette, tint: .violet) {
+          router.push(.templates)
         }
       }
       Menu {

@@ -20,6 +20,7 @@ struct RouteView: View {
     // Each page knows its own address, so a link's query (`?tab=`, `?open=`)
     // is taken by the page it names, never by one left underneath.
     .environment(\.pagePath, route.path)
+    .environment(\.asksAI, AIAssistant.available(model))
   }
 
   /// Pages of a company's records (all but Today, Add company, Settings, the bell and Not found).
@@ -95,4 +96,7 @@ struct NotFoundPage: View {
 extension EnvironmentValues {
   /// The address of the shell page a view is on (`Route.path`), "" outside one.
   @Entry var pagePath = ""
+  /// The same, but only while it is the page in front, on the tab on screen, else empty: what a
+  /// link's query (`?status=`, `?tab=`) is taken by, never by the same page left in another tab.
+  @Entry var linkPath = ""
 }

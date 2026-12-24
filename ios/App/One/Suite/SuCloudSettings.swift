@@ -388,7 +388,7 @@ struct SuCloudSettings: View {
             .fixedSize(horizontal: false, vertical: true)
           if let company = model.business.companies.first(where: { $0.id == copy.companyId }) {
             WebButton(t("Switch company"), icon: .arrowLeftRight, variant: .ghost, size: .xs) {
-              model.business.select(company)
+              router.guarded { model.business.select(company) }
             }
           }
         }

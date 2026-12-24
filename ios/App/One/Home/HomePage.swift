@@ -34,7 +34,7 @@ struct TodayPage: View {
       ToolbarItem(placement: .topBarLeading) { CompanyTitleMenu() }
       ToolbarItemGroup(placement: .topBarTrailing) {
         if model.changes.shows(model.one) { UpdatesBell() }
-        CreateButton(actions: create.first, rest: create.rest)
+        if !create.first.isEmpty { CreateButton(actions: create.first, rest: create.rest) }
       }
     }
     // `ApprovalsCard`'s effect: requests that waited longer than the rules

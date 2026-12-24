@@ -518,7 +518,7 @@ struct CtContactBadges: View {
 /// The summary figures and the sections of a contact's page.
 struct CtContactBody: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   let data: CtContactData
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
@@ -548,7 +548,7 @@ struct CtContactBody: View {
   }
 
   private func takeTab() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath) else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath) else { return }
     // `?type=`: the documents shown (a type it doesn't list shows its first); `?list=expenses`: a vendor's expenses.
     if let type = asked["type"] { docType = type }
     if asked["list"] == "expenses", data.kind == .vendor { list = "expenses" }

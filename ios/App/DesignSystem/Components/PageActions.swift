@@ -79,6 +79,8 @@ extension EnvironmentValues {
   @Entry var collectsPageActions = false
   /// The buttons inside are a record's large buttons (`pageTile()`).
   @Entry var pageActionTile = false
+  /// The page's "⋯" ends with Ask AI, when the company has it on (`RouteView`).
+  @Entry var asksAI = false
 }
 
 extension View {
@@ -87,6 +89,7 @@ extension View {
   func ownPage() -> some View {
     environment(\.collectsPageActions, false)
       .environment(\.pageActionTile, false)
+      .environment(\.asksAI, false)
       .environment(\.cardDepth, nil)
   }
 
@@ -139,6 +142,7 @@ struct PageActionGroup<Content: View>: View {
   var icon: Icon?
   /// The page's main step.
   var primary = false
+  var loading = false
   @ViewBuilder let content: () -> Content
   @Environment(\.pageActionTile) private var tile
   @State private var box = PageActionBox()
@@ -149,6 +153,7 @@ struct PageActionGroup<Content: View>: View {
     let icon = self.icon
     let tile = self.tile
     let primary = self.primary
+    let loading = self.loading
     ZStack { content() }
       .transformPreference(PageActionsKey.self) { value in
         let inside = value.filter { $0.kind != .divider }
@@ -169,7 +174,7 @@ struct PageActionGroup<Content: View>: View {
           value = [
             PageAction(
               box: box, kind: .group(value), title: title, icon: icon, primary: primary,
-              loading: inside.contains { $0.loading }, tile: tile)
+              loading: loading || inside.contains { $0.loading }, tile: tile)
           ]
         }
       }
@@ -250,20 +255,35 @@ private struct PageActionLabel: View {
   }
 }
 
-/// What a page has at the top end: "⋯" with everything else, then "+" (or
-/// the page's main step in a word).
+/// What a page has at the top end: "⋯" with everything else (Ask AI last,
+/// told which page it is on), then "+" (or the page's main step in a word).
 struct PageToolbarItems: View {
   let actions: [PageAction]
+  @Environment(\.asksAI) private var asksAI
+  @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
 
   var body: some View {
     let main = Self.main(actions)
     let rest = actions.filter { $0.id != main?.id }
-    if rest.contains(where: { $0.kind != .divider }) {
+    if asksAI || rest.contains(where: { $0.kind != .divider }) {
       Menu {
         PageActionRows(actions: rest)
+        if asksAI {
+          Section {
+            Button {
+              model.ai.open()
+            } label: {
+              Label {
+                Text(t("Ask AI"))
+              } icon: {
+                Image(Icon.sparkles.rawValue).renderingMode(.template)
+              }
+            }
+          }
+        }
       } label: {
-        if main == nil, rest.contains(where: \.loading) {
+        if rest.contains(where: \.loading) {
           ProgressView()
         } else {
           Image(systemName: "ellipsis")

@@ -22,6 +22,9 @@ struct DropdownMenu<Label: View, Items: View>: View {
   var accessibilityName: String?
   /// In a page's header: a menu of its own inside "⋯", under its name, rather than more rows of it.
   private let grouped: Bool
+  /// Its icon there, and whether what it started is still under way.
+  private let icon: Icon?
+  private let loading: Bool
   private let label: Label
   private let items: () -> Items
   @State private var open = false
@@ -29,9 +32,12 @@ struct DropdownMenu<Label: View, Items: View>: View {
 
   init(
     alignment: PanelAlignment = .end, width: CGFloat? = nil, name accessibilityName: String? = nil,
-    grouped: Bool = false, @ViewBuilder label: () -> Label, @ViewBuilder items: @escaping () -> Items
+    grouped: Bool = false, icon: Icon? = nil, loading: Bool = false,
+    @ViewBuilder label: () -> Label, @ViewBuilder items: @escaping () -> Items
   ) {
     self.grouped = grouped
+    self.icon = icon
+    self.loading = loading
     self.alignment = alignment
     self.width = width
     self.accessibilityName = accessibilityName
@@ -42,7 +48,7 @@ struct DropdownMenu<Label: View, Items: View>: View {
   var body: some View {
     if collected {
       if grouped {
-        PageActionGroup(title: accessibilityName ?? t("More actions")) { items() }
+        PageActionGroup(title: accessibilityName ?? t("More actions"), icon: icon, loading: loading) { items() }
       } else {
         ZStack {
           PageActionDivider()

@@ -109,7 +109,7 @@ struct PmPaymentActions: View {
     let actions = PmChequeAction.available(payment)
     if PmUI.edits(model) {
       if !actions.isEmpty && PmUI.cheques {
-        DropdownMenu(name: t("Cheque")) {
+        DropdownMenu(name: t("Cheque"), grouped: true, icon: .walletCards) {
           HStack(spacing: 6) {
             Text(t("Cheque"))
             IconView(.moreHorizontal, size: 16)

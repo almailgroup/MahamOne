@@ -434,7 +434,7 @@ extension SuRegister {
 /// valid licence apart.
 struct SuComplianceDocumentsPage: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @State private var status = "all"
@@ -540,7 +540,7 @@ struct SuComplianceDocumentsPage: View {
   @State private var linked: String?
 
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: pagePath), let id = asked["doc"] else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath), let id = asked["doc"] else { return }
     linked = id
     openLinked()
   }

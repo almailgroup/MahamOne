@@ -726,10 +726,16 @@ private struct PeAllCompaniesView: View {
 
   /// Opens the employee in their company (`openInCompany`).
   private func open(_ employee: PeEmployee, in company: PeGroupCompany) {
-    if company.id != model.one.companyId, let listed = model.business.companies.first(where: { $0.id == company.id }) {
-      model.business.select(listed)
+    guard company.id != model.one.companyId, let listed = model.business.companies.first(where: { $0.id == company.id })
+    else {
+      router.push(.employee(id: employee.id))
+      return
     }
-    router.push(.employee(id: employee.id))
+    // Another company's: a form with changes in another tab asks first.
+    router.guarded { [model, router] in
+      model.business.select(listed)
+      router.push(.employee(id: employee.id))
+    }
   }
 
   /// `employeesCsv`: no pay, IBAN or Civil ID.

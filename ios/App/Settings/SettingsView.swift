@@ -20,16 +20,6 @@ struct SettingsView: View {
       Form {
         Section { account }
 
-        if model.business.companies.count > 1 {
-          Section("Company") {
-            Picker("Company", selection: companyBinding) {
-              ForEach(model.business.companies) { company in
-                Text(company.name).tag(Optional(company.id))
-              }
-            }
-          }
-        }
-
         Section {
           if Biometrics.isAvailable {
             Toggle(isOn: $model.lockEnabled) {
@@ -138,16 +128,6 @@ struct SettingsView: View {
     }
     .padding(.vertical, 4)
     .accessibilityElement(children: .combine)
-  }
-
-  private var companyBinding: Binding<String?> {
-    Binding(
-      get: { model.business.company?.id },
-      set: { id in
-        if let company = model.business.companies.first(where: { $0.id == id }) {
-          model.business.select(company)
-        }
-      })
   }
 
   private var lockTitle: LocalizedStringKey {

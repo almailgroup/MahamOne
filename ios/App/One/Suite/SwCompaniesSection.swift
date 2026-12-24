@@ -152,8 +152,10 @@ struct SwCompaniesSection: View {
             Spacer(minLength: 0)
             if here.contains(company.id), let listed = model.business.companies.first(where: { $0.id == company.id }) {
               WebButton(t("Open its team"), variant: .outline, size: .sm) {
-                model.business.select(listed)
-                router.push(.settings(section: "team"))
+                router.guarded { [model, router] in
+                  model.business.select(listed)
+                  router.push(.settings(section: "team"))
+                }
               }
             } else {
               Text(t("Not on this device")).font(.web(12)).foregroundStyle(palette.slate(500))
@@ -170,7 +172,7 @@ struct SwCompaniesSection: View {
 /// pasted here, what it invites to, and Accept, in the app.
 struct SwJoinCard: View {
   /// This page's own address: a link's query is taken only when it names this page.
-  @Environment(\.pagePath) private var pagePath
+  @Environment(\.linkPath) private var linkPath
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
@@ -212,7 +214,7 @@ struct SwJoinCard: View {
   }
 
   private func takeInvite() {
-    guard let invite = ListChipRequest.shared.takeQuery(page: pagePath)?["invite"] else { return }
+    guard let invite = ListChipRequest.shared.takeQuery(page: linkPath)?["invite"] else { return }
     link = "\(InviteLinks.base)#/invite/\(invite)"
   }
 
