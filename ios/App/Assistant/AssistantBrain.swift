@@ -359,7 +359,7 @@ struct AssistantBrain {
 
   private static func icon(_ entry: SearchEntry) -> Icon {
     switch entry.kind {
-    case .page, .action, .app: .arrowRight
+    case .page, .action: .arrowRight
     case .employee, .elsewhere: .idCard
     case .item: .boxes
     case .file: .fileBadge
