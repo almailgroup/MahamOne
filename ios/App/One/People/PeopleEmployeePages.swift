@@ -137,20 +137,9 @@ private struct PeEmployeesView: View {
             if departmentChoices.count > 1 {
               Select(selection: $department, options: departmentChoices)
             }
-            FlowLayout(spacing: 8, lineSpacing: 8) {
-              WebButton(
-                t("Documents expiring"), icon: .fileWarning, variant: expiringOnly ? .subtle : .outline, size: .sm
-              ) {
-                expiringOnly.toggle()
-              }
-              if people.drivingLicences {
-                WebButton(
-                  t("Drivers without a valid licence"), icon: .car, variant: driversOnly ? .subtle : .outline,
-                  size: .sm
-                ) {
-                  driversOnly.toggle()
-                }
-              }
+            FilterToggle(t("Documents expiring"), isOn: $expiringOnly)
+            if people.drivingLicences {
+              FilterToggle(t("Drivers without a valid licence"), isOn: $driversOnly)
             }
             TextInput(text: $query, placeholder: t("Search employees…"), leadingIcon: .search)
             if PwKinds.can(PwKinds.employee) && !shown.isEmpty {
@@ -225,7 +214,7 @@ private struct PeEmployeesView: View {
         WebButton(t("Cancel"), variant: .outline, size: .sm) { selecting = nil }
       }
     } else {
-      WebButton(t("Select"), icon: .listChecks, variant: .outline, size: .sm) { selecting = [] }
+      WebButton(t("Select"), icon: .listChecks, variant: .outline, size: .sm) { selecting = [] }.inPageMenu()
     }
   }
 

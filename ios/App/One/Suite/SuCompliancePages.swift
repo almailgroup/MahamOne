@@ -919,8 +919,10 @@ private struct SuDriverActionRow: View {
       HStack {
         button(name)
       }
+      .environment(\.plainButtons, true)
       .padding(.horizontal, 16)
-      .padding(.bottom, 12)
+      .padding(.top, -12)
+      .padding(.bottom, 6)
       .frame(maxWidth: .infinity, alignment: .trailing)
     }
   }
@@ -1206,7 +1208,7 @@ private struct SuVehicleRow: View {
     let plate = vehicle.str("plate")
     VStack(alignment: .leading, spacing: 0) {
       line
-      HStack(spacing: 8) {
+      HStack(spacing: 20) {
         // `!readOnly`, as on the website: whether the cloud keeps vehicles yet or not.
         if SwAccess(model, app: .compliance).edits && SwComplianceGate.documents {
           WebButton(t("Add paper"), icon: .filePlus2, variant: .outline, size: .sm) { onAddPaper(vehicle) }
@@ -1216,8 +1218,10 @@ private struct SuVehicleRow: View {
         WebButton(t("Edit"), icon: .pencil, variant: .ghost, size: .sm) { onEdit(vehicle) }
           .accessibilityLabel(Text(t("Edit {plate}", ["plate": plate])))
       }
+      .environment(\.plainButtons, true)
       .padding(.horizontal, 16)
-      .padding(.bottom, 12)
+      .padding(.top, -4)
+      .padding(.bottom, 8)
     }
   }
 
@@ -1286,9 +1290,9 @@ private struct SuVehicleRow: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      VStack(alignment: .trailing, spacing: 6) {
+      VStack(alignment: .trailing, spacing: 2) {
         SuExpiryBadge(info: info)
-        HStack(spacing: 4) {
+        HStack(spacing: 16) {
           if SwAccess(model, app: .compliance).edits && SwComplianceGate.renews(entry) {
             WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .xs) {
               onRenew(entry, vehicle.str("plate"))
@@ -1304,6 +1308,7 @@ private struct SuVehicleRow: View {
               .accessibilityLabel(Text(SuCompliance.title(entry)))
           }
         }
+        .environment(\.plainButtons, true)
       }
     }
   }

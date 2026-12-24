@@ -16,10 +16,12 @@ struct SwCalendarAction: View {
 
   var body: some View {
     if shown {
-      HStack(spacing: 8) { button }
+      button
+        .environment(\.plainButtons, true)
         .padding(.leading, 80)
         .padding(.trailing, 16)
-        .padding(.bottom, 12)
+        .padding(.top, -12)
+        .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
@@ -76,12 +78,12 @@ struct SwRenewAction: View {
 
   var body: some View {
     if SwAccess(model, app: .compliance).edits && SwComplianceGate.renews(entry) {
-      HStack {
-        WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .sm) { onRenew() }
-          .accessibilityLabel(Text(t("Renew {document}", ["document": title])))
-      }
-      .padding(.horizontal, 16)
-      .padding(.bottom, 12)
+      WebButton(t("Renew"), icon: .refreshCw, variant: .outline, size: .sm) { onRenew() }
+        .accessibilityLabel(Text(t("Renew {document}", ["document": title])))
+        .environment(\.plainButtons, true)
+        .padding(.horizontal, 16)
+        .padding(.top, -12)
+        .padding(.bottom, 6)
       .frame(maxWidth: .infinity, alignment: .trailing)
     }
   }

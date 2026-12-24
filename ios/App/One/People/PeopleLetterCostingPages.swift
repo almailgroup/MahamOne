@@ -386,6 +386,8 @@ private struct PeLettersView: View {
                 // Printed: they leave Letters to print (`markLettersPrinted`).
                 _ = try? await model.one.write { ctx in PwLetters.markPrinted(ctx, ids: ids) }
               }
+              // "Print all" is in the page's "⋯"; "Print selected" is at hand once letters are ticked.
+              .environment(\.buttonsInPageMenu, picked.isEmpty)
             }
           } rows: {
             if shown.isEmpty {

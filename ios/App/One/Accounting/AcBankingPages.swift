@@ -130,8 +130,11 @@ struct AcBankingPage: View {
           }
         }
       } else {
-        ForEach(accounts) { account in
-          AcBankAccountCard(account: account, books: books, transactions: transactions.filter { $0.str("accountId") == account.id })
+        GroupedCard {
+          ForEach(accounts) { account in
+            AcBankAccountRow(
+              account: account, books: books, transactions: transactions.filter { $0.str("accountId") == account.id })
+          }
         }
       }
     }
@@ -140,8 +143,8 @@ struct AcBankingPage: View {
   }
 }
 
-/// An account's card: its name, what the books hold and the statement's state.
-struct AcBankAccountCard: View {
+/// An account: its name, what the books hold (or what is owed on the card), and the statement's state.
+struct AcBankAccountRow: View {
   let account: AcAccount
   let books: AcBooks
   let transactions: [JSONValue]
@@ -170,45 +173,42 @@ struct AcBankAccountCard: View {
       Haptics.play(.tap)
       router.push(.bankAccount(id: account.id))
     } label: {
-      Card {
-        VStack(alignment: .leading, spacing: 0) {
-          HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-              Text(localName(account.raw)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900)).lineLimit(1)
-              Text(subtitle).font(.web(12)).foregroundStyle(palette.slate(500))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            IconView(card ? .creditCard : .banknote, size: 20).foregroundStyle(palette.slate(400))
-          }
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(localName(account.raw))
+            .font(.web(17, .medium))
+            .foregroundStyle(palette.slate(900))
+            .lineLimit(1)
+          Text(subtitle).lineLimit(1)
+          Text(
+            last.map { t("Statement to {date}", ["date": format.date($0.text("date"))]) } ?? t("No statement imported"))
+        }
+        .font(.web(14))
+        .foregroundStyle(palette.slate(500))
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .trailing, spacing: 4) {
           Text(format.acMoney(card ? -balance : balance))
-            .font(.web(24, .semibold, tabular: true))
+            .font(.web(16, .medium, tabular: true))
             .foregroundStyle(palette.slate(900))
             .environment(\.layoutDirection, .leftToRight)
-            .padding(.top, 16)
-          Text(card ? t("Owed on the card") : t("In your books")).font(.web(12)).foregroundStyle(palette.slate(500))
-          Rectangle().fill(palette.slate(100)).frame(height: 1).padding(.top, 16)
-          HStack(spacing: 8) {
-            Text(
-              last.map { t("Statement to {date}", ["date": format.date($0.text("date"))]) }
-                ?? t("No statement imported")
-            )
-            .font(.web(14))
-            .foregroundStyle(palette.slate(500))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !transactions.isEmpty {
-              if unmatched > 0 {
-                Badge(tp(unmatched, "{count} to match", "{count} to match"), tone: .amber)
-              } else {
-                Badge(t("All matched"), tone: .green)
-              }
-            }
+          if card { Text(t("Owed on the card")).font(.web(13)).foregroundStyle(palette.slate(500)) }
+          if unmatched > 0 {
+            Badge(tp(unmatched, "{count} to match", "{count} to match"), tone: .amber)
+          } else if !transactions.isEmpty {
+            Badge(t("All matched"), tone: .green)
           }
-          .padding(.top, 12)
         }
-        .padding(20)
+        .lineLimit(1)
+        .fixedSize()
+        RowChevron()
       }
+      .padding(.horizontal, 16)
+      .padding(.vertical, 11)
+      .contentShape(Rectangle())
     }
-    .buttonStyle(PressedScale())
+    .buttonStyle(PressedFill(radius: 0, color: .slate(100)))
+    .overlay(alignment: .top) { RowSeparator() }
   }
 
   private var subtitle: String {

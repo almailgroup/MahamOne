@@ -86,7 +86,7 @@ struct InvInventoryPage: View {
       if entries {
         WebButton(t("Adjust stock"), icon: .slidersHorizontal, variant: .outline) { newEntry("adjustment") }
       }
-      WebButton(t("Stock count"), icon: .clipboardList) { router.push(.stockCount) }
+      WebButton(t("Stock count"), icon: .clipboardList, variant: .outline) { router.push(.stockCount) }
       if entries || landed || rebuild {
         DropdownMenu(alignment: .end, name: t("More actions")) {
           IconView(.moreHorizontal).foregroundStyle(palette.slate(600))

@@ -503,7 +503,6 @@ struct RecordDetailPage<Badges: View, Actions: View, Content: View>: View {
         FlowLayout(spacing: 6, lineSpacing: 6) { badges }
       }
     }
-    .padding(.horizontal, 4)
   }
 
   /// The page's own "not found", or the shared one.

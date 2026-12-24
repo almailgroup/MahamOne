@@ -135,7 +135,6 @@ struct PageHeader<Actions: View>: View {
           .font(.web(15))
           .foregroundStyle(palette.slate(500))
           .fixedSize(horizontal: false, vertical: true)
-          .padding(.horizontal, 4)
       }
       if keepsActions {
         FlowLayout(spacing: 8, lineSpacing: 8) { actions() }

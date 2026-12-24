@@ -58,6 +58,12 @@ extension EnvironmentValues {
   }
 }
 
+extension EnvironmentValues {
+  /// Buttons are words in the app's colour, with no shape around them: in a
+  /// group's heading ("View all") and at the end of a row ("Renew").
+  @Entry var plainButtons = false
+}
+
 /// The web's button for any `Button`, in Liquid Glass:
 /// `.buttonStyle(.web(.outline, .sm))`. The sizes (at least 44pt on a
 /// phone), the 8pt radius and the labels are the web's; the colours keep
@@ -85,11 +91,30 @@ private struct WebButtonBody: View {
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.webButtonFullWidth) private var fullWidth
   @Environment(\.webButtonOnGlass) private var onGlass
+  @Environment(\.plainButtons) private var plain
 
   var body: some View {
+    if plain { words } else { shaped }
+  }
+
+  /// Only the words, 44pt to touch.
+  private var words: some View {
+    configuration.label
+      .font(.web(15, .medium))
+      .lineLimit(1)
+      .foregroundStyle(variant == .danger ? palette[.red(600)] : palette.primary(700))
+      .frame(minHeight: 32)
+      .contentShape(Rectangle().inset(by: -6))
+      .opacity(isEnabled ? configuration.isPressed ? 0.5 : 1 : 0.4)
+      .onChange(of: configuration.isPressed) { _, now in
+        if now { Haptics.prepare(variant.haptic) }
+      }
+  }
+
+  private var shaped: some View {
     let pressed = configuration.isPressed
     let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
-    configuration.label
+    return configuration.label
       .font(.web(size.textSize, .medium))
       .lineLimit(1)
       .minimumScaleFactor(0.8)
@@ -190,6 +215,8 @@ struct WebButton: View {
   @Environment(\.collectsPageActions) private var collected
   /// With a page's report: the button is in the page's "⋯" (`PageMenuParts`).
   @Environment(\.buttonsInPageMenu) private var inPageMenu
+  /// Words alone, with no icon before them.
+  @Environment(\.plainButtons) private var plain
 
   init(
     _ title: String, icon: Icon? = nil, variant: ButtonVariant = .primary, size: ButtonSize = .md,
@@ -252,7 +279,7 @@ struct WebButton: View {
       HStack(spacing: 8) {
         if loading {
           SpinningIcon(size: 16)
-        } else if let icon {
+        } else if let icon, !plain || title == nil {
           IconView(icon, size: 16)
         }
         if let title {

@@ -335,8 +335,22 @@ private struct ShellStack<Root: View>: View {
         .navigationDestination(for: Route.self) { route in
           RouteView(route: route)
             .modifier(LinkedPage(tab: tab, route: route))
+            .modifier(FormScreen(isForm: route.isForm))
             .id(router.generation)
         }
+    }
+  }
+}
+
+/// A form's page has no tab bar under it (`Route.isForm`).
+private struct FormScreen: ViewModifier {
+  let isForm: Bool
+
+  func body(content: Content) -> some View {
+    if isForm {
+      content.toolbarVisibility(.hidden, for: .tabBar)
+    } else {
+      content
     }
   }
 }

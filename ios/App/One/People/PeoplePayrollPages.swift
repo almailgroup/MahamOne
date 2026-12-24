@@ -113,9 +113,7 @@ private struct PePayrollView: View {
     let runs = one.pePayRuns
     let employees = one.peEmployees
     WebPage(refresh: { [model] in await model.one.sync() }) {
-      PePayrollHeader(tab: "runs")
-      PwNewPayRunButton()
-        .padding(.bottom, 16)
+      PePayrollHeader(tab: "runs") { PwNewPayRunButton() }
       if employees.isEmpty {
         Card {
           WebEmptyState(
@@ -729,13 +727,11 @@ private struct PeLeaveView: View {
       "days": format.quantity(PeMoney.round(PeLeave.annualDaysOn(today, policy: settings.leavePolicy) / 12, 2)),
     ]
     WebPage(refresh: { [model] in await model.one.sync() }) {
-      PePayrollHeader(tab: "leave")
-      FlowLayout(spacing: 8) {
+      PePayrollHeader(tab: "leave") {
         WebButton(t("Leave reasons"), icon: .tags, variant: .outline, size: .sm) { router.push(.leaveReasons) }
         PwOpeningsButton()
         if !current.isEmpty { PwRecordLeaveButton() }
       }
-      .padding(.bottom, 16)
       if current.isEmpty {
         Card {
           WebEmptyState(
@@ -952,9 +948,7 @@ private struct PeLoansView: View {
     let rows = Self.lines(one.peStaffLoans, runs: runs, settlements: settlements, p)
     let outstanding = Self.outstanding(rows, p)
     WebPage(refresh: { [model] in await model.one.sync() }) {
-      PePayrollHeader(tab: "loans")
-      PwNewLoanButton()
-        .padding(.bottom, 16)
+      PePayrollHeader(tab: "loans") { PwNewLoanButton() }
       if rows.isEmpty {
         Card {
           WebEmptyState(

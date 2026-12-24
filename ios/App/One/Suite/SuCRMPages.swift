@@ -28,15 +28,6 @@ enum SuStage: String, CaseIterable, Sendable {
     case .lost: "Lost"
     }
   }
-
-  var tone: Token {
-    switch self {
-    case .draft: .slate(400)
-    case .open: .sky(500)
-    case .won: .emerald(500)
-    case .lost: .red(400)
-    }
-  }
 }
 
 /// A stage's quotes: how many, their value in the company's currency, and
@@ -317,99 +308,58 @@ private struct SuFollowUpCard: View {
   }
 }
 
-/// One stage: its dot, name and count, the value, and its first six quotes.
+/// One stage: its name, count and value over its first six quotes.
 private struct SuStageColumn: View {
   let summary: SuStageSummary
   let quotes: [JSONValue]
-  let format: CompanyFormat
-  @Environment(ShellRouter.self) private var router
-  @Environment(\.palette) private var palette
-
-  var body: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(spacing: 8) {
-        Circle().fill(palette.color(summary.stage.tone)).frame(width: 8, height: 8)
-        Text(t(summary.stage.label))
-          .font(.web(14, .semibold))
-          .foregroundStyle(palette.slate(800))
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        Badge(format.count(summary.count))
-      }
-      .padding(.horizontal, 4)
-      .accessibilityAddTraits(.isHeader)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(format.money(summary.value)).environment(\.layoutDirection, .leftToRight)
-        if summary.foreign > 0 {
-          Text(SuPipeline.foreignText(summary.foreign))
-        }
-      }
-      .font(.web(12))
-      .foregroundStyle(palette.slate(500))
-      .padding(.horizontal, 4)
-      if quotes.isEmpty {
-        Text(t("None"))
-          .font(.web(12))
-          .foregroundStyle(palette.slate(400))
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, 16)
-      } else {
-        ForEach(quotes.prefix(SuPipeline.perStage).map(Rec.init)) { record in
-          SuDealCard(quote: record.raw, format: format)
-        }
-      }
-      if quotes.count > SuPipeline.perStage {
-        SuLink(tp(quotes.count - SuPipeline.perStage, "And {count} more.", "And {count} more."), size: 12) {
-          router.push(.salesDocuments(.quote))
-        }
-        .padding(.horizontal, 4)
-      }
-    }
-    .padding(12)
-    .background(palette.slate(50), in: shape)
-    .ring(palette.hairline, in: shape)
-  }
-}
-
-/// A quote in a stage: the customer, "number · date" and the total; opens the quote.
-private struct SuDealCard: View {
-  let quote: JSONValue
   let format: CompanyFormat
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: WebRadius.md, style: .continuous)
-    let name = model.one.contactName(quote.text("clientId"))
-    Button {
-      Haptics.play(.tap)
-      router.push(.salesDocument(.quote, id: quote.rid))
-    } label: {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(name.isEmpty ? "—" : name)
-          .font(.web(14, .medium))
-          .foregroundStyle(palette.slate(900))
-          .lineLimit(1)
-        Text(suJoin([quote.text("number") ?? t("Draft"), format.date(quote.text("issueDate"))]))
-          .font(.web(12))
-          .foregroundStyle(palette.slate(500))
-          .lineLimit(1)
-        Text(format.money(quote.obj("totals")?.num("total") ?? 0, quote.text("currency")))
-          .font(.web(14, .medium, tabular: true))
-          .foregroundStyle(palette.slate(800))
-          .environment(\.layoutDirection, .leftToRight)
-          .padding(.top, 2)
+    VStack(alignment: .leading, spacing: 7) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        GroupedTitle("\(t(summary.stage.label)) · \(format.count(summary.count))")
+        Spacer(minLength: 0)
+        VStack(alignment: .trailing, spacing: 0) {
+          Text(format.money(summary.value)).environment(\.layoutDirection, .leftToRight)
+          if summary.foreign > 0 { Text(SuPipeline.foreignText(summary.foreign)) }
+        }
+        .font(.web(13, .medium, tabular: true))
+        .foregroundStyle(palette.slate(500))
+        .padding(.trailing, 16)
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(12)
-      .background(palette.surface, in: shape)
-      .ring(palette.hairline, in: shape)
-      .boxShadow(WebShadow.xs, in: shape)
-      .contentShape(shape)
+      GroupedCard {
+        if quotes.isEmpty {
+          Text(t("None"))
+            .font(.web(15))
+            .foregroundStyle(palette.slate(500))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        }
+        ForEach(quotes.prefix(SuPipeline.perStage).map(Rec.init)) { record in
+          deal(record.raw)
+        }
+        if quotes.count > SuPipeline.perStage {
+          GroupedRow(tp(quotes.count - SuPipeline.perStage, "And {count} more.", "And {count} more.")) {
+            router.push(.salesDocuments(.quote))
+          }
+        }
+      }
     }
-    .buttonStyle(PressedScale())
+  }
+
+  /// A quote: the customer, "number · date" and the total; opens it.
+  private func deal(_ quote: JSONValue) -> some View {
+    let name = model.one.contactName(quote.text("clientId"))
+    return ListRow(
+      title: name.isEmpty ? "—" : name,
+      subtitle: suJoin([quote.text("number") ?? t("Draft"), format.date(quote.text("issueDate"))]),
+      amount: format.money(quote.obj("totals")?.num("total") ?? 0, quote.text("currency"))
+    ) {
+      router.push(.salesDocument(.quote, id: quote.rid))
+    }
   }
 }
 

@@ -620,3 +620,18 @@ extension Route {
     }
   }
 }
+
+extension Route {
+  /// A form with the screen to itself: Save is in the title bar and the tab
+  /// bar is away from the first moment (a bar hidden later, once the form's
+  /// records are here, can stay on the screen).
+  var isForm: Bool {
+    switch self {
+    case .setup, .newSalesDocument, .editSalesDocument, .newPurchaseDocument, .editPurchaseDocument, .newContact,
+      .editContact, .newPayment, .editPayment, .newRecurring, .newExpense, .newProduct, .newStockAdjustment,
+      .newStockIssue, .newLandedCost, .newJournal, .newAsset, .editAsset, .newEmployee, .editEmployee, .newLetter:
+      true
+    default: false
+    }
+  }
+}

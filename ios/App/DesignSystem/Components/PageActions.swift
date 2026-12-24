@@ -95,6 +95,7 @@ extension View {
       .environment(\.cardDepth, nil)
       .environment(\.buttonsInPageMenu, false)
       .environment(\.selectLook, .field)
+      .environment(\.plainButtons, false)
       .environment(PageMenuParts?.none)
   }
 

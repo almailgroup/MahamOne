@@ -492,15 +492,18 @@ struct PeSwitchRow: View {
 }
 
 /// The payroll pages' title and their tabs: Pay runs / Leave / Loans / Settings (`PayrollHeader`).
-struct PePayrollHeader: View {
+struct PePayrollHeader<Actions: View>: View {
   /// "runs", "leave", "loans", "settings", or another for none.
   let tab: String
   var description: String?
+  /// The tab's own buttons, in the title bar.
+  @ViewBuilder let actions: () -> Actions
   @Environment(ShellRouter.self) private var router
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      PageHeader(t("Payroll"), description: description ?? t("Monthly pay runs, PIFSS, payslips, leave and staff loans."))
+      PageHeader(t("Payroll"), description: description ?? t("Monthly pay runs, PIFSS, payslips, leave and staff loans."),
+        actions: actions)
       Segmented(
         selection: Binding(get: { tab }, set: { open($0) }),
         options: [
@@ -508,8 +511,7 @@ struct PePayrollHeader: View {
           SegmentOption("loans", t("Loans")), SegmentOption("settings", t("Settings")),
         ]
       )
-      .padding(.top, -8)
-      .padding(.bottom, 24)
+      .padding(.bottom, 20)
     }
   }
 
@@ -524,6 +526,12 @@ struct PePayrollHeader: View {
       default: .payroll
       }
     router.replaceTop(with: route)
+  }
+}
+
+extension PePayrollHeader where Actions == EmptyView {
+  init(tab: String, description: String? = nil) {
+    self.init(tab: tab, description: description) { EmptyView() }
   }
 }
 

@@ -58,7 +58,7 @@ struct CardHeader<Actions: View>: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        HStack(spacing: 8) { actions }
+        HStack(spacing: 16) { actions }.environment(\.plainButtons, true).environment(\.selectLook, .chipOnPage)
       }
       .padding(.horizontal, 16)
       .padding(.top, 2)
@@ -74,7 +74,7 @@ struct CardHeader<Actions: View>: View {
           }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        HStack(spacing: 8) { actions }
+        HStack(spacing: 16) { actions }.environment(\.plainButtons, true).environment(\.selectLook, .chipOnCard)
       }
       .padding(.horizontal, 16)
       .padding(.top, 14)

@@ -107,3 +107,41 @@ struct FilterChipLabel: View {
     .contentShape(Rectangle())
   }
 }
+
+/// A filter that is on or off ("Documents expiring"): as round as the menus
+/// beside it, tinted while it is on.
+struct FilterToggle: View {
+  let title: String
+  @Binding var isOn: Bool
+  @Environment(\.palette) private var palette
+
+  init(_ title: String, isOn: Binding<Bool>) {
+    self.title = title
+    _isOn = isOn
+  }
+
+  var body: some View {
+    Button {
+      Haptics.play(.selection)
+      isOn.toggle()
+    } label: {
+      HStack(spacing: 5) {
+        if isOn {
+          Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+        }
+        Text(title).lineLimit(1)
+      }
+      .font(.web(15, .medium))
+      .foregroundStyle(isOn ? palette.primary(700) : palette.slate(700))
+      .padding(.horizontal, 14)
+      .frame(minHeight: 36)
+      .background(isOn ? palette.primary(50) : palette.surface, in: Capsule())
+      // 44pt to touch.
+      .padding(.vertical, 4)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+    .layoutValue(key: HugsLineKey.self, value: true)
+  }
+}

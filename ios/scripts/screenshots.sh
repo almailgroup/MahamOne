@@ -53,7 +53,7 @@ CASES=(
   "more-bottom-light-en||The More tab, the end of it|$P -MahamRoute /tab/more -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "purchases-light-en||Purchases, a list from More|$P -MahamRoute /menu/purchases -MahamScheme light -MahamLanguage en"
   "settings-list-light-en||Settings, its sections in groups|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
-  "create-light-en|Create new|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
+  "create-light-en|@364,84~2|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "search-light-en||Search|$P -MahamOverlay search -MahamScheme light -MahamLanguage en"
   "invoices-light-en||The invoices list|$P -MahamRoute /invoices -MahamScheme light -MahamLanguage en"
   "invoice-light-en||An invoice|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
@@ -91,9 +91,12 @@ CASES=(
   "employee-new-files-light-en||New employee form: the personnel file at its end, saved with the employee (scrolled)|$P -MahamRoute /employees/new -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "employee-new-light-ar||New employee form, Arabic: the nationality picker, Kuwait first|$P -MahamRoute /employees/new -MahamScheme light -MahamLanguage ar"
   "payroll-light-en||Payroll|$P -MahamRoute /payroll -MahamScheme light -MahamLanguage en"
+  "leave-light-en||Payroll: leave|$P -MahamRoute /payroll/leave -MahamScheme light -MahamLanguage en"
+  "loans-light-ar||Payroll: loans, Arabic|$P -MahamRoute /payroll/loans -MahamScheme light -MahamLanguage ar"
+  "calendar-light-en||Compliance: the calendar|$P -MahamRoute /compliance -MahamScheme light -MahamLanguage en"
   "people-light-ar||People overview, Arabic|$P -MahamRoute /people -MahamScheme light -MahamLanguage ar"
   "invoice-new-light-en||New invoice form|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
-  "invoice-new-more-light-en|More actions~2|New invoice form: its other ways to save|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
+  "invoice-new-more-light-en|@364,84~2|New invoice form: its other ways to save|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
   "bill-new-files-light-en||New bill form: its totals and attachments, saved with the bill (scrolled)|$P -MahamRoute /bills/new -MahamScheme light -MahamLanguage en -MahamScroll 0.7"
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
@@ -118,7 +121,7 @@ CASES=(
   "invoice-pdf-light-ar|عرض PDF~70|The same PDF from the Arabic app|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage ar"
   "payslips-light-en|Payslips~2>A4~70|Payslips printed by the web's print page, on the iPhone|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
   "payslip-paper-light-en|Payslips~2|Payslips ask for A4 or A5 first, as the web's print page does|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
-  "pnl-print-light-en|More actions~2>Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
+  "pnl-print-light-en|@364,84~2>Print~70|Profit and loss printed with the web's report layout|$P -MahamRoute /reports/profit-and-loss -MahamScheme light -MahamLanguage en"
   "backup-light-en||Backup & data|$P -MahamRoute /settings/data -MahamScheme light -MahamLanguage en"
   "settings-accounting-light-en||Settings: Accounting, the current financial year and each posting's account (scrolled)|$P -MahamRoute /settings/accounting -MahamScheme light -MahamLanguage en -MahamScroll bottom"
   "settings-emails-light-en||Settings: email templates, their placeholders and Restore default|$P -MahamRoute /settings/emails -MahamScheme light -MahamLanguage en -MahamScroll bottom"
@@ -126,11 +129,11 @@ CASES=(
   "approvals-light-en||Approval requests, with their decisions|$P -MahamRoute /approvals -MahamScheme light -MahamLanguage en"
   "labels-light-en|~45|Item labels, laid out by the web's labels page|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
   "labels-print-light-en|40~Print~20|Printing labels at their real size|$P -MahamRoute /products/labels -MahamScheme light -MahamLanguage en"
-  "products-print-light-en|More actions~2>Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
+  "products-print-light-en|@311,84~2>Print~3|The items list's Print menu, with a checkbox on each item|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "item-qr-light-en|Mesh office chair~3|An item's QR code, with Print label|$P -MahamRoute /products -MahamScheme light -MahamLanguage en"
   "invoice-send-light-en|Send~2>Send by email~2|An invoice's email: titled with its number, the PDF attached by Mail|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
   "invoice-whatsapp-light-en|Send~2>WhatsApp~2|An invoice on WhatsApp: the mobile number and the message's language as the website's|$P -MahamRoute /invoices/p-inv-2 -MahamScheme light -MahamLanguage en"
-  "client-more-light-en|More actions~3|A client's More menu: new records for them, archive, delete|$P -MahamRoute /clients/p-cl-1 -MahamScheme light -MahamLanguage en"
+  "client-more-light-en|@311,84~3|A client's More menu: new records for them, archive, delete|$P -MahamRoute /clients/p-cl-1 -MahamScheme light -MahamLanguage en"
   "cheque-print-light-en|~100|A cheque issued, ready to print on its Burgan Bank leaf|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
   "cheque-print-light-ar|~45|The same, Arabic|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage ar"
   "cheque-printing-light-en|40~Print cheque~20|Printing the cheque at its real size|$P -MahamRoute /payments-made/p-ct-pay-9/cheque -MahamScheme light -MahamLanguage en"
@@ -148,7 +151,7 @@ CASES=(
   "auditor-pack-light-en||The auditor pack: the year, the language, Download ZIP|$P -MahamRoute /reports/auditor-pack -MahamScheme light -MahamLanguage en"
   "payrun-light-en||A pay run, with salary approval and its actions|$P -MahamRoute /payroll/runs/p-pe-run-1 -MahamScheme light -MahamLanguage en"
   "employees-light-ar||Employees, Arabic: Import, Add documents, Add photos|$P -MahamRoute /employees -MahamScheme light -MahamLanguage ar"
-  "bulk-files-light-en|More actions~2>Add documents~3|Adding many employees' documents at once|$P -MahamRoute /employees -MahamScheme light -MahamLanguage en"
+  "bulk-files-light-en|@311,84~2>Add documents~3|Adding many employees' documents at once|$P -MahamRoute /employees -MahamScheme light -MahamLanguage en"
   "books-light-ar||Books dashboard, Arabic: the overview and the setup checklist|$P -MahamRoute /books -MahamScheme light -MahamLanguage ar"
   "books-dark-en||Books dashboard, dark|$P -MahamRoute /books -MahamScheme dark -MahamLanguage en"
   "updates-light-ar||Updates, Arabic|$P -MahamRoute /notifications -MahamScheme light -MahamLanguage ar"
@@ -292,6 +295,11 @@ tap_control() {
     IFS=',' read -r x1 y1 x2 y2 seconds <<< "${1#swipe:}"
     "$AXE" swipe --start-x "$x1" --start-y "$y1" --end-x "$x2" --end-y "$y2" \
       ${seconds:+--duration "$seconds"} --udid "$UDID" > /dev/null
+  elif [[ $1 == @* ]]; then
+    # "@x,y": a place on the screen, in points (the title bar's buttons, which AXe doesn't find by name).
+    local x y
+    IFS=',' read -r x y <<< "${1#@}"
+    "$AXE" tap -x "$x" -y "$y" --udid "$UDID" > /dev/null
   elif [[ $1 == "#"* ]]; then
     "$AXE" tap --id "${1#\#}" --wait-timeout 5 --udid "$UDID" > /dev/null
   else
@@ -343,7 +351,8 @@ for entry in "${CASES[@]}"; do
           if [[ $step == *~* ]]; then sleep "${step##*~}"; else sleep 1.5; fi
         else
           result="page only"
-          echo "  The tap on \"$step\" failed."
+          echo "  The tap on \"$step\" failed. On the screen:"
+          "$AXE" describe-ui --udid "$UDID" 2>/dev/null | grep -o '"AXLabel" *: *"[^"]*"' | sort -u | head -40
           break
         fi
       fi
