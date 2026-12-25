@@ -12,10 +12,10 @@ extension Icon {
   var emoji: String? {
     switch self {
     // Documents
-    case .fileText, .file: "📄"
-    case .files: "📑"
+    case .fileText, .file: "📑"
+    case .files: "📚"
     case .scrollText: "📝"
-    case .fileClock: "📃"
+    case .fileClock: "🔖"
     case .fileMinus: "↩️"
     case .filePlus2: "🧾"
     case .fileUp, .upload: "📤"
@@ -45,10 +45,11 @@ extension Icon {
     // Money
     case .arrowDownLeft, .circleDollarSign: "💰"
     case .arrowUpRight: "💸"
-    case .banknote: "💵"
-    case .wallet, .creditCard: "💳"
+    case .banknote, .creditCard: "💵"
+    case .wallet: "💳"
     case .walletCards: "✒️"
-    case .handCoins, .coins: "🪙"
+    case .handCoins, .handshake: "🤝"
+    case .coins: "🪙"
     case .piggyBank: "🐷"
     case .landmark: "🏦"
     case .percent: "🏛️"
@@ -71,13 +72,13 @@ extension Icon {
     case .wrench: "🔧"
     case .car: "🚗"
     // People
-    case .users, .usersRound: "👥"
+    case .users: "🧑‍💼"
+    case .usersRound: "🧑‍🤝‍🧑"
     case .user, .userRound: "🙂"
     case .userPlus, .userRoundCheck: "🙋"
     case .userSearch, .userRoundSearch: "🔎"
     case .contact: "📇"
     case .idCard: "🪪"
-    case .handshake: "🤝"
     case .hand: "✋"
     case .crown: "👑"
     case .building2: "🏢"
@@ -98,7 +99,7 @@ extension Icon {
     // Messages
     case .send: "📨"
     case .mail, .mailOpen, .mailPlus: "✉️"
-    case .mails: "💌"
+    case .mails: "📮"
     case .inbox: "📥"
     case .messageCircle, .messageSquare, .messagesSquare: "💬"
     case .megaphone: "📣"

@@ -3,11 +3,13 @@ import UIKit
 
 /// "Done" over the keyboard, for every box in the app: it puts the keyboard away. The keyboards of
 /// numbers have no key for that, and in a box of several lines return only starts a new one. An
-/// iPad's keyboard has its own key; a search box's return key does it.
+/// iPad's keyboard has its own key; the return key of a search box and of signing in does it.
 @MainActor
 final class KeyboardDone: NSObject {
   static let shared = KeyboardDone()
   private var refused = false
+  private var bar: KeyboardDoneBar?
+  private weak var barBox: UIView?
 
   func start() {
     guard UIDevice.current.userInterfaceIdiom == .phone else { return }
@@ -40,12 +42,20 @@ final class KeyboardDone: NSObject {
     let had = box.inputAccessoryView
     // SwiftUI gives each of its boxes an empty bar of no height; one with something in it stays.
     guard !(had is KeyboardDoneBar), (had?.bounds.height ?? 0) < 1 else { return }
+    // Still over the keyboard, only forgotten by the box as it was drawn again: said again, with
+    // nothing to load, as this may be at every letter.
+    if barBox === box, let bar, bar.window != nil {
+      (box as? UITextField)?.inputAccessoryView = bar
+      (box as? UITextView)?.inputAccessoryView = bar
+      return
+    }
+    let bar = KeyboardDoneBar(for: box)
     if let field = box as? UITextField {
-      guard !(field is UISearchTextField), field.returnKeyType != .search, field.inputView == nil else { return }
-      field.inputAccessoryView = KeyboardDoneBar(for: field)
+      guard !(field is UISearchTextField), ![.search, .go].contains(field.returnKeyType), field.inputView == nil else { return }
+      field.inputAccessoryView = bar
     } else if let view = box as? UITextView {
       guard view.isEditable, view.inputView == nil else { return }
-      view.inputAccessoryView = KeyboardDoneBar(for: view)
+      view.inputAccessoryView = bar
     } else {
       return
     }
@@ -54,6 +64,8 @@ final class KeyboardDone: NSObject {
       refused = true
       return
     }
+    self.bar = bar
+    barBox = box
     box.reloadInputViews()
   }
 }
