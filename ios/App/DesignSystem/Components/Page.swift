@@ -7,7 +7,9 @@ import SwiftUI
 final class ShellChrome {
   var keyboardVisible = false
   /// The search over everything is on screen.
-  var searchOpen = false
+  var searchOpen = false {
+    didSet { GlowPause.hold() }
+  }
   /// An item to show over the items' list (the assistant found it).
   var itemToOpen: String?
   /// The screen's safe area and size, measured at the root of the shell.

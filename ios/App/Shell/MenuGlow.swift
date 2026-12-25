@@ -1,6 +1,7 @@
 import Combine
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 // The light behind the menu at the bottom, and behind the assistant's chat:
 // two soft glows that drift from side to side and breathe, turning between
@@ -36,6 +37,46 @@ final class MenuGlow {
   private func start(origin: Double, strength: Double) {
     rise = Rise(
       id: rise.id + 1, at: Date(), origin: min(0.9, max(0.1, origin)), before: rise.origin, strength: strength)
+  }
+}
+
+/// The light holds still from a touch, or a page being opened, until a moment after: under the
+/// menu's glass each of its frames has the glass drawn again, and that took from the page opening.
+@MainActor
+enum GlowPause {
+  static let rest = 1.2
+  static let began = Notification.Name("MahamGlowPause")
+  private static var until = 0.0
+
+  static func hold() {
+    until = CACurrentMediaTime() + rest
+    NotificationCenter.default.post(name: began, object: nil)
+  }
+
+  /// Returns once nothing has been touched or opened for that long.
+  static func over() async {
+    while !Task.isCancelled {
+      let left = until - CACurrentMediaTime()
+      guard left > 0 else { return }
+      try? await Task.sleep(for: .seconds(left))
+    }
+  }
+
+  /// Every touch in `window` holds the light; the touch itself goes on as if this were not there.
+  static func watch(_ window: UIWindow) {
+    guard window.gestureRecognizers?.contains(where: { $0 is Touches }) != true else { return }
+    let touches = Touches(target: nil, action: nil)
+    touches.cancelsTouchesInView = false
+    touches.delaysTouchesBegan = false
+    touches.delaysTouchesEnded = false
+    window.addGestureRecognizer(touches)
+  }
+
+  private final class Touches: UIGestureRecognizer {
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+      GlowPause.hold()
+      state = .failed
+    }
   }
 }
 
@@ -91,6 +132,7 @@ struct MenuGlowView: View {
       ready = false
       guard shown else { return }
       try? await Task.sleep(for: .milliseconds(450))
+      await GlowPause.over()
       if !Task.isCancelled { ready = true }
     }
     .allowsHitTesting(false)
@@ -189,6 +231,8 @@ private final class GlowLayersView: UIView {
   private var tint: GlowTint?
   private var rise = MenuGlow.Rise()
   private var still = false
+  /// Something was just touched or opened (`GlowPause`).
+  private var held = false
   private var laidOut = CGSize.zero
   private var drawing: Task<Void, Never>?
 
@@ -215,6 +259,7 @@ private final class GlowLayersView: UIView {
     // A movement can be dropped while the app is away: they all start again as it comes back.
     NotificationCenter.default.addObserver(
       self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(hold), name: GlowPause.began, object: nil)
   }
 
   @available(*, unavailable)
@@ -259,6 +304,7 @@ private final class GlowLayersView: UIView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if let window { GlowPause.watch(window) }
     if window != nil, laidOut != .zero { play() }
   }
 
@@ -266,10 +312,25 @@ private final class GlowLayersView: UIView {
     if window != nil, laidOut != .zero { play() }
   }
 
+  @objc private func hold() {
+    NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(wake), object: nil)
+    guard window != nil else { return }
+    held = true
+    freeze()
+    // Not while a list is being scrolled: this waits for that to end.
+    perform(#selector(wake), with: nil, afterDelay: GlowPause.rest)
+  }
+
+  @objc private func wake() {
+    held = false
+    guard !still, window != nil, laidOut != .zero else { return }
+    if first.animation(forKey: "opacity") != nil { resume() } else { play() }
+  }
+
   // MARK: Movement
 
   private func play() {
-    guard !still else {
+    guard !still, !held else {
       freeze()
       return
     }
@@ -277,6 +338,7 @@ private final class GlowLayersView: UIView {
     quietly {
       stage.speed = 1
       stage.timeOffset = 0
+      stage.beginTime = 0
       swing(first, "transform.translation.x", from: -0.17 * width, to: 0.17 * width, seconds: 6.5)
       swing(second, "transform.translation.x", from: 0.11 * width, to: -0.11 * width, seconds: 6.5)
       swing(first, "opacity", from: 0.72, to: 1, seconds: 3.7)
@@ -307,7 +369,7 @@ private final class GlowLayersView: UIView {
   /// To where the light was called, with a swell that comes quickly and goes slowly.
   private func gather() {
     // The light starts a moment after the tap that called it: it comes in from there.
-    let since = max(0, Date().timeIntervalSince(rise.at) - 0.45)
+    let since = max(0, Date().timeIntervalSince(rise.at) - GlowPause.rest)
     quietly {
       place()
       for (light, place, before) in [
@@ -347,6 +409,18 @@ private final class GlowLayersView: UIView {
     let now = stage.convertTime(CACurrentMediaTime(), from: nil)
     stage.speed = 0
     stage.timeOffset = now
+  }
+
+  /// On from where it was held.
+  private func resume() {
+    guard stage.speed == 0 else { return }
+    let held = stage.timeOffset
+    quietly {
+      stage.speed = 1
+      stage.timeOffset = 0
+      stage.beginTime = 0
+      stage.beginTime = stage.convertTime(CACurrentMediaTime(), from: nil) - held
+    }
   }
 
   private func quietly(_ change: () -> Void) {

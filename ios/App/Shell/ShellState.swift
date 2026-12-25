@@ -12,7 +12,9 @@ enum ShellTab: String, CaseIterable, Hashable, Sendable {
 @MainActor
 @Observable
 final class ShellPages {
-  var routes: [Route] = []
+  var routes: [Route] = [] {
+    didSet { GlowPause.hold() }
+  }
 }
 
 /// Where the shell is: the tab on screen, and in each tab the pages opened
@@ -24,7 +26,11 @@ final class ShellPages {
 final class ShellRouter {
   /// The tab on screen.
   private(set) var tab: ShellTab = .today {
-    didSet { if tab != oldValue { tabChanged = Date() } }
+    didSet {
+      guard tab != oldValue else { return }
+      tabChanged = Date()
+      GlowPause.hold()
+    }
   }
   @ObservationIgnored private var tabChanged = Date.distantPast
   /// The pages opened in each tab, over its first page: every tab has its own.
