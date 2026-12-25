@@ -104,6 +104,8 @@ jobs:
               scripts/tour.sh "$RUNNER_TEMP/$ref/ios/$app" "speed/$ref-$round" > /dev/null
             done
             scripts/tour.sh "$app" "speed/new-$round" > /dev/null
+            # And without the light behind the menu, for what that costs.
+            EXTRA='-MahamGlow 0' scripts/tour.sh "$app" "speed/still-$round" > /dev/null
           done
 
       # Each number of documents is gone through twice: for the figures, then for where the time goes.

@@ -50,12 +50,23 @@ struct MenuGlowView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.scenePhase) private var scenePhase
   @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+  /// The page has come in: the light starts to play only then, so it never takes from a page opening.
+  @State private var ready = false
 
   static let height: CGFloat = 280
 
+  /// `-MahamGlow 0`: the speed test without the light that plays.
+  private static var off: Bool {
+    #if DEBUG
+      return PreviewMode.isOn && UserDefaults.standard.string(forKey: "MahamGlow") == "0"
+    #else
+      return false
+    #endif
+  }
+
   var body: some View {
     let tint = GlowTint(palette)
-    let plays = shown && !reduceMotion && !lowPower
+    let plays = shown && ready && !reduceMotion && !lowPower && !Self.off
     ZStack(alignment: .bottom) {
       if shown {
         LinearGradient(
@@ -76,6 +87,12 @@ struct MenuGlowView: View {
     .frame(maxWidth: .infinity)
     .frame(height: Self.height, alignment: .bottom)
     .animation(.easeInOut(duration: 0.6), value: plays)
+    .task(id: shown) {
+      ready = false
+      guard shown else { return }
+      try? await Task.sleep(for: .milliseconds(450))
+      if !Task.isCancelled { ready = true }
+    }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
     .onReceive(
@@ -143,7 +160,7 @@ struct GlowTint: Equatable {
   }
 }
 
-/// The light that plays: layers whose movements are handed to the iPhone once and repeat there.
+/// The light that plays: pictures whose movements are handed to the iPhone once and repeat there.
 private struct GlowLayers: UIViewRepresentable {
   let tint: GlowTint
   let rise: MenuGlow.Rise
@@ -154,29 +171,20 @@ private struct GlowLayers: UIViewRepresentable {
   func updateUIView(_ view: GlowLayersView, context: Context) { view.show(tint: tint, rise: rise, still: still) }
 }
 
-/// Two soft lights that drift, breathe and turn in colour, and a field of small dots seen only where
-/// they shine. Each movement goes there and back at its own slow pace, counted from the iPhone's
-/// clock: a page opened over another goes on where the light of the last one was.
+/// Two soft lights that drift, breathe and turn in colour, the first with a field of small dots in
+/// it. All of it is drawn once, as pictures that are then only moved and faded (no mask, no gradient
+/// worked out again): the menu's glass over it is work enough. Each movement goes there and back at
+/// its own slow pace, counted from the iPhone's clock: a page opened over another goes on where the
+/// light of the last one was.
 private final class GlowLayersView: UIView {
-  private struct Light {
-    let glow = CAGradientLayer()
-    /// The same light in the dots' veil.
-    let window = CAGradientLayer()
-    let width: CGFloat
-    let reach: CGFloat
-    let strength: Double
-    let drift: CGFloat
-  }
-
-  private let lights = [
-    Light(width: 0.95, reach: 0.98, strength: 0.24, drift: 0.17),
-    Light(width: 0.7, reach: 0.8, strength: 0.15, drift: -0.11),
-  ]
-  /// The lights together, and the dots: what swells when a tab is tapped.
+  /// Everything: what swells when a tab is tapped.
   private let stage = CALayer()
+  private let first = CALayer()
+  private let second = CALayer()
+  private let cool = CALayer()
+  private let warm = CALayer()
   private let dots = CALayer()
   private let twinkle = CALayer()
-  private let veil = CALayer()
 
   private var tint: GlowTint?
   private var rise = MenuGlow.Rise()
@@ -185,7 +193,7 @@ private final class GlowLayersView: UIView {
   private var drawing: Task<Void, Never>?
 
   /// What the light is at rest, so that it can swell.
-  private static let rest: Float = 0.62
+  nonisolated fileprivate static let rest = 0.62
   private static let pace = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
 
   init() {
@@ -193,21 +201,17 @@ private final class GlowLayersView: UIView {
     isUserInteractionEnabled = false
     clipsToBounds = true
     layer.addSublayer(stage)
-    stage.opacity = Self.rest
-    for light in lights {
-      for part in [light.glow, light.window] {
-        part.type = .radial
-        part.startPoint = CGPoint(x: 0.5, y: 0.5)
-        part.endPoint = CGPoint(x: 1, y: 1)
-      }
-      light.window.colors = [0.86, 0.38, 0].map { UIColor(white: 0, alpha: $0).cgColor }
-      stage.addSublayer(light.glow)
-      veil.addSublayer(light.window)
+    stage.opacity = Float(Self.rest)
+    for light in [second, first] {
+      light.anchorPoint = CGPoint(x: 0.5, y: 1)
+      stage.addSublayer(light)
     }
-    veil.backgroundColor = UIColor(white: 0, alpha: 0.14).cgColor
-    dots.mask = veil
-    dots.addSublayer(twinkle)
-    stage.addSublayer(dots)
+    for part in [cool, warm, dots, twinkle] {
+      part.anchorPoint = CGPoint(x: 0.5, y: 1)
+      first.addSublayer(part)
+    }
+    // Each picture is faded by itself, not all of them put together first.
+    for layer in [stage, first, second] { layer.allowsGroupOpacity = false }
     // A movement can be dropped while the app is away: they all start again as it comes back.
     NotificationCenter.default.addObserver(
       self, selector: #selector(back), name: UIApplication.willEnterForegroundNotification, object: nil)
@@ -237,21 +241,19 @@ private final class GlowLayersView: UIView {
     super.layoutSubviews()
     guard let tint, bounds.width > 0, bounds.height > 0, laidOut != bounds.size else { return }
     laidOut = bounds.size
+    let art = GlowArt(tint: tint, size: bounds.size, scale: traitCollection.displayScale)
     quietly {
       stage.frame = bounds
-      dots.frame = bounds
-      twinkle.frame = bounds
-      veil.frame = bounds
-      for light in lights {
-        let reach = bounds.height * light.reach
-        let size = CGSize(width: bounds.width * light.width * 2, height: reach * 2)
-        light.glow.bounds = CGRect(origin: .zero, size: size)
-        light.window.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 0.85, height: size.height * 1.2))
-        light.glow.colors = Self.colors(tint, warmth: 0.1, strength: light.strength)
+      let middle = CGPoint(x: art.wide / 2, y: bounds.height)
+      first.bounds = CGRect(x: 0, y: 0, width: art.wide, height: bounds.height)
+      for part in [cool, warm, dots, twinkle] {
+        part.bounds = first.bounds
+        part.position = middle
       }
+      second.bounds = first.bounds
       place()
     }
-    drawDots(tint)
+    draw(art)
     play()
   }
 
@@ -267,32 +269,27 @@ private final class GlowLayersView: UIView {
   // MARK: Movement
 
   private func play() {
-    guard !still, let tint else {
+    guard !still else {
       freeze()
       return
     }
-    stage.speed = 1
-    stage.timeOffset = 0
     let width = bounds.width
     quietly {
-      for light in lights {
-        for part in [light.glow, light.window] {
-          swing(part, "transform.translation.x", from: -light.drift * width, to: light.drift * width, seconds: 6.5)
-        }
-        swing(light.window, "transform.translation.y", from: 18, to: -14, seconds: 3.7)
-        swing(light.glow, "opacity", from: 0.7, to: 1, seconds: 3.7)
-        swing(
-          light.glow, "colors", from: Self.colors(tint, warmth: 0, strength: light.strength),
-          to: Self.colors(tint, warmth: 0.9, strength: light.strength), seconds: light.drift > 0 ? 7.3 : 8.9)
-      }
+      stage.speed = 1
+      stage.timeOffset = 0
+      swing(first, "transform.translation.x", from: -0.17 * width, to: 0.17 * width, seconds: 6.5)
+      swing(second, "transform.translation.x", from: 0.11 * width, to: -0.11 * width, seconds: 6.5)
+      swing(first, "opacity", from: 0.72, to: 1, seconds: 3.7)
+      swing(warm, "opacity", from: 0, to: 1, seconds: 7.3)
       // The dots grow and shrink in turn: one drawing of them fades into the other.
-      swing(twinkle, "opacity", from: 0, to: 1, seconds: 2.3)
+      swing(dots, "opacity", from: 1, to: 0.3, seconds: 2.3)
+      swing(twinkle, "opacity", from: 0.3, to: 1, seconds: 2.3)
     }
     gather()
   }
 
   /// There and back, for ever, in step with the iPhone's clock.
-  private func swing(_ layer: CALayer, _ key: String, from: Any, to: Any, seconds: Double) {
+  private func swing(_ layer: CALayer, _ key: String, from: Double, to: Double, seconds: Double) {
     let swing = CABasicAnimation(keyPath: key)
     swing.fromValue = from
     swing.toValue = to
@@ -309,29 +306,28 @@ private final class GlowLayersView: UIView {
 
   /// To where the light was called, with a swell that comes quickly and goes slowly.
   private func gather() {
-    let since = max(0, Date().timeIntervalSince(rise.at))
+    // The light starts a moment after the tap that called it: it comes in from there.
+    let since = max(0, Date().timeIntervalSince(rise.at) - 0.45)
     quietly {
       place()
-      for (index, light) in lights.enumerated() {
-        let place = index == 0 ? rise.origin : 1 - rise.origin
-        let before = index == 0 ? rise.before : 1 - rise.before
-        for part in [light.glow, light.window] {
-          part.removeAnimation(forKey: "gather")
-          guard since < 0.9, before != place else { continue }
-          let move = CABasicAnimation(keyPath: "position.x")
-          move.fromValue = bounds.width * before
-          move.toValue = bounds.width * place
-          move.duration = 0.9
-          move.beginTime = part.convertTime(CACurrentMediaTime(), from: nil) - since
-          move.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-          part.add(move, forKey: "gather")
-        }
+      for (light, place, before) in [
+        (first, rise.origin, rise.before), (second, 1 - rise.origin, 1 - rise.before),
+      ] {
+        light.removeAnimation(forKey: "gather")
+        guard since < 0.9, before != place else { continue }
+        let move = CABasicAnimation(keyPath: "position.x")
+        move.fromValue = bounds.width * before
+        move.toValue = bounds.width * place
+        move.duration = 0.9
+        move.beginTime = light.convertTime(CACurrentMediaTime(), from: nil) - since
+        move.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        light.add(move, forKey: "gather")
       }
       guard since < 3 else { return }
       let swell = CAKeyframeAnimation(keyPath: "opacity")
-      let top = min(1, Self.rest * Float(1 + 0.6 * rise.strength))
+      let top = min(1, Self.rest * (1 + 0.6 * rise.strength))
       swell.values = [Self.rest, top, Self.rest]
-      swell.keyTimes = [0, 0.12, 1]
+      swell.keyTimes = [0, 0.2, 1]
       swell.duration = 3
       swell.beginTime = stage.convertTime(CACurrentMediaTime(), from: nil) - since
       swell.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
@@ -339,12 +335,10 @@ private final class GlowLayersView: UIView {
     }
   }
 
-  /// Where the lights stand, just under the bottom edge.
+  /// Where the lights stand.
   private func place() {
-    for (index, light) in lights.enumerated() {
-      let x = bounds.width * (index == 0 ? rise.origin : 1 - rise.origin)
-      for part in [light.glow, light.window] { part.position = CGPoint(x: x, y: bounds.height + 20) }
-    }
+    first.position = CGPoint(x: bounds.width * rise.origin, y: bounds.height)
+    second.position = CGPoint(x: bounds.width * (1 - rise.origin), y: bounds.height)
   }
 
   /// Covered, or the app is away: the light stays as it is.
@@ -364,60 +358,93 @@ private final class GlowLayersView: UIView {
 
   // MARK: Drawing
 
-  /// Made up for the light being `rest` strong when nothing is tapped.
-  private static func colors(_ tint: GlowTint, warmth: Double, strength: Double) -> [CGColor] {
-    let full = strength * (tint.dark ? 1 : 0.55) / Double(rest)
-    return [(warmth, full), (min(1, warmth + 0.1), full * 0.45), (warmth, 0)].map {
-      UIColor(tint.color(warmth: $0.0, opacity: $0.1)).cgColor
-    }
-  }
-
-  /// The dots, drawn once for a screen and a theme, away from the main thread.
-  private func drawDots(_ tint: GlowTint) {
-    let field = GlowDots(tint: tint, size: bounds.size, scale: traitCollection.displayScale)
+  /// The pictures, drawn once for a screen and a theme, away from the main thread.
+  private func draw(_ art: GlowArt) {
     drawing?.cancel()
-    if let ready = GlowDots.drawn, ready.field == field {
-      show(ready.images)
+    if let ready = GlowArt.drawn, ready.art == art {
+      show(ready.pictures)
       return
     }
     drawing = Task { [weak self] in
-      let images = await Task.detached(priority: .utility) { () -> [UIImage] in
-        let first = field.image(turned: 0)
-        return [first, field.image(turned: .pi)]
-      }.value
-      GlowDots.drawn = (field, images)
-      if !Task.isCancelled { self?.show(images) }
+      let pictures = await Task.detached(priority: .utility) { art.pictures() }.value
+      GlowArt.drawn = (art, pictures)
+      if !Task.isCancelled { self?.show(pictures) }
     }
   }
 
-  private func show(_ images: [UIImage]) {
+  private func show(_ pictures: GlowArt.Pictures) {
     quietly {
-      dots.contents = images[0].cgImage
-      twinkle.contents = images[1].cgImage
+      cool.contents = pictures.cool.cgImage
+      warm.contents = pictures.warm.cgImage
+      second.contents = pictures.second.cgImage
+      dots.contents = pictures.dots.cgImage
+      twinkle.contents = pictures.twinkle.cgImage
     }
   }
 }
 
-/// The field of dots: rows of small dots, largest a little above the bottom edge and gone further up.
-private struct GlowDots: Equatable, Sendable {
+/// The light's pictures, each twice as wide as the screen with the light in its middle, so that it
+/// covers the screen wherever it stands.
+private struct GlowArt: Equatable, Sendable {
+  struct Pictures: Sendable {
+    let cool: UIImage
+    let warm: UIImage
+    let second: UIImage
+    let dots: UIImage
+    let twinkle: UIImage
+  }
+
   let tint: GlowTint
   let size: CGSize
   let scale: CGFloat
 
-  /// The last field drawn: every page shows the same one.
-  @MainActor static var drawn: (field: GlowDots, images: [UIImage])?
+  var wide: CGFloat { (size.width * 2).rounded(.up) }
 
-  private static let spacing: CGFloat = 7.5
+  /// The last ones drawn: every page shows the same.
+  @MainActor static var drawn: (art: GlowArt, pictures: Pictures)?
 
-  func image(turned phase: Double) -> UIImage {
+  func pictures() -> Pictures {
+    Pictures(
+      // One turns into the other: each has its share of the light.
+      cool: light(warmth: 0, strength: tint.dark ? 0.16 : 0.09, width: 0.95, reach: 0.98),
+      warm: light(warmth: 0.9, strength: tint.dark ? 0.12 : 0.065, width: 0.95, reach: 0.98),
+      second: light(warmth: 0.45, strength: tint.dark ? 0.13 : 0.07, width: 0.7, reach: 0.8),
+      dots: field(turned: 0), twinkle: field(turned: .pi))
+  }
+
+  private func picture(scale: CGFloat, _ draw: (CGContext) -> Void) -> UIImage {
     let format = UIGraphicsImageRendererFormat()
-    format.scale = max(1, scale)
+    format.scale = scale
     format.opaque = false
-    return UIGraphicsImageRenderer(size: size, format: format).image { drawing in
-      let context = drawing.cgContext
-      let spacing = Self.spacing
+    return UIGraphicsImageRenderer(size: CGSize(width: wide, height: size.height), format: format)
+      .image { draw($0.cgContext) }
+  }
+
+  /// Half an ellipse of light standing on the bottom edge. It is soft all over: a small picture will do.
+  private func light(warmth: Double, strength: Double, width: Double, reach: Double) -> UIImage {
+    picture(scale: 0.5) { context in
+      let full = strength / GlowLayersView.rest
+      let colors = [(warmth, full), (min(1, warmth + 0.1), full * 0.45), (warmth, 0)].map {
+        UIColor(tint.color(warmth: $0.0, opacity: $0.1)).cgColor
+      }
+      guard
+        let gradient = CGGradient(
+          colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray, locations: [0, 0.45, 1])
+      else { return }
+      let reach = size.height * reach
+      context.translateBy(x: wide / 2, y: size.height + 20)
+      context.scaleBy(x: size.width * width / reach, y: 1)
+      context.drawRadialGradient(
+        gradient, startCenter: .zero, startRadius: 0, endCenter: .zero, endRadius: reach, options: [])
+    }
+  }
+
+  /// The field of dots: rows of small dots, largest a little above the bottom edge and gone further
+  /// up, strongest in the middle of the light.
+  private func field(turned phase: Double) -> UIImage {
+    picture(scale: min(2, max(1, scale))) { context in
+      let spacing: CGFloat = 7.5
       let rows = Int(size.height / spacing)
-      let columns = Int(size.width / spacing) + 1
       guard rows > 0 else { return }
       for row in 0..<rows {
         let y = size.height - CGFloat(row) * spacing
@@ -425,14 +452,17 @@ private struct GlowDots: Equatable, Sendable {
         let distance = (height - 0.23) / 0.3
         let band = exp(-(distance < 0 ? distance * distance * 0.55 : distance * distance * 2.6))
         guard band > 0.06 else { continue }
-        for column in 0...columns {
+        for column in 0...Int(wide / spacing) {
           let x = CGFloat(column) * spacing + (row % 2 == 0 ? 0 : spacing / 2)
-          let dot = band * (0.75 + 0.25 * sin(Double(x) * 0.045 + height * 9 + phase))
-          let side = spacing * 0.62 * CGFloat(dot.squareRoot())
-          let colour = tint.color(
+          let away = abs(Double((x - wide / 2) / size.width))
+          let shape = (0.16 + 0.84 * exp(-(away / 0.22) * (away / 0.22))) * max(0, min(1, (0.95 - away) / 0.3))
+          let dot = band * shape * (0.75 + 0.25 * sin(Double(x) * 0.045 + height * 9 + phase))
+          guard dot > 0.02 else { continue }
+          let side = spacing * 0.62 * CGFloat(max(0.3, dot).squareRoot())
+          let color = tint.color(
             warmth: min(1, 0.25 + height * 0.35), bright: tint.dark ? 1 : min(1, tint.brightness + 0.05),
-            opacity: (tint.dark ? 0.26 : 0.24) * dot)
-          context.setFillColor(UIColor(colour).cgColor)
+            opacity: min(1, (tint.dark ? 0.26 : 0.24) * dot * 1.25))
+          context.setFillColor(UIColor(color).cgColor)
           context.fillEllipse(in: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
         }
       }

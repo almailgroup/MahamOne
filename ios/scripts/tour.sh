@@ -3,7 +3,7 @@
 # opens the main pages with 2,000 documents and keeps how long the main thread was held (tour-….txt).
 # Then the same again with the sampler on, for where its time went (tour-….sample.txt): it stops the
 # app for each sample, so the times of that second launch (tour-…-traced.txt) say nothing.
-# TRACE=0 leaves that second part out.
+# EXTRA holds more launch options. TRACE=0 leaves that second part out.
 set -u
 APP=$1
 OUT=$2
@@ -18,7 +18,7 @@ launch() {
   : > "$file"
   local launched
   launched=$(xcrun simctl launch --stdout="$file" --stderr=/dev/null "$DEVICE" "$ID" \
-    -MahamPreview 1 -MahamScheme light -MahamLanguage en "$@") || exit 1
+    -MahamPreview 1 -MahamScheme light -MahamLanguage en ${EXTRA:-} "$@") || exit 1
   pid=${launched##* }
 }
 
