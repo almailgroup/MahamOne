@@ -444,7 +444,7 @@ struct DcEditorPage: View {
             "{document} {number} saved, but its files were not. Attach them again on its page.",
             ["document": t(type.singular), "number": issued.str("number")]))
       } else {
-        model.confirm(DcWrite.savedText(type, number: issued.str("number")))
+        model.confirm(DcWrite.savedText(type, number: issued.str("number")), action: sendAction(issued, intent: intent))
       }
       original = self.doc
       finish(issued)
@@ -472,6 +472,20 @@ struct DcEditorPage: View {
         errors["number"] = t("This number is already used.")
       }
       DcWrite.fail(model, error)
+    }
+  }
+
+  /// Send, on the saved toast of an invoice or quote that is out of drafts: it only brings up the
+  /// message on the document's own page, to check and send there. Nil when the PDF was asked for.
+  private func sendAction(_ saved: JSONValue, intent: String) -> ToastAction? {
+    guard type == .invoice || type == .quote, intent != "download", DcWrite.edits(model) else { return nil }
+    // Issued and not settled yet: a draft is sent by its page's own Send, which issues it.
+    guard saved.str("status") == DcRules.issuedStatus(type.rawValue) else { return nil }
+    let id = saved.rid
+    let path = DcWrite.viewRoute(saved).path
+    return ToastAction(label: t("Send")) { [router] in
+      // The toast outlasts the page for a few seconds: left by then, the page comes back first.
+      router.openHere(path: path) { DcSendRequest.shared.ask(id, .email(reminder: false)) }
     }
   }
 

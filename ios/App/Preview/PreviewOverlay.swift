@@ -45,7 +45,7 @@
       case .answer:
         model.ai.openReport()
         await AssistantBrain(model: model, router: router, suite: suite, chrome: chrome)
-          .ask(t("How much do clients owe me?"), path: router.currentPath)
+          .ask(PreviewMode.options.ask ?? t("How much do clients owe me?"), path: router.currentPath)
       }
     }
   }

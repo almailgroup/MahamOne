@@ -305,8 +305,9 @@ struct AIAssistantPanel: View {
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationDragIndicator(.visible)
     .environment(\.openURL, OpenURLAction { url in follow(url) })
-    .onAppear {
-      guard ai.startsListening else { return }
+    // Also when it is asked for with the panel already open (Siri, Control Center).
+    .onChange(of: ai.startsListening, initial: true) { _, starts in
+      guard starts else { return }
       ai.startsListening = false
       detent = .medium
       listen()
@@ -427,9 +428,11 @@ struct AIAssistantPanel: View {
     let ai = model.ai
     let brain = self.brain
     let said = ai.question(before: id)
+    // The page the panel was opened on: what "this" and "them" in the question mean.
+    let page = path
     ai.retry(
-      id, system: brain.system(path), known: model.one.aiKnownValues, auth: model.services?.auth,
-      act: { [place = ai.place] in await brain.act(on: $0, said: said, asked: place) })
+      id, system: brain.system(page), known: model.one.aiKnownValues, auth: model.services?.auth,
+      act: { [place = ai.place] in await brain.act(on: $0, said: said, asked: place, path: page) })
   }
 
   /// A link in an answer: a page of Maham One opens here; nothing opens the website.

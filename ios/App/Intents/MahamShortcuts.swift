@@ -3,6 +3,24 @@ import AppIntents
 /// What Siri, Spotlight and the Shortcuts app offer without any setting up.
 struct MahamShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
+    // The assistant first: its report of the day, and talking to it.
+    AppShortcut(
+      intent: OpenReportIntent(),
+      phrases: [
+        "My day in \(.applicationName)",
+        "Show my day in \(.applicationName)",
+        "Open the daily report in \(.applicationName)",
+      ],
+      shortTitle: "My day",
+      systemImageName: "sun.max")
+    AppShortcut(
+      intent: TalkToAssistantIntent(),
+      phrases: [
+        "Talk to \(.applicationName)",
+        "Ask \(.applicationName)",
+      ],
+      shortTitle: "Talk to Maham",
+      systemImageName: "mic")
     AppShortcut(
       intent: AddTaskIntent(),
       phrases: [
@@ -32,10 +50,9 @@ struct MahamShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: OpenTodayIntent(),
       phrases: [
-        "Open today in \(.applicationName)",
-        "Show my day in \(.applicationName)",
+        "Open today in \(.applicationName)"
       ],
       shortTitle: "Open today",
-      systemImageName: "sun.max")
+      systemImageName: "calendar")
   }
 }

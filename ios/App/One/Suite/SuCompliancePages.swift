@@ -518,7 +518,20 @@ struct SuComplianceDocumentsPage: View {
   @State private var linked: String?
 
   private func takeQuery() {
-    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath), let id = asked["doc"] else { return }
+    guard let asked = ListChipRequest.shared.takeQuery(page: linkPath) else { return }
+    // `?renew=`: the assistant's Renew opens one paper's renewal form, for those the list offers it to.
+    if let asking = asked["renew"] {
+      let key = asking.removingPercentEncoding ?? asking
+      let register = SuRegister(model.one)
+      let entry = register.entries.first { $0.key == key }
+      if let entry, SuPaperGate(model).shows(entry), SwAccess(model, app: .compliance).edits,
+        SwComplianceGate.renews(entry)
+      {
+        renewing = SwRenewing(entry: entry, owner: register.owner(entry, clients: clientsById(register)))
+      }
+      return
+    }
+    guard let id = asked["doc"] else { return }
     linked = id
     openLinked()
   }

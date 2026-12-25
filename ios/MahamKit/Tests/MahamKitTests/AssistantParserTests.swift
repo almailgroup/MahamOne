@@ -112,7 +112,9 @@ struct AssistantParserTests {
     #expect(parse("Pay Gulf Paper") == paid("payment_out", "Gulf Paper Supplies", nil, currency: nil))
     #expect(parse("Make a payment") == paid("payment_out", "", nil, currency: nil))
     #expect(parse("Record a payment") == paid("payment_in", "", nil, currency: nil))
-    #expect(parse("Blue Harbour paid invoice 107") == paid("payment_in", blue, nil, currency: nil))
+    var forInvoice = AssistantDraft(kind: "payment_in", name: blue)
+    forInvoice.reference = "107"
+    #expect(parse("Blue Harbour paid invoice 107") == .create(forInvoice))
   }
 
   /// Only a price goes in as one: not how many, nor a day, nor a record's number.
@@ -240,11 +242,12 @@ struct AssistantParserTests {
 
   func new(
     _ kind: String, _ name: String = "", _ amount: Double? = nil, _ currency: String? = nil, _ note: String = "",
-    method: String? = nil, due: String? = nil
+    method: String? = nil, due: String? = nil, reference: String? = nil
   ) -> AssistantCommand {
     .create(
       AssistantDraft(
-        kind: kind, name: name, amount: amount, currency: currency, note: note, method: method, due: due))
+        kind: kind, name: name, amount: amount, currency: currency, note: note, method: method, due: due,
+        reference: reference))
   }
 
   private var blue: String { "Blue Harbour Cafe" }
@@ -309,7 +312,7 @@ struct AssistantParserTests {
   /// Said with its number, a record is found, whatever else was asked of it.
   @Test(arguments: [
     ("is invoice 107 paid", "107"), ("was bill 4521 paid", "4521"), ("has invoice 107 been paid", "107"),
-    ("did blue harbour pay invoice 107", "107"), ("mark invoice 107 as paid", "107"),
+    ("did blue harbour pay invoice 107", "107"),
     ("دفعنا فاتورة ٤٥٢١ ولا لا", "٤٥٢١"),
     ("i want to add 50 kd discount to invoice 107", "107"), ("change the price of invoice 107 to 300 kd", "107"),
     ("how much is invoice 107", "107"), ("what's the total of invoice 107", "107"), ("كم قيمة فاتورة ١٠٧", "١٠٧"),
@@ -353,7 +356,7 @@ struct AssistantParserTests {
     ("how many invoices did we send this month", "/invoices"), ("how many invoices do we have", "/invoices"),
     ("how many invoices this month", "/invoices"), ("كم فاتورة هذا الشهر", "/invoices"),
     ("كم فاتورة عندنا", "/invoices"),
-    ("how many employees do we have", "/employees"), ("what's our profit", "/reports/profit-and-loss"),
+    ("how many employees do we have", "/employees"),
     // Sold in another time than this month.
     ("how much did we sell last month", "/invoices"), ("كم بعنا الشهر اللي طاف", "/invoices"),
     ("how much did we sell last year", "/invoices"), ("total sales this year", "/invoices"),
@@ -431,14 +434,14 @@ struct AssistantParserTests {
     expect("paid 50 kd visa", new("expense", "", 50, "KWD", method: "card"))
   }
 
-  /// A record's number is never its amount.
+  /// A record's number is never its amount: it says which invoice or bill the payment is for.
   @Test func paymentsForDocuments() {
-    expect("record payment for invoice 107", new("payment_in"))
-    expect("record payment for invoice 107 from blue harbour", new("payment_in", blue))
-    expect("received payment for invoice 107", new("payment_in"))
-    expect("سجل دفعة من بلو هاربر عن فاتورة ١٠٧", new("payment_in", blue))
-    expect("سجل دفعة على الفاتورة ١٠٧", new("payment_in"))
-    expect("record payment to gulf paper for bill 4521", new("payment_out", gulf))
+    expect("record payment for invoice 107", new("payment_in", reference: "107"))
+    expect("record payment for invoice 107 from blue harbour", new("payment_in", blue, reference: "107"))
+    expect("received payment for invoice 107", new("payment_in", reference: "107"))
+    expect("سجل دفعة من بلو هاربر عن فاتورة ١٠٧", new("payment_in", blue, reference: "١٠٧"))
+    expect("سجل دفعة على الفاتورة ١٠٧", new("payment_in", reference: "١٠٧"))
+    expect("record payment to gulf paper for bill 4521", new("payment_out", gulf, reference: "4521"))
     expect("record payment from client 300", new("payment_in", "", 300))
     expect(
       "new invoice for blue harbour for maintenance service 150", new("invoice", blue, 150, nil, "maintenance service"))
@@ -699,7 +702,7 @@ struct AssistantParserTests {
     expect("set a reminder for sandline", .record("sandline", .remind))
     expect("how many clients do we have", .open(page: "/clients"))
     expect("what were our sales last month", .open(page: "/invoices"))
-    expect("convert quote 12 to an invoice", .find("12"))
+    expect("convert quote 12 to an invoice", .record("12", .convert))
     expect("كم كانت مبيعاتنا الشهر الماضي", .open(page: "/invoices"))
     expect("مبيعات هالشهر", .figure(.sales))
     expect("ورني المبيعات حسب العميل", .open(page: "/reports/sales"))
@@ -965,6 +968,54 @@ struct AssistantParserTests {
     }
     hear("not paid invoices", .open(page: "/invoices?status=unpaid"))
     hear("lets send invoice 215 to hala bakery", .record("215 to hala bakery", .send))
+  }
+
+  /// Two papers named are no amount, what they would do is not done, and a payment for a bill is ours.
+  @Test func papersAndPayersKeptApart() {
+    hear("invoices 212 and 213 were paid", .find("212"))
+    hear("mark invoices 212 and 213 as paid", .find("212"))
+    hear("الفاتورة ٢١٢ و ٢١٣ اندفعت", .find("٢١٢"))
+    hear("pay bill 4521 and 4522", .find("4521"))
+    hear("they want to pay invoice 212", .find("212"))
+    hear("invoice 212 paid 250", new("payment_in", "", 250, reference: "212"))
+    hear("pay bill 4521 120 kd", new("payment_out", "", 120, "KWD", reference: "4521"))
+    hear("paid 250 for bill 4521", new("payment_out", "", 250, reference: "4521"))
+    hear("record a payment for bill 4521", new("payment_out", reference: "4521"))
+    hear("record payment of 250 for bill 4521", new("payment_out", "", 250, reference: "4521"))
+    hear("سجل دفعة لفاتورة المورد ٤٥٢١", new("payment_out", reference: "٤٥٢١"))
+    hear(
+      "record payment for invoice 107 from blue harbour", new("payment_in", "Blue Harbour Cafe", reference: "107"))
+    hear("pay them 200", new("payment_out", "", 200))
+    hear("they paid 250", new("payment_in", "", 250))
+    hear("they paid 250 kd by knet", new("payment_in", "", 250, "KWD", method: "knet"))
+    for text in [
+      "they want to pay 100", "they want to buy 10 chairs", "she spent 20 kd on lunch", "he paid the supplier 200",
+      "he paid gulf paper 200", "they paid the rent 500",
+    ] {
+      hear(text, .ask)
+    }
+  }
+
+  /// The sentences the app itself offers to tap, as written in both languages.
+  @Test func offeredSentences() {
+    for text in ["What should I do next?", "ما الخطوة التالية؟"] { hear(text, .next) }
+    for text in ["What is expiring soon?", "ما الذي ينتهي قريباً؟"] { hear(text, .papers("")) }
+    for text in ["What is low on stock?", "ما الناقص بالمخزن؟"] { hear(text, .open(page: "/products?filter=low")) }
+    for text in ["What are my tasks today?", "ما مهامي اليوم؟"] { hear(text, .figure(.tasks)) }
+    for text in ["Record a payment for this", "سجّل دفعة لهذه الفاتورة"] { hear(text, new("payment_in")) }
+    for text in ["Send it on WhatsApp", "أرسلها على واتساب"] { hear(text, .record("", .whatsapp)) }
+    for text in ["Remind them to pay", "ذكّرهم بالدفع"] { hear(text, .record("", .remind)) }
+    for text in ["What do they owe?", "كم عليهم؟", "Send them their statement", "أرسل لهم كشف الحساب"] {
+      hear(text, .balance(name: ""))
+    }
+    for text in ["New invoice for them", "أنشئ فاتورة جديدة لهم"] { hear(text, new("invoice")) }
+    for text in [
+      "Record a payment for this", "سجّل دفعة لهذه الفاتورة", "Send it on WhatsApp", "أرسلها على واتساب",
+      "Remind them to pay", "ذكّرهم بالدفع", "What do they owe?", "كم عليهم؟", "New invoice for them",
+      "أنشئ فاتورة جديدة لهم", "Send them their statement", "أرسل لهم كشف الحساب",
+    ] {
+      #expect(AssistantParser.points(text), "\(text)")
+    }
   }
 
   @Test func refused() {
@@ -1392,7 +1443,9 @@ struct AssistantParserTests {
   @Test func amountsAsSpoken() {
     hear("paid 12 500 kd rent", new("expense", "", 12500, "KWD", "rent"), with: neighbours)
     hear("استلمت ١ ٢٠٠ دينار من ساندلاين", new("payment_in", "Sandline Interiors", 1200, "KWD"), with: neighbours)
-    hear("sandline paid invoice 215 300 kd", new("payment_in", "Sandline Interiors", 300, "KWD"), with: neighbours)
+    hear(
+      "sandline paid invoice 215 300 kd", new("payment_in", "Sandline Interiors", 300, "KWD", reference: "215"),
+      with: neighbours)
     hear("دفعت ثلاث دنانير وسبعمية وخمسين غدا", new("expense", "", 3.75, "KWD", "غدا"), with: neighbours)
     hear("paid point five kd for parking", new("expense", "", 0.5, "KWD", "parking"), with: neighbours)
     hear("expense point 75 kd tea", new("expense", "", 0.75, "KWD", "tea"), with: neighbours)
@@ -1537,6 +1590,601 @@ struct AssistantParserTests {
     #expect(found("al mutairi", [.customer, .vendor]) == ["Ahmed Al Mutairi", "Al Mutairi Transport"])
   }
 
+  // MARK: A payment for a named invoice or bill
+
+  /// The number said is kept for the app to find the record: the payment's form opens on it.
+  @Test func paidPapers() {
+    expect("invoice 107 was paid by transfer", new("payment_in", method: "bank_transfer", reference: "107"))
+    expect("mark invoice 107 as paid", new("payment_in", reference: "107"))
+    expect("record invoice 107 as paid", new("payment_in", reference: "107"))
+    expect("invoice 107 paid", new("payment_in", reference: "107"))
+    expect("invoice 107 has been paid in full", new("payment_in", reference: "107"))
+    expect("invoice 107 got paid today by knet", new("payment_in", method: "knet", reference: "107"))
+    expect("invoice 107 paid 250 kd cash", new("payment_in", "", 250, "KWD", method: "cash", reference: "107"))
+    expect("Sandline paid invoice 107", new("payment_in", sandline, reference: "107"))
+    expect("the invoice 107 was paid by Sandline", new("payment_in", sandline, reference: "107"))
+    expect(
+      "received 250 from Blue Harbour by transfer for invoice 107",
+      new("payment_in", blue, 250, method: "bank_transfer", reference: "107"))
+    expect("Blue Harbour paid INV-0107 by transfer", new("payment_in", blue, method: "bank_transfer", reference: "INV-0107"))
+    expect("invoice INV-0107 was paid", new("payment_in", reference: "INV-0107"))
+    expect("they paid invoice 107", new("payment_in", reference: "107"))
+    expect("الفاتورة ١٠٧ اندفعت", new("payment_in", reference: "١٠٧"))
+    expect("فاتورة ١٠٧ مدفوعة", new("payment_in", reference: "١٠٧"))
+    expect("سجل الفاتورة ١٠٧ مدفوعة", new("payment_in", reference: "١٠٧"))
+    expect("خل الفاتورة ١٠٧ مدفوعة", new("payment_in", reference: "١٠٧"))
+    expect("علم فاتورة ١٠٧ مدفوعة", new("payment_in", reference: "١٠٧"))
+    expect("اندفعت فاتورة ١٠٧ تحويل", new("payment_in", method: "bank_transfer", reference: "١٠٧"))
+    expect("الفاتورة رقم ١٠٧ اندفعت كاش", new("payment_in", method: "cash", reference: "١٠٧"))
+    expect("ساندلاين دفعوا فاتورة ١٠٧", new("payment_in", sandline, reference: "١٠٧"))
+    expect(
+      "استلمت ٢٥٠ من بلو هاربر تحويل عن فاتورة ١٠٧",
+      new("payment_in", blue, 250, method: "bank_transfer", reference: "١٠٧"))
+    expect("بلو هاربر حولوا ٢٥٠ دينار عن الفاتورة ١٠٧", new("payment_in", blue, 250, "KWD", reference: "١٠٧"))
+  }
+
+  /// A bill is ours to pay, and so is an invoice we say we paid.
+  @Test func paidBills() {
+    expect("bill 4521 paid", new("payment_out", reference: "4521"))
+    expect("pay bill 4521", new("payment_out", reference: "4521"))
+    expect("paid bill 4521", new("payment_out", reference: "4521"))
+    expect("mark bill 4521 as paid", new("payment_out", reference: "4521"))
+    expect("we paid bill 4521 by cheque", new("payment_out", method: "cheque", reference: "4521"))
+    expect("I paid invoice 107", new("payment_out", reference: "107"))
+    expect("paid 250 for bill 4521", new("payment_out", "", 250, reference: "4521"))
+    expect(
+      "we paid 300 kd for bill 4521 by transfer",
+      new("payment_out", "", 300, "KWD", method: "bank_transfer", reference: "4521"))
+    expect(
+      "bill 4521 from Gulf Paper was paid by cheque", new("payment_out", gulf, method: "cheque", reference: "4521"))
+    expect("pay bill 4521 from Gulf Paper 120 kd", new("payment_out", gulf, 120, "KWD", reference: "4521"))
+    expect("دفعنا فاتورة ٤٥٢١", new("payment_out", reference: "٤٥٢١"))
+    expect("ادفع فاتورة ٤٥٢١", new("payment_out", reference: "٤٥٢١"))
+    expect("سددنا فاتورة ٤٥٢١ بشيك", new("payment_out", method: "cheque", reference: "٤٥٢١"))
+    expect("سدد فاتورة ٤٥٢١ من جلف بيبر ١٢٠ دينار", new("payment_out", gulf, 120, "KWD", reference: "٤٥٢١"))
+  }
+
+  /// Not paid, partly paid, asked about, or who paid is not said: the record is shown, nothing is filled in.
+  @Test(arguments: [
+    ("paid invoice 107", "107"), ("invoice 107 is not paid", "107"), ("invoice 107 hasn't been paid", "107"),
+    ("invoice 107 was partially paid", "107"), ("is invoice 107 paid?", "107"), ("invoice 107 paid?", "107"),
+    ("if invoice 107 is paid tell me", "107"), ("has invoice 107 been paid", "107"), ("invoice 107 is unpaid", "107"),
+    ("invoice 107 was sent", "107"), ("mark invoice 107 as sent", "107"), ("quote 12 was paid", "12"),
+    ("bill 4521 was paid twice", "4521"), ("invoice 107 was paid on 12 March", "107"),
+    ("الفاتورة ١٠٧ ما اندفعت", "١٠٧"), ("الفاتورة ١٠٧ اندفعت نصها", "١٠٧"), ("الفاتورة ١٠٧ اندفعت ولا لا", "١٠٧"),
+    ("هل اندفعت الفاتورة ١٠٧", "١٠٧"), ("دفعت فاتورة ١٠٧", "١٠٧"), ("الفاتورة ١٠٧ متأخرة", "١٠٧"),
+  ])
+  func notPaidPapers(_ text: String, _ number: String) { expect(text, .find(number)) }
+
+  @Test func paidPapersAreNotGuessed() {
+    expect("don't mark invoice 107 as paid", .ask)
+    expect("INV-0107 was paid", .ask)
+    expect("فاتورة جلف بيبر ٤٥٢١ اندفعت", .ask)
+    // What was repaired is no record's number.
+    expect("received 300 from Sandline for iphone15 repair", new("payment_in", sandline, 300, nil, "repair"))
+    expect("paid 300 kd for the trade licence", new("expense", "", 300, "KWD", "trade licence"))
+  }
+
+  // MARK: A client on the phone
+
+  @Test(arguments: [
+    ("what did Blue Harbour pay last", "Blue Harbour Cafe"), ("when did Blue Harbour last pay", "Blue Harbour Cafe"),
+    ("last payment from Blue Harbour", "Blue Harbour Cafe"), ("Blue Harbour's last payment", "Blue Harbour Cafe"),
+    ("when was Sandline's last payment", "Sandline Interiors"), ("when did sandline last pay", "Sandline Interiors"),
+    ("اخر دفعة من بلو هاربر", "Blue Harbour Cafe"), ("متى اخر مرة دفع ساندلاين", "Sandline Interiors"),
+    ("شنو اخر دفعة لساندلاين", "Sandline Interiors"),
+    ("send Blue Harbour their statement", "Blue Harbour Cafe"), ("send Sandline a statement", "Sandline Interiors"),
+    ("email Blue Harbour their statement of account", "Blue Harbour Cafe"),
+    ("whatsapp Sandline their statement", "Sandline Interiors"),
+    ("ارسل كشف حساب مقهى الميناء", "Blue Harbour Cafe"), ("ارسل كشف حساب لبلو هاربر", "Blue Harbour Cafe"),
+    ("دز كشف حساب ساندلاين واتساب", "Sandline Interiors"), ("طرش لبلو هاربر كشف الحساب", "Blue Harbour Cafe"),
+    ("statement for Blue Harbour", "Blue Harbour Cafe"), ("كشف حساب مقهى الميناء", "Blue Harbour Cafe"),
+    ("what does Blue Harbour owe", "Blue Harbour Cafe"), ("did Blue Harbour pay", "Blue Harbour Cafe"),
+    ("when did we last pay Gulf Paper", "Gulf Paper Supplies"),
+    ("what was our last payment to Gulf Paper", "Gulf Paper Supplies"),
+    ("show the statement of Sandline", "Sandline Interiors"), ("ابي كشف حساب بلو هاربر", "Blue Harbour Cafe"),
+  ])
+  func clientOnThePhone(_ text: String, _ name: String) { expect(text, .balance(name: name)) }
+
+  @Test func clientOnThePhoneOthers() {
+    expect("what invoices are open for Sandline", .find("Sandline Interiors"))
+    expect("call Blue Harbour", .find("Blue Harbour Cafe"))
+    expect("how much was the last invoice to blue harbour", .find("Blue Harbour Cafe"))
+    expect("Sandline's last invoice", .find("Sandline Interiors"))
+    // Whose is not said, or it is the bank's.
+    for text in ["send a statement", "statement", "bank statement", "last payment", "كشف حساب", "اخر دفعة"] {
+      expect(text, .ask)
+    }
+  }
+
+  // MARK: Someone new, and what the assistant can do
+
+  @Test(arguments: [
+    "how do I start", "where do I begin", "where do I start", "set up my company", "what is left to set up",
+    "how do I get started", "getting started", "get started", "help me start", "let's start",
+    "كيف ابدأ", "من وين ابدأ", "شلون ابدأ", "خلنا نبدأ", "شنو باقي على التجهيز",
+  ])
+  func firstSteps(_ text: String) { expect(text, .next) }
+
+  @Test(arguments: [
+    "help", "Help!", "what can you do", "What can you do?", "hi, what can you do?", "help me", "i need help",
+    "can you help me", "what can I ask you", "ساعدني", "شنو تقدر تسوي", "شنو تقدر تسوي؟", "ابي مساعدة",
+    "مرحبا شنو تقدر تسوي",
+  ])
+  func help(_ text: String) { expect(text, .help) }
+
+  /// Help with something is that thing, or a question.
+  @Test func helpWithSomething() {
+    expect("help me make an invoice", new("invoice"))
+    expect("help me write an email to my supplier", .ask)
+    expect("what can you do with invoices", .ask)
+    expect("what can i do with this app", .ask)
+    expect("ساعدني اسوي فاتورة", .ask)
+    expect("شنو تقدر تسوي بالفواتير", .ask)
+    // "Never", as much as "start".
+    expect("ابدا", .ask)
+  }
+
+  // MARK: What is on the screen
+
+  /// "This", "it", "them": never a name. The command comes with no name, and the app fills it from the page.
+  @Test func pointing() {
+    expect("send it", .record("", .send))
+    expect("send this invoice", .record("", .send))
+    expect("send this quote", .record("", .send))
+    expect("email it", .record("", .send))
+    expect("send them the invoice", .record("", .send))
+    expect("send her the quote", .record("", .send))
+    expect("send it on whatsapp", .record("", .whatsapp))
+    expect("whatsapp this invoice", .record("", .whatsapp))
+    expect("ارسلها", .record("", .send))
+    expect("ارسل هالفاتورة", .record("", .send))
+    expect("طرشها بالايميل", .record("", .send))
+    expect("دز له عرض سعر", .record("", .send))
+    expect("دزها واتساب", .record("", .whatsapp))
+    expect("remind them", .record("", .remind))
+    expect("remind him", .record("", .remind))
+    expect("remind this client", .record("", .remind))
+    expect("remind those clients", .record("", .remind))
+    expect("send them a reminder", .record("", .remind))
+    expect("ذكرهم", .record("", .remind))
+    expect("ذكره بالدفع", .record("", .remind))
+    expect("ذكرهم بالفاتورة", .record("", .remind))
+    expect("delete it", .record("", .delete))
+    expect("delete this invoice", .record("", .delete))
+    // Who it goes to is said: the page says what.
+    expect("send it to Sandline", .record("Sandline", .send))
+    expect("send this to Blue Harbour", .record("Blue Harbour", .send))
+    expect("ارسلها لساندلاين", .record("ساندلاين", .send))
+    expect("دز هالفاتورة لبلو هاربر", .record("بلو هاربر", .send))
+    expect("email them invoice 107", .record("107", .send))
+  }
+
+  @Test(arguments: [
+    "what do they owe", "what does this client owe", "how much do they owe us", "how much does he owe",
+    "their balance", "what's their balance", "did they pay", "send them their statement",
+    "كم عليه", "كم عليهم", "كم باقي عليهم", "كم باقي عليه", "شنو عليهم", "هالعميل كم عليه", "دفعوا ولا لا",
+    "ارسل لهم كشف حساب",
+  ])
+  func pointingAtAClient(_ text: String) { expect(text, .balance(name: "")) }
+
+  @Test func pointingNewRecords() {
+    expect("new invoice for them", new("invoice"))
+    expect("new invoice for this client", new("invoice"))
+    expect("new quote for him", new("quote"))
+    expect("record a payment for this", new("payment_in"))
+    expect("record a payment for this invoice", new("payment_in"))
+    expect("pay this bill", new("payment_out"))
+    expect("pay this", new("payment_out"))
+    expect("pay it by cheque", new("payment_out", method: "cheque"))
+    expect("pay them 200", new("payment_out", "", 200))
+    expect("pay this supplier 200", new("payment_out", "", 200))
+    expect("they paid 250 kd by knet", new("payment_in", "", 250, "KWD", method: "knet"))
+    expect("he paid 100 cash", new("payment_in", "", 100, method: "cash"))
+    expect("they paid", new("payment_in"))
+    expect("سجل دفعة لهذي الفاتورة", new("payment_in"))
+    expect("سجل دفعة لهم ٣٠٠ دينار", new("payment_in", "", 300, "KWD"))
+    expect("سويلهم فاتورة", new("invoice"))
+    expect("سوي لهم فاتورة ب ٢٠٠", new("invoice", "", 200))
+    expect("سوي له فاتورة ب ٥٠ دينار", new("invoice", "", 50, "KWD"))
+    expect("ادفعها", new("payment_out"))
+    expect("ادفعها كاش", new("payment_out", method: "cash"))
+    expect("ادفع هالفاتورة", new("payment_out"))
+    expect("ادفع لهم ٢٠٠ دينار", new("payment_out", "", 200, "KWD"))
+    expect("دفعوا ٢٥٠ دينار", new("payment_in", "", 250, "KWD"))
+    expect("حولوا ٥٠٠", new("payment_in", "", 500))
+    // The paper on the screen was paid.
+    expect("it was paid", new("payment_in"))
+    expect("this invoice was paid by transfer", new("payment_in", method: "bank_transfer"))
+    expect("this bill was paid by cheque", new("payment_out", method: "cheque"))
+    expect("mark it as paid", new("payment_in"))
+    expect("it has been paid in full 250 kd", new("payment_in", "", 250, "KWD"))
+    expect("هالفاتورة اندفعت", new("payment_in"))
+    expect("هذي الفاتورة مدفوعة", new("payment_in"))
+    expect("سجلها مدفوعة", new("payment_in"))
+  }
+
+  /// A name said with a pointing word in it is still the name, and pointing alone asks for nothing.
+  @Test func pointingIsNotGuessed() {
+    expect("new invoice for This And That Trading 50 kd", new("invoice", "This And That Trading", 50, "KWD"))
+    expect("make an invoice and send it to Blue Harbour", new("invoice", blue))
+    expect("pay this month's rent 300 kd", new("expense", "", 300, "KWD", "month's rent"))
+    for text in [
+      "this is wrong", "what is this", "is this right", "this is a test", "show them", "call him", "what did they buy",
+      "it was not paid", "it was paid?", "is it paid", "it was paid for by the company", "he paid the rent",
+      "I paid it", "هذا غلط", "شنو هذا", "حول هالمبلغ", "لا تدفعها", "اندفعت",
+    ] {
+      expect(text, .ask)
+    }
+  }
+
+  @Test func pointingWords() {
+    for text in [
+      "send it", "send this invoice", "what do they owe", "pay this bill", "new invoice for them", "remind him",
+      "that one", "ارسلها", "ذكرهم", "ادفعها", "سجل دفعة لهذي الفاتورة", "هالفاتورة اندفعت", "كم عليه", "سويلهم فاتورة",
+      "دفعوا ٢٥٠ دينار", "هذي الفاتورة",
+    ] {
+      #expect(AssistantParser.points(text), "\(text)")
+    }
+    for text in [
+      "send invoice 107", "sales this month", "this month", "مبيعات هالشهر", "هذا الشهر", "new invoice for Sandline",
+      "what should I do", "اضافة عميل", "دورة تدريبية", "pay salaries", "",
+    ] {
+      #expect(!AssistantParser.points(text), "\(text)")
+    }
+  }
+
+  // MARK: Papers that expire
+
+  @Test(arguments: [
+    ("when does the trade licence expire", "trade licence"), ("is the trade licence expired", "trade licence"),
+    ("which residencies expire this month", "residencies"), ("whose residency expires this month", "residency"),
+    ("what is expiring", ""), ("what expires this week", ""), ("anything expiring soon", ""),
+    ("which papers expire next month", ""), ("which documents need renewal", ""), ("what needs renewing", ""),
+    ("expiring documents", ""), ("documents expiring this month", ""), ("what expires within 30 days", ""),
+    ("any licences expiring in 60 days", "licences"), ("whose passport is expiring", "passport"),
+    ("Sami's residency", "Sami residency"), ("when does Sami's residency expire", "Sami residency"),
+    ("does Sami have a residency", "Sami residency"), ("Sami's passport", "Sami passport"),
+    ("civil id expiry for Sami", "civil id Sami"), ("renew the licence", "licence"),
+    ("renew Sami's residency", "Sami residency"), ("renew the car insurance", "car insurance"),
+    ("when is the car insurance due for renewal", "car insurance"),
+    ("when does the lease contract expire", "lease contract"), ("when does my passport expire", "passport"),
+    ("when does Ahmed's passport expire", "Ahmed passport"), ("passport of Ahmed expires when", "passport Ahmed"),
+    ("when does the contract with Sandline expire", "contract Sandline"),
+    ("متى تنتهي الرخصة", "الرخصة"), ("شنو بينتهي هالشهر", ""), ("شنو منتهي", ""), ("شنو الاوراق اللي بتنتهي", ""),
+    ("اقامة سامي متى تنتهي", "اقامة سامي"), ("اقامة سامي", "اقامة سامي"), ("جواز سامي", "جواز سامي"),
+    ("متى ينتهي جواز سامي", "جواز سامي"), ("اقامة احمد متى تنتهي", "اقامة احمد"),
+    ("متى ينتهي عقد سامي", "عقد سامي"), ("البطاقة المدنية مال سامي متى تنتهي", "البطاقة المدنية سامي"),
+    ("منو اقامته بتنتهي هالشهر", "اقامته"), ("منو جوازه بينتهي", "جوازه"),
+    ("اقامات الموظفين اللي بتنتهي هالشهر", "اقامات"), ("الرخص اللي بتنتهي خلال ٦٠ يوم", "الرخص"),
+    ("شنو الرخص اللي بتنتهي", "الرخص"), ("متى تجديد الرخصة التجارية", "الرخصة التجارية"),
+    ("تجديد الرخصة", "الرخصة"), ("اجدد الرخصة", "الرخصة"), ("جدد اقامة سامي", "اقامة سامي"),
+    ("ابي اجدد دفتر السيارة", "دفتر السيارة"), ("متى ينتهي تأمين السيارة", "تأمين السيارة"),
+    ("متى تخلص اقامة سامي", "اقامة سامي"), ("اقامة سامي خلصت", "اقامة سامي"), ("في شي بينتهي", ""),
+    ("شنو لازم اجدد", ""), ("الاوراق المنتهية", ""), ("عقد الايجار متى ينتهي", "عقد الايجار"),
+    ("متى تنتهي الاقامات", "الاقامات"), ("what should I renew this month", ""), ("what do I have to renew", ""),
+    ("is anything about to expire", ""), ("do we have any expired documents", ""),
+    ("which cars need insurance renewal", "cars insurance"), ("vehicle registration expiry", "vehicle registration"),
+    ("remind me when the trade licence expires", "trade licence"),
+  ])
+  func papers(_ text: String, _ words: String) { expect(text, .papers(words)) }
+
+  /// How or where it is renewed is explained; what it cost is an expense; another record has its own page.
+  @Test func papersAreNotGuessed() {
+    for text in [
+      "how do I renew the licence", "كم رسوم تجديد الرخصة", "شنو المطلوب لتجديد الرخصة", "وين اقدر اجدد الرخصة",
+      "when does the offer expire", "when does the warranty expire", "insurance for Blue Harbour",
+      "write a contract for Sami", "passport", "licence fees 300 kd", "رسوم الرخصة ٣٠٠ دينار", "when is the rent due",
+      "send Sami his passport", "upload Sami's passport", "new contract for Sami", "جددنا الرخصة", "شنو خلص",
+      "شنو خلص من المخزن", "متى يخلص الدوام", "تأمين السيارات",
+    ] {
+      expect(text, .ask)
+    }
+    expect("open expiring documents", .open(page: "/compliance/documents"))
+    expect("expired quotes", .open(page: "/quotes?status=expired"))
+    expect("when does invoice 107 expire", .find("107"))
+    expect("متى ينتهي عرض السعر ١٢", .find("١٢"))
+    expect("paid 100 kd for licence renewal", new("expense", "", 100, "KWD", "licence renewal"))
+    expect("new expense passport renewal 30 kd", new("expense", "", 30, "KWD", "passport renewal"))
+    expect("دفعت ٣٠٠ دينار تجديد الرخصة التجارية", new("expense", "", 300, "KWD", "تجديد الرخصة التجارية"))
+    expect("remind me to renew the licence tomorrow", new("task", "", nil, nil, "renew the licence", due: "2026-12-25"))
+    expect("set a reminder to renew the trade licence", new("task", "", nil, nil, "renew the trade licence"))
+    // Pay is not a paper.
+    expect("how much is Sami's salary", .find("Sami Example"))
+  }
+
+  /// Which papers the words of `.papers` mean.
+  @Test func papersFit() {
+    func fits(_ said: String, _ type: String, _ names: [String]) -> Bool {
+      AssistantPapers.fits(said, type: type, names: names)
+    }
+    let sami = ["Residency", "Sami Example", "سامي مثال"]
+    #expect(fits("", "passport", ["Passport"]))
+    #expect(fits("trade licence", "commercial_licence", ["Commercial licence"]))
+    #expect(!fits("trade licence", "municipality_licence", ["Municipality licence"]))
+    #expect(!fits("trade licence", "residency", sami))
+    #expect(fits("licence", "fire_licence", ["Fire licence"]))
+    #expect(fits("الرخصة", "commercial_licence", ["Commercial licence"]))
+    #expect(fits("الرخص", "municipality_licence", ["Municipality licence"]))
+    #expect(!fits("الرخصة", "residency", sami))
+    #expect(fits("الرخصة التجارية", "commercial_licence", ["Commercial licence"]))
+    #expect(!fits("الرخصة التجارية", "fire_licence", ["Fire licence"]))
+    #expect(fits("Sami residency", "residency", sami))
+    #expect(fits("residencies", "residency", sami))
+    #expect(!fits("Sami residency", "passport", ["Passport", "Sami Example"]))
+    #expect(!fits("Sami residency", "residency", ["Residency", "Omar Sample"]))
+    // The name as it is written in the other language.
+    #expect(fits("اقامة سامي", "residency", ["Residency", "Sami Example"]))
+    #expect(!fits("اقامة سامي", "residency", ["Residency", "Omar Sample"]))
+    #expect(fits("اقامته", "residency", sami))
+    #expect(fits("جوازه", "passport", ["Passport", "Sami Example"]))
+    #expect(fits("Sami", "passport", ["Passport", "Sami Example"]))
+    #expect(!fits("Sami", "commercial_licence", ["Commercial licence"]))
+    #expect(fits("passport Ahmed", "passport", ["Passport", "Ahmed Sample"]))
+    #expect(!fits("Ahmed passport", "passport", ["Passport", "Sami Example"]))
+    #expect(fits("البطاقة المدنية سامي", "civil_id", ["Civil ID", "Sami Example"]))
+    #expect(fits("car insurance", "vehicle_insurance", ["Vehicle insurance", "White Van 12345"]))
+    #expect(!fits("car insurance", "health_insurance", ["Health insurance", "Sami Example"]))
+    #expect(fits("insurance", "health_insurance", ["Health insurance", "Sami Example"]))
+    #expect(fits("cars insurance", "vehicle_insurance", ["Vehicle insurance", "White Van 12345"]))
+    #expect(!fits("cars insurance", "vehicle_registration", ["Vehicle registration", "White Van 12345"]))
+    #expect(fits("تأمين السيارة", "vehicle_insurance", ["Vehicle insurance"]))
+    #expect(fits("دفتر السيارة", "vehicle_registration", ["Vehicle registration"]))
+    #expect(fits("lease contract", "lease_contract", ["Lease contract", "Office in Salmiya"]))
+    #expect(!fits("lease contract", "employment_contract", ["Employment contract", "Sami Example"]))
+    #expect(fits("contract Sandline", "client_contract", ["Client contract", "Sandline Interiors"]))
+    #expect(!fits("contract Sandline", "client_contract", ["Client contract", "Blue Harbour Cafe"]))
+    // A paper kept as an other document, called by its own title.
+    #expect(fits("licence", "other", ["Shop licence"]))
+    #expect(!fits("licence", "other", ["Health card"]))
+  }
+
+  // MARK: An answer to the assistant
+
+  @Test(arguments: [
+    ("yes", AssistantControl.yes), ("Yes.", .yes), ("yes please", .yes), ("yeah", .yes), ("ok yes", .yes), ("ok", .yes),
+    ("open it", .yes), ("do it", .yes), ("نعم", .yes), ("ايه", .yes), ("اي نعم", .yes), ("يلا", .yes), ("سوها", .yes),
+    ("تمام", .yes), ("طيب", .yes),
+    ("no", .no), ("no thanks", .no), ("nope", .no), ("cancel", .no), ("never mind", .no), ("لا", .no),
+    ("لا شكرا", .no),
+    ("the first one", .choose(1)), ("the second one", .choose(2)), ("the third one", .choose(3)), ("third", .choose(3)),
+    ("the first", .choose(1)), ("number 2", .choose(2)), ("number two", .choose(2)), ("option two", .choose(2)),
+    ("الأول", .choose(1)), ("الثاني", .choose(2)), ("الثانية", .choose(2)), ("ثاني واحد", .choose(2)),
+    ("رقم ٣", .choose(3)), ("رقم واحد", .choose(1)), ("الخيار الاول", .choose(1)), ("one", .choose(1)),
+    ("two", .choose(2)), ("واحد", .choose(1)), ("اثنين", .choose(2)), ("first", .choose(1)),
+    ("number one please", .choose(1)),
+    ("next", .next), ("next one", .next), ("next please", .next), ("continue", .next), ("go on", .next),
+    ("التالي", .next),
+    ("later", .later), ("skip", .later), ("skip this one", .later), ("not now", .later), ("بعدين", .later),
+    ("مو الحين", .later),
+    ("back", .back), ("go back", .back), ("go back please", .back), ("ارجع", .back),
+    ("repeat", .repeat), ("say that again", .repeat), ("again", .repeat), ("pardon", .repeat), ("عيد", .repeat),
+    ("كرر", .repeat), ("مرة ثانية", .repeat),
+    ("stop", .stop), ("stop talking", .stop), ("enough", .stop), ("hey maham stop", .stop), ("وقف", .stop),
+    ("بس", .stop), ("خلاص", .stop),
+  ])
+  func controls(_ text: String, _ control: AssistantControl) { expect(text, .control(control)) }
+
+  /// Only the whole sentence: with anything else, it is what it was.
+  @Test func controlsAreWholeSentences() {
+    for text in [
+      "next invoice", "yes send it", "no don't", "back to invoices", "stop the recurring invoice", "first invoice",
+      "the first invoice", "next week", "later today", "later this week", "no invoice for Sandline yet",
+      "first invoice of the month", "back up my data", "stop sending reminders to Sandline",
+      "repeat the last invoice for Blue Harbour", "اي ارسلها", "الاول من الشهر", "وقف التذكيرات",
+      "كرر فاتورة بلو هاربر",
+      "ارجع للفواتير", "بعدين اذكرك", "ok thanks", "the last one", "none", "both", "all of them", "go", "what", "never",
+      "start over", "it", "this", "them", "هذي", "كلهم", "شكرا",
+    ] {
+      expect(text, .ask)
+    }
+    expect("next steps", .next)
+    // A bare number is still looked for.
+    expect("1", .find("1"))
+    expect("number 107", .find("107"))
+    expect("رقم ١٠٧", .find("١٠٧"))
+    expect("ok send invoice 107", .record("107", .send))
+    // Someone called just that is looked for.
+    let more = [AssistantName(id: "x1", kind: .customer, names: ["Next"])]
+    #expect(AssistantParser.parse("next", names: names + more, today: today) != .control(.next))
+  }
+
+  /// Nothing is saved by the assistant, so nothing is taken back: the app says so in words.
+  @Test func undo() {
+    for text in ["undo", "undo that", "Undo.", "تراجع"] {
+      expect(text, .ask)
+      #expect(AssistantParser.undoes(text), "\(text)")
+    }
+    #expect(!AssistantParser.undoes("undo the last payment from Sandline"))
+    #expect(!AssistantParser.undoes("ارجع"))
+  }
+
+  // MARK: The month's figures
+
+  @Test(arguments: [
+    ("profit this month", AssistantFigure.profit), ("how much profit did we make", .profit),
+    ("what's our profit", .profit), ("what is my profit this month", .profit), ("net profit", .profit),
+    ("net profit this month", .profit), ("كم الربح هذا الشهر", .profit), ("كم الربح", .profit),
+    ("كم ربحنا هالشهر", .profit), ("الارباح هالشهر", .profit), ("صافي الربح", .profit),
+    ("how much did we spend this month", .spent), ("how much did we spend", .spent), ("total expenses", .spent),
+    ("total expenses this month", .spent), ("what are our expenses this month", .spent),
+    ("كم صرفنا هذا الشهر", .spent), ("كم صرفنا", .spent), ("كم المصاريف", .spent), ("كم المصاريف هالشهر", .spent),
+    ("شكثر صرفنا هالشهر", .spent), ("are we making a profit", .profit), ("did we make a profit this month", .profit),
+  ])
+  func monthFigures(_ text: String, _ figure: AssistantFigure) { expect(text, .figure(figure)) }
+
+  /// Another month is on the page; a part of it, or a question about it, is not this figure.
+  @Test func monthFiguresAreNotGuessed() {
+    expect("how much profit last month", .open(page: "/reports/profit-and-loss"))
+    expect("كم ربحنا السنة اللي فاتت", .open(page: "/reports/profit-and-loss"))
+    expect("profit and loss", .open(page: "/reports/profit-and-loss"))
+    expect("show me the profit", .open(page: "/reports/profit-and-loss"))
+    expect("how much did we spend last month", .open(page: "/expenses"))
+    expect("how many expenses this month", .open(page: "/expenses"))
+    expect("expenses", .open(page: "/expenses"))
+    expect("how much profit did we make on invoice 107", .find("107"))
+    expect("صرفنا ٣٠ دينار قهوة", new("expense", "", 30, "KWD", "قهوة"))
+    for text in [
+      "what is profit", "profit margin", "how much did we spend on fuel", "how much did Sandline spend",
+      "how much have we spent with Gulf Paper", "كم ربحنا من ساندلاين", "كم صرفنا على البنزين", "كم صرف ساندلاين",
+      "how much VAT do I owe", "should i add vat to my invoice", "how much tax do we pay", "close the month",
+      "month end", "اقفال الشهر", "export the trial balance", "send the reports to my accountant",
+    ] {
+      expect(text, .ask)
+    }
+    // Pay is told by the app, to those who may see it.
+    expect("pay salaries", .open(page: "/payroll"))
+    expect("how much is payroll this month", .open(page: "/payroll"))
+  }
+
+  @Test(arguments: [
+    ("vat return", "/vat"), ("vat", "/vat"), ("open vat", "/vat"), ("open vat returns", "/vat"),
+    ("ضريبة القيمة المضافة", "/vat"), ("year end", "/year-end"), ("open year end", "/year-end"),
+    ("year-end close", "/year-end"), ("اقفال السنة", "/year-end"), ("افتح اقفال السنة", "/year-end"),
+    ("auditor pack", "/reports/auditor-pack"), ("show the auditor pack", "/reports/auditor-pack"),
+    ("ملف المدقق", "/reports/auditor-pack"), ("bank reconciliation", "/banking"),
+    ("open bank reconciliation", "/banking"), ("تسوية البنك", "/banking"),
+    ("low stock", "/products?filter=low"), ("what is low on stock", "/products?filter=low"),
+    ("what needs reordering", "/products?filter=low"), ("what's running low", "/products?filter=low"),
+    ("which items are running low", "/products?filter=low"), ("what do we need to reorder", "/products?filter=low"),
+    ("stock is low", "/products?filter=low"), ("شنو ناقص بالمخزن", "/products?filter=low"),
+    ("شنو النواقص", "/products?filter=low"), ("ورني نواقص المخزون", "/products?filter=low"),
+    ("شنو الاصناف الناقصة", "/products?filter=low"), ("المخزون ناقص", "/products?filter=low"),
+    ("what is waiting for my approval", "/approvals"), ("what needs my approval", "/approvals"),
+    ("anything waiting for me to approve", "/approvals"), ("what's waiting for approval", "/approvals"),
+    ("شنو ينتظر موافقتي", "/approvals"), ("شنو يحتاج موافقتي", "/approvals"), ("في شي ينتظر موافقتي", "/approvals"),
+    ("شنو ينتظر الموافقة", "/approvals"), ("pending approvals", "/approvals"),
+    ("low stock items", "/products?filter=low"), ("show low stock products", "/products?filter=low"),
+    ("is anything low on stock", "/products?filter=low"), ("المخزون الناقص", "/products?filter=low"),
+    ("anything overdue", "/invoices?status=overdue"),
+  ])
+  func monthEndPages(_ text: String, _ page: String) { expect(text, .open(page: page)) }
+
+  // MARK: Beyond the new forms
+
+  /// Converting is done by the person on the quote's own page: the quote is found by its number or client.
+  @Test func converting() {
+    expect("convert quote 12 to an invoice", .record("12", .convert))
+    expect("make an invoice from quote 12", .record("12", .convert))
+    expect("create an invoice from quote 12", .record("12", .convert))
+    expect("turn quote 12 into an invoice", .record("12", .convert))
+    expect("convert quote Q-0012 to an invoice", .record("Q-0012", .convert))
+    expect("turn the quote for Sandline into an invoice", .record("Sandline", .convert))
+    expect("create invoice from Sandline's quote", .record("Sandline", .convert))
+    expect("make an invoice from quote 12 for Sandline", .record("12", .convert))
+    expect("حول عرض السعر ١٢ الى فاتورة", .record("١٢", .convert))
+    expect("حول عرض السعر ١٢ لفاتورة", .record("١٢", .convert))
+    expect("سوي فاتورة من عرض السعر ١٢", .record("١٢", .convert))
+    expect("حول عرض ساندلاين الى فاتورة", .record("ساندلاين", .convert))
+    // The quote on the screen, or the one to be asked for.
+    expect("حول عرض السعر الى فاتورة", .record("", .convert))
+    expect("convert this quote to an invoice", .record("", .convert))
+    expect("convert it to an invoice", .record("", .convert))
+    expect("make an invoice from the quote", .record("", .convert))
+    expect("حول هالعرض الى فاتورة", .record("", .convert))
+    expect("حولها لفاتورة", .record("", .convert))
+    expect("حولها فاتورة", .record("", .convert))
+    expect("turn it into an invoice", .record("", .convert))
+    // Into what is chosen on the quote's page.
+    expect("convert quote 12", .record("12", .convert))
+    expect("convert quote 12 for Sandline", .record("12", .convert))
+    expect("convert Sandline's quote", .record("Sandline", .convert))
+    expect("convert the quote", .record("", .convert))
+    expect("حول العرض ١٢", .record("١٢", .convert))
+    expect("حول العرض", .record("", .convert))
+  }
+
+  @Test func convertingIsNotGuessed() {
+    expect("convert invoice 12 to a quote", .find("12"))
+    expect("convert quote 12 to a sales order", .find("12"))
+    expect("make a quote from invoice 107", .find("107"))
+    expect("duplicate quote 12", .find("12"))
+    expect("convert 500 usd to kd", .ask)
+    expect("حول دولار الى دينار", .ask)
+    expect("حول ٥٠٠", new("expense", "", 500))
+    for text in ["change the invoice", "change it", "change the quote", "switch to arabic", "غير الفاتورة", "غير العرض"] {
+      expect(text, .ask)
+    }
+    expect("change quote 12", .find("12"))
+    expect("حول ٥٠٠ دينار لجلف بيبر", new("payment_out", gulf, 500, "KWD"))
+    expect("make an invoice for Sandline from yesterday", new("invoice", sandline))
+    for text in ["deposit the cheque from Sandline", "approve it", "order more paper"] { expect(text, .ask) }
+    expect("record leave for Sami", .open(page: "/payroll/leave"))
+  }
+
+  /// How many of an item there are: the item is shown.
+  @Test(arguments: [
+    ("how many chairs do we have", "chairs"), ("how many chairs are left", "chairs"),
+    ("how many chairs do we have in stock", "chairs"), ("how many printers in stock", "printers"),
+    ("how many a4 paper boxes do we have", "a4 paper boxes"), ("how many laptops are left", "laptops"),
+    ("كم كرسي عندنا", "كرسي"), ("كم كرسي عندنا بالمخزن", "كرسي"), ("كم عندنا من الورق", "الورق"),
+    ("كم طابعة بالمخزن", "طابعة"), ("كم باقي من الورق", "الورق"), ("كم لابتوب باقي عندنا", "لابتوب"),
+  ])
+  func onHand(_ text: String, _ item: String) { expect(text, .find(item)) }
+
+  @Test func onHandIsNotGuessed() {
+    expect("how many invoices do we have", .open(page: "/invoices"))
+    expect("how many clients do we have", .open(page: "/clients"))
+    expect("how many invoices did we send", .open(page: "/invoices"))
+    expect("كم عندنا فلوس", .figure(.cash))
+    for text in [
+      "how many days do we have left", "how many people do we have", "how many do we have", "do we have enough paper",
+      "شكثر باقي على الفجر", "كم مكافأة نهاية الخدمة",
+    ] {
+      expect(text, .ask)
+    }
+  }
+
+  // MARK: A bill or a receipt in front of the camera
+
+  /// Its form opens with what was said; the person adds the picture there.
+  @Test func scanning() {
+    expect("scan a bill", new("bill"))
+    expect("scan this bill", new("bill"))
+    expect("take a picture of the bill", new("bill"))
+    expect("can you scan a bill", new("bill"))
+    expect("scan a bill from Gulf Paper 120 KD", new("bill", gulf, 120, "KWD"))
+    expect("take a photo of the invoice from Desert Logistics", new("bill", "Desert Logistics"))
+    expect("scan a receipt", new("expense"))
+    expect("scan the receipt", new("expense"))
+    expect("take a photo of a receipt", new("expense"))
+    expect("snap a receipt", new("expense"))
+    expect("i want to scan a receipt", new("expense"))
+    expect("photograph this receipt 5 kd fuel", new("expense", "", 5, "KWD", "fuel"))
+    expect("take a photo of the receipt for lunch 4.500 kd", new("expense", "", 4.5, "KWD", "lunch"))
+    expect("صور فاتورة", new("bill"))
+    expect("صور الفاتورة", new("bill"))
+    expect("اخذ صورة فاتورة", new("bill"))
+    expect("صور فاتورة جلف بيبر ١٢٠ دينار", new("bill", gulf, 120, "KWD"))
+    expect("صور الرسيت", new("expense"))
+    expect("صور ايصال البنزين ٥ دينار", new("expense", "", 5, "KWD", "البنزين"))
+    expect("صور ايصال الغدا ٤ دنانير ونص", new("expense", "", 4.5, "KWD", "الغدا"))
+    expect("new bill from Gulf Paper 120 KD", new("bill", gulf, 120, "KWD"))
+    for text in ["scan a bill", "take a photo of a receipt", "صور فاتورة", "scan this bill"] {
+      #expect(AssistantParser.scans(text), "\(text)")
+    }
+    for text in ["new bill from Gulf Paper 120 KD", "scan", "show bills", "صور"] {
+      #expect(!AssistantParser.scans(text), "\(text)")
+    }
+  }
+
+  @Test func scanningIsNotGuessed() {
+    expect("scan invoice 107", .find("107"))
+    for text in [
+      "scan", "scan bills", "scan the document", "scan my passport", "scan a quote", "take a photo", "scan this",
+      "scan and send", "photo of the bill", "upload a bill", "attach the receipt", "صور", "صور المنتجات", "صور عرض سعر",
+      "صور وارسل", "صورة الفاتورة",
+    ] {
+      expect(text, .ask)
+    }
+    // One thing at a time: what comes after is left for the person.
+    #expect(AssistantParser.read("scan a bill and pay it", names: names, today: today) == (new("bill"), true))
+    #expect(AssistantParser.read("صور الفاتورة وادفعها", names: names, today: today) == (new("bill"), true))
+    expect("scan a bill for paper and ink 20 kd", new("bill", "", 20, "KWD", "paper and ink"))
+    expect("scan receipt 12 kd taxi", new("expense", "", 12, "KWD", "taxi"))
+    expect("صور ايصال تاكسي ١٢ دينار", new("expense", "", 12, "KWD", "تاكسي"))
+  }
+
   /// A company has thousands of contacts, many with the same words.
   @Test func thousandsOfNames() {
     let first = ["Gulf", "Kuwait", "Al Salam", "National", "United", "Golden", "Blue", "First", "New", "Arabian"]
@@ -1559,5 +2207,12 @@ struct AssistantParserTests {
     #expect(
       parse("استلمت ٣٠٠ دينار من ساندلاين كي نت")
         == new("payment_in", "Sandline Interiors", 300, "KWD", method: "knet"))
+    // Hundreds are called "First…" and "New…": an answer is still an answer, and "it" is nobody.
+    #expect(parse("the first one") == .control(.choose(1)))
+    #expect(parse("first") == .control(.choose(1)))
+    #expect(parse("send it") == .record("", .send))
+    #expect(parse("what do they owe") == .balance(name: ""))
+    #expect(parse("invoice 107 was paid by transfer") == new("payment_in", method: "bank_transfer", reference: "107"))
+    #expect(parse("send Sandline their statement") == .balance(name: "Sandline Interiors"))
   }
 }

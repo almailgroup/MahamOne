@@ -10,10 +10,15 @@ enum DeepLink: Hashable, Sendable {
   case invoice(String)
   case client(String)
   case inbox
+  /// The assistant's report of the day.
+  case report
+  /// The assistant, listening.
+  case ask
 
   /// `mahamone://today`, `mahamone://new-task`, `mahamone://task/<id>`,
   /// `mahamone://project/<id>`, `mahamone://invoice/<id>`,
-  /// `mahamone://client/<id>`, `mahamone://inbox`.
+  /// `mahamone://client/<id>`, `mahamone://inbox`, `mahamone://report`,
+  /// `mahamone://ask`.
   init?(url: URL) {
     guard url.scheme == "mahamone" else { return nil }
     let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
@@ -22,6 +27,8 @@ enum DeepLink: Hashable, Sendable {
     case ("today", _): self = .today
     case ("new-task", _): self = .newTask
     case ("inbox", _): self = .inbox
+    case ("report", _): self = .report
+    case ("ask", _): self = .ask
     case ("task", let id?): self = .task(id)
     case ("project", let id?): self = .project(id)
     case ("invoice", let id?): self = .invoice(id)
@@ -40,6 +47,8 @@ enum DeepLink: Hashable, Sendable {
     case .today: URL(string: "mahamone://today")!
     case .newTask: URL(string: "mahamone://new-task")!
     case .inbox: URL(string: "mahamone://inbox")!
+    case .report: URL(string: "mahamone://report")!
+    case .ask: URL(string: "mahamone://ask")!
     case .task(let id): URL(string: "mahamone://task/\(Self.safe(id))")!
     case .project(let id): URL(string: "mahamone://project/\(Self.safe(id))")!
     case .invoice(let id): URL(string: "mahamone://invoice/\(Self.safe(id))")!

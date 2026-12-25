@@ -4852,6 +4852,56 @@
           }
         }
       }
+    },
+    "Open the daily report": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح التقرير اليومي"
+          }
+        }
+      }
+    },
+    "Opens Maham One on the assistant's report of your day.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يفتح Maham One على تقرير المساعد عن يومك."
+          }
+        }
+      }
+    },
+    "Talk to Maham": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحدّث إلى Maham"
+          }
+        }
+      }
+    },
+    "Opens Maham One with the assistant listening.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يفتح Maham One والمساعد يستمع إليك."
+          }
+        }
+      }
+    },
+    "My day": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يومي"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

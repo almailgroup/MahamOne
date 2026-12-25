@@ -117,7 +117,9 @@ extension AssistantReading {
     guard let lead, !shows else { return .none }
     if said.has(["if", "because", "اذا", "لان"]) { return .none }
     if said.says(W.paidUs) { return .received }
-    if said.isOne(lead, of: W.payVerbs) { return .paid }
+    // "They want to pay 100": said of someone else, and nothing was paid.
+    let theirs = said.left.contains { $0 < lead && W.theySaid.contains(said.words[$0]) }
+    if said.isOne(lead, of: W.payVerbs) { return theirs ? .none : .paid }
     if let verb = said.place(of: W.receivedVerbs), !isNamed(before: verb) {
       let who = subject(before: verb)
       return who.isEmpty ? .received : .unclear
@@ -131,7 +133,9 @@ extension AssistantReading {
           customer?.words.contains($0) == true || W.clientWords.contains(said.words[$0])
         })
       else { return .none }
-      return (customer != nil && someone([.vendor]) == nil) || said.has(W.clientWords) ? .received : .unclear
+      // "دفعوا ٢٥٠": they did, whoever is on the screen.
+      let they = W.theyDid.contains(said.words[verb]) && someone([.customer, .vendor]) == nil
+      return (customer != nil && someone([.vendor]) == nil) || said.has(W.clientWords) || they ? .received : .unclear
     }
     return .none
   }
@@ -188,6 +192,10 @@ extension AssistantReading {
     if guessed { return .unclear }
     if said.isOne(verb, of: W.paidByUs) { return .paid }
     let mayBeTheirs = said.isOne(verb, of: W.paidBySomeone)
+    // "They paid 250": the client on the screen did. "She spent 20 on lunch" is not money in.
+    if before.contains(where: { W.theySaid.contains(said.words[$0]) }) {
+      return bought || !mayBeTheirs ? .unclear : .received
+    }
     if let we = before.last(where: { W.weWords.contains(said.words[$0]) }) {
       // "I paid", "we have paid"; "I think Blue Harbour paid" is said of them, and not for sure.
       return someone([.customer], among: before.filter { $0 > we }) == nil ? .paid : .unclear
@@ -236,12 +244,16 @@ extension AssistantReading {
     case .unclear: return .ask
     case .received, .paid: break
     }
-    // "Invoice 107 paid", "paid bill 4521": the record says.
     let known = someone(flow == .received ? [.customer] : [.vendor])
-    if let document = document(), !document.kind.isEmpty, known == nil, !numbers.contains(where: \.money),
+    let paper = document()
+    // "They paid", "دفعوا": the client on the screen did, whatever the amount.
+    let they = said.left.contains { W.theySaid.contains(said.words[$0]) || W.theyDid.contains(said.words[$0]) }
+    if let paper, !paper.kind.isEmpty, known == nil, !(they && flow == .received),
       !said.things(creating: true).contains(where: { W.payments.contains($0.thing.create ?? "") })
     {
-      return .find(document.text)
+      // "Pay bill 4521", "we paid invoice 107": ours to pay. "Paid invoice 107": the record says who did.
+      if flow == .paid, let ours = paidByUs(paper) { return ours }
+      if !numbers.contains(where: \.money) { return .find(paper.text) }
     }
     let kinds = said.things(creating: true)
     let paying = kinds.first { W.payments.contains($0.thing.create ?? "") }
@@ -262,9 +274,11 @@ extension AssistantReading {
     let counted = numbers.filter { isCount($0) }
     let spends = said.left.contains { W.spending.contains(said.words[$0]) || W.spending.contains(said.bare[$0]) }
     let received = said.has(W.receivedVerbs)
+    // "Pay this bill", "pay them 200", "ادفعها": to whoever is on the screen.
+    let pointed = flow == .paid && paysThem
     takeVerbs()
     if let paying { said.take(paying.range) }
-    takeDocuments(all: flow == .received || known != nil)
+    takeDocuments(all: flow == .received || known != nil || pointed)
     let amount = takeAmount(draft.kind)
     draft.amount = amount.value
     draft.currency = amount.currency
@@ -274,7 +288,7 @@ extension AssistantReading {
     if flow == .received {
       let client = said.things().first { $0.thing.page == "/clients" }
       if let client { said.take(client.range) }
-      if draft.amount == nil, known == nil, paying == nil, amount.kept.isEmpty { return .ask }
+      if draft.amount == nil, known == nil, paying == nil, amount.kept.isEmpty, !they { return .ask }
       draft.name = takeParty([.customer]) ?? ""
       // "Got a call from Sandline": no money.
       let nothing = draft.amount == nil && amount.kept.isEmpty && draft.method == nil && paying == nil
@@ -283,11 +297,13 @@ extension AssistantReading {
       let supplier = said.things().first { $0.thing.page == "/vendors" }
       // "New expense paid to Gulf Paper": called an expense, it is one.
       let spent = kinds.contains { $0.thing.create == "expense" }
-      if paying?.thing.create == "payment_out" || (!spent && (known != nil || supplier != nil)) {
+      // "Paid 250 for bill 4521": a bill is a vendor's.
+      let billed = paper?.kind == "bill"
+      if paying?.thing.create == "payment_out" || (!spent && (known != nil || supplier != nil || billed || pointed)) {
         draft.kind = "payment_out"
       }
       if draft.kind == "payment_out", let supplier { said.take(supplier.range) }
-      if draft.amount == nil, known == nil, counted.isEmpty, amount.kept.isEmpty, !spends { return .ask }
+      if draft.amount == nil, known == nil, counted.isEmpty, amount.kept.isEmpty, !spends, !pointed { return .ask }
       draft.name = takeParty([.vendor]) ?? ""
       if draft.kind == "expense", let expense = kinds.first(where: { $0.thing.create == "expense" }),
         !said.used[expense.range.lowerBound]
@@ -299,10 +315,171 @@ extension AssistantReading {
       draft.note = note(said.trimmed(draft.kind == "expense" ? ends.subtracting(W.meals) : ends))
     } else {
       let parts = split(told: true, buying: flow == .paid, kept: amount.kept)
+      // "حول هالمبلغ", "he paid the rent 500": what is said is not who paid or is paid.
+      let theirs = they && flow == .received
+      if !parts.name.isEmpty, theirs || (pointed && draft.amount == nil) { return .ask }
       draft.name = parts.name
       draft.note = parts.note
     }
+    draft.reference = reference(paper, for: draft.kind)
     return .create(draft)
+  }
+
+  /// The number of the invoice or bill a payment is for, as it was said: the app finds the record.
+  private func reference(_ paper: Document?, for kind: String) -> String? {
+    guard let paper, W.payments.contains(kind) else { return nil }
+    switch paper.kind {
+    case "invoice": return paper.text
+    case "bill": return kind == "payment_out" ? paper.text : nil
+    case "":
+      // "INV-0107" is a record's number; "iphone15" is what was repaired.
+      let letters = paper.text.prefix { $0.isLetter }.count
+      return paper.text.contains("-") || letters <= 4 ? paper.text : nil
+    default: return nil
+    }
+  }
+
+  /// "Pay bill 4521", "we paid invoice 107 by cheque": a payment to a vendor, for that paper.
+  private mutating func paidByUs(_ paper: Document) -> AssistantCommand? {
+    guard let lead, let verb = said.place(of: W.payVerbs.union(W.paidVerbs)) else { return nil }
+    let we = said.left.contains { $0 < verb && W.weWords.contains(said.words[$0]) }
+    let ours = (verb == lead && said.isOne(verb, of: W.payVerbs)) || said.isOne(verb, of: W.paidByUs) || we
+    guard paper.kind == "bill" || (paper.kind == "invoice" && ours), !several(paper) else { return nil }
+    var reading = self
+    reading.takeVerbs()
+    reading.said.take(paper.range)
+    var draft = AssistantDraft(kind: "payment_out", reference: paper.text)
+    let amount = reading.takeAmount(draft.kind)
+    draft.amount = amount.value
+    draft.currency = amount.currency
+    draft.method = reading.takeMethod()
+    let around = W.aroundPaid.union(W.days)
+    let left = reading.said.left.filter { index in
+      !reading.said.isOnly(index, in: W.filler) && !around.contains(reading.said.words[index])
+    }
+    guard amount.kept.isEmpty, left.isEmpty else { return nil }
+    self = reading
+    return .create(draft)
+  }
+
+  /// "Invoices 107 and 108", "107 to 110": a second number said with the paper's is a paper too, not an
+  /// amount, so the records say.
+  private func several(_ paper: Document) -> Bool {
+    var index = paper.range.upperBound
+    if ["and", "or", "to", "till", "و", "او", "الى"].contains(said.word(index)) { index += 1 }
+    return numbers.contains { $0.range.lowerBound == index && !$0.money }
+  }
+
+  /// Whether what is paid is pointed at, right after the verb: "pay this bill", "pay them", "ادفعها".
+  private var paysThem: Bool {
+    guard let lead, said.isOne(lead, of: W.payVerbs) else { return false }
+    if said.points(at: lead) { return true }
+    guard let next = said.next(after: lead) else { return false }
+    return said.points(at: next)
+  }
+
+  /// "Invoice 107 was paid by transfer", "mark bill 4521 as paid", "الفاتورة ١٠٧ اندفعت": money moved for
+  /// the paper named. The payment's form opens on it, for the person to check and save.
+  mutating func settled() -> AssistantCommand? {
+    guard let paper = document(), ["invoice", "bill"].contains(paper.kind), !several(paper), let lead else {
+      return nil
+    }
+    let paid = said.left.first { index in
+      guard !paper.range.contains(index), said.isOne(index, of: W.paidBefore) else { return false }
+      // "Paid invoice 107" may be ours or theirs; "اندفعت" is said of the paper alone.
+      return index >= paper.range.upperBound || said.words[index] != "paid"
+    }
+    guard let paid else { return nil }
+    // "Not paid", "ما اندفعت", "partly paid": nothing to fill in.
+    if said.left.contains(where: { $0 < paid && $0 >= paid - 3 && W.notPaid.contains(said.words[$0]) }) { return nil }
+    let marks = said.isOne(lead, of: W.markVerbs)
+    guard marks || lead == paper.range.lowerBound || lead == paid else { return nil }
+    var reading = self
+    reading.said.take(paper.range)
+    reading.said.take(paid)
+    if marks { reading.said.take(lead) }
+    let kind = paper.kind == "invoice" ? "payment_in" : "payment_out"
+    var draft = AssistantDraft(kind: kind, reference: paper.text)
+    let amount = reading.takeAmount(kind)
+    guard amount.kept.isEmpty else { return nil }
+    draft.amount = amount.value
+    draft.currency = amount.currency
+    draft.method = reading.takeMethod()
+    draft.name = reading.takeParty(paper.kind == "invoice" ? [.customer] : [.vendor]) ?? ""
+    let around = W.aroundPaid.union(W.days)
+    let left = reading.said.left.filter { index in
+      !reading.said.isOnly(index, in: W.filler) && !around.contains(reading.said.words[index])
+    }
+    guard left.isEmpty else { return nil }
+    self = reading
+    return .create(draft)
+  }
+
+  /// "It was paid", "this invoice was paid by transfer", "هالفاتورة اندفعت": the paper on the screen.
+  mutating func settledHere() -> AssistantCommand? {
+    guard document() == nil, said.points, let lead,
+      let paid = said.left.first(where: { said.isOne($0, of: W.paidBefore) })
+    else { return nil }
+    if said.left.contains(where: { $0 < paid && $0 >= paid - 3 && W.notPaid.contains(said.words[$0]) }) { return nil }
+    let things = said.things(creating: true)
+    let papers = things.filter { ["invoice", "bill"].contains($0.thing.create ?? "") && !$0.many }
+    guard things.count <= 1, papers.count == things.count else { return nil }
+    let marks = said.isOne(lead, of: W.markVerbs)
+    guard marks || said.first.map({ said.points(at: $0) }) == true else { return nil }
+    var reading = self
+    reading.said.take(paid)
+    if marks { reading.said.take(lead) }
+    if let paper = papers.first { reading.said.take(paper.range) }
+    let kind = papers.first?.thing.create == "bill" ? "payment_out" : "payment_in"
+    var draft = AssistantDraft(kind: kind)
+    let amount = reading.takeAmount(kind)
+    guard amount.kept.isEmpty else { return nil }
+    draft.amount = amount.value
+    draft.currency = amount.currency
+    draft.method = reading.takeMethod()
+    let around = W.aroundPaid.union(W.days)
+    let left = reading.said.left.filter { index in
+      !reading.said.isOnly(index, in: W.filler) && !around.contains(reading.said.words[index])
+        && !reading.said.points(at: index)
+    }
+    guard left.isEmpty else { return nil }
+    self = reading
+    return .create(draft)
+  }
+
+  /// "Scan a bill", "take a photo of a receipt", "صور فاتورة": the paper's form opens with what was said
+  /// of it, and its picture is added there.
+  mutating func scan() -> AssistantCommand? {
+    guard let lead, document() == nil else { return nil }
+    let one = said.isOne(lead, of: W.scanVerbs) ? lead..<(lead + 1) : nil
+    guard let verb = said.phrase(W.photographing, at: lead) ?? one else { return nil }
+    let small = W.filler.union(W.newWords)
+    guard let start = said.left.first(where: { $0 >= verb.upperBound && !said.isOnly($0, in: small) }) else {
+      return nil
+    }
+    let receipt = W.receiptWords.contains(said.words[start]) || W.receiptWords.contains(said.bare[start])
+    // "…and pay it", "…وادفعها": one thing at a time.
+    let second = said.left.first { index in
+      guard index > start else { return false }
+      let word = said.words[index]
+      if ["and", "then", "ثم"].contains(word) { return said.isOne(index + 1, of: W.pointedVerbs) }
+      return word.hasPrefix("و") && AssistantSentence.matches(String(word.dropFirst()), W.pointedVerbs)
+    }
+    if let second {
+      said.take(second..<said.words.count)
+      more = true
+    }
+    if let thing = said.things(creating: true).first(where: { $0.range.lowerBound == start }) {
+      guard !thing.many else { return nil }
+      let kind = thing.thing.create ?? ""
+      // A supplier's paper: their invoice is our bill, a receipt is money spent.
+      guard ["bill", "invoice"].contains(kind) || (kind == "payment_in" && receipt) else { return nil }
+      said.take(verb)
+      return .create(draft(receipt ? "expense" : "bill", thing))
+    }
+    guard receipt, let expense = W.things.first(where: { $0.create == "expense" }) else { return nil }
+    said.take(verb)
+    return .create(draft("expense", AssistantSentence.Named(thing: expense, range: start..<(start + 1), many: false)))
   }
 
   private var ends: Set<String> { W.filler.union(W.days) }
@@ -548,6 +725,7 @@ extension AssistantReading {
       return draft
     }
     // Its own number, and that of what it is for.
+    let paper = W.payments.contains(kind) ? document() : nil
     if W.numbered.contains(kind) || W.payments.contains(kind) { takeNumber(of: thing) }
     if W.payments.contains(kind) || kind == "expense" { takeDocuments(all: W.payments.contains(kind)) }
     let amount = takeAmount(kind, after: thing)
@@ -555,6 +733,9 @@ extension AssistantReading {
     draft.currency = amount.currency
     if W.payments.contains(kind) || kind == "expense" { draft.method = takeMethod() }
     if W.payments.contains(kind) { draft.kind = direction(kind, makes: makes) }
+    // "Record a payment for bill 4521": a bill is a vendor's.
+    if paper?.kind == "bill", draft.kind == "payment_in", someone([.customer]) == nil { draft.kind = "payment_out" }
+    draft.reference = reference(paper, for: draft.kind)
     if draft.kind != "expense" {
       // "From client 300": the kind of contact, not a name.
       for each in said.things()
@@ -619,7 +800,9 @@ extension AssistantReading {
         return ["to", "الي", "حق"].contains(said.words[index])
           && !["me", "us", "my", "our"].contains(said.words[index + 1])
       }
-      || said.left.first.map { said.words[$0].hasPrefix("ل") && SpokenWords.variants(said.words[$0]).count > 1 } == true
+      || said.left.first { !W.pointingSomething.contains(said.words[$0]) }.map {
+        said.words[$0].hasPrefix("ل") && SpokenWords.variants(said.words[$0]).count > 1
+      } == true
     let from = said.left.contains { ["from", "من"].contains(said.words[$0]) }
     if from { return "payment_in" }
     if vendor, !customer { return "payment_out" }

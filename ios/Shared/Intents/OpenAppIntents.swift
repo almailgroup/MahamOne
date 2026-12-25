@@ -36,3 +36,39 @@ struct OpenTodayIntent: AppIntent {
     return .result()
   }
 }
+
+/// Opens the app on the assistant's report of the day: Siri, Shortcuts.
+/// Nothing of the company is said or shown outside the app.
+struct OpenReportIntent: AppIntent {
+  static var title: LocalizedStringResource { "Open the daily report" }
+
+  static var description: IntentDescription {
+    IntentDescription("Opens Maham One on the assistant's report of your day.")
+  }
+
+  static var openAppWhenRun: Bool { true }
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    Navigator.open(.report)
+    return .result()
+  }
+}
+
+/// Opens the app with the assistant listening: the Control Center control,
+/// Siri. What is said is heard in the app, once it is unlocked.
+struct TalkToAssistantIntent: AppIntent {
+  static var title: LocalizedStringResource { "Talk to Maham" }
+
+  static var description: IntentDescription {
+    IntentDescription("Opens Maham One with the assistant listening.")
+  }
+
+  static var openAppWhenRun: Bool { true }
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    Navigator.open(.ask)
+    return .result()
+  }
+}

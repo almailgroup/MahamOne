@@ -14,6 +14,7 @@
   //                            /tab/sales, /tab/people or /tab/more opens that tab
   //   -MahamOverlay search     none | search | report (the assistant) | voice (listening) |
   //                            guide (one step at a time) | answer (a question answered)
+  //   -MahamAsk who_is_on_leave  the question of the `answer` overlay, `_` for each space
   //   -MahamDepartment tasks   one (Maham One, default) | tasks (Maham Tasks)
   //   -MahamTheme midnight     a theme (ThemeID's raw value: classic, gulf, deep-sea…)
   //   -MahamScheme dark        light | dark | system
@@ -57,6 +58,8 @@
     /// `-MahamScroll 0.6` (or `bottom`): how far down a page opens, so a
     /// screenshot can show what is below the fold.
     var scroll: Double?
+    /// `-MahamAsk what_is_expiring_soon`: what the `answer` overlay asks, with `_` for each space.
+    var ask: String?
     /// `-MahamTour 1`: the speed tour (PreviewTour).
     var tour = false
     /// `-MahamRecords 2000`: the sample company with as many documents.
@@ -77,6 +80,7 @@
       theme = value("Theme").flatMap { ThemeID(rawValue: $0.lowercased()) }
       scheme = value("Scheme").flatMap { Scheme(rawValue: $0.lowercased()) }
       language = value("Language").flatMap { Language(rawValue: $0.lowercased()) }
+      ask = value("Ask").map { $0.replacingOccurrences(of: "_", with: " ") }
       tour = value("Tour") == "1"
       records = value("Records").flatMap { Int($0) }
       scroll = value("Scroll").flatMap { $0.lowercased() == "bottom" ? 1 : Double($0) }.map { min(1, max(0, $0)) }

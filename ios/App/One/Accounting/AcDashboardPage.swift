@@ -1004,6 +1004,74 @@ struct AcActivityCard: View {
   }
 }
 
+/// The first steps of a new company (`checklist` of the dashboard): what they are and whether
+/// the person hid them, for the card and for the assistant's day.
+@MainActor
+enum AcSetup {
+  struct Step {
+    /// Its name among the assistant's steps ("logo", "bank", …).
+    let id: String
+    let done: Bool
+    let label: String
+    let icon: Icon
+    let tint: RowTint
+    let to: String
+  }
+
+  static func steps(_ one: OneData) -> [Step] {
+    let company = one.company
+    let branding = company?.obj("branding")
+    let hasClients = one.records(.clients).contains { $0["isCustomer"]?.bool != false }
+    let hasInvoices = one.records(.documents).contains { $0.str("type") == "invoice" }
+    let imported = one.records(.activities).contains { activity in
+      (activity.text("messageKey") ?? activity.str("message")).hasSuffix(" imported")
+    }
+    return [
+      Step(
+        id: "logo", done: !(branding?.str("logo") ?? "").isEmpty && !(branding?.str("stamp") ?? "").isEmpty,
+        label: t("Add your logo and stamp"), icon: .imageIcon, tint: .violet, to: "/settings/company"),
+      Step(
+        id: "bank",
+        done: !(company?.obj("payment")?.str("bankDetails") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+          .isEmpty, label: t("Add your bank and IBAN"), icon: .landmark, tint: .green, to: "/settings/payments"),
+      Step(
+        id: "client", done: hasClients, label: t("Add your first client"), icon: .userPlus, tint: .blue,
+        to: "/clients/new"),
+      Step(
+        id: "invoice", done: hasInvoices, label: t("Create your first invoice"), icon: .filePlus2, tint: .primary,
+        to: "/invoices/new"),
+      Step(
+        id: "import", done: imported || hasInvoices, label: t("Import your data"), icon: .fileUp, tint: .gray,
+        to: "/settings/import"),
+    ]
+  }
+
+  private static func key(_ companyId: String) -> String { "checklist-dismissed:\(companyId)" }
+
+  /// The person hid the steps of this company on this iPhone.
+  static func dismissed(_ companyId: String) -> Bool {
+    // Read with the count of times they were hidden, so what shows them is drawn again then.
+    _ = AcSetupHidden.shared.version
+    return UserDefaults.standard.string(forKey: key(companyId)) == "1"
+  }
+
+  static func dismiss(_ companyId: String) {
+    UserDefaults.standard.set("1", forKey: key(companyId))
+    AcSetupHidden.shared.moved()
+  }
+}
+
+/// Moves each time the first steps are hidden.
+@MainActor
+@Observable
+final class AcSetupHidden {
+  static let shared = AcSetupHidden()
+
+  private(set) var version = 0
+
+  func moved() { version += 1 }
+}
+
 /// "Finish setting up" (`checklist` of the dashboard): the first steps not
 /// done yet, until they are or the person hides them on this iPhone.
 struct AcSetupChecklist: View {
@@ -1012,18 +1080,10 @@ struct AcSetupChecklist: View {
   @Environment(\.palette) private var palette
   @State private var hiddenFor: String?
 
-  private struct Step {
-    let done: Bool
-    let label: String
-    let icon: Icon
-    let tint: RowTint
-    let to: String
-  }
-
   var body: some View {
     let one = model.one
     let companyId = one.companyId ?? ""
-    let steps = steps(one)
+    let steps = AcSetup.steps(one)
     let remaining = steps.filter { !$0.done }
     // Only for those who may create invoices (as New invoice): a viewer, or a member the owner made
     // Books view-only, would be led to forms they can't save.
@@ -1034,8 +1094,10 @@ struct AcSetupChecklist: View {
           Spacer(minLength: 0)
           Button {
             Haptics.play(.tap)
-            UserDefaults.standard.set("1", forKey: key(companyId))
-            withAnimation(WebMotion.standard) { hiddenFor = companyId }
+            withAnimation(WebMotion.standard) {
+              AcSetup.dismiss(companyId)
+              hiddenFor = companyId
+            }
           } label: {
             Text(t("Hide"))
               .font(.web(13, .medium))
@@ -1056,30 +1118,7 @@ struct AcSetupChecklist: View {
     }
   }
 
-  private func key(_ companyId: String) -> String { "checklist-dismissed:\(companyId)" }
-
   private func dismissed(_ companyId: String) -> Bool {
-    hiddenFor == companyId || UserDefaults.standard.string(forKey: key(companyId)) == "1"
-  }
-
-  private func steps(_ one: OneData) -> [Step] {
-    let company = one.company
-    let branding = company?.obj("branding")
-    let hasClients = one.records(.clients).contains { $0["isCustomer"]?.bool != false }
-    let hasInvoices = one.records(.documents).contains { $0.str("type") == "invoice" }
-    let imported = one.records(.activities).contains { activity in
-      (activity.text("messageKey") ?? activity.str("message")).hasSuffix(" imported")
-    }
-    return [
-      Step(
-        done: !(branding?.str("logo") ?? "").isEmpty && !(branding?.str("stamp") ?? "").isEmpty,
-        label: t("Add your logo and stamp"), icon: .imageIcon, tint: .violet, to: "/settings/company"),
-      Step(
-        done: !(company?.obj("payment")?.str("bankDetails") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-          .isEmpty, label: t("Add your bank and IBAN"), icon: .landmark, tint: .green, to: "/settings/payments"),
-      Step(done: hasClients, label: t("Add your first client"), icon: .userPlus, tint: .blue, to: "/clients/new"),
-      Step(done: hasInvoices, label: t("Create your first invoice"), icon: .filePlus2, tint: .primary, to: "/invoices/new"),
-      Step(done: imported || hasInvoices, label: t("Import your data"), icon: .fileUp, tint: .gray, to: "/settings/import"),
-    ]
+    hiddenFor == companyId || AcSetup.dismissed(companyId)
   }
 }

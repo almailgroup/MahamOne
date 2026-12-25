@@ -74,14 +74,19 @@ enum AssistantWords {
     Thing("/expenses", "expense", "expense, مصروف", many: "expenses, مصاريف, مصروفات"),
     Thing("/clients", "client", "client, customer, عميل, عميلة, زبون", many: "clients, customers, عملاء, زبائن"),
     Thing("/vendors", "vendor", "vendor, supplier, مورد", many: "vendors, suppliers, موردين, موردون"),
-    Thing("/products?filter=low", nil, "low stock, نواقص المخزون", many: "أصناف ناقصة"),
+    Thing(
+      "/products?filter=low", nil,
+      "low stock, low on stock, low in stock, running low, needs reordering, need reordering, need to reorder, stock is low, نواقص المخزون, المخزون ناقص, المخزن ناقص, ناقص بالمخزن, ناقص في المخزن",
+      many: "low stock items, low stock products, products running low, items running low, items are running low, items low on stock, items are low on stock, items that need reordering, items need reordering, أصناف ناقصة, النواقص"),
     Thing(
       "/products", "product", "product, item, service, صنف, منتج, خدمة, بضاعة",
       many: "products, items, services, أصناف, منتجات, خدمات"),
     Thing("/inventory/count", nil, "stock count, جرد, جرد المخزون"),
     Thing("/inventory", nil, "inventory, stock, warehouse, المخزون, المخزن, مستودع", many: "warehouses, مخازن"),
     Thing(
-      "/banking", nil, "banking, bank, bank account, البنك, حساب بنكي", many: "bank accounts, البنوك, الحسابات البنكية"),
+      "/banking", nil,
+      "banking, bank, bank account, bank reconciliation, reconciliation, البنك, حساب بنكي, تسوية البنك, مطابقة البنك, التسوية البنكية",
+      many: "bank accounts, البنوك, الحسابات البنكية"),
     Thing(
       "/reports/profit-and-loss", nil,
       "profit and loss, p l, income statement, profit, الأرباح والخسائر, الأرباح, الربح, قائمة الدخل"),
@@ -93,7 +98,14 @@ enum AssistantWords {
     Thing(
       "/reports/sales", nil,
       "sales by client, sales by customer, sales report, المبيعات حسب العميل, تقرير المبيعات"),
+    Thing(
+      "/reports/auditor-pack", nil,
+      "auditor pack, auditors pack, auditor s pack, audit pack, ملف المدقق, حزمة المدقق, ملف التدقيق"),
     Thing("/reports", nil, "report, تقرير", many: "reports, تقارير"),
+    Thing(
+      "/vat", nil, "vat return, vat, value added tax, ضريبة القيمة المضافة, الإقرار الضريبي, إقرار ضريبي",
+      many: "vat returns, الإقرارات الضريبية"),
+    Thing("/year-end", nil, "year end close, year-end close, year end closing, year end, year-end, إقفال السنة, اقفال السنة المالية, نهاية السنة"),
     Thing("/accounts", nil, "chart of accounts, شجرة الحسابات, دليل الحسابات"),
     Thing(
       "/journals", "journal", "manual journal, journal entry, journal, قيد يومية, قيد",
@@ -119,7 +131,10 @@ enum AssistantWords {
     ),
     Thing("/compliance", nil, "compliance, deadline, موعد", many: "deadlines, مواعيد, المواعيد النهائية"),
     Thing("/crm", nil, "pipeline, crm, deal, صفقة", many: "deals, follow ups, صفقات, المتابعات"),
-    Thing("/approvals", nil, "approval, موافقة", many: "approvals, approval requests, موافقات, طلبات الموافقة"),
+    Thing(
+      "/approvals", nil,
+      "approval, waiting for me to approve, needs my approval, need my approval, موافقة, waiting for approval, waiting for my approval, awaiting approval, awaiting my approval, ينتظر الموافقة, تنتظر الموافقة, بانتظار الموافقة, ينتظر موافقتي, تنتظر موافقتي, ينتظرون موافقتي, ناطر موافقتي, يحتاج موافقتي, تحتاج موافقتي",
+      many: "approvals, approval requests, موافقات, طلبات الموافقة"),
     Thing("/files", nil, "file, ملف", many: "files, ملفات"),
     Thing("/notifications", nil, "تنبيه", many: "updates, notifications, تحديثات, إشعارات, تنبيهات"),
     Thing("/settings/team", nil, "team, members, الفريق, فريق العمل"),
@@ -331,7 +346,9 @@ enum AssistantWords {
 
   static let filler = set(
     "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, are, that, this, let, lets, against, his, her, their, them, about, up, has, have, had, been, s, "
-      + "من, الى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, ابغى, اريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, رقم, كل, جميع, هذا, هذه, هذي, الان, الحين, اليوم, صفحة, قائمة, و, حساب, مرحبا, انا, احنا"
+      + "من, الى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, ابغى, اريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, رقم, كل, جميع, هذا, هذه, هذي, الان, الحين, اليوم, صفحة, قائمة, و, حساب, مرحبا, انا, احنا, "
+      // What is on the screen is never a name.
+      + "him, they, he, she, its, these, those, هاذي, هاذا, ذي, هذاك, هذيك, هذول, لهم, له, لها, لهذا, لهذي, لهذه"
   )
   /// "Abu Ahmed" is someone else than Ahmed.
   static let kunya = set("abu, bu, um, بو, ابو, ام")
@@ -377,8 +394,8 @@ enum AssistantWords {
   // MARK: Questions
 
   static let questionStarts = phrases(
-    "is, are, was, were, am, does, did, has, will, would, should, do i, do we, do you, do they, do clients, do customers, do our, do my, do suppliers, have i, have we, have you, have they, have clients, have our, what, whats, who, whos, whose, whom, which, when, where, why, how, any, "
-      + "هل, شنو, وش, ايش, شو, شنهي, منو, مين, متى, ليش, ليه, لماذا, كيف, شلون, كم, شكثر, ماذا, اي, ما هو, ما هي, ما المطلوب, ما الفرق, من اللي, من ما, من لم, من في, من علي, من عليه, من يدين"
+    "is, are, was, were, am, does, did, has, will, would, should, do i, do we, do you, do they, do clients, do customers, do our, do my, do suppliers, have i, have we, have you, have they, have clients, have our, what, whats, who, whos, whose, whom, which, when, where, why, how, any, anything, "
+      + "هل, في شي, فيه شي, اكو شي, شنو, وش, ايش, شو, شنهي, منو, مين, متى, ليش, ليه, لماذا, كيف, شلون, كم, شكثر, ماذا, اي, ما هو, ما هي, ما المطلوب, ما الفرق, من اللي, من ما, من لم, من في, من علي, من عليه, من يدين"
   )
   /// Anywhere in the sentence.
   static let questionWords = phrases(
@@ -398,7 +415,9 @@ enum AssistantWords {
     "daily report, what do i have today, what do we have today, report of the day, report of today, report for today, today s report, today report, todays report, morning report, my day, the day, what s new, whats new, what is new, brief me, briefing, daily brief, what happened, how are we doing, how is business, how s business, summary, تقرير اليوم, التقرير اليومي, ملخص اليوم, ملخص, شنو الجديد, ما الجديد, شنو صار, شنو عندي اليوم, ماذا لدي اليوم, وش عندي اليوم, شنو عندي, شخبار الشغل, شلون الشغل"
   )
   static let nextSaid = phrases(
-    "what should i do, what do i do, what to do, what can i do, what next, what s next, whats next, next step, next steps, what needs me, what needs attention, needs my attention, do first, guide me, help me start, start my day, what is urgent, what s urgent, anything urgent, شنو اسوي, ماذا افعل, وش اسوي, الخطوة التالية, الخطوات التالية, ما التالي, شنو المطلوب, وش المطلوب, ايش المطلوب, ما المطلوب, شنو الحين, ابدأ يومي, ساعدني ابدأ, ارشدني, شنو المستعجل"
+    "what should i do, what do i do, what to do, what can i do, what next, what s next, whats next, next step, next steps, what needs me, what needs attention, needs my attention, do first, guide me, help me start, start my day, what is urgent, what s urgent, anything urgent, شنو اسوي, ماذا افعل, وش اسوي, الخطوة التالية, الخطوات التالية, ما التالي, شنو المطلوب, وش المطلوب, ايش المطلوب, ما المطلوب, شنو الحين, ابدأ يومي, ساعدني ابدأ, ارشدني, شنو المستعجل, "
+      // Someone new: the first steps are the next ones.
+      + "how do i start, how do i get started, how do i begin, how to start, where do i begin, where do i start, where to start, where to begin, get started, getting started, what do i do first, set up my company, setup my company, set up the company, finish setting up, what is left to set up, what s left to set up, كيف ابدأ, شلون ابدأ, من وين ابدأ, من وين ابدي, وين ابدأ, من اين ابدأ, شنو باقي على التجهيز, جهز شركتي"
   )
   /// What may stand around those: anything else is asked about something of its own.
   static let dayFiller = filler.union(
@@ -427,7 +446,7 @@ enum AssistantWords {
     "who is off, who s off, whos off, on leave, who is away, who s away, off today, من في اجازة, منو باجازة, منو في اجازة, باجازة, في اجازة, المجازين, مجاز, مجازين"
   )
   static let balanceSaid = phrases(
-    "balance, owe, owes, owed, statement, statement of account, رصيد, عليه, عليها, يطلب, نطلب, باقي على, كشف حساب, كم على, المتبقي, على"
+    "balance, owe, owes, owed, statement, statement of account, رصيد, عليه, عليها, عليهم, يطلب, نطلب, باقي على, كشف حساب, كم على, المتبقي, على"
   )
   static let paySaid = phrases("pay, paid, payed, دفع, دفعت, دفعوا, سدد, سددت, سددوا, حول, حولت")
   static let leftSaid = set("balance, left, remaining, remain, رصيد, متبقي, المتبقي, باقي, الباقي, بقى")
@@ -517,4 +536,147 @@ enum AssistantWords {
     (5, phrases("on thursday, thursday, يوم الخميس, الخميس")), (6, phrases("on friday, friday, يوم الجمعة, الجمعة")),
     (7, phrases("on saturday, saturday, يوم السبت, السبت")),
   ]
+
+  // MARK: What is on the screen
+
+  /// "This", "it", "them": said of the record the person is looking at, which the app knows.
+  static let pointing = set(
+    "this, it, them, him, her, they, he, she, their, his, its, these, those, هذا, هذي, هذه, هاذي, هاذا, ذي, هذاك, هذيك, هذول, لهم, له, لها, لهذا, لهذي, لهذه, عليه, عليها, عليهم, منه, منها, منهم"
+  )
+  static let pointingOne = phrases("that one, this one")
+  /// Someone, not something: "what do they owe", "كم عليه".
+  static let pointingSomeone = set(
+    "they, them, their, he, him, his, she, her, لهم, له, لها, عليه, عليها, عليهم, منه, منها, منهم")
+  /// "For this invoice", not "to them".
+  static let pointingSomething = set("لهذا, لهذي, لهذه")
+  /// "This month", "هذا الاسبوع": when, not which.
+  static let timesAfterThis = set(
+    "month, week, year, quarter, morning, afternoon, evening, weekend, time, الشهر, الاسبوع, السنة, العام, المرة")
+  /// "They paid", by the verb itself.
+  static let theyDid = set("دفعوا, سددوا, حولوا, دفعوها, دفعوه, سددوها, سددوه")
+  static let theySaid = set("they, he, she")
+  /// Verbs an Arabic "it" or "them" is written on: "ارسلها", "ذكرهم", "ادفعها".
+  static let pointedVerbs = commands.union(payVerbs)
+
+  // MARK: Said to the assistant itself
+
+  /// Before or after one of those words, saying nothing.
+  static let aroundAnswers = set("please, ok, okay, so, well, and, maham, مهام, يا, لو, سمحت, من, فضلك, طيب, زين, اوكي")
+  static let yesSaid = Set(
+    phrases(
+      "yes, yeah, yep, yup, yes please, ok, okay, sure, do it, do that, go ahead, open it, confirm, نعم, اي, ايه, ايوه, اي نعم, اكيد, سوها, سوه, افتحها, افتحه, موافق, يلا, طيب, تمام, اوكي, زين, ماشي"
+    ))
+  static let noSaid = Set(
+    phrases(
+      "no, nope, nah, no thanks, no thank you, not that, cancel, cancel it, never mind, nevermind, forget it, لا, لا شكرا, لا مشكور, مو هذا, الغ, الغي, كنسل, انسى"
+    ))
+  static let nextOneSaid = Set(
+    phrases(
+      "next, next one, the next one, the next, continue, go on, keep going, move on, التالي, اللي بعده, الي بعده, بعده, كمل, كملي, استمر"
+    ))
+  static let laterSaid = Set(
+    phrases(
+      "later, not now, skip, skip it, skip this, skip this one, maybe later, do it later, بعدين, مو الحين, لاحقا, تخطى, تخطي, خله, خليه, خلها بعدين, اجله, اجلها"
+    ))
+  static let backSaid = Set(
+    phrases(
+      "back, go back, previous, previous page, the previous page, take me back, ارجع, رجوع, رجعني, ارجع ورا, السابق, الصفحة السابقة"
+    ))
+  static let repeatSaid = Set(
+    phrases(
+      "repeat, repeat that, repeat it, say that again, say it again, again, come again, pardon, one more time, what did you say, عيد, عيدها, اعد, كرر, كررها, مرة ثانية, شنو قلت, شقلت"
+    ))
+  static let stopSaid = Set(
+    phrases(
+      "stop, stop it, stop talking, stop reading, enough, that s enough, quiet, be quiet, بس, وقف, اوقف, توقف, اسكت, كافي, يكفي, خلاص"
+    ))
+  /// Which of the choices: "the second one", "رقم ٣", "الاول".
+  static let choices: [[String]: Int] = {
+    var choices: [[String]: Int] = [:]
+    func add(_ words: String, _ choice: Int) { for phrase in phrases(words) { choices[phrase] = choice } }
+    let english = ["first", "second", "third", "fourth", "fifth", "sixth"]
+    let numbers = ["one", "two", "three", "four", "five", "six"]
+    let arabic = ["الاول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس"]
+    let feminine = ["الاولى", "الثانية", "الثالثة", "الرابعة", "الخامسة", "السادسة"]
+    let counted = ["واحد", "اثنين", "ثلاثة", "اربعة", "خمسة", "ستة"]
+    for index in 0..<6 {
+      let choice = index + 1
+      let one = english[index]
+      add("\(one), the \(one), \(one) one, the \(one) one, \(one) option, the \(one) option", choice)
+      add("number \(numbers[index]), number \(choice), option \(numbers[index]), option \(choice)", choice)
+      add("\(arabic[index]), \(feminine[index]), الخيار \(arabic[index])", choice)
+      add("\(numbers[index]), \(counted[index]), رقم \(counted[index]), رقم \(choice)", choice)
+    }
+    add("اول واحد, اول وحدة, اول شي", 1)
+    add("ثاني واحد, ثاني وحدة, ثاني شي", 2)
+    add("ثالث واحد, ثالث وحدة, ثالث شي", 3)
+    return choices
+  }()
+  /// Asked what the assistant is for, and nothing else.
+  static let helpSaid = Set(
+    phrases(
+      "help, help me, can you help me, could you help me, can you help, i need help, need help, what can you do, what can you do for me, what do you do, what can i ask, what can i ask you, what can i say, what can you help with, what can you help me with, how can you help, how can you help me, ساعدني, مساعدة, ابي مساعدة, احتاج مساعدة, شنو تقدر تسوي, شنو تسوي, وش تقدر تسوي, ايش تقدر تسوي, شنو اقدر اسألك, شنو اقدر اقول, بشنو تساعدني, شلون تساعدني, ماذا تستطيع ان تفعل"
+    ))
+  /// Said alone by someone new: the first steps are told.
+  static let startSaid = Set(
+    phrases(
+      "start, get started, help me start, help me get started, let s start, lets start, let us start, let s begin, let s get started, lets get started, نبدأ, خلنا نبدأ, خل نبدأ, يلا نبدأ, ساعدني ابدأ"
+    ))
+  /// Asked to take back what was done: nothing is saved by the assistant, so it says so.
+  static let undoSaid = Set(
+    phrases(
+      "undo, undo that, undo it, undo this, undo the last one, take that back, take it back, revert, revert that, تراجع, تراجع عن اخر شي, رجع اللي سويته, الغ اخر شي, الغي اخر شي"
+    ))
+
+  // MARK: Papers that expire
+
+  static let expirySaid = set(
+    "expire, expires, expired, expiring, expiry, expiration, renew, renews, renewal, renewals, renewing, تنتهي, ينتهي, بينتهي, بتنتهي, منتهي, منتهية, انتهت, انتهى, صلاحية, صلاحيتها, صلاحيته, تجديد, جدد, اجدد, نجدد, يتجدد, تتجدد"
+  )
+  static let expiryPhrases = phrases("valid until, valid till, valid to, due for renewal, up for renewal")
+  /// "متى تخلص الاقامة": said of a paper, it runs out.
+  static let runsOut = set("تخلص, يخلص, بتخلص, بيخلص, خلصت, خلص")
+  /// Papers of no kind: all of them are meant.
+  static let anyPaper = set(
+    "document, documents, paper, papers, deadline, deadlines, everything, anything, thing, things, مستند, مستندات, وثيقة, وثائق, ورقة, اوراق, ورق, شي, شيء"
+  )
+  /// Around what is asked of a paper, saying nothing of which.
+  static let aroundPapers = set(
+    "when, whose, date, dates, soon, next, coming, upcoming, due, up, need, needs, needing, going, will, about, within, should, must, have, employees, employee, staff, متى, منو, اي, موعد, تاريخ, قريب, قريبا, راح, لازم, يحتاج, تحتاج, محتاج, خلال, الموظفين, موظف, موظفين"
+  )
+
+  // MARK: Figures of the month
+
+  static let profitSaid = phrases("net profit, profit, profits, صافي الربح, الربح, الأرباح, ربحنا, ارباحنا")
+  /// Not the report's name: the figure itself.
+  static let netProfit = phrases("net profit, صافي الربح")
+  static let spentSaid = phrases(
+    "spend, spent, spending, total expenses, expenses total, expenses, صرفنا, صرفت, المصاريف, مصاريفنا, المصروفات, مصروفاتنا"
+  )
+  static let earning = set("make, made, making, earn, earned, net, سوينا, حققنا, طلعنا, صافي")
+
+  // MARK: A paper paid, scanned or converted
+
+  /// "Mark invoice 107 as paid": the words around what was paid.
+  static let markVerbs = set("mark, set, record, register, log, make, سجل, علم, حط, خل, خلي, خلها, خله, اعتبر")
+  static let aroundPaid = set(
+    "as, was, were, is, got, has, have, been, just, already, fully, full, تم, صار, صارت, كامل, كاملة, بالكامل, خلاص")
+  /// Before "paid", nothing moved.
+  static let notPaid = negations.subtracting(["been", "be"]).union(["partly", "partially", "half", "جزء", "جزئيا"])
+  static let scanVerbs = set("scan, photograph, snap, capture, صور, صوري, اصور, تصوير, سكان")
+  static let photographing = phrases(
+    "take a photo of, take a picture of, take photo of, take picture of, take a pic of, take a photo, take a picture, خذ صورة, اخذ صورة"
+  )
+  /// A receipt is money spent.
+  static let receiptWords = set("receipt, receipts, ايصال, وصل, رسيت")
+  static let convertVerbs = set("convert, turn, change, switch, حول, اقلب, غير")
+  /// "Make an invoice from quote 12."
+  static let makeFromVerbs = set("make, create, generate, سوي, سو, اعمل, اصدر")
+  static let statementSaid = phrases("statement of account, account statement, statement, كشف حساب, كشف")
+  /// Asked of an item: how many are on hand.
+  /// "Anything waiting for me?": asked of a list.
+  static let anything = phrases("anything, is there anything, في شي, فيه شي, اكو شي")
+  static let haveSaid = phrases(
+    "do we have, do i have, have we got, we have, i have, are there, are left, is left, left, in stock, in the warehouse, in the store, in inventory, on hand, remaining, available, عندنا, عندي, بالمخزن, في المخزن, بالمخزون, باقي من, باقي عندنا, متوفر, موجود"
+  )
 }

@@ -307,7 +307,8 @@ struct TasksShell: View {
     case .inbox:
       model.pendingLink = nil
       inboxOpen = true
-    default:
+    case .invoice, .client, .report, .ask:
+      // Maham One's pages and the assistant: the shell follows these.
       break
     }
   }

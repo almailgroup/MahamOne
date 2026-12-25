@@ -77,17 +77,27 @@ struct AssistantSentence {
     if "وفب".contains(word.first ?? " ") { whole.append(String(word.dropFirst())) }
     for form in whole {
       if form != word { forms.append(form) }
-      for ending in ["لي", "لنا", "ها", "هم", "ه"] where form.hasSuffix(ending) && form.count - ending.count >= 2 {
+      for ending in Self.endings where form.hasSuffix(ending) && form.count - ending.count >= 2 {
         forms.append(String(form.dropLast(ending.count)))
       }
     }
     return forms
   }
 
-  /// The words a thing's name may start with there: without "to" on it, or "ours" ("مهامي", "فواتيرنا").
+  /// "For me", "for us", and "it" or "them", written on a verb: "سويلي", "ارسلها", "سويلهم".
+  private static let endings = ["لي", "لنا", "لهم", "لها", "له", "ها", "هم", "ه"]
+
+  /// "هالفاتورة", "هالعميل": "this", written on what it is.
+  static func pointed(_ word: String) -> String? {
+    guard word.hasPrefix("هال"), word.count >= 6 else { return nil }
+    return String(word.dropFirst(3))
+  }
+
+  /// The words a thing's name may start with there: without "to" or "this" on it, or "ours" ("مهامي", "فواتيرنا").
   private static func starts(_ word: String) -> [String] {
     let bare = SpokenWords.bare(word)
     var starts = SpokenWords.variants(word)
+    if let rest = pointed(word) { starts.append(rest) }
     for ending in ["نا", "ي"] where bare.hasSuffix(ending) && bare.count - ending.count >= 4 {
       starts.append(String(bare.dropLast(ending.count)))
       break
@@ -215,7 +225,9 @@ struct AssistantSentence {
   private func isNamed(_ name: [String], at start: Int, many: Bool) -> Bool {
     guard start + name.count <= words.count else { return false }
     // "Ours" only of several: "العاملي" is a name.
-    if !many || name.count > 1, bare[start] != name[0], !SpokenWords.variants(words[start]).contains(name[0]) {
+    if !many || name.count > 1, bare[start] != name[0], !SpokenWords.variants(words[start]).contains(name[0]),
+      Self.pointed(words[start]) != name[0]
+    {
       return false
     }
     return name.indices.dropFirst().allSatisfy { !used[start + $0] && bare[start + $0] == name[$0] }
@@ -247,4 +259,34 @@ struct AssistantSentence {
   private func isEnglish(_ index: Int) -> Bool { words[index].utf8.allSatisfy { $0 < 0x80 } }
 
   mutating func takeThings() { for each in things() { take(each.range) } }
+
+  // MARK: What is on the screen
+
+  /// Whether any word points at the record the person is looking at.
+  var points: Bool { words.indices.contains { points(at: $0) } }
+
+  /// "This", "them", "هالفاتورة", or "it" written on the verb ("ارسلها", "ذكرهم").
+  func points(at index: Int) -> Bool {
+    typealias W = AssistantWords
+    let word = words[index]
+    if W.pointing.contains(word) { return !W.timesAfterThis.contains(self.word(index + 1)) }
+    if W.theyDid.contains(word) { return true }
+    if W.pointingOne.contains(where: { $0 == [word, self.word(index + 1)] }) { return true }
+    if let rest = Self.pointed(word) {
+      return W.thingNames[rest] != nil || W.clientWords.contains(rest) || W.vendorWords.contains(rest)
+    }
+    // "دورة" and "اضافة" end as "it" does, and are no verb with one.
+    guard let letter = word.unicodeScalars.first, letter.value >= 0x0600, !raw[index].hasSuffix("ة"),
+      !W.pointedVerbs.contains(word), !W.pointedVerbs.contains(bare[index])
+    else { return false }
+    var whole = [word]
+    if "وف".contains(word.first ?? " ") { whole.append(String(word.dropFirst())) }
+    for form in whole {
+      for ending in ["لهم", "لها", "له", "ها", "هم", "ه"] where form.hasSuffix(ending) {
+        let verb = String(form.dropLast(ending.count))
+        if verb.count >= 2, W.pointedVerbs.contains(verb) { return true }
+      }
+    }
+    return false
+  }
 }

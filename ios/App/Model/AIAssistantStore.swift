@@ -202,6 +202,13 @@ final class AIAssistantStore {
     speaker.speak(text, arabic: arabic)
   }
 
+  /// Reads aloud what the person asked to hear again, whether answers are read or not; never over
+  /// an open microphone. In the language most of it is written in: the AI service may answer in another.
+  func speakAgain(_ text: String) {
+    guard !voice.listening else { return }
+    speaker.speak(text, arabic: AssistantSpeaker.mostlyArabic(text))
+  }
+
   /// The panel something was asked in is still open: its answer may be read aloud.
   private func stillOpen(since asked: Place) -> Bool { isOpen && place == asked }
 

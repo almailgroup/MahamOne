@@ -23,8 +23,8 @@ see. Staff and viewers never see payroll or employee documents.
 | Liquid Glass | Glass tab bar (it shrinks as you scroll), glass cards, buttons and toolbars; an iPad sidebar |
 | Face ID / Touch ID | Locks the app when you come back after five minutes away |
 | Widgets | Today (small, medium, large) with a tick to finish a task from the Home Screen; Lock Screen widgets |
-| Controls | "New task" and "Today" in Control Center, on the Lock Screen or on the Action button |
-| Siri and Shortcuts | "Add a task in Maham One", "What's due today in Maham One", "Complete a task", "Open today" |
+| Controls | "New task", "Today" and "Talk to Maham" in Control Center, on the Lock Screen or on the Action button |
+| Siri and Shortcuts | "Add a task in Maham One", "What's due today in Maham One", "Complete a task", "Open today", "My day in Maham One", "Talk to Maham One" |
 | Live Activity | "Start focus" on a task puts a timer on the Lock Screen and in the Dynamic Island |
 | Apple Intelligence | A summary of your day, written on the iPhone (nothing is sent anywhere) |
 | Notifications | A reminder when a task is due, with Mark Done and Snooze on it |

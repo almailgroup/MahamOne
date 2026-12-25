@@ -105,6 +105,11 @@ final class AssistantLater {
     if !clientId.isEmpty { putOff("remind:\(clientId)", days: 3) }
   }
 
+  /// A quote went out again: its client gets a week to answer before it is asked for once more.
+  func followedUp(_ quoteId: String) {
+    if !quoteId.isEmpty { putOff("\(AssistantDay.quotePrefix)\(quoteId)", days: SuPipeline.followUpDays) }
+  }
+
   /// Signed out: nothing of anyone's stays.
   func clear() {
     for old in UserDefaults.standard.dictionaryRepresentation().keys where old.hasPrefix(Self.prefix) {
@@ -141,6 +146,16 @@ enum AssistantDay {
   /// How much there is to do. With nothing left but `later` things put off, or done and due again
   /// another day, it says so: not everything is up to date.
   static func summary(_ steps: [AssistantStep], later: Int = 0) -> String {
+    // A new company is told its first steps, then whatever else there is.
+    let setup = steps.filter { $0.id.hasPrefix(setupPrefix) }.count
+    if setup > 0 {
+      let left = tp(setup, "{count} step left", "{count} steps left")
+      let start = t("Let’s finish setting up: {left}.", ["left": left])
+      let others = steps.count - setup
+      if others == 0 { return start }
+      let rest = tp(others, "And {count} other thing needs you today.", "And {count} other things need you today.")
+      return "\(start) \(rest)"
+    }
     if !steps.isEmpty { return tp(steps.count, "{count} thing needs you today.", "{count} things need you today.") }
     if later > 0 {
       return tp(
@@ -179,8 +194,15 @@ enum AssistantDay {
     let staff = people && suite.access(.people).canEdit
     // May change without any record changing.
     let approver = one.writeLink.map { DcApprovals.approverOf($0) } ?? false
+    // In the four-app layout stock and quotes are Books' own pages.
+    let stock = books || suite.access(.inventory).canOpen
+    let quotes = books || suite.access(.crm).canOpen
+    let payroll = staff && PwKinds.can(PwKinds.payRun)
+    // As the checklist on Today: only for those who may create invoices, until they hide it.
+    let setup = edits && DcWrite.documents && DcWrite.edits(model) && !AcSetup.dismissed(one.companyId ?? "")
     let language = LanguageStore.shared.isArabic ? "ar" : "en"
-    let access = "\(books)|\(compliance)|\(people)|\(edits)|\(papers)|\(staff)|\(approver)"
+    let access = [books, compliance, people, edits, papers, staff, approver, stock, quotes, payroll, setup]
+      .map { $0 ? "1" : "0" }.joined()
     // Papers put off are left out of their one step, so it is worked out again when one is.
     let later = AssistantLater.shared
     return one.memo("assistant.steps|\(today)|\(access)|\(language)|\(later.version)") {
@@ -198,6 +220,7 @@ enum AssistantDay {
             detail: t("Approve or refuse each one."), button: t("Review"), icon: .clipboardCheck, tint: .green,
             act: .path("/approvals")))
       }
+      if setup { rest += setupSteps(one) }
       let alerts = HomeAlerts.collect(one, books: books, compliance: compliance, people: people)
       // Each once: a company may have thousands of them.
       let topics = Dictionary(grouping: alerts, by: \.topic)
@@ -227,16 +250,124 @@ enum AssistantDay {
             let paper = alert.topic == .documents
             var renews = paper && papers
             if case .employee = alert.route { renews = paper && staff }
+            var act: AssistantStep.Act = .route(alert.route)
+            // Renew opens the paper's renewal form on the papers' page. The alert's key is
+            // "documents:<entry key>:<expiry>:<state>"; a paper with no scan is opened instead.
+            if renews, !alert.key.hasSuffix(":noscan") {
+              let key = alert.key.split(separator: ":").dropFirst().dropLast(2).joined(separator: ":")
+              let safe = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
+              if !key.isEmpty { act = .path("/compliance/documents?renew=\(safe)") }
+            }
             step = AssistantStep(
               id: alert.key, title: alert.title, detail: alert.status, button: renews ? t("Renew") : AssistantVerb.open,
-              icon: paper ? .fileBadge : .calendarClock, tint: alert.red ? .red : .amber, act: .route(alert.route))
+              icon: paper ? .fileBadge : .calendarClock, tint: alert.red ? .red : .amber, act: act)
           }
         }
         guard let step else { continue }
         if alert.red { red.append(step) } else { rest.append(step) }
       }
+      if payroll, let step = payRunStep(one, today: today) { rest.append(step) }
+      if quotes, let step = quoteStep(one, today: today, edits: edits) { rest.append(step) }
+      if stock, let step = stockStep(one) { rest.append(step) }
       return (red, rest)
     }
+  }
+
+  // MARK: First steps, payroll, quotes and stock
+
+  /// How the first steps and a quote to follow up are named among the steps.
+  static let setupPrefix = "setup:"
+  static let quotePrefix = "quote:"
+
+  /// A new company's first steps, until its first invoice. After that the checklist alone keeps
+  /// what is left: a company long at work is not asked for its stamp every morning.
+  private static func setupSteps(_ one: OneData) -> [AssistantStep] {
+    let invoiced = one.records(.documents).contains { $0.str("type") == "invoice" }
+    if invoiced { return [] }
+    return AcSetup.steps(one).filter { !$0.done }.map { step in
+      AssistantStep(
+        id: "\(setupPrefix)\(step.id)", title: step.label, detail: t("Finish setting up"), button: AssistantVerb.open,
+        icon: step.icon, tint: step.tint, act: .path(step.to))
+    }
+  }
+
+  /// Salaries are prepared from this day of the month.
+  private static let payRunDay = 25
+
+  /// From the 25th, the month's pay run: to prepare, or prepared and not paid yet.
+  private static func payRunStep(_ one: OneData, today: String) -> AssistantStep? {
+    guard let day = Int(today.suffix(2)), day >= payRunDay else { return nil }
+    let month = String(today.prefix(7))
+    let name = PePayroll.formatPeriod(month, one.format)
+    let runs = one.records(.payRuns)
+    if let run = runs.first(where: { $0.str("period") == month }) {
+      let status = run.str("status")
+      if status == "paid" { return nil }
+      return AssistantStep(
+        id: "payrun:\(run.rid)", title: t("The pay run for {month} is not paid yet", ["month": name]),
+        detail: t(PePayroll.runStatus(status).label), button: AssistantVerb.open, icon: .walletCards, tint: .amber,
+        act: .route(.payRun(id: run.rid)))
+    }
+    // Only where payroll is run here: a company that keeps its employees for their papers alone is not asked
+    // every month. Then the months the New pay run dialog offers, and someone to pay in this one.
+    let open = PwPayRuns.newRunMonths(periods: runs.map { $0.str("period") }, today: today).months
+    let staffed = one.records(.employees).contains { onPayroll($0, month: month) }
+    guard !runs.isEmpty, open.contains(month), staffed else { return nil }
+    return AssistantStep(
+      id: "payrun:\(month)", title: t("Prepare the pay run for {month}", ["month": name]), detail: t("Payroll"),
+      button: AssistantVerb.open, icon: .walletCards, tint: .amber, act: .path("/payroll"))
+  }
+
+  /// Hired by the end of the month and not gone before it began.
+  private static func onPayroll(_ employee: JSONValue, month: String) -> Bool {
+    let hired = employee.str("hireDate")
+    if !hired.isEmpty, String(hired.prefix(7)) > month { return false }
+    if employee.str("status") != "left" { return true }
+    let leaving = employee.str("leavingDate")
+    return !leaving.isEmpty && String(leaving.prefix(7)) >= month
+  }
+
+  /// A quote sent longer ago than this is left to the pipeline's own list: it is not asked for every morning.
+  private static let quoteDays = 30
+
+  /// The quote waiting longest for an answer, of the last month's and not put off: one at a time.
+  private static func quoteStep(_ one: OneData, today: String, edits: Bool) -> AssistantStep? {
+    let later = AssistantLater.shared
+    let waiting = SuPipeline.followUps(SuPipeline.quotes(one.records(.documents)), today: today)
+      .filter { $0.days <= quoteDays }
+    guard let first = waiting.first(where: { !later.hides("\(quotePrefix)\($0.id)", today: today) }) else { return nil }
+    let quote = first.quote
+    var age = tp(first.days, "Sent {count} day ago", "Sent {count} days ago")
+    if first.expired { age = t("Expired on {date}", ["date": one.format.date(quote.text("dueDate"))]) }
+    var act = AssistantStep.Act.route(.salesDocument(.quote, id: quote.rid))
+    var button = AssistantVerb.open
+    if edits {
+      // On WhatsApp when the client has a number it can open a chat with, else by email.
+      let phone = quote.text("clientId").flatMap { one.record(.clients, $0) }?.str("phone") ?? ""
+      let mode: DcSendState.Mode = DcSend.whatsappNumber(phone) == nil ? .email(reminder: false) : .whatsapp
+      act = .send(document: quote.rid, mode)
+      button = t("Send")
+    }
+    return AssistantStep(
+      id: "\(quotePrefix)\(quote.rid)", title: t("Follow up on quote {number}", ["number": quote.str("number")]),
+      detail: joined(one.contactName(quote.text("clientId")), age), button: button, icon: .clock,
+      tint: first.expired ? .red : .amber, act: act)
+  }
+
+  /// Stock items at or below their reorder level, as one step: their report, where they are ordered.
+  private static func stockStep(_ one: OneData) -> AssistantStep? {
+    // Without a reorder level on any item nothing is low, and the movements are not added up.
+    let watched = one.records(.products).contains { product in
+      InvKind(product) == .stock && !product.flag("archived") && product.number("reorderLevel") != nil
+    }
+    guard watched else { return nil }
+    let inventory = InvInventoryCache.inventory(one)
+    let low = inventory.stockItems.filter { !$0.flag("archived") && InvStock.isLow($0, inventory.level($0.rid)) }
+    if low.isEmpty { return nil }
+    return AssistantStep(
+      id: "stock:low", title: tp(low.count, "{count} item to reorder", "{count} items to reorder"),
+      detail: t("Low stock"), button: AssistantVerb.open, icon: .packageX, tint: .amber,
+      act: .path(Route.report("low-stock").path))
   }
 
   private static func joined(_ parts: String...) -> String { parts.filter { !$0.isEmpty }.joined(separator: " · ") }

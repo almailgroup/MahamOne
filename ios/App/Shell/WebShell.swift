@@ -104,6 +104,8 @@ struct WebShell: View {
       if suite.department != department { suite.department = department }
     }
     .onChange(of: model.pendingLink, initial: true) { _, link in follow(link) }
+    // Siri or Control Center asked for the assistant.
+    .background { AssistantLinkWatcher(model: model) }
     // Recurring invoices (Books) are made as Maham One opens, once synced.
     .modifier(PmRecurringOnOpen(router: router, suite: suite))
   }
@@ -155,8 +157,61 @@ struct WebShell: View {
       model.pendingLink = nil
       suite.department = .one
       router.open(.contact(.customer, id: id))
+    case .report, .ask:
+      // The assistant is over every tab: `AssistantLinkWatcher` opens it, where the person is.
+      break
     }
   }
+}
+
+/// Follows a link to the assistant (`mahamone://report`, `mahamone://ask`) once the app is in
+/// front and the company's copy is open, as at a launch from Siri; read in a view of its own, so
+/// the wait doesn't draw the whole shell again.
+private struct AssistantLinkWatcher: View {
+  let model: AppModel
+  @Environment(\.scenePhase) private var scenePhase
+
+  var body: some View {
+    Color.clear
+      .accessibilityHidden(true)
+      .onChange(of: wait, initial: true) { _, wait in follow(wait) }
+  }
+
+  private var wait: AssistantLinkWait {
+    guard let link = model.pendingLink, link == .report || link == .ask else { return .nothing }
+    if AssistantDay.hasCompany(model) {
+      // The microphone opens only with the app in front.
+      return scenePhase == .active ? .ready(link) : .waiting
+    }
+    // The account's companies are known and none is open: the assistant has nothing to work on.
+    if model.business.loadedOnce, model.business.company == nil { return .noCompany }
+    return .waiting
+  }
+
+  private func follow(_ wait: AssistantLinkWait) {
+    switch wait {
+    case .nothing, .waiting:
+      break
+    case .noCompany:
+      // No company here (a teammate of Maham Tasks only): their day is today's tasks, as it was.
+      if model.pendingLink == .report { model.open(.today) } else { model.pendingLink = nil }
+    case .ready(let link):
+      model.pendingLink = nil
+      if link == .report {
+        model.ai.openReport()
+      } else {
+        model.ai.listen()
+      }
+    }
+  }
+}
+
+/// Where a link to the assistant stands.
+private enum AssistantLinkWait: Equatable {
+  case nothing
+  case waiting
+  case noCompany
+  case ready(DeepLink)
 }
 
 /// Keeps the suite's menu switches as the company open has them (`NavFlags`).

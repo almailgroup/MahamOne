@@ -440,7 +440,7 @@ final class AppModel {
     guard phase != .signedOut else { return }
     switch link {
     case .today, .newTask, .task, .project: selectedTab = .tasks
-    case .invoice, .client: selectedTab = .business
+    case .invoice, .client, .report, .ask: selectedTab = .business
     case .inbox: selectedTab = .inbox
     }
     pendingLink = link

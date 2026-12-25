@@ -20,18 +20,36 @@ public enum AssistantCommand: Equatable, Sendable {
   case record(String, AssistantRecordAction)
   /// A new record, its form filled in for the person to check and save.
   case create(AssistantDraft)
+  /// "When does the licence expire?": the papers the words name ("Sami residency"), all of them for "".
+  case papers(String)
+  /// "What can you do?"
+  case help
+  /// "Yes", "the second one", "go back": said to what was just answered, and nothing else.
+  case control(AssistantControl)
   /// Something else: a question for the AI service.
   case ask
 }
 
 public enum AssistantFigure: String, Sendable, CaseIterable {
   case cash, owed, overdue, bills, sales, leave, tasks
+  /// This month's profit, and what was spent in it.
+  case profit, spent
 }
 
 public enum AssistantRecordAction: String, Sendable, CaseIterable {
   case send, whatsapp, remind
   /// Never done by the assistant: the record opens, and the person does it there.
   case delete
+  /// A quote into an invoice: its page opens, and the person converts it there.
+  case convert
+}
+
+/// One word said to the answer before: the app does what it means there.
+public enum AssistantControl: Equatable, Sendable {
+  case yes, no
+  /// The first of the choices is 1.
+  case choose(Int)
+  case next, later, back, `repeat`, stop
 }
 
 /// A new record as it was asked for.
@@ -51,10 +69,12 @@ public struct AssistantDraft: Equatable, Sendable {
   public var due: String?
   /// The bill or invoice a payment is for, by its id: set by the app, never said.
   public var document: String?
+  /// The number of that bill or invoice as it was said ("107", "INV-0107"): the app looks it up.
+  public var reference: String?
 
   public init(
     kind: String, name: String = "", amount: Double? = nil, currency: String? = nil, note: String = "",
-    method: String? = nil, due: String? = nil, document: String? = nil
+    method: String? = nil, due: String? = nil, document: String? = nil, reference: String? = nil
   ) {
     self.kind = kind
     self.name = name
@@ -64,6 +84,7 @@ public struct AssistantDraft: Equatable, Sendable {
     self.method = method
     self.due = due
     self.document = document
+    self.reference = reference
   }
 
   /// The kinds the assistant can start.

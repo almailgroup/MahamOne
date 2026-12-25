@@ -344,6 +344,15 @@ struct AssistantSuggestions: View {
 
   private var questions: [String] {
     var all: [String] = []
+    // On an invoice's or a client's page, what can be said of it comes first.
+    let about = brain.subject(of: path)
+    let edits = suite.access(.books).canEdit
+    if let doc = about.document, doc.str("type") == "invoice" {
+      if edits { all += [t("Record a payment for this"), t("Send it on WhatsApp"), t("Remind them to pay")] }
+    } else if about.document == nil, about.contact != nil, !about.vendor, suite.access(.books).canOpen {
+      all.append(t("What do they owe?"))
+      if edits { all += [t("New invoice for them"), t("Send them their statement")] }
+    }
     if suite.access(.books).canOpen { all.append(t("How much do clients owe me?")) }
     if suite.access(.books).canEdit { all += [t("Make a new invoice"), t("Remind late clients to pay")] }
     if suite.opensPeople { all.append(t("Who is on leave today?")) }

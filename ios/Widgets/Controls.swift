@@ -32,3 +32,19 @@ struct TodayControl: ControlWidget {
     .description("Opens your tasks for today in Maham Tasks.")
   }
 }
+
+/// The assistant, listening, in one press. The app opens (and unlocks) first:
+/// nothing is heard or shown outside it.
+struct TalkControl: ControlWidget {
+  static let kind = "com.almailgroup.mahamone.control.talk"
+
+  var body: some ControlWidgetConfiguration {
+    StaticControlConfiguration(kind: Self.kind) {
+      ControlWidgetButton(action: TalkToAssistantIntent()) {
+        Label("Talk to Maham", systemImage: "mic")
+      }
+    }
+    .displayName("Talk to Maham")
+    .description("Opens Maham One with the assistant listening.")
+  }
+}
