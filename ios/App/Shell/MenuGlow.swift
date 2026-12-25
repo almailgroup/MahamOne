@@ -200,11 +200,11 @@ private final class GlowLayersView: UIView {
         part.startPoint = CGPoint(x: 0.5, y: 0.5)
         part.endPoint = CGPoint(x: 1, y: 1)
       }
-      light.window.colors = [1, 0.5, 0].map { UIColor(white: 0, alpha: $0).cgColor }
+      light.window.colors = [0.86, 0.38, 0].map { UIColor(white: 0, alpha: $0).cgColor }
       stage.addSublayer(light.glow)
       veil.addSublayer(light.window)
     }
-    veil.backgroundColor = UIColor(white: 0, alpha: 0.28).cgColor
+    veil.backgroundColor = UIColor(white: 0, alpha: 0.14).cgColor
     dots.mask = veil
     dots.addSublayer(twinkle)
     stage.addSublayer(dots)
@@ -246,7 +246,7 @@ private final class GlowLayersView: UIView {
         let reach = bounds.height * light.reach
         let size = CGSize(width: bounds.width * light.width * 2, height: reach * 2)
         light.glow.bounds = CGRect(origin: .zero, size: size)
-        light.window.bounds = CGRect(origin: .zero, size: CGSize(width: size.width * 0.6, height: size.height * 1.2))
+        light.window.bounds = CGRect(origin: .zero, size: CGSize(width: bounds.width * 0.85, height: size.height * 1.2))
         light.glow.colors = Self.colors(tint, warmth: 0.1, strength: light.strength)
       }
       place()
@@ -430,8 +430,8 @@ private struct GlowDots: Equatable, Sendable {
           let dot = band * (0.75 + 0.25 * sin(Double(x) * 0.045 + height * 9 + phase))
           let side = spacing * 0.62 * CGFloat(dot.squareRoot())
           let colour = tint.color(
-            warmth: min(1, 0.35 + height * 0.35), bright: tint.dark ? 1 : min(1, tint.brightness + 0.05),
-            opacity: min(1, (tint.dark ? 0.32 : 0.22) * dot * 1.5 / 0.62))
+            warmth: min(1, 0.25 + height * 0.35), bright: tint.dark ? 1 : min(1, tint.brightness + 0.05),
+            opacity: (tint.dark ? 0.26 : 0.24) * dot)
           context.setFillColor(UIColor(colour).cgColor)
           context.fillEllipse(in: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
         }
