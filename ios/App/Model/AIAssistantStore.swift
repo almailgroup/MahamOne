@@ -31,6 +31,8 @@ final class AIAssistantStore {
   let speaker = AssistantSpeaker()
   /// The panel opens listening.
   var startsListening = false
+  /// When that was asked: a panel that could only open later (a sheet was in front) opens without the microphone.
+  @ObservationIgnored private(set) var listenAsked = Date.distantPast
   /// One step at a time, in the bar over the tabs.
   var guiding = false
   /// The last question was spoken.
@@ -83,6 +85,8 @@ final class AIAssistantStore {
     empty()
     if close {
       isOpen = false
+      // A panel that never came up (a sheet was in front) isn't closed by anything else.
+      startsListening = false
       guiding = false
       afterClosing = nil
     }
@@ -120,6 +124,7 @@ final class AIAssistantStore {
 
   /// The panel, listening at once.
   func listen() {
+    listenAsked = Date()
     startsListening = true
     isOpen = true
   }

@@ -246,6 +246,13 @@ extension AssistantReading {
     }
     let known = someone(flow == .received ? [.customer] : [.vendor])
     let paper = document()
+    // "Sandline paid invoices 107 and 108": the second number is a paper too, never the amount, and
+    // the payment is for no one of them.
+    let papers = paper.flatMap { $0.kind.isEmpty ? nil : rest(of: $0) }
+    if let paper, papers != nil, !sums(before: paper) { return .find(paper.text) }
+    // "Sandline paid half of invoice 107": how much isn't said, and it is not all that is left.
+    let part = said.left.contains { W.inPart.contains(said.words[$0]) && known?.words.contains($0) != true }
+    if let paper, !paper.kind.isEmpty, part, !numbers.contains(where: \.money) { return .find(paper.text) }
     // "They paid", "دفعوا": the client on the screen did, whatever the amount.
     let they = said.left.contains { W.theySaid.contains(said.words[$0]) || W.theyDid.contains(said.words[$0]) }
     if let paper, !paper.kind.isEmpty, known == nil, !(they && flow == .received),
@@ -278,6 +285,7 @@ extension AssistantReading {
     let pointed = flow == .paid && paysThem
     takeVerbs()
     if let paying { said.take(paying.range) }
+    if let paper, let papers { said.take(paper.range.lowerBound..<papers.upperBound) }
     takeDocuments(all: flow == .received || known != nil || pointed)
     let amount = takeAmount(draft.kind)
     draft.amount = amount.value
@@ -321,7 +329,7 @@ extension AssistantReading {
       draft.name = parts.name
       draft.note = parts.note
     }
-    draft.reference = reference(paper, for: draft.kind)
+    draft.reference = papers != nil ? nil : reference(paper, for: draft.kind)
     return .create(draft)
   }
 
@@ -364,10 +372,31 @@ extension AssistantReading {
 
   /// "Invoices 107 and 108", "107 to 110": a second number said with the paper's is a paper too, not an
   /// amount, so the records say.
-  private func several(_ paper: Document) -> Bool {
-    var index = paper.range.upperBound
-    if ["and", "or", "to", "till", "و", "او", "الى"].contains(said.word(index)) { index += 1 }
-    return numbers.contains { $0.range.lowerBound == index && !$0.money }
+  private func several(_ paper: Document) -> Bool { rest(of: paper) != nil }
+
+  /// Where the numbers after the first paper's are: "and 108", "108 and invoice 109".
+  private func rest(of paper: Document) -> Range<Int>? {
+    var end = paper.range.upperBound
+    // "Invoices 107 108" are two, "invoice 107 250" says what was paid.
+    let many = said.things(creating: true).contains { $0.range.lowerBound == paper.range.lowerBound && $0.many }
+    while true {
+      var index = end
+      if ["and", "or", "to", "till", "و", "او", "الى"].contains(said.word(index)) {
+        index += 1
+      } else if !many {
+        break
+      }
+      // "…and invoice 108".
+      if let again = said.things().first(where: { $0.range.lowerBound == index }) { index = again.range.upperBound }
+      guard let next = numbers.first(where: { $0.range.lowerBound == index && !$0.money }) else { break }
+      end = next.range.upperBound
+    }
+    return end > paper.range.upperBound ? paper.range.upperBound..<end : nil
+  }
+
+  /// Whether an amount is said beside several papers: "500 KD", or a number before them.
+  private func sums(before paper: Document) -> Bool {
+    numbers.contains { $0.money || $0.range.upperBound <= paper.range.lowerBound }
   }
 
   /// Whether what is paid is pointed at, right after the verb: "pay this bill", "pay them", "ادفعها".
@@ -462,8 +491,12 @@ extension AssistantReading {
     let second = said.left.first { index in
       guard index > start else { return false }
       let word = said.words[index]
-      if ["and", "then", "ثم"].contains(word) { return said.isOne(index + 1, of: W.pointedVerbs) }
-      return word.hasPrefix("و") && AssistantSentence.matches(String(word.dropFirst()), W.pointedVerbs)
+      // "…and save it", "…واحفظها": whatever is to be done with it next.
+      if ["and", "then", "ثم"].contains(word) {
+        return said.isOne(index + 1, of: W.pointedVerbs) || ["it", "them"].contains(said.word(index + 2))
+      }
+      guard word.hasPrefix("و") else { return false }
+      return AssistantSentence.matches(String(word.dropFirst()), W.pointedVerbs) || (word.count >= 5 && word.hasSuffix("ها"))
     }
     if let second {
       said.take(second..<said.words.count)
@@ -542,6 +575,10 @@ extension AssistantReading {
       someone([.vendor]) == nil, let client = someone([.customer]), client.words.first == thing.range.upperBound
     {
       kind = "invoice"
+    }
+    // "Record a payment for invoices 107 and 108": the second number is no amount.
+    if W.payments.contains(kind), let paper = document(), !paper.kind.isEmpty, several(paper), !sums(before: paper) {
+      return .find(paper.text)
     }
     return .create(draft(kind, thing))
   }
@@ -726,6 +763,8 @@ extension AssistantReading {
     }
     // Its own number, and that of what it is for.
     let paper = W.payments.contains(kind) ? document() : nil
+    let papers = paper.flatMap { $0.kind.isEmpty ? nil : rest(of: $0) }
+    if let paper, let papers { said.take(paper.range.lowerBound..<papers.upperBound) }
     if W.numbered.contains(kind) || W.payments.contains(kind) { takeNumber(of: thing) }
     if W.payments.contains(kind) || kind == "expense" { takeDocuments(all: W.payments.contains(kind)) }
     let amount = takeAmount(kind, after: thing)
@@ -735,7 +774,7 @@ extension AssistantReading {
     if W.payments.contains(kind) { draft.kind = direction(kind, makes: makes) }
     // "Record a payment for bill 4521": a bill is a vendor's.
     if paper?.kind == "bill", draft.kind == "payment_in", someone([.customer]) == nil { draft.kind = "payment_out" }
-    draft.reference = reference(paper, for: draft.kind)
+    draft.reference = papers != nil ? nil : reference(paper, for: draft.kind)
     if draft.kind != "expense" {
       // "From client 300": the kind of contact, not a name.
       for each in said.things()
@@ -796,7 +835,8 @@ extension AssistantReading {
     // "Payment to…" goes out, "payment from…" came in.
     let to =
       said.left.contains { index in
-        guard index + 1 < said.words.count else { return false }
+        // "A payment to invoice 107", "دفعة حق الفاتورة ١٠٧": what it is for, taken already, not whom it goes to.
+        guard index + 1 < said.words.count, !said.used[index + 1] else { return false }
         return ["to", "الي", "حق"].contains(said.words[index])
           && !["me", "us", "my", "our"].contains(said.words[index + 1])
       }
@@ -1021,8 +1061,15 @@ extension AssistantReading {
       if let join { parts.append((join, [])) } else { parts[parts.count - 1].words.append(index) }
     }
     let texts = parts.map { (join: $0.join, words: trimmedName($0.words)) }.filter { !$0.words.isEmpty }
+    // "For them", "لهم", "سويله": whoever is on the screen, so what else is said is what it is for.
+    let theirs =
+      !told
+      && (parts.contains { part in
+        guard let first = part.words.first, self.said.points(at: first) else { return false }
+        return trimmedName(part.words).first != first
+      } || self.said.words.indices.prefix(while: { self.said.used[$0] }).contains { self.said.points(at: $0) })
     // Whom it is from or to; "for" says who on a document sold, and what for on money or a bill.
-    let who = texts.firstIndex { part in
+    let who = theirs ? nil : texts.firstIndex { part in
       switch part.join {
       case .from, .to: true
       case .none: !starts(part.words)

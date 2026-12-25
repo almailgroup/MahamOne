@@ -60,6 +60,8 @@ final class AppModel {
   var selectedTab: AppTab = .home
   /// A link the shell should follow once it is on screen.
   var pendingLink: DeepLink?
+  /// When `pendingLink` was asked for: the assistant isn't opened for one left waiting.
+  @ObservationIgnored private(set) var linkAsked = Date.distantPast
   /// The address to sign in with next (an invitation sent to another address).
   var pendingSignInEmail: String?
   var toast: Toast?
@@ -74,6 +76,14 @@ final class AppModel {
     didSet { UserDefaults.standard.set(lockEnabled, forKey: Preferences.lockKey) }
   }
   private var backgroundedAt: Date?
+  /// Back after five minutes away with the lock on: it closes as the app comes to the front
+  /// (`scenePhaseChanged`), and nothing asked for from outside opens before it.
+  var locksOnReturn: Bool {
+    guard phase == .ready, lockEnabled, let away = backgroundedAt, Date().timeIntervalSince(away) > 300 else {
+      return false
+    }
+    return Biometrics.isAvailable
+  }
   /// Started while in the background (iOS woke the closed app for a
   /// refresh, a reminder's button or Siri): what a launch brings in waits
   /// for the app to be opened.
@@ -392,9 +402,7 @@ final class AppModel {
       let launchedAway = refreshWhenOpened
       refreshWhenOpened = false
       // Locked again after five minutes away.
-      if phase == .ready, lockEnabled, Biometrics.isAvailable, let away = backgroundedAt,
-        Date().timeIntervalSince(away) > 300
-      {
+      if locksOnReturn {
         phase = .locked
       } else if phase == .ready, launchedAway {
         Task { await refreshAll() }
@@ -444,6 +452,7 @@ final class AppModel {
     case .inbox: selectedTab = .inbox
     }
     pendingLink = link
+    linkAsked = Date()
   }
 
   func open(url: URL) {

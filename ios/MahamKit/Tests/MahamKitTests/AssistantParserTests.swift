@@ -1018,6 +1018,65 @@ struct AssistantParserTests {
     }
   }
 
+  /// What the review of build 70 found misheard.
+  @Test func severalPapersAndParts() {
+    let sand = "Sandline Interiors"
+    // Two papers: the second number is never the amount, and the money is put on neither.
+    for text in ["sandline paid invoice 107 and 108", "sandline paid invoice 107 & 108", "record payment for invoices 107 and 108"] {
+      hear(text, .find("107"))
+    }
+    hear("received 500 from sandline for invoices 107 and 108", new("payment_in", sand, 500))
+    hear("sandline paid invoice 107 250", new("payment_in", sand, 250, reference: "107"))
+    hear("سجل دفعة ٢٠٠ دينار على فاتورة ١٠٧ و ١٠٨", new("payment_in", "", 200, "KWD"))
+    // How much isn't said.
+    for text in ["sandline partially paid invoice 107", "sandline paid half of invoice 107"] {
+      hear(text, .find("107"))
+    }
+    // To an invoice, not to someone.
+    for text in ["add payment to invoice 107", "سجل دفعة حق فاتورة ١٠٧", "سجل دفعة الى الفاتورة ١٠٧"] {
+      guard case .create(let draft) = parse(text) else { Issue.record("\(text)"); continue }
+      #expect(draft.kind == "payment_in" && draft.reference != nil && draft.amount == nil, "\(text)")
+    }
+    // Paid, and by how much and what way.
+    guard case .create(let paid) = parse("الفاتورة ١٠٧ اندفعت كاش ٢٥٠ دينار") else { Issue.record("paid"); return }
+    #expect(paid.kind == "payment_in" && paid.amount == 250 && paid.method == "cash" && paid.reference != nil)
+    guard case .create(let bill) = parse("we paid bill 4521 cheque 300 kd") else { Issue.record("bill"); return }
+    #expect(bill.kind == "payment_out" && bill.amount == 300 && bill.method == "cheque" && bill.reference == "4521")
+    #expect(parse("invoice 2 cash registers 400 kd") == new("invoice", "", 400, "KWD", "2 cash registers"))
+  }
+
+  @Test func whoeverIsOnTheScreen() {
+    hear("new invoice for them 250 kd for consulting", new("invoice", "", 250, "KWD", "consulting"))
+    hear("سوي له فاتورة ٢٥٠ دينار حق تصميم", new("invoice", "", 250, "KWD", "تصميم"))
+    hear("new invoice for sandline for design 250 kd", new("invoice", "Sandline Interiors", 250, "KWD", "design"))
+    hear("استلمنا منهم ٣٠٠ دينار", new("payment_in", "", 300, "KWD"))
+    hear("سوي فاتورة لهالعميل ٢٥٠ دينار", new("invoice", "", 250, "KWD"))
+    hear("سجل دفعة لهالفاتورة", new("payment_in"))
+    for text in ["استلمنا منهم ٣٠٠ دينار", "سوي فاتورة لهالعميل ٢٥٠ دينار", "سجل دفعة لهالفاتورة"] {
+      #expect(AssistantParser.points(text), "\(text)")
+    }
+    // Asked for, not sent.
+    for text in ["his email", "their whatsapp number"] { hear(text, .ask) }
+    hear("email him", .record("", .send))
+  }
+
+  @Test func quotesIntoInvoices() {
+    for text in ["make it an invoice", "make this an invoice", "make this quote an invoice", "سويها فاتورة", "convert this to an invoice"] {
+      hear(text, .record("", .convert))
+    }
+    hear("make quote 12 into an invoice", .record("12", .convert))
+    hear("make them an invoice", new("invoice"))
+  }
+
+  @Test func scansAndPermissions() {
+    hear("scan the bill and save it", new("bill"))
+    hear("صور الفاتورة واحفظها", new("bill"))
+    for text in ["ما عندي صلاحية", "شنو صلاحية سامي", "how many dinars do we have"] { hear(text, .ask) }
+    for text in ["متى تنتهي صلاحية الرخصة", "صلاحية الرخصة", "صلاحية الجواز"] {
+      guard case .papers = parse(text) else { Issue.record("\(text)"); continue }
+    }
+  }
+
   @Test func refused() {
     hear(
       "make an invoice for sandline 500 kd but dont send it",

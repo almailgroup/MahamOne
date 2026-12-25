@@ -163,8 +163,16 @@ struct AssistantBrain {
   /// What is asked. "The first one", said of sentences offered to try, asks that sentence.
   private func asking(_ typed: String) async -> (said: String, command: AssistantCommand, more: Bool) {
     let first = await read(typed)
-    guard case .control(let control) = first.command, let step = chosen(control, among: offered),
-      case .ask(let sentence) = step.act
+    guard case .control(let control) = first.command else { return (typed, first.command, first.more) }
+    let offer = offered
+    // "Yes", "the second one", "continue", said to an answer of the AI service: it is the one asked.
+    if offer.reply == nil, !offer.words.isEmpty {
+      switch control {
+      case .yes, .no, .choose, .next, .later: return (typed, .ask, first.more)
+      case .back, .repeat, .stop: break
+      }
+    }
+    guard let step = chosen(control, among: offer), case .ask(let sentence) = step.act
     else { return (typed, first.command, first.more) }
     let meant = await read(sentence)
     return (sentence, meant.command, meant.more)
@@ -432,23 +440,27 @@ struct AssistantBrain {
     // Costs are kept as minus figures: what is left of the income is the profit.
     let costs = income - result.profit
     let report = page("/reports/profit-and-loss")
+    // Staff and viewers have no payroll on their phone: said, as the report's own page says it.
+    let part = suite.role == .staff || suite.role == .viewer
+    let note = part ? " " + t("Payroll isn’t included in what you see.") : ""
     if income == 0, costs == 0 {
       return AssistantReply(text: t("Nothing is in the books for this month yet."), steps: [report])
     }
     if figure == .spent {
       return AssistantReply(
-        text: t("This month you spent {amount}.", ["amount": format.acMoney(costs)]),
+        text: t("This month you spent {amount}.", ["amount": format.acMoney(costs)]) + note,
         steps: [report, page("/expenses")])
     }
     let parts = ["income": format.acMoney(income), "costs": format.acMoney(costs)]
     if result.profit < 0 {
       let loss = parts.merging(["amount": format.acMoney(-result.profit)]) { _, new in new }
       return AssistantReply(
-        text: t("This month shows a loss of {amount}: income {income}, costs {costs}.", loss), steps: [report])
+        text: t("This month shows a loss of {amount}: income {income}, costs {costs}.", loss) + note,
+        steps: [report])
     }
     let profit = parts.merging(["amount": format.acMoney(result.profit)]) { _, new in new }
     return AssistantReply(
-      text: t("This month’s profit is {amount}: income {income}, costs {costs}.", profit), steps: [report])
+      text: t("This month’s profit is {amount}: income {income}, costs {costs}.", profit) + note, steps: [report])
   }
 
   /// A contact's row. One archived says so, when the row says nothing else: two of a name are told apart.
@@ -479,7 +491,9 @@ struct AssistantBrain {
       return AssistantReply(
         text: unsure(heard, shown), steps: [client(first.id, detail: "", vendor: first.kind == .vendor)])
     }
-    return owes(first.id, vendor: first.kind == .vendor)
+    // Both a client and a vendor: what they owe is the client's side, and so is its statement.
+    let vendor = !found.contains { $0.id == first.id && $0.kind == .customer }
+    return owes(first.id, vendor: vendor)
   }
 
   /// "What do they owe?": the client or vendor of the page the panel was opened on.
@@ -811,6 +825,8 @@ struct AssistantBrain {
     let offer = offered
     switch control {
     case .yes, .choose:
+      // "OK", said after something was opened: it is not opened a second time.
+      if control == .yes, offer.reply?.act != nil { return AssistantReply(text: t("OK.")) }
       if let step = chosen(control, among: offer) { return doing(step) }
       if !offer.steps.isEmpty {
         return AssistantReply(text: t("Which one?"), steps: Array(offer.steps.prefix(6)))
@@ -820,12 +836,12 @@ struct AssistantBrain {
       return AssistantReply(text: t("There is nothing to choose from here. Say what you need."))
     case .no: return AssistantReply(text: t("OK."))
     case .next, .later:
-      // Taken through the day, the step in the bar is put off, as its Later button does. Else
-      // "later" puts off the step just suggested.
+      // Taken through the day, the step in the bar is put off, as its Later button does. Else "next"
+      // and "later" put off the step just suggested.
       let day = AssistantDay.ready(model) ? AssistantDay.steps(model, suite) : []
       if ai.guiding, let first = day.first {
         AssistantLater.shared.putOff(first)
-      } else if control == .later, offer.leads, let first = offer.steps.first {
+      } else if offer.leads, let first = offer.steps.first {
         AssistantLater.shared.putOff(first)
       }
       return await reply(to: .next, said: said, path: path)
@@ -1361,7 +1377,20 @@ struct AssistantBrain {
     let scans = AssistantParser.scans(said)
     // "Record a payment for this", "new invoice for them": the page the panel was opened on says which.
     let numberless = (draft.reference ?? "").isEmpty
+    // "We paid them 300", on a vendor's page: paid to that vendor, as it is when their name is said.
+    if draft.kind == "expense", draft.name.isEmpty, draft.note.isEmpty, numberless, !scans,
+      AssistantParser.points(said), subject(of: path).vendor
+    {
+      draft.kind = "payment_out"
+    }
     if draft.name.isEmpty, numberless, !scans, Self.pointable.contains(draft.kind), AssistantParser.points(said) {
+      // "Pay this bill", on the bill's own page.
+      if Self.payments.contains(draft.kind), books, case .purchaseDocument(.bill, let id) = Route(path: path),
+        let bill = one.record(.documents, id), bill.str("type") == "bill", let action = creatable("payment_out")
+      {
+        draft.kind = "payment_out"
+        return pays(bill, draft, form: t(action.command), icon: action.icon)
+      }
       return create(draft, at: subject(of: path))
     }
     let groups = suite.createGroups(current: suite.currentApp(path: Route.home.path).id)
@@ -1419,7 +1448,8 @@ struct AssistantBrain {
           if kinds != [.employee] { steps.append(adding(heard)) }
           // An expense keeps who it was paid to as what it was for.
           steps.append(without(asked.kind == "expense" && asked.note.isEmpty ? heard : asked.note))
-          return AssistantReply(text: unsure(heard, only.name), steps: steps)
+          // "Yes" is the one the question names, the first row.
+          return AssistantReply(text: unsure(heard, only.name), steps: steps, leads: true)
         }
         contact = only.id
         draft.name = only.name
@@ -1555,11 +1585,25 @@ struct AssistantBrain {
       return AssistantReply(text: text, steps: [page])
     }
     // No client on it now, or one archived: the payment is recorded on its own page.
-    guard let step = payment(for: doc, asked, icon: icon) else {
+    guard var step = payment(for: doc, asked, icon: icon) else {
       return AssistantReply(text: t("Opening {page}.", ["page": number]), steps: [page], act: page.act)
+    }
+    // More than is left on it: the form would put the rest on the client's other papers. Said, and the
+    // row carries what is left.
+    var over: String?
+    let left = doc.obj("totals")?.num("balance") ?? 0
+    if let amount = asked.amount, amount - left > 0.0001 {
+      var rest = asked
+      rest.amount = nil
+      rest.currency = nil
+      if let whole = payment(for: doc, rest, icon: icon) { step = whole }
+      over = t(
+        "{number} only has {amount} left to pay.",
+        ["number": number, "amount": one.format.money(left, doc.text("currency"))])
     }
     if let doubt { return AssistantReply(text: doubt, steps: [step]) }
     if !sure { return AssistantReply(text: t("Is this the one you mean?"), steps: [step]) }
+    if let over { return AssistantReply(text: over, steps: [step]) }
     return AssistantReply(
       text: t("I opened {form} for {number}. Check the amount, then tap Save.", ["form": form, "number": number]),
       steps: [step], act: step.act)

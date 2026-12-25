@@ -253,7 +253,8 @@ enum AssistantDay {
             var act: AssistantStep.Act = .route(alert.route)
             // Renew opens the paper's renewal form on the papers' page. The alert's key is
             // "documents:<entry key>:<expiry>:<state>"; a paper with no scan is opened instead.
-            if renews, !alert.key.hasSuffix(":noscan") {
+            // Only where the papers' page will open the form: it asks for Compliance editable.
+            if renews, papers, !alert.key.hasSuffix(":noscan") {
               let key = alert.key.split(separator: ":").dropFirst().dropLast(2).joined(separator: ":")
               let safe = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
               if !key.isEmpty { act = .path("/compliance/documents?renew=\(safe)") }
@@ -283,7 +284,10 @@ enum AssistantDay {
   /// what is left: a company long at work is not asked for its stamp every morning.
   private static func setupSteps(_ one: OneData) -> [AssistantStep] {
     let invoiced = one.records(.documents).contains { $0.str("type") == "invoice" }
-    if invoiced { return [] }
+    // Nor a company a month old that never invoices here (payroll or papers only): Today's checklist keeps them.
+    let made = String((one.company?.str("createdAt") ?? "").prefix(10))
+    let old = !made.isEmpty && made < ISODates.addDays(ISODates.today(), -30)
+    if invoiced || old { return [] }
     return AcSetup.steps(one).filter { !$0.done }.map { step in
       AssistantStep(
         id: "\(setupPrefix)\(step.id)", title: step.label, detail: t("Finish setting up"), button: AssistantVerb.open,
@@ -312,7 +316,9 @@ enum AssistantDay {
     // every month. Then the months the New pay run dialog offers, and someone to pay in this one.
     let open = PwPayRuns.newRunMonths(periods: runs.map { $0.str("period") }, today: today).months
     let staffed = one.records(.employees).contains { onPayroll($0, month: month) }
-    guard !runs.isEmpty, open.contains(month), staffed else { return nil }
+    // Still run here: a run for one of the last two months.
+    let since = String(ISODates.addDays("\(month)-01", -45).prefix(7))
+    guard runs.contains(where: { $0.str("period") >= since }), open.contains(month), staffed else { return nil }
     return AssistantStep(
       id: "payrun:\(month)", title: t("Prepare the pay run for {month}", ["month": name]), detail: t("Payroll"),
       button: AssistantVerb.open, icon: .walletCards, tint: .amber, act: .path("/payroll"))
@@ -335,7 +341,10 @@ enum AssistantDay {
     let later = AssistantLater.shared
     let waiting = SuPipeline.followUps(SuPipeline.quotes(one.records(.documents)), today: today)
       .filter { $0.days <= quoteDays }
-    guard let first = waiting.first(where: { !later.hides("\(quotePrefix)\($0.id)", today: today) }) else { return nil }
+    // All put off: the oldest stays among all the steps (hidden by `steps`), so it counts as put off.
+    guard
+      let first = waiting.first(where: { !later.hides("\(quotePrefix)\($0.id)", today: today) }) ?? waiting.first
+    else { return nil }
     let quote = first.quote
     var age = tp(first.days, "Sent {count} day ago", "Sent {count} days ago")
     if first.expired { age = t("Expired on {date}", ["date": one.format.date(quote.text("dueDate"))]) }

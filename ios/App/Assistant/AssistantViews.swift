@@ -348,7 +348,14 @@ struct AssistantSuggestions: View {
     let about = brain.subject(of: path)
     let edits = suite.access(.books).canEdit
     if let doc = about.document, doc.str("type") == "invoice" {
-      if edits { all += [t("Record a payment for this"), t("Send it on WhatsApp"), t("Remind them to pay")] }
+      if edits {
+        // Money sentences only while something is left to pay on it.
+        let status = doc.str("status")
+        let open = (status == "sent" || status == "partial") && (doc.obj("totals")?.num("balance") ?? 0) > 0
+        if open { all.append(t("Record a payment for this")) }
+        all.append(t("Send it on WhatsApp"))
+        if open { all.append(t("Remind them to pay")) }
+      }
     } else if about.document == nil, about.contact != nil, !about.vendor, suite.access(.books).canOpen {
       all.append(t("What do they owe?"))
       if edits { all += [t("New invoice for them"), t("Send them their statement")] }

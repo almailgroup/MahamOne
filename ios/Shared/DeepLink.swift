@@ -17,8 +17,7 @@ enum DeepLink: Hashable, Sendable {
 
   /// `mahamone://today`, `mahamone://new-task`, `mahamone://task/<id>`,
   /// `mahamone://project/<id>`, `mahamone://invoice/<id>`,
-  /// `mahamone://client/<id>`, `mahamone://inbox`, `mahamone://report`,
-  /// `mahamone://ask`.
+  /// `mahamone://client/<id>`, `mahamone://inbox`, `mahamone://report`.
   init?(url: URL) {
     guard url.scheme == "mahamone" else { return nil }
     let parts = [url.host ?? ""] + url.pathComponents.filter { $0 != "/" }
@@ -28,7 +27,9 @@ enum DeepLink: Hashable, Sendable {
     case ("new-task", _): self = .newTask
     case ("inbox", _): self = .inbox
     case ("report", _): self = .report
-    case ("ask", _): self = .ask
+    // No address opens the microphone: anyone can write a link (a web page, a message, a QR code).
+    // Only the person's own press in Control Center or their word to Siri does, through
+    // `TalkToAssistantIntent`, which never comes this way.
     case ("task", let id?): self = .task(id)
     case ("project", let id?): self = .project(id)
     case ("invoice", let id?): self = .invoice(id)

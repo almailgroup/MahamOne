@@ -174,8 +174,9 @@ private struct AssistantMorning: ViewModifier {
       // The first screen settles first; someone already doing something isn't interrupted.
       try? await Task.sleep(for: .milliseconds(1100))
       guard !Task.isCancelled else { return }
-      // The person opened the assistant themselves: the report is in front of them.
-      if model.ai.isOpen, model.ai.turns.isEmpty {
+      // The person opened the assistant themselves: the report is in front of them. Not while it
+      // listens (Siri, Control Center, the microphone): the report is dimmed behind what is said.
+      if model.ai.isOpen, model.ai.turns.isEmpty, !model.ai.voice.listening {
         UserDefaults.standard.set(today, forKey: key)
         return
       }
@@ -309,6 +310,8 @@ struct AIAssistantPanel: View {
     .onChange(of: ai.startsListening, initial: true) { _, starts in
       guard starts else { return }
       ai.startsListening = false
+      // Asked for a while ago (another sheet was in front until now): the panel, without the microphone.
+      guard Date().timeIntervalSince(ai.listenAsked) < 5 else { return }
       detent = .medium
       listen()
     }

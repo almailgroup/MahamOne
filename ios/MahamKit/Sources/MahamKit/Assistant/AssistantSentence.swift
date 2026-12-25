@@ -21,7 +21,9 @@ struct AssistantSentence {
     var counted: [String] = []
     for piece in AssistantNumbers.joinDigits(text).split(whereSeparator: \.isWhitespace) {
       // Heard as a word, written as it was ("10%").
-      let folded = piece == "%" || piece == "٪" ? ["percent"] : SpokenWords.tokens(String(piece))
+      var folded = piece == "%" || piece == "٪" ? ["percent"] : SpokenWords.tokens(String(piece))
+      // "Invoices 107 & 108".
+      if piece == "&", words.last?.allSatisfy(\.isNumber) == true { folded = ["and"] }
       let isDate = folded.count > 1 && folded.allSatisfy { $0.allSatisfy(\.isNumber) }
       for (index, token) in folded.enumerated() {
         raw.append(index == 0 ? Self.clean(piece) : "")
@@ -89,6 +91,9 @@ struct AssistantSentence {
 
   /// "هالفاتورة", "هالعميل": "this", written on what it is.
   static func pointed(_ word: String) -> String? {
+    // "لهالفاتورة", "بهالفاتورة": "to" or "with" written on it.
+    var word = word
+    if let first = word.first, "لبو".contains(first), word.dropFirst().hasPrefix("هال") { word = String(word.dropFirst()) }
     guard word.hasPrefix("هال"), word.count >= 6 else { return nil }
     return String(word.dropFirst(3))
   }

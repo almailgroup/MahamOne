@@ -164,7 +164,7 @@ struct WebShell: View {
   }
 }
 
-/// Follows a link to the assistant (`mahamone://report`, `mahamone://ask`) once the app is in
+/// Follows a link to the assistant (`mahamone://report`, or Siri and Control Center asking for the microphone) once the app is in
 /// front and the company's copy is open, as at a launch from Siri; read in a view of its own, so
 /// the wait doesn't draw the whole shell again.
 private struct AssistantLinkWatcher: View {
@@ -180,23 +180,36 @@ private struct AssistantLinkWatcher: View {
   private var wait: AssistantLinkWait {
     guard let link = model.pendingLink, link == .report || link == .ask else { return .nothing }
     if AssistantDay.hasCompany(model) {
-      // The microphone opens only with the app in front.
-      return scenePhase == .active ? .ready(link) : .waiting
+      // The microphone opens only with the app in front and unlocked: back after five minutes away
+      // the lock closes first, and the shell that comes after Face ID follows the link.
+      let open = scenePhase == .active && model.phase == .ready && !model.locksOnReturn
+      return open ? .ready(link) : .waiting
     }
     // The account's companies are known and none is open: the assistant has nothing to work on.
-    if model.business.loadedOnce, model.business.company == nil { return .noCompany }
+    // Offline they can't be asked for: a person found before to be in Maham Tasks only is one of them.
+    if model.business.company == nil, model.business.loadedOnce || tasksOnly { return .noCompany }
     return .waiting
   }
 
+  /// Found at an earlier launch to have no company of Maham One (`WebShell` starts them in Tasks).
+  private var tasksOnly: Bool {
+    guard let userId = model.session?.user.id else { return false }
+    return UserDefaults.standard.bool(forKey: "almail-start-in-tasks:\(userId)")
+  }
+
   private func follow(_ wait: AssistantLinkWait) {
+    // Asked for a while ago (the lock was left closed, the company took long to open): nothing opens by
+    // itself now, and the microphone least of all.
+    let fresh = Date().timeIntervalSince(model.linkAsked) < 60
     switch wait {
     case .nothing, .waiting:
       break
     case .noCompany:
       // No company here (a teammate of Maham Tasks only): their day is today's tasks, as it was.
-      if model.pendingLink == .report { model.open(.today) } else { model.pendingLink = nil }
+      if model.pendingLink == .report, fresh { model.open(.today) } else { model.pendingLink = nil }
     case .ready(let link):
       model.pendingLink = nil
+      guard fresh else { return }
       if link == .report {
         model.ai.openReport()
       } else {

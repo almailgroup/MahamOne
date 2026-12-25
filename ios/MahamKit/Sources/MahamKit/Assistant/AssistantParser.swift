@@ -525,7 +525,7 @@ struct AssistantReading {
       let number = numbers.first { $0.range.contains(index) }
       if number?.money == true || (each.many && number.map(isYear) == true) { continue }
       // "Invoice 3 chairs at 25 KD": how many.
-      if numbers.contains(where: \.money), counts(said.word(number?.range.upperBound ?? 0)) { continue }
+      if numbers.contains(where: \.money), counts(number?.range.upperBound ?? 0) { continue }
       let written = said.words[index].contains(where: \.isNumber)
       if written
         || (number.map { $0.value == $0.value.rounded() && $0.value > 0 && $0.value < 1e12 } == true
@@ -554,12 +554,20 @@ struct AssistantReading {
   }
 
   /// Whether a word right after a number is what it counts: one that is nothing else here.
-  private func counts(_ next: String) -> Bool {
+  private func counts(_ index: Int) -> Bool {
+    let next = said.word(index)
     let known = [
       W.filler, W.forWords, W.fromWords, W.toWords, W.days, W.sendVerbs, W.channels, W.deleteVerbs, W.receivedVerbs,
       W.paidVerbs, W.payVerbs, W.theyPaidVerbs, W.lateSaid, W.stating,
     ]
     guard !next.isEmpty, !next.contains(where: \.isNumber), !AssistantNumbers.isCurrency(next) else { return false }
+    // "Invoice 107 cash 250 KD", "الفاتورة ١٠٧ اندفعت ٢٥٠ دينار": how or that it was paid, not what is counted.
+    if W.paidBefore.contains(next) || W.theyDid.contains(next) || W.aroundPaid.contains(next) { return false }
+    // "…107 cash 250 KD", not "2 cash registers".
+    for phrase in W.methods.flatMap(\.words) where phrase.indices.allSatisfy({ said.word(index + $0) == phrase[$0] }) {
+      let after = index + phrase.count
+      if after >= said.words.count || numbers.contains(where: { $0.range.lowerBound == after }) { return false }
+    }
     return !known.contains { AssistantSentence.matches(next, $0) }
       && someone([.customer, .vendor])?.words.contains { said.words[$0] == next } != true
   }
@@ -648,6 +656,8 @@ struct AssistantReading {
     let others = W.measures.union(W.everyone)
     if left.contains(where: { others.contains(said.words[$0]) || others.contains(said.bare[$0]) }) { return nil }
     if someone([.customer, .vendor, .employee], among: left) != nil { return nil }
+    // "How many dinars do we have" is money.
+    if left.contains(where: { AssistantNumbers.isCurrency(said.words[$0]) }) { return nil }
     return .find(text(left))
   }
 
@@ -1094,11 +1104,15 @@ struct AssistantReading {
     let quote = named?.range ?? short.map { $0..<($0 + 1) }
     var paper = document()
     // "العرض ١٢": its number.
-    if paper == nil, named == nil, let quote,
-      let number = numbers.first(where: { $0.range.lowerBound == quote.upperBound }), number.range.count == 1,
+    var numbered = quote?.upperBound ?? 0
+    while W.numberWords.contains(said.word(numbered)) { numbered += 1 }
+    if paper == nil, named == nil, quote != nil,
+      let number = numbers.first(where: { $0.range.lowerBound == numbered }), number.range.count == 1,
       !number.money
     {
-      paper = Document(text: said.text(Array(number.range), plain: true), kind: "quote", range: number.range)
+      paper = Document(
+        text: said.text(Array(number.range), plain: true), kind: "quote",
+        range: (quote?.upperBound ?? number.range.lowerBound)..<number.range.upperBound)
     }
     if let paper, paper.kind == "invoice" || paper.range.lowerBound < (quote?.lowerBound ?? 0) { return nil }
     // Which way: "the quote into an invoice", "an invoice from the quote".
@@ -1110,15 +1124,29 @@ struct AssistantReading {
       // "حولها فاتورة": said of the quote on the screen.
       let it = before == lead && said.points(at: lead)
       let to = before.map { into.contains(said.words[$0]) } == true
-      let joined = to || said.words[start].hasPrefix("ل") || it
+      // "حول العرض ١٢ فاتورة": the quote or its number, then what it becomes.
+      let arabic = !said.words[start].utf8.allSatisfy { $0 < 0x80 }
+      let after = before.map { index in paper?.range.contains(index) == true || quote?.contains(index) == true } == true
+      let joined = to || said.words[start].hasPrefix("ل") || it || (arabic && after)
       if let quote {
         let between = said.left.filter { $0 >= invoice.range.upperBound && $0 < quote.lowerBound }
         let made = quote.lowerBound > start && between.contains { from.contains(said.words[$0]) }
         let turned = quote.lowerBound < start && joined
-        guard turns ? made || turned : made else { return nil }
-      } else {
+        // "Make quote 12 into an invoice", "make this quote an invoice". Not "a quote and an invoice".
+        let into = before.map { said.words[$0] == "into" } == true
+        let one = ["a", "an"].contains(said.word(start - 1)) && before == start - 2 && after && said.points(at: quote.lowerBound - 1)
+        guard turns ? made || turned : made || (turned && into) || one else { return nil }
+      } else if turns {
         // "Convert it to an invoice": the quote on the screen.
-        guard turns, joined else { return nil }
+        guard joined else { return nil }
+      } else {
+        // "Make it an invoice", "سويها فاتورة": the quote on the screen. "Make them an invoice" is a new one.
+        let word = before.map { said.words[$0] } ?? ""
+        let thing = before.map { $0 != lead && $0 < start - 1 } == true && ["it", "this", "that"].contains(word)
+        let written = before == lead && ["ها", "ه"].contains { ending in
+          word.hasSuffix(ending) && W.makeFromVerbs.contains(String(word.dropLast(ending.count)))
+        }
+        guard thing || written else { return nil }
       }
     } else {
       // "Convert quote 12": into what is chosen on the quote's page. "Change quote 12" edits it.
@@ -1129,7 +1157,7 @@ struct AssistantReading {
     if let invoice { rest.take(invoice.range) }
     if let quote { rest.take(quote) }
     if let paper { rest.take(paper.range) }
-    let around = W.filler.union(into).union(from)
+    let around = W.filler.union(into).union(from).union(W.lastSaid)
     let left = rest.left.filter { !said.isOnly($0, in: around) }
     let who = someone([.customer], among: left)
     guard left.isEmpty || who.map({ Set(left).isSubset(of: $0.words) }) == true else { return nil }
@@ -1162,12 +1190,18 @@ struct AssistantReading {
   private func papers() -> AssistantCommand? {
     var rest = said
     var expires = false
+    // "صلاحية" is a permission too: alone, it is an expiry only when said of a paper.
+    var valid = false
     for index in said.left
     where W.expirySaid.contains(said.words[index])
       || SpokenWords.variants(said.words[index]).contains(where: W.expirySaid.contains)
     {
       rest.take(index)
-      expires = true
+      if SpokenWords.variants(said.words[index]).contains(where: W.validity.contains) {
+        valid = true
+      } else {
+        expires = true
+      }
     }
     if rest.says(W.expiryPhrases) {
       rest.take(all: W.expiryPhrases)
@@ -1181,6 +1215,7 @@ struct AssistantReading {
         expires = true
       }
     }
+    if valid, !named.isEmpty || rest.things().contains(where: { $0.thing.page.hasPrefix("/compliance") }) { expires = true }
     guard expires || !named.isEmpty else { return nil }
     // Where it is renewed is explained, and "open…" asks for the page.
     if said.says(W.whereIs) { return nil }
@@ -1248,6 +1283,8 @@ struct AssistantReading {
           || W.channels.contains(SpokenWords.bare(said.words[index]))
       else { return false }
       let before = said.word(index - 1)
+      // "His email" asks for it; "email him" sends.
+      if sends == nil, ["his", "her", "their", "its"].contains(before) { return false }
       return index == lead || sends != nil || ["by", "via", "on", "through", "and", "علي", "عبر", "ب"].contains(before)
         || said.words[index].hasPrefix("بال") || self.document() != nil
     }

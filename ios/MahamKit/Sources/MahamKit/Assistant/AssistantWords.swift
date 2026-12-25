@@ -348,7 +348,7 @@ enum AssistantWords {
     "a, an, the, to, for, from, of, with, by, in, on, at, please, me, my, i, we, our, us, want, need, would, like, can, could, you, it, is, as, all, some, now, just, and, amount, total, worth, value, hey, hi, hello, ok, okay, maham, called, named, page, number, no, today, are, that, this, let, lets, against, his, her, their, them, about, up, has, have, had, been, s, "
       + "من, الى, على, عن, في, مع, ب, ل, لي, لنا, لو, سمحت, ابي, ابغى, اريد, نبي, بمبلغ, مبلغ, بقيمة, قيمة, باسم, اسمه, اسمها, حق, مال, يا, رقم, كل, جميع, هذا, هذه, هذي, الان, الحين, اليوم, صفحة, قائمة, و, حساب, مرحبا, انا, احنا, "
       // What is on the screen is never a name.
-      + "him, they, he, she, its, these, those, هاذي, هاذا, ذي, هذاك, هذيك, هذول, لهم, له, لها, لهذا, لهذي, لهذه"
+      + "him, they, he, she, its, these, those, هاذي, هاذا, ذي, هذاك, هذيك, هذول, لهم, له, لها, لهذا, لهذي, لهذه, منهم, منه, منها, عليه, عليها, عليهم"
   )
   /// "Abu Ahmed" is someone else than Ahmed.
   static let kunya = set("abu, bu, um, بو, ابو, ام")
@@ -628,11 +628,17 @@ enum AssistantWords {
       "undo, undo that, undo it, undo this, undo the last one, take that back, take it back, revert, revert that, تراجع, تراجع عن اخر شي, رجع اللي سويته, الغ اخر شي, الغي اخر شي"
     ))
 
+  /// "Paid half of invoice 107": not all that is left on it.
+  static let inPart = set(
+    "part, partly, partial, partially, half, some, نص, نصف, نصها, نصفها, جزء, جزئي, جزئيا, جزئية, بعض, قسم")
+
   // MARK: Papers that expire
 
   static let expirySaid = set(
     "expire, expires, expired, expiring, expiry, expiration, renew, renews, renewal, renewals, renewing, تنتهي, ينتهي, بينتهي, بتنتهي, منتهي, منتهية, انتهت, انتهى, صلاحية, صلاحيتها, صلاحيته, تجديد, جدد, اجدد, نجدد, يتجدد, تتجدد"
   )
+  /// Of those, the ones that say "permission" as well.
+  static let validity = set("صلاحية, صلاحيتها, صلاحيته")
   static let expiryPhrases = phrases("valid until, valid till, valid to, due for renewal, up for renewal")
   /// "متى تخلص الاقامة": said of a paper, it runs out.
   static let runsOut = set("تخلص, يخلص, بتخلص, بيخلص, خلصت, خلص")
