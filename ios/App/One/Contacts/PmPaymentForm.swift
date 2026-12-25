@@ -159,7 +159,9 @@ struct PmPaymentFormPage: View {
           payment: binding(current), side: side, before: original, settled: settled, waits: waits, isNew: id == nil)
       }
       filesCard(current)
-      PmAllocationsCard(payment: binding(current), copy: copy, open: open) { autoApply(open) }
+      AfterOpening {
+        PmAllocationsCard(payment: binding(current), copy: copy, open: open) { autoApply(open) }
+      }
     }
     .stickyActions {
       WebButton(t("Cancel"), variant: .ghost) { cancel() }

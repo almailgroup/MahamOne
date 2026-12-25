@@ -518,44 +518,7 @@ struct DocumentPage: View {
           DocumentWaitingChequesNote(doc: doc, format: format)
         }
         DocumentLinesCard(doc: doc, type: type, format: format, currency: currency, billed: billed(progress))
-        TextCard(title: t("Introduction"), text: doc.text("intro"))
-        TextCard(title: t("Notes"), text: doc.text("notes"))
-        TextCard(title: t("Terms"), text: doc.text("terms"))
-        TextCard(title: t("Private notes"), text: doc.text("privateNotes"))
-        if type == .invoice {
-          PmPaymentLinkCard(doc: doc, state: paymentState)
-        }
-        // A sales order's progress; an invoice's delivery once something is on a delivery note.
-        if (type == .salesOrder && !progress.isEmpty)
-          || (type == .invoice && progress.contains(where: { $0.delivered != 0 || $0.inDelivery != 0 }))
-        {
-          DocumentOrderProgressCard(type: type, progress: progress, format: format)
-        }
-        DocumentPaymentsCard(doc: doc, type: type, format: format, onAdd: addPayment(doc))
-        DocumentLinksCard(doc: doc, format: format)
-        // `useQuoteCosting`: the manpower costing a quote was made from, for those who see People.
-        if let costing = doc.text("costingId").flatMap({ model.one.record(.staffingCostings, $0) }),
-          costing.str("companyId") == model.one.companyId ?? "", OwnerLimits.opensPeople(model)
-        {
-          RelatedCard(t("Manpower costing"), records: [Rec(costing)]) { record in
-            ListRow(title: record.raw.str("name"), action: { router.push(.costing(id: record.id)) })
-          }
-        }
-        // The vendor's own document, kept with it (bills, vendor credits, purchase orders).
-        if type.isPurchase {
-          CtRowsCard(
-            t("Attachments"),
-            description: type == .bill
-              ? t("The bill as you received it.")
-              : type == .purchaseOrder ? t("Quotes or other files for this order.") : t("The credit note as you received it.")
-          ) {
-            AttachmentEditor(
-              ownerId: doc.rid, emptyText: t("No files attached."),
-              editable: DcWrite.can([.attachments, .activities]) && DcWrite.edits(model))
-          }
-        }
-        SuDocumentApprovals(docId: doc.rid, top: false, kept: $keptRequest)
-        DocumentActivityCard(docId: doc.rid, format: format)
+        AfterOpening { below(doc, progress: progress, format: format) }
       }
     }
     .modifier(DcActionDialogs(state: actionState))
@@ -572,6 +535,49 @@ struct DocumentPage: View {
       if mode != .email(reminder: true), DcRules.waitsForNumber(company: model.one.company, doc) { return }
       DcSend.open(mode, type: type, doc: doc, state: sendState, model: model, router: router)
     }
+  }
+
+  /// Under the lines: what it says, its payments, links, files and history.
+  @ViewBuilder
+  private func below(_ doc: JSONValue, progress: [DcLineProgress], format: CompanyFormat) -> some View {
+    TextCard(title: t("Introduction"), text: doc.text("intro"))
+    TextCard(title: t("Notes"), text: doc.text("notes"))
+    TextCard(title: t("Terms"), text: doc.text("terms"))
+    TextCard(title: t("Private notes"), text: doc.text("privateNotes"))
+    if type == .invoice {
+      PmPaymentLinkCard(doc: doc, state: paymentState)
+    }
+    // A sales order's progress; an invoice's delivery once something is on a delivery note.
+    if (type == .salesOrder && !progress.isEmpty)
+      || (type == .invoice && progress.contains(where: { $0.delivered != 0 || $0.inDelivery != 0 }))
+    {
+      DocumentOrderProgressCard(type: type, progress: progress, format: format)
+    }
+    DocumentPaymentsCard(doc: doc, type: type, format: format, onAdd: addPayment(doc))
+    DocumentLinksCard(doc: doc, format: format)
+    // `useQuoteCosting`: the manpower costing a quote was made from, for those who see People.
+    if let costing = doc.text("costingId").flatMap({ model.one.record(.staffingCostings, $0) }),
+      costing.str("companyId") == model.one.companyId ?? "", OwnerLimits.opensPeople(model)
+    {
+      RelatedCard(t("Manpower costing"), records: [Rec(costing)]) { record in
+        ListRow(title: record.raw.str("name"), action: { router.push(.costing(id: record.id)) })
+      }
+    }
+    // The vendor's own document, kept with it (bills, vendor credits, purchase orders).
+    if type.isPurchase {
+      CtRowsCard(
+        t("Attachments"),
+        description: type == .bill
+          ? t("The bill as you received it.")
+          : type == .purchaseOrder ? t("Quotes or other files for this order.") : t("The credit note as you received it.")
+      ) {
+        AttachmentEditor(
+          ownerId: doc.rid, emptyText: t("No files attached."),
+          editable: DcWrite.can([.attachments, .activities]) && DcWrite.edits(model))
+      }
+    }
+    SuDocumentApprovals(docId: doc.rid, top: false, kept: $keptRequest)
+    DocumentActivityCard(docId: doc.rid, format: format)
   }
 }
 

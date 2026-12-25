@@ -132,6 +132,7 @@ CASES=(
   "bill-new-files-light-en||New bill form: its totals and attachments, saved with the bill (scrolled)|$P -MahamRoute /bills/new -MahamScheme light -MahamLanguage en -MahamScroll 0.7"
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
   "typing-client-light-en|~5|A form's box with the keyboard and its Done button|$P -MahamRoute /clients/new -MahamFocus 0 -MahamScheme light -MahamLanguage en"
+  "typing-chat-light-en|~6|Team chat's box with the keyboard, Done above it|$P -MahamDepartment tasks -MahamRoute /chat -MahamFocus 0 -MahamScheme light -MahamLanguage en"
   "typing-expense-light-ar|~5|A form's number box with the keyboard and its Done button, Arabic|$P -MahamRoute /expenses?new=1 -MahamFocus 0 -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "client-address-light-en||Editing a client: the Kuwaiti address (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage en -MahamScroll 0.33"

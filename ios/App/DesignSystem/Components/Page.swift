@@ -30,6 +30,8 @@ struct WebPage<Content: View>: View {
   /// What the page's parts put in its "⋯"; a form's page shares the form's (`stickyActions`).
   @State private var ownMenu = PageMenuParts()
   @Environment(PageMenuParts.self) private var formMenu: PageMenuParts?
+  /// The page has slid in: what is below the fold is drawn too (`AfterOpening`).
+  @State private var settled = PageSettling.atOnce
 
   /// `spacing` between the page's sections.
   init(
@@ -51,6 +53,7 @@ struct WebPage<Content: View>: View {
       }
       .environment(\.cardDepth, 0)
       .environment(formMenu ?? ownMenu)
+      .environment(\.pageSettled, settled)
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.horizontal, Self.margin(width))
       // On an iPad the page stays 1,280pt wide at most, in the middle.
@@ -67,6 +70,42 @@ struct WebPage<Content: View>: View {
     #endif
     .modifier(PullToRefresh(action: refresh))
     .background { PageBackdrop() }
+    .task {
+      guard !settled else { return }
+      try? await Task.sleep(for: PageSettling.wait)
+      // Left before that: it goes on once the page is back.
+      if !Task.isCancelled { withAnimation(WebMotion.fade) { settled = true } }
+    }
+  }
+}
+
+/// The lower part of a long page, which comes once the page has slid in: a
+/// tap answers at once instead of waiting for cards nobody sees yet. Only
+/// for what is below the fold on an iPhone; an iPad draws it all as it opens.
+struct AfterOpening<Content: View>: View {
+  @ViewBuilder let content: () -> Content
+  @Environment(\.pageSettled) private var settled
+
+  var body: some View {
+    if settled { content() }
+  }
+}
+
+extension EnvironmentValues {
+  /// The page has slid in (`AfterOpening`); true off a page.
+  @Entry var pageSettled = true
+}
+
+@MainActor
+private enum PageSettling {
+  static let wait = Duration.milliseconds(420)
+
+  static var atOnce: Bool {
+    #if DEBUG
+      // Preview mode's screenshots of what is below the fold.
+      if PreviewMode.isOn, PreviewMode.options.scroll != nil { return true }
+    #endif
+    return UIDevice.current.userInterfaceIdiom != .phone
   }
 }
 
@@ -195,16 +234,25 @@ struct FlowLayout: Layout {
   var spacing: CGFloat = 8
   var lineSpacing: CGFloat = 8
 
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+  /// Each piece's own size, and the lines for the widths asked about: SwiftUI asks for several
+  /// before it places them. It starts afresh when the pieces change.
+  struct Cache {
+    var ideals: [CGSize] = []
+    var lines: [CGFloat: [Row]] = [:]
+  }
+
+  func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+    let rows = arranged(width: proposal.width ?? .infinity, subviews: subviews, cache: &cache)
     let height = rows.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, rows.count - 1))
     let width = rows.map(\.width).max() ?? 0
     return CGSize(width: width, height: height)
   }
 
-  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
     var y = bounds.minY
-    for row in arrange(width: bounds.width, subviews: subviews) {
+    for row in arranged(width: bounds.width, subviews: subviews, cache: &cache) {
       var x = bounds.minX
       for (index, size) in row.items {
         subviews[index].place(
@@ -215,25 +263,32 @@ struct FlowLayout: Layout {
     }
   }
 
-  private struct Row {
+  struct Row {
     var items: [(index: Int, size: CGSize)] = []
     var width: CGFloat = 0
     var height: CGFloat = 0
   }
 
+  private func arranged(width: CGFloat, subviews: Subviews, cache: inout Cache) -> [Row] {
+    if let known = cache.lines[width] { return known }
+    if cache.ideals.count != subviews.count { cache.ideals = subviews.map { $0.sizeThatFits(.unspecified) } }
+    let rows = arrange(width: width, subviews: subviews, ideals: cache.ideals)
+    cache.lines[width] = rows
+    return rows
+  }
+
   /// A piece at its own width, or, when that is wider than the line (a long
   /// sentence), wrapped to the line: never wider than the page.
-  private func fitted(_ subview: LayoutSubview, within width: CGFloat) -> CGSize {
-    let ideal = subview.sizeThatFits(.unspecified)
+  private func fitted(_ subview: LayoutSubview, ideal: CGSize, within width: CGFloat) -> CGSize {
     guard width.isFinite, ideal.width > width else { return ideal }
     return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
   }
 
-  private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+  private func arrange(width: CGFloat, subviews: Subviews, ideals: [CGSize]) -> [Row] {
     var rows: [Row] = []
     var row = Row()
     for index in subviews.indices {
-      let measured = fitted(subviews[index], within: width)
+      let measured = fitted(subviews[index], ideal: ideals[index], within: width)
       let needed = row.items.isEmpty ? measured.width : row.width + spacing + measured.width
       if !row.items.isEmpty, needed > width {
         rows.append(row)

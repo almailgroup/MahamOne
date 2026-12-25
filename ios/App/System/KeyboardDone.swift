@@ -38,7 +38,7 @@ final class KeyboardDone: NSObject {
   }
 
   private func give(_ box: UIView) {
-    guard !refused else { return }
+    guard !refused, !KeyboardDoneOwner.owns(box) else { return }
     let had = box.inputAccessoryView
     // SwiftUI gives each of its boxes an empty bar of no height; one with something in it stays.
     guard !(had is KeyboardDoneBar), (had?.bounds.height ?? 0) < 1 else { return }
@@ -114,5 +114,80 @@ private final class KeyboardDoneBar: UIView {
 
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     button.frame.insetBy(dx: -8, dy: -6).contains(point)
+  }
+}
+
+// MARK: A chat's box
+
+/// Lies behind a box that has its own Done (`ownsKeyboardDone`), so none comes over the keyboard for it.
+final class KeyboardDoneOwner: UIView {
+  private static let all = NSHashTable<KeyboardDoneOwner>.weakObjects()
+
+  init() {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false
+    Self.all.add(self)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("Made in code only") }
+
+  /// Whether `box` is over one of them, on the same page or sheet.
+  static func owns(_ box: UIView) -> Bool {
+    guard let window = box.window else { return false }
+    let middle = box.convert(CGPoint(x: box.bounds.midX, y: box.bounds.midY), to: nil)
+    return all.allObjects.contains { owner in
+      owner.window === window && sheet(of: owner) === sheet(of: box)
+        && owner.convert(owner.bounds, to: nil).insetBy(dx: -4, dy: -4).contains(middle)
+    }
+  }
+
+  /// What is presented is directly in the window, each by itself.
+  private static func sheet(of view: UIView) -> UIView {
+    var view = view
+    while let above = view.superview, !(above is UIWindow) { view = above }
+    return view
+  }
+
+  fileprivate struct Marker: UIViewRepresentable {
+    func makeUIView(context: Context) -> KeyboardDoneOwner { KeyboardDoneOwner() }
+    func updateUIView(_ view: KeyboardDoneOwner, context: Context) {}
+  }
+}
+
+extension View {
+  /// The box of a chat, which sits right on the keyboard: its Done floats above it instead (`ChatDone`).
+  func ownsKeyboardDone() -> some View { background(KeyboardDoneOwner.Marker()) }
+}
+
+/// Done above a chat's box while it is typed in: the button alone, with the page behind it.
+struct ChatDone: View {
+  let shown: Bool
+  let action: () -> Void
+  @Environment(\.palette) private var palette
+
+  var body: some View {
+    // An iPad's keyboard has its own key.
+    if shown, UIDevice.current.userInterfaceIdiom == .phone {
+      HStack(spacing: 0) {
+        Spacer(minLength: 0)
+        Button {
+          Haptics.play(.tap)
+          action()
+        } label: {
+          Text(t("Done"))
+            .font(.web(16, .semibold))
+            .foregroundStyle(palette.onPrimary)
+            .padding(.horizontal, 18)
+            .frame(height: 36)
+            .background(palette.primarySolid, in: Capsule())
+            .contentShape(Rectangle().inset(by: -6))
+        }
+        .buttonStyle(PressedScale())
+      }
+      .padding(.horizontal, 12)
+      .padding(.vertical, 6)
+      .transition(.opacity)
+    }
   }
 }

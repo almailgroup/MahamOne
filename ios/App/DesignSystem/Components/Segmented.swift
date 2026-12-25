@@ -30,11 +30,20 @@ struct Segmented<Value: Hashable>: View {
   }
 
   var body: some View {
-    ViewThatFits(in: .horizontal) {
-      track
-      SegmentedScroller(selection: selection) { track }
-        .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
+    if options.count > 5, UIDevice.current.userInterfaceIdiom == .phone {
+      // Never on one line of an iPhone: not measured first to find that out.
+      scroller
+    } else {
+      ViewThatFits(in: .horizontal) {
+        track
+        scroller
+      }
     }
+  }
+
+  private var scroller: some View {
+    SegmentedScroller(selection: selection) { track }
+      .clipShape(RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous))
   }
 
   private var track: some View {

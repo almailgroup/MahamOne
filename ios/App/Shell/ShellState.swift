@@ -23,7 +23,10 @@ final class ShellPages {
 @Observable
 final class ShellRouter {
   /// The tab on screen.
-  private(set) var tab: ShellTab = .today
+  private(set) var tab: ShellTab = .today {
+    didSet { if tab != oldValue { tabChanged = Date() } }
+  }
+  @ObservationIgnored private var tabChanged = Date.distantPast
   /// The pages opened in each tab, over its first page: every tab has its own.
   private let stacks: [ShellTab: ShellPages] = [
     .today: ShellPages(), .sales: ShellPages(), .people: ShellPages(), .tasks: ShellPages(), .more: ShellPages(),
@@ -66,9 +69,24 @@ final class ShellRouter {
     Binding(get: { self.stacks[tab]?.routes ?? [] }, set: { self.stacks[tab]?.routes = $0 })
   }
 
-  /// A tap on the tab bar.
+  /// How often the Tasks tab was tapped while on screen: its pages are its own (`TasksRouter`).
+  private(set) var tasksHome = 0
+
+  /// A tap on the tab bar; on the tab already on screen, back to its first page.
   func select(_ next: ShellTab) {
-    guard next != tab else { return }
+    guard next != tab else {
+      // Not the same tap told twice, or the tab bar catching up with a page opened elsewhere.
+      guard Date().timeIntervalSince(tabChanged) > 0.35 else { return }
+      if tab == .tasks {
+        tasksHome += 1
+      } else if !path.isEmpty {
+        guarded { [weak self] in
+          Haptics.play(.selection)
+          self?.path = []
+        }
+      }
+      return
+    }
     Haptics.play(.selection)
     tab = next
   }

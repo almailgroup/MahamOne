@@ -394,6 +394,11 @@ private struct SwProfileFields: View {
         SwNumberField(value: profileNumber("foreignOwnershipPercent", range: 0...100), blankZero: true)
       }
     }
+    AfterOpening { below }
+  }
+
+  /// Everything under Business.
+  @ViewBuilder private var below: some View {
     SwSettingsCard(
       t("Registration"), description: t("Your CR number is printed on documents. The others are kept for your records.")
     ) {

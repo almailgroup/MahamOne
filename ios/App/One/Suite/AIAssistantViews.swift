@@ -281,7 +281,11 @@ struct AIAssistantPanel: View {
           AssistantListening(voice: ai.voice) { listen() }
             .transition(.opacity)
         } else {
-          composer
+          VStack(spacing: 0) {
+            ChatDone(shown: typing) { typing = false }
+            composer
+          }
+          .animation(WebMotion.fade, value: typing)
         }
       }
       .animation(WebMotion.fade, value: ai.voice.listening)
@@ -353,6 +357,7 @@ struct AIAssistantPanel: View {
           .font(.web(17))
           .lineLimit(1...6)
           .focused($typing)
+          .ownsKeyboardDone()
           .submitLabel(.send)
           .onSubmit { ask(ai.draft) }
           // `maxLength`, counted as the browser counts (UTF-16 units: a vowel mark is one).

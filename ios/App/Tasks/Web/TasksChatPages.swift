@@ -116,14 +116,25 @@ struct TasksComposer: View {
   @Binding var text: String
   let sending: Bool
   let onSend: () -> Void
+  @FocusState private var typing: Bool
   @Environment(ShellChrome.self) private var chrome: ShellChrome?
   @Environment(\.palette) private var palette
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.xl, style: .continuous)
     let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    VStack(spacing: 0) {
+      ChatDone(shown: typing) { typing = false }
+      box(shape: shape, empty: empty)
+    }
+    .animation(WebMotion.fade, value: typing)
+  }
+
+  private func box(shape: RoundedRectangle, empty: Bool) -> some View {
     HStack(alignment: .bottom, spacing: 8) {
       TextField(placeholder, text: $text, axis: .vertical)
+        .focused($typing)
+        .ownsKeyboardDone()
         .font(.web(15))
         .lineLimit(1...5)
         .padding(.horizontal, 12)

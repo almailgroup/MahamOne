@@ -599,6 +599,10 @@ struct CtContactBody: View {
         }
       }
     }
+    AfterOpening { overviewBelow(recent) }
+  }
+
+  @ViewBuilder private func overviewBelow(_ recent: [JSONValue]) -> some View {
     CtRowsCard(t("Recent documents")) {
       if data.ownDocs.count > recent.count {
         WebButton(t("View all"), variant: .ghost, size: .sm) { tab = "documents" }

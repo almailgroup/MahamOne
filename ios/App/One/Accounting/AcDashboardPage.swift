@@ -298,15 +298,17 @@ struct AcDashboardPage: View {
     } else {
       AcReceivablesCard(figures: figures)
     }
-    AcAttentionCard(figures: figures)
-    AcChequesCard(figures: figures)
-    AcDeadlinesCard()
-    // Only for those who may open Maham People: never staff or viewers.
-    AcPayrollCard()
-    AcLowStockCard()
-    // The period its months were worked out for, so the words and the chart always agree.
-    AcInvoicedCard(figures: figures, period: made.key.range?.period)
-    AcActivityCard()
+    AfterOpening {
+      AcAttentionCard(figures: figures)
+      AcChequesCard(figures: figures)
+      AcDeadlinesCard()
+      // Only for those who may open Maham People: never staff or viewers.
+      AcPayrollCard()
+      AcLowStockCard()
+      // The period its months were worked out for, so the words and the chart always agree.
+      AcInvoicedCard(figures: figures, period: made.key.range?.period)
+      AcActivityCard()
+    }
   }
 
   private func subtitle(_ format: CompanyFormat) -> String {

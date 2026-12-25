@@ -255,6 +255,9 @@ struct TasksAssistantPanel: View {
         .onChange(of: chat.messages.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
         .onChange(of: chat.pending) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
       }
+      .overlay(alignment: .bottom) {
+        ChatDone(shown: typing) { typing = false }.animation(WebMotion.fade, value: typing)
+      }
       Divider().overlay(palette.slate(100))
       composer
     }
@@ -324,6 +327,7 @@ struct TasksAssistantPanel: View {
         .font(.web(15))
         .lineLimit(1...6)
         .focused($typing)
+        .ownsKeyboardDone()
         .submitLabel(.send)
         .onChange(of: chat.draft) { before, text in draftChanged(from: before, to: text) }
         .padding(.horizontal, 10)

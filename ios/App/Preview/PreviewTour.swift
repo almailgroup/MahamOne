@@ -59,6 +59,8 @@
       list.append(("close search", { chrome.searchOpen = false }))
       // A sync brings something with pages open in three tabs.
       list.append(("open /invoices in sales", { router.go(path: "/invoices") }))
+      list.append(("tab sales tapped again: its first page", { router.select(.sales) }))
+      list.append(("open /invoices in sales again", { router.go(path: "/invoices") }))
       list.append(("open /books in more", { router.go(path: "/books") }))
       list.append(("today", { router.select(.today) }))
       list.append(("a sync brings a change", { model.one.previewChange() }))

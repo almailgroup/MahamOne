@@ -168,6 +168,7 @@ struct TasksShell: View {
   @Environment(SuiteState.self) private var suite
   @Environment(ShellChrome.self) private var chrome
   @State private var router = TasksRouter()
+  @Environment(ShellRouter.self) private var shell: ShellRouter?
   @State private var inboxOpen = false
   @State private var searchOpen = false
   /// The account still has an admin's one-time password: one of their own first.
@@ -191,6 +192,12 @@ struct TasksShell: View {
         .navigationDestination(for: TasksPage.self) { page in
           TasksPageView(page: page)
         }
+      }
+      // The Tasks tab tapped while it is on screen: back to its first page.
+      .onChange(of: shell?.tasksHome) { _, _ in
+        guard !router.path.isEmpty else { return }
+        Haptics.play(.selection)
+        router.path = []
       }
 
       if searchOpen {
