@@ -11,6 +11,10 @@ on:
         description: 'How many documents the made-up company has (several, separated by spaces)'
         required: false
         default: '2000'
+      against:
+        description: 'Commits to time on the same Mac, in turn with this one (separated by spaces)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -23,9 +27,11 @@ jobs:
   speed:
     name: Speed (iOS simulator)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.against && 0 || 1 }}
 
       - name: Use Xcode 26
         run: |
@@ -53,8 +59,19 @@ jobs:
       # Preview mode is in Debug builds only; optimised as the App Store's build is.
       - name: Build, optimised
         working-directory: ios
+        env:
+          AGAINST: ${{ inputs.against }}
         run: |
           set +e
+          # The other commits first, each in a folder of its own.
+          for ref in $AGAINST; do
+            git worktree add --detach "$RUNNER_TEMP/$ref" "$ref" || exit 1
+            (cd "$RUNNER_TEMP/$ref/ios" && xcodegen generate > /dev/null && xcodebuild build \
+              -project MahamOne.xcodeproj -scheme MahamOne -configuration Debug \
+              -destination "generic/platform=iOS Simulator" ARCHS=arm64 -derivedDataPath DerivedData \
+              SWIFT_OPTIMIZATION_LEVEL=-O CODE_SIGNING_ALLOWED=NO > build.log 2>&1) \
+              || { echo "::error::$ref does not build"; exit 1; }
+          done
           xcodebuild build \
             -IDEBuildingContinueBuildingAfterErrors=YES \
             -project MahamOne.xcodeproj -scheme MahamOne -configuration Debug \
@@ -67,8 +84,31 @@ jobs:
           tail -3 build.log
           exit $status
 
+      # The Mac GitHub gives is quicker one day than the next: versions are compared on one Mac only,
+      # three rounds of each in turn.
+      - name: Take the tours in turn
+        if: inputs.against
+        timeout-minutes: 45
+        working-directory: ios
+        env:
+          DEVICE: ${{ steps.sim.outputs.udid }}
+          RECORDS: ${{ inputs.records }}
+          AGAINST: ${{ inputs.against }}
+          TRACE: '0'
+        run: |
+          xcrun simctl bootstatus "$DEVICE" -b
+          sleep 20
+          app=DerivedData/Build/Products/Debug-iphonesimulator/MahamOne.app
+          for round in 0 1 2 3; do
+            for ref in $AGAINST; do
+              scripts/tour.sh "$RUNNER_TEMP/$ref/ios/$app" "speed/$ref-$round" > /dev/null
+            done
+            scripts/tour.sh "$app" "speed/new-$round" > /dev/null
+          done
+
       # Each number of documents is gone through twice: for the figures, then for where the time goes.
       - name: Take the tour
+        if: ${{ !inputs.against }}
         timeout-minutes: 25
         working-directory: ios
         env:

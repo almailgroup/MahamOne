@@ -3,6 +3,7 @@
 # opens the main pages with 2,000 documents and keeps how long the main thread was held (tour-….txt).
 # Then the same again with the sampler on, for where its time went (tour-….sample.txt): it stops the
 # app for each sample, so the times of that second launch (tour-…-traced.txt) say nothing.
+# TRACE=0 leaves that second part out.
 set -u
 APP=$1
 OUT=$2
@@ -42,6 +43,8 @@ for records in ${RECORDS:-2000}; do
   echo "== $records documents"
   grep "^TOUR" "$file" | cut -f2-
 done
+
+[ "${TRACE:-1}" = 0 ] && exit 0
 
 # The sampler's first run reads the system's symbols, minutes on a fresh Mac: the tour would be over
 # before it began. So it does that with the app standing still.
