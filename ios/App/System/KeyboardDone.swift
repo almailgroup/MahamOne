@@ -7,43 +7,54 @@ import UIKit
 @MainActor
 final class KeyboardDone: NSObject {
   static let shared = KeyboardDone()
+  private var refused = false
 
   func start() {
     guard UIDevice.current.userInterfaceIdiom == .phone else { return }
     let center = NotificationCenter.default
-    center.addObserver(
-      self, selector: #selector(began), name: UITextField.textDidBeginEditingNotification, object: nil)
-    center.addObserver(
-      self, selector: #selector(began), name: UITextView.textDidBeginEditingNotification, object: nil)
+    for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+      center.addObserver(self, selector: #selector(began), name: name, object: nil)
+    }
+    for name in [UITextField.textDidChangeNotification, UITextView.textDidChangeNotification] {
+      center.addObserver(self, selector: #selector(changed), name: name, object: nil)
+    }
   }
 
   @objc private func began(_ note: Notification) {
-    if let field = note.object as? UITextField {
-      guard !(field is UISearchTextField), field.returnKeyType != .search, field.inputView == nil,
-        field.inputAccessoryView == nil
-      else { return }
-      let bar = KeyboardDoneBar(for: field)
-      field.inputAccessoryView = bar
-      field.reloadInputViews()
-      again(field) { field in if field.inputAccessoryView !== bar { field.inputAccessoryView = bar } }
-    } else if let view = note.object as? UITextView {
-      guard view.isEditable, view.inputView == nil, view.inputAccessoryView == nil else { return }
-      let bar = KeyboardDoneBar(for: view)
-      view.inputAccessoryView = bar
-      view.reloadInputViews()
-      again(view) { view in if view.inputAccessoryView !== bar { view.inputAccessoryView = bar } }
+    guard let box = note.object as? UIView else { return }
+    give(box)
+    // The box may still have been being set up: looked at again a moment later.
+    Task { [weak box] in
+      try? await Task.sleep(for: .milliseconds(120))
+      if let box, box.isFirstResponder { self.give(box) }
     }
   }
 
-  /// The keyboard may have been on its way up, or the box still being set up, when it was given
-  /// its bar: a moment later the bar is looked for, and asked for again when it isn't there.
-  private func again<Box: UIView>(_ box: Box, give: @escaping @MainActor (Box) -> Void) {
-    Task { [weak box] in
-      try? await Task.sleep(for: .milliseconds(120))
-      guard let box, box.isFirstResponder else { return }
-      give(box)
-      if box.inputAccessoryView?.window == nil { box.reloadInputViews() }
+  /// SwiftUI may have given the box its own bar again as what is typed was drawn.
+  @objc private func changed(_ note: Notification) {
+    if let box = note.object as? UIView, box.isFirstResponder { give(box) }
+  }
+
+  private func give(_ box: UIView) {
+    guard !refused else { return }
+    let had = box.inputAccessoryView
+    // SwiftUI gives each of its boxes an empty bar of no height; one with something in it stays.
+    guard !(had is KeyboardDoneBar), (had?.bounds.height ?? 0) < 1 else { return }
+    if let field = box as? UITextField {
+      guard !(field is UISearchTextField), field.returnKeyType != .search, field.inputView == nil else { return }
+      field.inputAccessoryView = KeyboardDoneBar(for: field)
+    } else if let view = box as? UITextView {
+      guard view.isEditable, view.inputView == nil else { return }
+      view.inputAccessoryView = KeyboardDoneBar(for: view)
+    } else {
+      return
     }
+    // A box that keeps its own whatever it is given isn't asked again at every letter.
+    guard box.inputAccessoryView is KeyboardDoneBar else {
+      refused = true
+      return
+    }
+    box.reloadInputViews()
   }
 }
 

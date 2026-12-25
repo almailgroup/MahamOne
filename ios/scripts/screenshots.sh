@@ -132,7 +132,7 @@ CASES=(
   "bill-new-files-light-en||New bill form: its totals and attachments, saved with the bill (scrolled)|$P -MahamRoute /bills/new -MahamScheme light -MahamLanguage en -MahamScroll 0.7"
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
   "typing-client-light-en|~5|A form's box with the keyboard and its Done button|$P -MahamRoute /clients/new -MahamFocus 0 -MahamScheme light -MahamLanguage en"
-  "typing-expense-light-ar|~5|A form's number box with the keyboard and its Done button, Arabic|$P -MahamRoute /expenses/new -MahamFocus 0 -MahamScheme light -MahamLanguage ar"
+  "typing-expense-light-ar|~5|A form's number box with the keyboard and its Done button, Arabic|$P -MahamRoute /expenses?new=1 -MahamFocus 0 -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "client-address-light-en||Editing a client: the Kuwaiti address (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage en -MahamScroll 0.33"
   "client-address-light-ar||Editing a client: the Kuwaiti address, Arabic (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage ar -MahamScroll 0.33"
@@ -399,8 +399,8 @@ for entry in "${CASES[@]}"; do
     done
     xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" > /dev/null 2>&1 || result=failed
     if [[ " $args " == *" -MahamFocus "* ]]; then
-      xcrun simctl spawn "$UDID" log show --last 30s --style compact --predicate 'eventMessage CONTAINS "MahamFocus:"' 2>/dev/null \
-        | grep -o "MahamFocus:.*" || echo "  MahamFocus said nothing."
+      xcrun simctl spawn "$UDID" log show --last 30s --style compact --predicate 'process == "MahamOne" AND eventMessage BEGINSWITH "MahamFocus:"' 2>/dev/null \
+        | grep -o "MahamFocus: .*" || echo "  MahamFocus said nothing."
     fi
     # A picture this small is an empty screen: what the app was doing then, and a second look 10 seconds later.
     if [ "$result" != failed ] && [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; then

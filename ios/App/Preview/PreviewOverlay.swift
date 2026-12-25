@@ -80,6 +80,9 @@
       let box = all[place]
       let began = box.becomeFirstResponder()
       try? await Task.sleep(for: .seconds(1.5))
+      // Something typed: the bar is to stay.
+      (box as? any UITextInput)?.insertText("25")
+      try? await Task.sleep(for: .seconds(1))
       let bar = box.inputAccessoryView
       NSLog(
         "MahamFocus: %@ began %d, first %d, bar %@, in window %d, at %@", String(describing: type(of: box)), began ? 1 : 0,
