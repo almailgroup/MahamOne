@@ -789,6 +789,7 @@ private struct PeLeaveView: View {
         }
       }
     }
+    .modifier(PwSaidForms(kind: "leave"))
   }
 }
 
@@ -977,6 +978,7 @@ private struct PeLoansView: View {
         }
       }
     }
+    .modifier(PwSaidForms(kind: "loan"))
   }
 
   /// Each loan with what is left, the ones still running first, newest first.

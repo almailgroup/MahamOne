@@ -71,10 +71,13 @@ public struct AssistantDraft: Equatable, Sendable {
   public var document: String?
   /// The number of that bill or invoice as it was said ("107", "INV-0107"): the app looks it up.
   public var reference: String?
+  /// The days of a "leave", or how a "loan" is taken back.
+  public var staff: AssistantStaffDraft?
 
   public init(
     kind: String, name: String = "", amount: Double? = nil, currency: String? = nil, note: String = "",
-    method: String? = nil, due: String? = nil, document: String? = nil, reference: String? = nil
+    method: String? = nil, due: String? = nil, document: String? = nil, reference: String? = nil,
+    staff: AssistantStaffDraft? = nil
   ) {
     self.kind = kind
     self.name = name
@@ -85,13 +88,14 @@ public struct AssistantDraft: Equatable, Sendable {
     self.due = due
     self.document = document
     self.reference = reference
+    self.staff = staff
   }
 
   /// The kinds the assistant can start.
   public static let kinds: Set<String> = [
     "invoice", "quote", "proforma", "sales_order", "delivery_note", "credit", "recurring", "payment_in", "bill",
     "expense", "purchase_order", "payment_out", "vendor_credit", "client", "vendor", "product", "employee", "letter",
-    "costing", "journal", "asset", "stock_adjustment", "stock_issue", "task",
+    "costing", "journal", "asset", "stock_adjustment", "stock_issue", "task", "leave", "loan",
   ]
 }
 

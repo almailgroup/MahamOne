@@ -2168,7 +2168,9 @@ struct AssistantParserTests {
     expect("حول ٥٠٠ دينار لجلف بيبر", new("payment_out", gulf, 500, "KWD"))
     expect("make an invoice for Sandline from yesterday", new("invoice", sandline))
     for text in ["deposit the cheque from Sandline", "approve it", "order more paper"] { expect(text, .ask) }
-    expect("record leave for Sami", .open(page: "/payroll/leave"))
+    expect(
+      "record leave for Sami",
+      .create(AssistantDraft(kind: "leave", name: "Sami Example", staff: AssistantStaffDraft())))
   }
 
   /// How many of an item there are: the item is shown.

@@ -1373,6 +1373,7 @@ struct AssistantBrain {
         steps: [starts(draft, contact: nil, title: tt("palette.newTask"), icon: .listChecks)],
         act: .create(draft, contact: nil))
     }
+    if draft.kind == "leave" || draft.kind == "loan" { return await staff(draft, said: said, path: path) }
     // "Scan this bill" is of the paper in the person's hand, not of the page.
     let scans = AssistantParser.scans(said)
     // "Record a payment for this", "new invoice for them": the page the panel was opened on says which.
@@ -1500,6 +1501,71 @@ struct AssistantBrain {
         ? t("I opened {form} and filled in what you said. Check it, then tap Save.", ["form": name])
         : t("Opening {page}.", ["page": name]),
       steps: [row], act: .create(draft, contact: contact))
+  }
+
+  // MARK: Leave and loans of the staff
+
+  /// "Sami is on sick leave from Sunday", "a loan of 500 for Sami": the dialog of its page, filled in.
+  private func staff(_ asked: AssistantDraft, said: String, path: String) async -> AssistantReply {
+    let isLeave = asked.kind == "leave"
+    guard suite.opensPeople else { return closed }
+    guard PwKinds.can(isLeave ? PwKinds.leave : PwKinds.loan) else {
+      return suite.readOnly ? lookOnly : AssistantReply(text: t("I can’t start that one for you in this company."))
+    }
+    guard one.peEmployees.contains(where: \.isCurrent) else {
+      return AssistantReply(text: t("No current employees"), steps: [page("/employees")])
+    }
+    var draft = asked
+    let form = isLeave ? t("Record leave") : t("New loan")
+    let icon: Icon = isLeave ? .plane : .handCoins
+    // The books hold a loan in the company's currency: an amount in another is not put in as if it were.
+    if !isLeave, let currency = draft.currency, currency != one.format.currency {
+      return AssistantReply(
+        text: t("Staff loans are in {currency}. Say the amount in it.", ["currency": one.format.currency]))
+    }
+    func row(_ id: String?, _ title: String, detail: String, button: String) -> AssistantStep {
+      AssistantStep(
+        id: "\(draft.kind):\(id ?? "")", title: title, detail: detail, button: button, icon: icon,
+        act: .create(draft, contact: id))
+    }
+    var employee: String?
+    if draft.name.isEmpty {
+      // "Record leave for him", on his page.
+      if AssistantParser.points(said), case .employee(let id) = Route(path: path), one.peEmployee(id)?.isCurrent == true {
+        employee = id
+      }
+    } else {
+      let found = await match(draft.name, [.employee], current: true)
+      if found.count > 1 {
+        return AssistantReply(
+          text: t("I found more than one. Which do you mean?"),
+          steps: found.prefix(6).map { row($0.id, $0.name, detail: form, button: t("Choose")) })
+      }
+      guard let only = found.first else {
+        let named = draft.name
+        draft.name = ""
+        return AssistantReply(
+          text: t("I couldn’t find “{text}” in this company.", ["text": named]),
+          steps: [row(nil, form, detail: "", button: t("Start")), page("/employees")])
+      }
+      let heard = await nameSaid(asked.name, note: asked.note, of: only, in: said)
+      guard isWhole(heard, only.id) else {
+        return AssistantReply(
+          text: unsure(heard, only.name), steps: [row(only.id, only.name, detail: form, button: t("Choose"))],
+          leads: true)
+      }
+      employee = only.id
+    }
+    if let employee { draft.name = one.peEmployee(employee)?.displayName ?? draft.name }
+    let step = row(employee, form, detail: draft.name, button: AssistantVerb.open)
+    guard employee != nil || draft.amount != nil || (draft.staff ?? AssistantStaffDraft()) != AssistantStaffDraft() else {
+      return AssistantReply(text: t("Opening {page}.", ["page": form]), steps: [step], act: step.act)
+    }
+    return AssistantReply(
+      text: isLeave
+        ? t("I opened {form} and filled in what you said. Check it, then tap Save.", ["form": form])
+        : t("I opened {form} and filled in what you said. Check it, then tap Pay the loan.", ["form": form]),
+      steps: [step], act: step.act)
   }
 
   /// Where the photo of a scanned bill or receipt is added on its form. The person adds it: nothing
@@ -1894,6 +1960,13 @@ struct AssistantBrain {
       router.guarded { [suite] in
         suite.newTask = draft
         suite.department = .tasks
+        then?()
+      }
+      return
+    }
+    if draft.kind == "leave" || draft.kind == "loan" {
+      router.openHere(path: draft.kind == "leave" ? "/payroll/leave" : "/payroll/loans") {
+        PwSaidRequest.shared.ask(draft, employee: contact)
         then?()
       }
       return

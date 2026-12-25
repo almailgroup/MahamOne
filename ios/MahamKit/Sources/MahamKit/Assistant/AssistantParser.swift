@@ -122,6 +122,7 @@ struct AssistantReading {
     if asks { return answer() }
     takeSecond()
     if said.take(first: W.remindSelf) { return .create(task()) }
+    if let staff = staff() { return staff }
     if let answer = contactDetails() { return answer }
     if let reminder = remind() { return reminder }
     if writesText || tellsWish { return .ask }

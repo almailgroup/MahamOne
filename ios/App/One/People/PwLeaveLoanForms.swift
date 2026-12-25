@@ -83,7 +83,7 @@ struct PwRecordLeaveButton: View {
   }
 }
 
-private struct PwLeaveForm: View {
+struct PwLeaveForm: View {
   let employeeId: String?
   let balance: Bool
   /// The reason whose own balance changes ("Add days").
@@ -97,7 +97,9 @@ private struct PwLeaveForm: View {
     let check: PwLeaveCheck.Preview? = balance ? nil : preview
     VStack(alignment: .leading, spacing: 16) {
       if employeeId == nil {
-        Field(t("Employee")) { Select(selection: $values.who, options: employees) }
+        Field(t("Employee")) {
+          Select(selection: $values.who, options: employees, placeholder: t("Choose an employee"))
+        }
       }
       if balance {
         if reason == nil {
@@ -825,7 +827,7 @@ struct PwNewLoanButton: View {
   }
 }
 
-private struct PwLoanForm: View {
+struct PwLoanForm: View {
   let employeeId: String?
   let loanId: String?
   @Binding var values: PwLoanValues
@@ -842,7 +844,7 @@ private struct PwLoanForm: View {
     VStack(alignment: .leading, spacing: 16) {
       if loanId == nil {
         if employeeId == nil {
-          Field(t("Employee")) { Select(selection: $values.who, options: employees) }
+          Field(t("Employee")) { Select(selection: $values.who, options: employees, placeholder: t("Choose an employee")) }
         }
         Field(t("Amount")) { PwNumberField(value: $values.amount) }
       }

@@ -69,6 +69,8 @@ CASES=(
   "assistant-paid-light-en|~4|The assistant: a payment for a named invoice, filled in|$P -MahamRoute / -MahamOverlay answer -MahamAsk blue_harbour_paid_invoice_107_by_transfer -MahamScheme light -MahamLanguage en"
   "assistant-over-light-en|~3|The assistant: more was said than is left on the invoice|$P -MahamRoute / -MahamOverlay answer -MahamAsk blue_harbour_paid_5000_kd_for_invoice_107 -MahamScheme light -MahamLanguage en"
   "assistant-over-light-ar|~3|The assistant: more was said than is left on the invoice, Arabic|$P -MahamRoute / -MahamOverlay answer -MahamAsk دفعوا_فاتورة_107_5000_دينار -MahamScheme light -MahamLanguage ar"
+  "assistant-leave-light-en|~5|The assistant: leave filled in on its page|$P -MahamRoute / -MahamOverlay answer -MahamAsk yousef_is_on_sick_leave_from_sunday_for_3_days -MahamScheme light -MahamLanguage en"
+  "assistant-loan-light-ar|~5|The assistant: a staff loan filled in on its page, Arabic|$P -MahamRoute / -MahamOverlay answer -MahamAsk سجل_سلفة_600_دينار_ليوسف_على_6_شهور -MahamScheme light -MahamLanguage ar"
   "assistant-stock-light-en|~3|The assistant: how many of an item are on hand|$P -MahamRoute / -MahamOverlay answer -MahamAsk how_many_chairs_do_we_have -MahamScheme light -MahamLanguage en"
   "assistant-convert-light-en|~4|The assistant: a quote to turn into an invoice|$P -MahamRoute / -MahamOverlay answer -MahamAsk convert_the_quote_for_northwind_to_an_invoice -MahamScheme light -MahamLanguage en"
   "assistant-report-light-ar|~3|The assistant: the daily report, Arabic|$P -MahamRoute / -MahamOverlay report -MahamScheme light -MahamLanguage ar"

@@ -16,7 +16,7 @@ public enum AssistantReplyBlock {
     """
 
     You are inside the iPhone app, which can start things for the person. This replaces the rule that you can't act: when they ask for one of the things below, answer with ONLY one code block marked maham holding one JSON object, with no other words. The app then opens the page or a form filled in, and the person checks and saves it themselves. Names and amounts are only what the person said: never invent them.
-    - Start a new record: {"do":"create","kind":K,"name":who it is for,"amount":number,"currency":"USD","note":what it is for,"method":M,"due":"YYYY-MM-DD"} (leave out what wasn't said). currency is its three-letter code, only when they named one other than plain dinars; leave out the amount too when it is unclear which one (riyals of no country). K is one of \(AssistantDraft.kinds.sorted().joined(separator: ", ")). payment_in is money received from a client, payment_out money paid to a vendor; M is one of \(methods.sorted().joined(separator: ", ")); due is for a task.
+    - Start a new record: {"do":"create","kind":K,"name":who it is for,"amount":number,"currency":"USD","note":what it is for,"method":M,"due":"YYYY-MM-DD"} (leave out what wasn't said). currency is its three-letter code, only when they named one other than plain dinars; leave out the amount too when it is unclear which one (riyals of no country). K is one of \(AssistantDraft.kinds.sorted().joined(separator: ", ")). payment_in is money received from a client, payment_out money paid to a vendor; M is one of \(methods.sorted().joined(separator: ", ")); due is for a task. leave (an employee's days off) also takes "leave":\(AssistantStaffDraft.leaveTypes.map { "\"\($0)\"" }.joined(separator: "|")),"start" and "end" (YYYY-MM-DD), or "days":number; loan (a staff loan or salary advance) also takes "monthly":the instalment.
     - Find a record by its name or number: {"do":"find","text":"..."}
     - Send an invoice, or a reminder to pay it: {"do":"send","text":client or invoice number,"how":"email"|"whatsapp"|"reminder"}
     - The day's report: {"do":"report"}. What to do next: {"do":"next"}
@@ -82,9 +82,32 @@ public enum AssistantReplyBlock {
           kind: word("kind"), name: word("name"), amount: amount,
           currency: amount == nil ? nil : known ? currency : nil, note: word("note"),
           method: methods.contains(word("method")) ? word("method") : nil,
-          due: ISODates.daysBetween("2000-01-01", due) == nil ? nil : due))
+          due: ISODates.daysBetween("2000-01-01", due) == nil ? nil : due, staff: staff(block, kind: word("kind"))))
     default: return nil
     }
+  }
+
+  /// The days of a leave and the instalment of a loan, each only when it makes sense.
+  private static func staff(_ block: JSONValue, kind: String) -> AssistantStaffDraft? {
+    func day(_ key: String) -> String? {
+      guard let text = block[key]?.string, ISODates.daysBetween("2000-01-01", text) != nil else { return nil }
+      return text
+    }
+    func number(_ key: String) -> Double? {
+      guard case .number(let value)? = block[key], value > 0, value < 1_000_000_000 else { return nil }
+      return value
+    }
+    var staff = AssistantStaffDraft()
+    switch kind {
+    case "leave":
+      staff.leave = block["leave"]?.string.flatMap { AssistantStaffDraft.leaveTypes.contains($0) ? $0 : nil }
+      staff.start = day("start")
+      staff.end = day("end").flatMap { end in staff.start.map { $0 <= end } ?? false ? end : nil }
+      staff.days = staff.end == nil ? number("days").flatMap { $0 <= 366 ? Int(exactly: $0) : nil } : nil
+    case "loan": staff.monthly = number("monthly")
+    default: return nil
+    }
+    return staff == AssistantStaffDraft() ? nil : staff
   }
 
   private static func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }

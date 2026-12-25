@@ -86,6 +86,8 @@
   "I don’t know “{text}” yet. Add them first, or start without them?": "لا أعرف «{text}» بعد. هل نضيفه أولاً أم نبدأ من دونه؟",
   "I filled in the task. Check it, then tap Save.": "عبّأت المهمة. راجعها ثم اضغط حفظ.",
   "I found more than one. Which do you mean?": "وجدت أكثر من واحد. أيهم تقصد؟",
+  "I opened {form} and filled in what you said. Check it, then tap Pay the loan.": "فتحت {form} وعبّأت ما قلته. راجعه ثم اضغط «صرف القرض».",
+  "Staff loans are in {currency}. Say the amount in it.": "سلف الموظفين تكون بعملة {currency}. قل المبلغ بها.",
   "I opened {form} and filled in what you said. Check it, then tap Save.": "فتحت {form} وعبّأت ما قلته. راجعه ثم اضغط حفظ.",
   "I would start with this: {step}.": "أقترح أن تبدأ بهذا: {step}.",
   "Invoiced this month": "فواتير هذا الشهر",
