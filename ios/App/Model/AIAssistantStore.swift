@@ -27,6 +27,10 @@ final class AIAssistantStore {
   /// ever goes to the AI service with a later question.
   private(set) var replies: [String: AssistantReply] = [:]
   private var local: Set<String> = []
+  /// Answers that have not been on screen yet: those are written out as they come up.
+  @ObservationIgnored private(set) var unwritten: Set<String> = []
+  /// When the way to the AI service was last opened.
+  @ObservationIgnored private var connected = Date.distantPast
   let voice = AssistantVoice()
   let speaker = AssistantSpeaker()
   /// The panel opens listening.
@@ -96,6 +100,7 @@ final class AIAssistantStore {
     turns = []
     replies = [:]
     local = []
+    unwritten = []
     draft = ""
     spoken = false
     voice.stop()
@@ -149,6 +154,8 @@ final class AIAssistantStore {
   /// The panel has gone.
   func closed() {
     closings += 1
+    // What was being written is all there when the panel comes back.
+    unwritten = []
     voice.stop()
     // What it is doing is still read to the end.
     if !acting { speaker.stop() }
@@ -181,6 +188,7 @@ final class AIAssistantStore {
   func answered(with reply: AssistantReply) {
     let answer = AIChat.Turn(id: UUID().uuidString, role: .model, text: reply.text, status: .done)
     local.insert(answer.id)
+    unwritten.insert(answer.id)
     replies[answer.id] = reply
     turns.append(answer)
   }
@@ -239,6 +247,7 @@ final class AIAssistantStore {
     guard !answering, let asked = AIChat.question(text, id: UUID().uuidString, known: known, language: language)
     else { return }
     let reply = AIChat.Turn(id: UUID().uuidString, role: .model, text: "", status: .streaming)
+    unwritten.insert(reply.id)
     turns += [asked, reply]
     answer(reply.id, system: system, known: known, auth: auth, act: act)
   }
@@ -249,6 +258,7 @@ final class AIAssistantStore {
     act: (@MainActor (AssistantCommand) async -> AssistantReply)? = nil
   ) {
     guard !answering else { return }
+    unwritten.insert(id)
     update(id) { turn in
       turn.text = ""
       turn.status = .streaming
@@ -277,8 +287,9 @@ final class AIAssistantStore {
     let client = self.client
     running = Task { @MainActor [weak self] in
       do {
-        let result = try await client.stream(messages: messages, system: system, known: known, token: tokens) {
-          _, text in
+        let result = try await client.stream(
+          messages: messages, system: system, known: known, token: tokens, quick: true
+        ) { _, text in
           guard let self, self.epoch == forEpoch, !Task.isCancelled else { return }
           self.update(id) { $0.text = AssistantReplyBlock.visible(text, written: true) }
         }
@@ -291,6 +302,7 @@ final class AIAssistantStore {
             self.local.insert(self.turns[index - 1].id)
           }
           self.local.insert(id)
+          if self.isOpen { self.unwritten.insert(id) }
           self.replies[id] = reply
           self.update(id) { turn in
             turn.text = reply.text
@@ -327,6 +339,31 @@ final class AIAssistantStore {
   private func update(_ id: String, _ change: (inout AIChat.Turn) -> Void) {
     guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
     change(&turns[index])
+  }
+
+  #if DEBUG
+    /// Preview mode: a question and an answer of the AI service, made up.
+    func showPreview(_ question: String, _ answer: String) {
+      let reply = AIChat.Turn(id: UUID().uuidString, role: .model, text: answer, status: .done)
+      unwritten.insert(reply.id)
+      turns += [AIChat.Turn(id: UUID().uuidString, role: .user, text: question), reply]
+    }
+  #endif
+
+  /// An answer is on screen: it is written out this once.
+  func written(_ id: String) { unwritten.remove(id) }
+
+  /// Opens the way to the AI service before anything is asked, so the first question doesn't wait
+  /// for it: a session that is still good, and a connection. Nothing of the person's or the
+  /// company's is sent.
+  func connect(_ auth: AuthService?) {
+    guard Date().timeIntervalSince(connected) > 45 else { return }
+    connected = Date()
+    Task { [client] in
+      async let session = try? auth?.validSession()
+      async let service = try? client.health()
+      _ = await (session, service)
+    }
   }
 
   /// `checkHealth`: the model the AI service answers with, if it says (Test the connection).

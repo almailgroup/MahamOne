@@ -13,7 +13,10 @@
   //   -MahamRoute /invoices    the page, as a web address (default `/`, the Today tab);
   //                            /tab/sales, /tab/people or /tab/more opens that tab
   //   -MahamOverlay search     none | search | report (the assistant) | voice (listening) |
-  //                            guide (one step at a time) | answer (a question answered)
+  //                            guide (one step at a time) | answer (a question answered) |
+  //                            typing (the assistant's box, with the keyboard) | chat (an
+  //                            answer of the AI service, made up)
+  //   -MahamWriting 0.5        an answer stopped halfway through being written out
   //   -MahamAsk who_is_on_leave  the question of the `answer` overlay, `_` for each space
   //   -MahamDepartment tasks   one (Maham One, default) | tasks (Maham Tasks)
   //   -MahamTheme midnight     a theme (ThemeID's raw value: classic, gulf, deep-sea…)
@@ -32,7 +35,7 @@
   /// What a launch asks preview mode for.
   struct PreviewOptions: Sendable, Equatable {
     enum Overlay: String, Sendable, CaseIterable {
-      case none, search, report, voice, guide, answer
+      case none, search, report, voice, guide, answer, typing, chat
     }
 
     enum Scheme: String, Sendable {
@@ -60,6 +63,8 @@
     var scroll: Double?
     /// `-MahamAsk what_is_expiring_soon`: what the `answer` overlay asks, with `_` for each space.
     var ask: String?
+    /// `-MahamWriting 0.5`: how much of an answer is written out, to picture the writing.
+    var writing: Double?
     /// `-MahamTour 1`: the speed tour (PreviewTour).
     var tour = false
     /// `-MahamRecords 2000`: the sample company with as many documents.
@@ -81,6 +86,7 @@
       scheme = value("Scheme").flatMap { Scheme(rawValue: $0.lowercased()) }
       language = value("Language").flatMap { Language(rawValue: $0.lowercased()) }
       ask = value("Ask").map { $0.replacingOccurrences(of: "_", with: " ") }
+      writing = value("Writing").flatMap { Double($0) }
       tour = value("Tour") == "1"
       records = value("Records").flatMap { Int($0) }
       scroll = value("Scroll").flatMap { $0.lowercased() == "bottom" ? 1 : Double($0) }.map { min(1, max(0, $0)) }

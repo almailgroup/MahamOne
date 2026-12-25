@@ -288,7 +288,10 @@ final class AssistantVoice {
   @ObservationIgnored private var closing = false
 
   /// Said, then this long without a word: that was all.
-  private static let pause = Duration.milliseconds(1500)
+  private static let pause = Duration.milliseconds(1300)
+  /// As much, when what was said is whole as it stands ("what is our profit?", "yes"): a new record
+  /// may still be given its amount or its date.
+  private static let shortPause = Duration.milliseconds(800)
   /// Nothing said at all.
   private static let patience = Duration.seconds(8)
   /// However much is still being said: in a room where others talk it would never end.
@@ -360,7 +363,7 @@ final class AssistantVoice {
             guard text != words, !text.isEmpty else { continue }
             words = text
             ending.cancel()
-            ending = finishing(after: Self.pause)
+            ending = finishing(after: AssistantParser.isWhole(text) ? Self.shortPause : Self.pause)
           case .failed(let quiet): broken = !quiet
           case .cut:
             cut = true
@@ -423,7 +426,7 @@ final class AssistantVoice {
     listener.finish()
     // The last words normally come within a moment; without them, what is there is used.
     Task {
-      try? await Task.sleep(for: .milliseconds(900))
+      try? await Task.sleep(for: .milliseconds(600))
       listener.end()
     }
   }

@@ -674,7 +674,14 @@ final class OneData {
 
   /// The company's never-send values on this iPhone (Civil IDs, IBANs,
   /// salaries…), hidden in what is typed to the AI assistant.
-  var aiKnownValues: [AIKnownValue] { mirror.map { AIKnownValues.values(in: $0) } ?? [] }
+  /// Read off the screen's thread, once while the records stay as they are: a question waits for
+  /// nothing when they are ready already.
+  func aiKnownValues() async -> [AIKnownValue] {
+    guard let mirror else { return [] }
+    return await memo("ai.known") {
+      Task.detached(priority: .userInitiated) { AIKnownValues.values(in: mirror) }
+    }.value
+  }
 
   /// The Supabase client, for the Edge Functions (Settings → Email alerts).
   var database: DatabaseClient? { services?.db }

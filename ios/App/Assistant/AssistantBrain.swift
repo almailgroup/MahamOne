@@ -82,6 +82,8 @@ struct AssistantBrain {
       }
       return
     }
+    let sends = AIAssistant.available(model) && Connectivity.online && !AssistantParser.undoes(said)
+    let known = sends ? await one.aiKnownValues() : []
     ai.end(asked)
     guard ai.place.epoch == asked.epoch else { return }
     // "Undo" is answered here, in words: the assistant saved nothing it could take back.
@@ -97,7 +99,7 @@ struct AssistantBrain {
       if ai.place == asked { ai.speakIfAsked(reply.text) }
       return
     }
-    guard Connectivity.online else {
+    guard sends else {
       // What the phone does without it, and the page the words name.
       var reply = unknown(said)
       reply.text =
@@ -109,7 +111,7 @@ struct AssistantBrain {
       return
     }
     ai.send(
-      said, system: system(path), known: one.aiKnownValues, language: LanguageStore.shared.isArabic ? .ar : .en,
+      said, system: system(path), known: known, language: LanguageStore.shared.isArabic ? .ar : .en,
       auth: model.services?.auth, act: { await act(on: $0, said: said, asked: asked, path: path) })
   }
 
@@ -185,13 +187,13 @@ struct AssistantBrain {
 
   /// What is asked, and whether more was asked after it: one thing is done at a time.
   private func read(_ said: String, nobody: Bool = false) async -> (command: AssistantCommand, more: Bool) {
-    let people = nobody ? [] : namesGiven
+    let names = nobody ? [] : await self.names()
     let today = ISODates.today()
     // "Dinars" are the company's own, when it keeps its books in dinars.
     let own = one.format.currency
     let dinar = Self.dinars.contains(own) ? own : "KWD"
     return await Task.detached(priority: .userInitiated) {
-      AssistantParser.read(said, names: Self.names(people), today: today, dinar: dinar)
+      AssistantParser.read(said, names: names, today: today, dinar: dinar)
     }.value
   }
 
@@ -241,8 +243,28 @@ struct AssistantBrain {
   /// company's, the clients first.
   var spokenNames: [String] { namesGiven.filter { !$0.old }.prefix(100).compactMap(\.names.first) }
 
-  private nonisolated static func names(_ given: [Given]) -> [AssistantName] {
-    given.map { AssistantName(id: $0.id, kind: $0.kind, names: $0.names) }
+  /// Those names ready to be looked for in what is said: with thousands of them that takes longer
+  /// than reading a question, so it is done once while the records stay as they are.
+  private func names() async -> [AssistantName] {
+    let given = namesGiven
+    let books = self.books || suite.access(.crm).canOpen
+    let people = suite.opensPeople
+    return await one.memo("assistant.ready|\(books)|\(people)|\(LanguageStore.shared.isArabic)") {
+      Task.detached(priority: .userInitiated) {
+        given.map { AssistantName(id: $0.id, kind: $0.kind, names: $0.names) }
+      }
+    }.value
+  }
+
+  /// Gets everything a first answer needs ready while the person reads or types: the names, the
+  /// records to look in, and the way to the AI service.
+  func warm() async {
+    guard AssistantDay.ready(model) else { return }
+    SearchRecordIndex.shared.refresh(model, people: SearchAccess(suite: suite, model: model).people)
+    _ = await names()
+    guard AIAssistant.available(model), Connectivity.online else { return }
+    _ = await one.aiKnownValues()
+    model.ai.connect(model.services?.auth)
   }
 
   /// Those of `kinds` a name may mean, the closest first. Only the `current` ones for a new record:
@@ -251,9 +273,11 @@ struct AssistantBrain {
     -> [AssistantName]
   {
     guard !name.isEmpty else { return [] }
-    let people = namesGiven.filter { !(current && $0.old) }
+    let old = current ? Set(namesGiven.filter(\.old).map { "\($0.kind.rawValue):\($0.id)" }) : []
+    let names = await self.names()
     return await Task.detached(priority: .userInitiated) {
-      AssistantNames.matches(name, kinds: kinds, among: Self.names(people))
+      AssistantNames.matches(
+        name, kinds: kinds, among: old.isEmpty ? names : names.filter { !old.contains("\($0.kind.rawValue):\($0.id)") })
     }.value
   }
 
@@ -924,7 +948,7 @@ struct AssistantBrain {
     let now = one.revision
     index.refresh(model, people: access.people)
     // The index may still be on its way: after opening the app, or with something just added.
-    for _ in 0..<30 where !index.covers(now) { try? await Task.sleep(for: .milliseconds(100)) }
+    for _ in 0..<200 where !index.covers(now) { try? await Task.sleep(for: .milliseconds(15)) }
     let (hits, sure) = await search(text, people: access.people)
     guard let first = hits.first else { return notFound(text) }
     let format = one.format

@@ -76,15 +76,41 @@ public struct AIClient: Sendable {
   /// the answer so far given to `onDelta` as it is written (on the caller's
   /// actor). `known` are this company's never-send values on this device,
   /// for the last check before anything is sent.
+  /// `quick`: a first question is answered with the least thinking
+  /// (`AIConfig.firstThinkingLevel`), so its first words come sooner; should the model refuse
+  /// that, it is asked again as usual.
   public func stream(
     messages: [AIMessage],
     system: String,
     known: [AIKnownValue] = [],
     token: AITokens,
+    quick: Bool = false,
     isolation: isolated (any Actor)? = #isolation,
     onDelta: (_ delta: String, _ text: String) -> Void
   ) async throws -> AIAnswer {
-    let body = try AIChat.requestBody(messages: messages, system: system, known: known)
+    if quick, AIChat.recentTurns(messages).count == 1 {
+      var written = false
+      do {
+        return try await stream(
+          messages: messages, system: system, known: known, token: token, thinking: AIConfig.firstThinkingLevel
+        ) { delta, text in
+          written = true
+          onDelta(delta, text)
+        }
+      } catch let error as AIError where !written && (error.code == .badRequest || error.code == .upstreamError) {
+        // Asked again below.
+      }
+    }
+    return try await stream(
+      messages: messages, system: system, known: known, token: token, thinking: AIConfig.chatThinkingLevel,
+      onDelta: onDelta)
+  }
+
+  private func stream(
+    messages: [AIMessage], system: String, known: [AIKnownValue], token: AITokens, thinking: String,
+    isolation: isolated (any Actor)? = #isolation, onDelta: (_ delta: String, _ text: String) -> Void
+  ) async throws -> AIAnswer {
+    let body = try AIChat.requestBody(messages: messages, system: system, known: known, thinking: thinking)
     guard case .stream(let stream) = try await post(AIConfig.streamPath, body, token: token, streaming: true)
     else { throw AIError(.internal) }
     var answer = AIAnswerReader()

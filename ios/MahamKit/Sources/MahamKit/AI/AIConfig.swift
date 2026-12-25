@@ -29,6 +29,11 @@ public enum AIConfig {
   /// (generationConfig.thinkingConfig.thinkingLevel).
   public static let chatThinkingLevel = "low"
 
+  /// The first question of a conversation in the app: the model starts writing sooner. Later ones
+  /// think a little (`chatThinkingLevel`): Google asks for more than earlier answers' text with
+  /// this level, and the app sends only the text.
+  public static let firstThinkingLevel = "minimal"
+
   /// The Worker's routes (workers/ai-proxy/src/worker.js, ROUTES).
   public static let streamPath = "/v1/stream"
   public static let generatePath = "/v1/generate"

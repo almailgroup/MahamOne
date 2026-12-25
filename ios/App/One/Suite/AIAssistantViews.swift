@@ -203,6 +203,8 @@ struct AIAssistantPanel: View {
   @Environment(\.palette) private var palette
   @Environment(\.dismiss) private var dismiss
   @FocusState private var typing: Bool
+  /// The conversation stays at its end while an answer grows, until the person scrolls up to read.
+  @State private var follows = true
   @State private var detent = PresentationDetent.large
   @AppStorage(AIAssistantStore.morningKey) private var morning = true
   @AppStorage(AIAssistantStore.speaksKey) private var speaks = false
@@ -225,32 +227,43 @@ struct AIAssistantPanel: View {
                 }
               }
               // The phone is on an answer of its own: finding a record, adding up the ledger.
-              if ai.working {
-                HStack(spacing: 6) {
-                  ProgressView().controlSize(.small)
-                  Text(t("Writing the answer…")).font(.web(14)).foregroundStyle(palette.slate(500))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-              }
+              if ai.working { AssistantWritingDots(after: 0.2) }
             }
             Color.clear.frame(height: 1).id("end")
           }
           .padding(.horizontal, 16)
           .padding(.vertical, 12)
+          .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+            // The daily report is read from its top.
+            guard follows, let last = ai.turns.last, ai.replies[last.id]?.report != true else { return }
+            withAnimation(.smooth(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) }
+          }
         }
         .scrollDismissesKeyboard(.interactively)
+        .onScrollPhaseChange { _, phase, context in
+          if phase == .interacting {
+            follows = false
+          } else if phase == .idle {
+            let seen = context.geometry
+            let end = seen.contentSize.height + seen.contentInsets.bottom
+            if end - (seen.contentOffset.y + seen.containerSize.height) < 60 { follows = true }
+          }
+        }
         // What is said is what matters while it listens.
         .opacity(ai.voice.listening ? 0.35 : 1)
         .allowsHitTesting(!ai.voice.listening)
         // Out of VoiceOver's reach too: read aloud, it would be heard as what is asked.
         .accessibilityHidden(ai.voice.listening)
-        .onChange(of: ai.turns.last?.text) { _, _ in
-          // The daily report is read from its top.
-          if let last = ai.turns.last, ai.replies[last.id]?.report != true { proxy.scrollTo("end", anchor: .bottom) }
-        }
         .onChange(of: ai.turns.count) { _, _ in
           detent = .large
-          withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+          follows = true
+          withAnimation {
+            if let last = ai.turns.last, ai.replies[last.id]?.report == true {
+              proxy.scrollTo(last.id, anchor: .top)
+            } else {
+              proxy.scrollTo("end", anchor: .bottom)
+            }
+          }
         }
       }
       // The same faint light as behind the menu, under the report and the chat; listening has its own.
@@ -315,6 +328,18 @@ struct AIAssistantPanel: View {
       detent = .medium
       listen()
     }
+    // What the first answer needs is made ready once the panel has come up, and the way to the AI
+    // service is opened again when something is being asked after a while.
+    .task {
+      try? await Task.sleep(for: .milliseconds(400))
+      if !Task.isCancelled { await brain.warm() }
+    }
+    .onChange(of: typing || ai.voice.listening) { _, asks in
+      if asks { Task { await brain.warm() } }
+    }
+    #if DEBUG
+      .onAppear { if PreviewMode.isOn, PreviewMode.options.overlay == .typing { typing = true } }
+    #endif
     // Nothing listens while the app is away.
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
       if ai.voice.listening && ai.voice.permitted { ai.voice.stop() }
@@ -428,13 +453,18 @@ struct AIAssistantPanel: View {
   }
 
   private func retry(_ id: String) {
+    Task { await retried(id) }
+  }
+
+  private func retried(_ id: String) async {
     let ai = model.ai
     let brain = self.brain
     let said = ai.question(before: id)
     // The page the panel was opened on: what "this" and "them" in the question mean.
     let page = path
+    let known = await model.one.aiKnownValues()
     ai.retry(
-      id, system: brain.system(page), known: model.one.aiKnownValues, auth: model.services?.auth,
+      id, system: brain.system(page), known: known, auth: model.services?.auth,
       act: { [place = ai.place] in await brain.act(on: $0, said: said, asked: place, path: page) })
   }
 
@@ -470,6 +500,11 @@ private struct AITurnView: View {
   let onRetry: () -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
+  /// Written out as it comes up, the once; read aloud by VoiceOver it is all there at once.
+  private var isNew: Bool { model.ai.unwritten.contains(turn.id) && !reduceMotion && !voiceOver }
 
   var body: some View {
     if turn.role == .user {
@@ -501,24 +536,50 @@ private struct AITurnView: View {
     } else if let reply {
       VStack(alignment: .leading, spacing: 12) {
         if !reply.report && !turn.text.isEmpty {
-          Text(turn.text)
-            .font(.web(17))
-            .foregroundStyle(palette.slate(900))
-            .fixedSize(horizontal: false, vertical: true)
-            .textSelection(.enabled)
+          AnswerWriter(text: turn.text, ended: true, writes: isNew) { pace in
+            let words = Text(turn.text)
+              .font(.web(17))
+              .foregroundStyle(palette.slate(900))
+            // All of it is laid out from the start: what is under it doesn't move.
+            if let pace {
+              words.textRenderer(WritingTail(hidden: Double(turn.text.count) - pace.shown))
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+              words.textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+          }
         }
         AssistantReplyBody(reply: reply, brain: brain)
+          .modifier(ComesIn(animated: isNew))
       }
+      // A phone's own answer in the place of the AI service's is written anew.
+      .id("reply:\(turn.id)")
+      .onAppear { model.ai.written(turn.id) }
       .frame(maxWidth: .infinity, alignment: .leading)
     } else {
       VStack(alignment: .leading, spacing: 8) {
         if !turn.text.isEmpty {
-          AIAnswerMarkdown(text: turn.text)
-        } else if turn.status == .streaming {
-          HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text(t("Writing the answer…")).font(.web(14)).foregroundStyle(palette.slate(500))
+          AnswerWriter(text: turn.text, ended: turn.status != .streaming, writes: isNew) { pace in
+            if let pace {
+              let part = pace.part(of: turn.text)
+              AIAnswerMarkdown(text: AIMarkdown.whileWritten(part.text), hidden: part.hidden)
+            } else {
+              // Written out: it can be copied.
+              VStack(alignment: .leading, spacing: 8) {
+                AIAnswerMarkdown(text: turn.text)
+                if turn.status == .done || turn.status == .stopped {
+                  WebButton(t("Copy"), icon: .copy, variant: .ghost, size: .xs) {
+                    UIPasteboard.general.string = turn.text
+                    model.confirm(t("Copied"))
+                  }
+                  .padding(.leading, -8)
+                }
+              }
+            }
           }
+          .onAppear { model.ai.written(turn.id) }
+        } else if turn.status == .streaming {
+          AssistantWritingDots()
         }
         if turn.status == .error {
           VStack(alignment: .leading, spacing: 8) {
@@ -538,13 +599,6 @@ private struct AITurnView: View {
               .disabled(answering)
           }
         }
-        if !turn.text.isEmpty && (turn.status == .done || turn.status == .stopped) {
-          WebButton(t("Copy"), icon: .copy, variant: .ghost, size: .xs) {
-            UIPasteboard.general.string = turn.text
-            model.confirm(t("Copied"))
-          }
-          .padding(.leading, -8)
-        }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -557,28 +611,33 @@ private struct AITurnView: View {
 /// quotes, tables, rules and code; bold, italics, code and https links inline.
 private struct AIAnswerMarkdown: View {
   let text: String
+  /// While it is being written: how many of its last letters are not out yet.
+  var hidden: Double?
   @Environment(\.palette) private var palette
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      ForEach(Array(AIMarkdown.blocks(text).enumerated()), id: \.offset) { _, block in
-        blockView(block)
+    let blocks = AIMarkdown.blocks(text)
+    let written = VStack(alignment: .leading, spacing: 10) {
+      ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+        blockView(block, hidden: index == blocks.count - 1 ? hidden : nil)
       }
     }
     .font(.web(16))
     .foregroundStyle(palette.slate(800))
-    .textSelection(.enabled)
+    if hidden == nil { written.textSelection(.enabled) } else { written }
   }
 
+  /// `hidden` is given to the block being written, the last one.
   @ViewBuilder
-  private func blockView(_ block: AIMarkdown.Block) -> some View {
+  private func blockView(_ block: AIMarkdown.Block, hidden: Double?) -> some View {
     switch block {
     case .heading(let line):
-      Text(inline(line)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900)).autoDirection(line)
+      Text(inline(line)).font(.web(16, .semibold)).foregroundStyle(palette.slate(900)).written(hidden)
+        .autoDirection(line)
     case .paragraph(let lines):
-      Text(inline(lines.joined(separator: "\n"))).autoDirection(lines.first ?? "")
+      Text(inline(lines.joined(separator: "\n"))).written(hidden).autoDirection(lines.first ?? "")
     case .list(let ordered, let start, let items):
-      AIListView(items: items, ordered: ordered, start: start)
+      AIListView(items: items, ordered: ordered, start: start, hidden: hidden)
     case .code(let code):
       ScrollView(.horizontal, showsIndicators: false) {
         Text(verbatim: code)
@@ -592,6 +651,7 @@ private struct AIAnswerMarkdown: View {
     case .quote(let lines):
       Text(inline(lines.joined(separator: "\n")))
         .foregroundStyle(palette.slate(600))
+        .written(hidden)
         .padding(.leading, 12)
         .overlay(alignment: .leading) { Rectangle().fill(palette.slate(200)).frame(width: 2) }
         .autoDirection(lines.first ?? "")
@@ -631,6 +691,8 @@ private struct AIListView: View {
   let items: [AIMarkdown.ListItem]
   let ordered: Bool
   var start = 1
+  /// While its last item is being written: how many of that one's letters are not out yet.
+  var hidden: Double?
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -643,8 +705,10 @@ private struct AIListView: View {
             .frame(minWidth: 14, alignment: .trailing)
           VStack(alignment: .leading, spacing: 4) {
             Text(AIAnswerInline.string(AIMarkdown.inline(item.text), link: palette.primary(700), code: palette.slate(100)))
+              .written(index == items.count - 1 && item.children.isEmpty ? hidden : nil)
             if let first = item.children.first {
-              AIListView(items: item.children, ordered: first.ordered)
+              AIListView(
+                items: item.children, ordered: first.ordered, hidden: index == items.count - 1 ? hidden : nil)
             }
           }
         }

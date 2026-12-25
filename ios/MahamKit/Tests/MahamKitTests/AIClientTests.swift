@@ -33,6 +33,49 @@ struct AIClientTests {
     }
   }
 
+  // MARK: The app's first question, with the least thinking
+
+  /// The thinking each request asked for.
+  func levels(_ network: AIFakeNetwork) throws -> [String?] {
+    try network.seen.map { seen in
+      let body = try JSONValue.parse(seen.httpBody ?? Data())
+      return body["generationConfig"]?["thinkingConfig"]?["thinkingLevel"]?.string
+    }
+  }
+
+  @Test("a first question is asked with the least thinking, a later one as on the website")
+  func quick() async throws {
+    let first = AIFakeNetwork(.sse([AIFake.chunk("Open Leave.")]))
+    _ = try await client(first).stream(messages: Self.question, system: Self.system, token: .fake(), quick: true) {
+      _, _ in
+    }
+    #expect(try levels(first) == ["minimal"])
+    let later = AIFakeNetwork(.sse([AIFake.chunk("Open Leave.")]))
+    _ = try await client(later).stream(
+      messages: Self.question + [AIMessage(role: .model, text: "Yes?"), AIMessage(role: .user, text: "And sick leave?")],
+      system: Self.system, token: .fake(), quick: true
+    ) { _, _ in }
+    #expect(try levels(later) == ["low"])
+  }
+
+  @Test("a model that refuses the least thinking is asked again as usual, once; other failures are not")
+  func quickRefused() async throws {
+    let network = AIFakeNetwork(
+      .text(status: 400, #"{"error":{"code":"bad_request","message":"no such level"}}"#),
+      .sse([AIFake.chunk("Open Leave.")]))
+    let answer = try await client(network).stream(
+      messages: Self.question, system: Self.system, token: .fake(), quick: true
+    ) { _, _ in }
+    #expect(answer.text == "Open Leave.")
+    #expect(try levels(network) == ["minimal", "low"])
+    let busy = AIFakeNetwork(.text(status: 429, #"{"error":{"code":"rate_limited","message":"wait"}}"#))
+    let result = await AIFake.result {
+      try await client(busy).stream(messages: Self.question, system: Self.system, token: .fake(), quick: true) { _, _ in }
+    }
+    #expect(throws: AIError.self) { try result.get() }
+    #expect(busy.seen.count == 1)
+  }
+
   // MARK: Asking with the answer streamed
 
   @Test("posts the conversation and the system instruction with the token, and reads the answer")

@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
     Reminders.registerCategories()
+    KeyboardDone.shared.start()
     Task { await model.ensureStarted() }
     return true
   }

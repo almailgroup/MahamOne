@@ -65,7 +65,9 @@ public enum AIChat {
   /// check first: a message of the person's that still holds one of
   /// `known`, a Civil ID or an IBAN (`AIPrivacy.holdsPrivate`) is not sent
   /// at all (kept_private); nothing to ask is bad_request.
-  public static func requestBody(messages: [AIMessage], system: String, known: [AIKnownValue] = []) throws -> JSONValue {
+  public static func requestBody(
+    messages: [AIMessage], system: String, known: [AIKnownValue] = [], thinking: String = AIConfig.chatThinkingLevel
+  ) throws -> JSONValue {
     let turns = recentTurns(messages)
     if turns.isEmpty { throw AIError(.badRequest, detail: "Nothing to ask.") }
     if turns.contains(where: { $0.role == .user && AIPrivacy.holdsPrivate($0.text, known: known) }) {
@@ -78,7 +80,7 @@ public enum AIChat {
       "systemInstruction": .object(["parts": .array([.object(["text": .string(system)])])]),
       "generationConfig": .object([
         "maxOutputTokens": .number(Double(AIConfig.chatMaxOutputTokens)),
-        "thinkingConfig": .object(["thinkingLevel": .string(AIConfig.chatThinkingLevel)]),
+        "thinkingConfig": .object(["thinkingLevel": .string(thinking)]),
       ]),
     ])
   }

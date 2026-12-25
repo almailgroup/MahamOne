@@ -36,7 +36,18 @@
       switch PreviewMode.options.overlay {
       case .none: break
       case .search: openSearch()
-      case .report: model.ai.openReport()
+      case .report, .typing: model.ai.openReport()
+      case .chat:
+        model.ai.openReport()
+        if LanguageStore.shared.isArabic {
+          model.ai.showPreview(
+            "كيف أسجل إجازة لموظف؟",
+            "لتسجيل إجازة:\n\n1. افتح تبويب **الأشخاص** ثم اضغط **الإجازات**.\n2. اضغط **+** واختر الموظف.\n3. اختر نوع الإجازة وتاريخ البداية والنهاية، ثم اضغط **حفظ**.\n\nيظهر الرصيد المتبقي (مثلاً 12 يوماً) تحت اسم الموظف.")
+        } else {
+          model.ai.showPreview(
+            "How do I record leave for an employee?",
+            "To record leave:\n\n1. Open the **People** tab and tap **Leave**.\n2. Tap **+** and choose the employee.\n3. Pick the kind of leave with its first and last day, then tap **Save**.\n\nThe days left (say 12) show under the employee's name.")
+        }
       case .voice:
         model.ai.openReport()
         model.ai.voice.showPreview(
