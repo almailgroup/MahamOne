@@ -56,8 +56,8 @@ CASES=(
   "create-light-en|@364,84~2|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "create-invoice-light-en|@364,84~2>New invoice~3|A new invoice opened from Today's +: no tab bar|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "assistant-report-light-en|~3|The assistant: the daily report, English|$P -MahamRoute / -MahamOverlay report -MahamScheme light -MahamLanguage en"
-  "assistant-typing-light-en|~3|The assistant's box with the keyboard and its Done button|$P -MahamRoute / -MahamOverlay typing -MahamScheme light -MahamLanguage en"
-  "assistant-typing-dark-ar|~3|The assistant's box with the keyboard and its Done button, dark, Arabic|$P -MahamRoute / -MahamOverlay typing -MahamScheme dark -MahamLanguage ar"
+  "assistant-typing-light-en|~6|The assistant's box with the keyboard and its Done button|$P -MahamRoute / -MahamOverlay report -MahamFocus 0 -MahamScheme light -MahamLanguage en"
+  "assistant-typing-dark-ar|~6|The assistant's box with the keyboard and its Done button, dark, Arabic|$P -MahamRoute / -MahamOverlay report -MahamFocus 0 -MahamScheme dark -MahamLanguage ar"
   "assistant-writing-light-en|~3|The assistant: an answer half written out, English|$P -MahamRoute / -MahamOverlay chat -MahamWriting 0.55 -MahamScheme light -MahamLanguage en"
   "assistant-writing-light-ar|~3|The assistant: an answer half written out, Arabic|$P -MahamRoute / -MahamOverlay chat -MahamWriting 0.55 -MahamScheme light -MahamLanguage ar"
   "assistant-written-light-en|~3|The assistant: the same answer, all there|$P -MahamRoute / -MahamOverlay chat -MahamScheme light -MahamLanguage en"
@@ -131,6 +131,8 @@ CASES=(
   "invoice-new-more-light-en|@364,84~2|New invoice form: its other ways to save|$P -MahamRoute /invoices/new -MahamScheme light -MahamLanguage en"
   "bill-new-files-light-en||New bill form: its totals and attachments, saved with the bill (scrolled)|$P -MahamRoute /bills/new -MahamScheme light -MahamLanguage en -MahamScroll 0.7"
   "invoice-edit-light-ar||Editing an invoice, Arabic|$P -MahamRoute /invoices/p-inv-4/edit -MahamScheme light -MahamLanguage ar"
+  "typing-client-light-en|~5|A form's box with the keyboard and its Done button|$P -MahamRoute /clients/new -MahamFocus 0 -MahamScheme light -MahamLanguage en"
+  "typing-expense-light-ar|~5|A form's number box with the keyboard and its Done button, Arabic|$P -MahamRoute /expenses/new -MahamFocus 0 -MahamScheme light -MahamLanguage ar"
   "client-new-light-en||New client form|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "client-address-light-en||Editing a client: the Kuwaiti address (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage en -MahamScroll 0.33"
   "client-address-light-ar||Editing a client: the Kuwaiti address, Arabic (scrolled)|$P -MahamRoute /clients/p-ct-cl-4/edit -MahamScheme light -MahamLanguage ar -MahamScroll 0.33"
@@ -318,6 +320,11 @@ xcrun simctl ui "$UDID" appearance light > /dev/null 2>&1
 xcrun simctl launch "$UDID" "$BUNDLE_ID" -MahamPreview 1 > /dev/null 2>&1 && sleep 6
 xcrun simctl terminate "$UDID" "$BUNDLE_ID" > /dev/null 2>&1
 first_settle=$((SETTLE + 4))
+# The keyboard comes up as after its first use, without the page about sliding to type.
+for domain in com.apple.keyboard.preferences com.apple.Preferences; do
+  xcrun simctl spawn "$UDID" defaults write "$domain" DidShowContinuousPathIntroduction -bool true > /dev/null 2>&1
+  xcrun simctl spawn "$UDID" defaults write "$domain" DidShowGestureKeyboardIntroduction -bool true > /dev/null 2>&1
+done
 
 # Taps a control by its label, or by its accessibility identifier for "#name"
 # (a control whose label changes, like the Tasks clock).
@@ -391,6 +398,10 @@ for entry in "${CASES[@]}"; do
       fi
     done
     xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" > /dev/null 2>&1 || result=failed
+    if [[ " $args " == *" -MahamFocus "* ]]; then
+      xcrun simctl spawn "$UDID" log show --last 30s --style compact --predicate 'eventMessage CONTAINS "MahamFocus:"' 2>/dev/null \
+        | grep -o "MahamFocus:.*" || echo "  MahamFocus said nothing."
+    fi
     # A picture this small is an empty screen: what the app was doing then, and a second look 10 seconds later.
     if [ "$result" != failed ] && [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; then
       echo "  The screen is empty: the app's stacks are in $name.sample.txt."

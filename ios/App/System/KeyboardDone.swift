@@ -22,12 +22,27 @@ final class KeyboardDone: NSObject {
       guard !(field is UISearchTextField), field.returnKeyType != .search, field.inputView == nil,
         field.inputAccessoryView == nil
       else { return }
-      field.inputAccessoryView = KeyboardDoneBar(for: field)
+      let bar = KeyboardDoneBar(for: field)
+      field.inputAccessoryView = bar
       field.reloadInputViews()
+      again(field) { field in if field.inputAccessoryView !== bar { field.inputAccessoryView = bar } }
     } else if let view = note.object as? UITextView {
       guard view.isEditable, view.inputView == nil, view.inputAccessoryView == nil else { return }
-      view.inputAccessoryView = KeyboardDoneBar(for: view)
+      let bar = KeyboardDoneBar(for: view)
+      view.inputAccessoryView = bar
       view.reloadInputViews()
+      again(view) { view in if view.inputAccessoryView !== bar { view.inputAccessoryView = bar } }
+    }
+  }
+
+  /// The keyboard may have been on its way up, or the box still being set up, when it was given
+  /// its bar: a moment later the bar is looked for, and asked for again when it isn't there.
+  private func again<Box: UIView>(_ box: Box, give: @escaping @MainActor (Box) -> Void) {
+    Task { [weak box] in
+      try? await Task.sleep(for: .milliseconds(120))
+      guard let box, box.isFirstResponder else { return }
+      give(box)
+      if box.inputAccessoryView?.window == nil { box.reloadInputViews() }
     }
   }
 }

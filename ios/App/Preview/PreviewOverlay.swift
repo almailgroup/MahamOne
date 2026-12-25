@@ -3,6 +3,7 @@
   // for, opened once the shell is on screen, as a tap would open it.
 
   import SwiftUI
+  import UIKit
 
   extension View {
     /// Opens search when the launch asks for it (nothing outside preview mode).
@@ -36,7 +37,7 @@
       switch PreviewMode.options.overlay {
       case .none: break
       case .search: openSearch()
-      case .report, .typing: model.ai.openReport()
+      case .report: model.ai.openReport()
       case .chat:
         model.ai.openReport()
         if LanguageStore.shared.isArabic {
@@ -58,6 +59,32 @@
         await AssistantBrain(model: model, router: router, suite: suite, chrome: chrome)
           .ask(PreviewMode.options.ask ?? t("How much do clients owe me?"), path: router.currentPath)
       }
+      if let place = PreviewMode.options.focus { await focus(place) }
+    }
+
+    /// Types in the box at `place`, from the top, and logs whether "Done" is over the keyboard.
+    private func focus(_ place: Int) async {
+      try? await Task.sleep(for: .seconds(2))
+      func boxes(_ view: UIView) -> [UIView] {
+        guard !view.isHidden else { return [] }
+        if view is UITextField || view is UITextView { return [view] }
+        return view.subviews.flatMap(boxes)
+      }
+      let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      let all = windows.flatMap(boxes)
+        .sorted { $0.convert($0.bounds, to: nil).minY < $1.convert($1.bounds, to: nil).minY }
+      guard all.indices.contains(place) else {
+        NSLog("MahamFocus: %d boxes only", all.count)
+        return
+      }
+      let box = all[place]
+      let began = box.becomeFirstResponder()
+      try? await Task.sleep(for: .seconds(1.5))
+      let bar = box.inputAccessoryView
+      NSLog(
+        "MahamFocus: %@ began %d, first %d, bar %@, in window %d, at %@", String(describing: type(of: box)), began ? 1 : 0,
+        box.isFirstResponder ? 1 : 0, bar.map { String(describing: type(of: $0)) } ?? "none",
+        bar?.window == nil ? 0 : 1, bar.map { NSCoder.string(for: $0.convert($0.bounds, to: nil)) } ?? "-")
     }
   }
 #endif

@@ -337,9 +337,6 @@ struct AIAssistantPanel: View {
     .onChange(of: typing || ai.voice.listening) { _, asks in
       if asks { Task { await brain.warm() } }
     }
-    #if DEBUG
-      .onAppear { if PreviewMode.isOn, PreviewMode.options.overlay == .typing { typing = true } }
-    #endif
     // Nothing listens while the app is away.
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
       if ai.voice.listening && ai.voice.permitted { ai.voice.stop() }
