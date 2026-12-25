@@ -160,7 +160,7 @@ private struct GlowLayers: UIViewRepresentable {
 private final class GlowLayersView: UIView {
   private struct Light {
     let glow = CAGradientLayer()
-    /// The same light in the dots' mask.
+    /// The same light in the dots' veil.
     let window = CAGradientLayer()
     let width: CGFloat
     let reach: CGFloat
@@ -176,7 +176,7 @@ private final class GlowLayersView: UIView {
   private let stage = CALayer()
   private let dots = CALayer()
   private let twinkle = CALayer()
-  private let mask = CALayer()
+  private let veil = CALayer()
 
   private var tint: GlowTint?
   private var rise = MenuGlow.Rise()
@@ -202,10 +202,10 @@ private final class GlowLayersView: UIView {
       }
       light.window.colors = [1, 0.5, 0].map { UIColor(white: 0, alpha: $0).cgColor }
       stage.addSublayer(light.glow)
-      mask.addSublayer(light.window)
+      veil.addSublayer(light.window)
     }
-    mask.backgroundColor = UIColor(white: 0, alpha: 0.28).cgColor
-    dots.mask = mask
+    veil.backgroundColor = UIColor(white: 0, alpha: 0.28).cgColor
+    dots.mask = veil
     dots.addSublayer(twinkle)
     stage.addSublayer(dots)
     // A movement can be dropped while the app is away: they all start again as it comes back.
@@ -241,7 +241,7 @@ private final class GlowLayersView: UIView {
       stage.frame = bounds
       dots.frame = bounds
       twinkle.frame = bounds
-      mask.frame = bounds
+      veil.frame = bounds
       for light in lights {
         let reach = bounds.height * light.reach
         let size = CGSize(width: bounds.width * light.width * 2, height: reach * 2)
