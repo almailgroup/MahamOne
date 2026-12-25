@@ -165,7 +165,7 @@ struct SwImportPage: View {
             choose(item.kind)
           } label: {
             HStack(alignment: .top, spacing: 12) {
-              IconView(item.icon, size: 18)
+              EmojiIcon(item.icon, size: 19)
                 .foregroundStyle(kind == item.kind ? palette.primary(700) : palette.slate(500))
                 .frame(width: 36, height: 36)
                 .background(kind == item.kind ? palette.primary(50) : palette.slate(100), in: RoundedRectangle(cornerRadius: 8))

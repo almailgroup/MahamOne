@@ -69,8 +69,8 @@ enum ShellMenu {
           MenuLink(to: "/accounts", label: "Chart of accounts", icon: .bookOpen),
           MenuLink(to: "/journals", label: "Manual journals", icon: .notebookPen, tint: .blue),
           MenuLink(to: "/assets", label: "Fixed assets", icon: .armchair, tint: .amber),
-          MenuLink(to: "/vat", label: "VAT returns", icon: .receiptText, tint: .green, only: .taxes),
-          MenuLink(to: "/year-end", label: "Year-end close", icon: .calendarClock, tint: .gray),
+          MenuLink(to: "/vat", label: "VAT returns", icon: .percent, tint: .green, only: .taxes),
+          MenuLink(to: "/year-end", label: "Year-end close", icon: .calendarCheck, tint: .gray),
         ]
       case .compliance:
         [
@@ -81,7 +81,7 @@ enum ShellMenu {
           MenuLink(
             to: "/compliance/vehicles", label: "Vehicles", icon: .car, tint: .blue, only: .registerExtras,
             app: .compliance),
-          MenuLink(to: "/files", label: "Files", icon: .fileSearch, tint: .gray, only: .fileFinder, app: .compliance),
+          MenuLink(to: "/files", label: "Files", icon: .folderOpen, tint: .gray, only: .fileFinder, app: .compliance),
         ]
       }
     }
@@ -135,8 +135,8 @@ enum ShellMenu {
   static let people: [MenuSection] = [
     MenuSection(links: [
       MenuLink(to: "/employees", label: "Employees", icon: .idCard, app: .people),
-      MenuLink(to: "/payroll", label: "Payroll", icon: .walletCards, tint: .green, app: .people),
-      MenuLink(to: "/payroll/leave", label: "Leave", icon: .calendarDays, tint: .amber, app: .people),
+      MenuLink(to: "/payroll", label: "Payroll", icon: .banknote, tint: .green, app: .people),
+      MenuLink(to: "/payroll/leave", label: "Leave", icon: .calendarOff, tint: .amber, app: .people),
       MenuLink(to: "/people/directory", label: "Directory", icon: .contact, tint: .blue, app: .people),
     ]),
     MenuSection(

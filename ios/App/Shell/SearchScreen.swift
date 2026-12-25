@@ -147,7 +147,7 @@ struct SearchScreen: View {
       choose(entry)
     } label: {
       HStack(spacing: 12) {
-        IconView(icon(entry), size: 16)
+        EmojiIcon(icon(entry), size: 16)
           .foregroundStyle(highlighted ? palette.primary(700) : palette.slate(500))
           .frame(width: 32, height: 32)
           .background(highlighted ? palette.surface : palette.slate(100), in: tile)

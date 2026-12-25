@@ -54,7 +54,7 @@ struct TasksBellSheet: View {
       Task { await open(item) }
     } label: {
       HStack(alignment: .top, spacing: 12) {
-        IconView(icon(item.kind), size: 16)
+        EmojiIcon(icon(item.kind), size: 16)
           .foregroundStyle(item.isUnread ? palette.primary(600) : palette.slate(400))
           .frame(width: 32, height: 32)
           .background(item.isUnread ? palette.primary(50) : palette.slate(100), in: Circle())

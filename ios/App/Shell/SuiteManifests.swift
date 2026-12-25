@@ -233,8 +233,8 @@ enum SuiteManifests {
       .link(NavTopLink("/people", "Overview", icon: .layoutDashboard, end: true, keywords: "hr team today")),
       .link(NavTopLink("/people/directory", "Directory", icon: .contact, keywords: "phone email contacts staff")),
       .link(NavTopLink("/employees", "Employees", icon: .idCard, keywords: "staff")),
-      .link(NavTopLink("/payroll", "Payroll", icon: .walletCards, keywords: "pay runs salaries pifss")),
-      .link(NavTopLink("/payroll/leave", "Leave", icon: .calendarDays, keywords: "vacation annual sick")),
+      .link(NavTopLink("/payroll", "Payroll", icon: .banknote, keywords: "pay runs salaries pifss")),
+      .link(NavTopLink("/payroll/leave", "Leave", icon: .calendarOff, keywords: "vacation annual sick")),
       .link(
         NavTopLink(
           "/payroll/leave-reasons", "Leave reasons", icon: .tags, keywords: "emergency compensatory unpaid half pay")),
@@ -259,13 +259,13 @@ enum SuiteManifests {
       SuiteTool("/people/directory", "Directory", icon: .contact, keywords: "phone email"),
       SuiteTool("/employees", "Employees", icon: .idCard, keywords: "staff"),
       SuiteTool("/payroll", "Payroll", icon: .coins, keywords: "salaries pifss"),
-      SuiteTool("/payroll/leave", "Leave", icon: .calendarDays, keywords: "vacation"),
+      SuiteTool("/payroll/leave", "Leave", icon: .calendarOff, keywords: "vacation"),
       SuiteTool("/payroll/loans", "Staff loans", icon: .piggyBank, keywords: "advance"),
     ],
     tabs: [
       home,
       NavTopLink("/employees", "Employees", icon: .idCard),
-      NavTopLink("/payroll", "Payroll", icon: .walletCards),
+      NavTopLink("/payroll", "Payroll", icon: .banknote),
     ],
     access: [.device: .manage, .owner: .manage, .admin: .manage, .accountant: .manage, .staff: .hidden, .viewer: .hidden])
 

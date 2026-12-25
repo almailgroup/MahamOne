@@ -213,10 +213,9 @@ struct AssistantCard: View {
     let later = ready ? AssistantDay.later(model, suite, shown: steps.count) : 0
     GroupedCard {
       HStack(alignment: .top, spacing: 12) {
-        IconView(.sparkles, size: 18)
-          .foregroundStyle(palette.onPrimary)
-          .frame(width: NativeMetrics.icon, height: NativeMetrics.icon)
-          .background(palette.primarySolid, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        Text(verbatim: AssistantDay.sky())
+          .font(.system(size: 28))
+          .frame(width: NativeMetrics.icon)
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 3) {
           Text(AssistantDay.greeting(model)).font(.web(17, .semibold)).foregroundStyle(palette.slate(900))
@@ -257,6 +256,7 @@ struct AssistantReport: View {
     let speaker = model.ai.speaker
     VStack(alignment: .leading, spacing: 24) {
       HStack(alignment: .top, spacing: 12) {
+        Text(verbatim: AssistantDay.sky()).font(.system(size: 34)).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 4) {
           Text(AssistantDay.greeting(model))
             .font(.web(26, .bold))

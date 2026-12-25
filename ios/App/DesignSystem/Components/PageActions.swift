@@ -387,21 +387,24 @@ struct PageActionTiles: View {
   let actions: [PageAction]
   @Environment(\.palette) private var palette
 
+  /// All of them or none: an emoji beside a line icon looks like a mistake.
+  private var emojis: Bool { actions.allSatisfy { $0.icon == nil || $0.icon?.emoji != nil } }
+
   var body: some View {
     if actions.count == 1, let only = actions.first {
       wide(only)
     } else {
       HStack(spacing: 10) {
         ForEach(actions) { action in
-          tile(action)
+          tile(action, emojis: emojis)
         }
       }
     }
   }
 
   @ViewBuilder
-  private func tile(_ action: PageAction) -> some View {
-    let face = PageActionTileFace(action: action)
+  private func tile(_ action: PageAction, emojis: Bool) -> some View {
+    let face = PageActionTileFace(action: action, emojis: emojis)
     if case .group(let inside) = action.kind {
       Menu {
         PageActionRows(actions: inside)
@@ -460,6 +463,7 @@ struct PageActionTiles: View {
 
 private struct PageActionTileFace: View {
   let action: PageAction
+  let emojis: Bool
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -469,7 +473,11 @@ private struct PageActionTileFace: View {
       if action.loading {
         ProgressView().tint(ink).frame(height: 22)
       } else if let icon = action.icon {
-        IconView(icon, size: 22)
+        if emojis {
+          EmojiIcon(icon, size: 22).frame(height: 24)
+        } else {
+          IconView(icon, size: 22)
+        }
       }
       Text(action.title)
         .font(.web(13, action.primary ? .semibold : .medium))

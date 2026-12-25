@@ -126,7 +126,7 @@ struct SuCloudSettings: View {
     let tile = RoundedRectangle(cornerRadius: WebRadius.lg, style: .continuous)
     VStack(alignment: .leading, spacing: 12) {
       HStack(alignment: .top, spacing: 12) {
-        IconView(.cloud, size: 20)
+        EmojiIcon(.cloud, size: 21)
           .foregroundStyle(palette.slate(500))
           .frame(width: 40, height: 40)
           .background(palette.slate(100), in: tile)

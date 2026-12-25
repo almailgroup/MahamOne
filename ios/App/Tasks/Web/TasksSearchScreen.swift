@@ -264,7 +264,7 @@ struct TasksSearchScreen: View {
       run(entry.action)
     } label: {
       HStack(spacing: 12) {
-        IconView(entry.icon, size: 16)
+        EmojiIcon(entry.icon, size: 16)
           .foregroundStyle(highlighted ? palette.primary(700) : palette.slate(500))
           .frame(width: 32, height: 32)
           .background(highlighted ? palette.surface : palette.slate(100), in: tile)

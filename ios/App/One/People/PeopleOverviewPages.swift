@@ -102,7 +102,7 @@ private struct PeOverviewView: View {
         departmentsCard(data, biggest: biggest, format: format)
         VStack(spacing: 12) {
           PeShortcut(icon: .wallet, label: t("Pay runs")) { router.push(.payroll) }
-          PeShortcut(icon: .calendarDays, label: t("Leave")) { router.push(.leave) }
+          PeShortcut(icon: .calendarOff, label: t("Leave")) { router.push(.leave) }
           PeShortcut(icon: .handCoins, label: t("Staff loans")) { router.push(.loans) }
           if data.lettersOn {
             PeShortcut(icon: .mails, label: lettersLabel(data.toPrint)) { router.push(.letters) }
@@ -278,7 +278,7 @@ private struct PeShortcut: View {
     } label: {
       Card {
         HStack(spacing: 12) {
-          IconView(icon, size: 16).foregroundStyle(palette[.emerald(700)])
+          EmojiIcon(icon, size: 17).foregroundStyle(palette[.emerald(700)])
           Text(label)
             .font(.web(14, .medium))
             .foregroundStyle(palette.slate(700))

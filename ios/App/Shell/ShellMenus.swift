@@ -103,7 +103,7 @@ struct CreateButton: View {
       Label {
         Text(t(action.command))
       } icon: {
-        Image(action.icon.rawValue).renderingMode(.template)
+        EmojiMenuImage.of(action.icon)
       }
     }
   }

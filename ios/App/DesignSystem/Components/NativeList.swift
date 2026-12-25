@@ -121,7 +121,7 @@ enum RowAccessory: Sendable {
   case check
 }
 
-/// How a row looks: an icon in a coloured square, its name with a grey
+/// How a row looks: an emoji on a coloured square, its name with a grey
 /// line under it, a grey value, and a chevron. For a `Button` or a `Menu`'s label.
 struct GroupedRowLabel: View {
   let title: String
@@ -140,11 +140,7 @@ struct GroupedRowLabel: View {
   var body: some View {
     HStack(spacing: 12) {
       if let icon {
-        IconView(icon, size: 18)
-          .foregroundStyle(.white)
-          .frame(width: NativeMetrics.icon, height: NativeMetrics.icon)
-          .background(tint.color(palette), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-          .accessibilityHidden(true)
+        RowPicture(icon: icon, tint: tint)
       }
       VStack(alignment: .leading, spacing: 2) {
         Text(title)

@@ -248,8 +248,8 @@ struct FlowLayout: Layout {
   }
 }
 
-/// The web's `EmptyState`: centred, 24×56pt padding, a 48pt primary-50
-/// circle with a 24pt primary-600 icon, the title (16pt, 600) and the
+/// The web's `EmptyState`: centred, 24×56pt padding, a 68pt primary-50
+/// circle with its emoji, the title (16pt, 600) and the
 /// description (14pt slate-500, at most 384pt wide), then the action.
 struct WebEmptyState<Action: View>: View {
   var icon: Icon?
@@ -268,9 +268,9 @@ struct WebEmptyState<Action: View>: View {
   var body: some View {
     VStack(spacing: 0) {
       if let icon {
-        IconView(icon, size: 24)
+        EmojiIcon(icon, size: icon.emoji == nil ? 24 : 34)
           .foregroundStyle(palette.primary(600))
-          .frame(width: 48, height: 48)
+          .frame(width: 68, height: 68)
           .background(palette.primary(50), in: Circle())
           .padding(.bottom, 16)
       }

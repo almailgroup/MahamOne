@@ -1559,7 +1559,7 @@ struct AcAuditorPack: View {
       }
       VStack(alignment: .leading, spacing: 16) {
         HStack(alignment: .top, spacing: 12) {
-          IconView(.folderDown, size: 20)
+          EmojiIcon(.folderDown, size: 21)
             .foregroundStyle(palette.primary(600))
             .frame(width: 40, height: 40)
             .background(palette.primary(50), in: Circle())

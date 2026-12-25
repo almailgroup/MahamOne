@@ -500,7 +500,7 @@ private struct AcOverviewEmpty: View {
 
   var body: some View {
     VStack(spacing: 12) {
-      IconView(icon, size: 20)
+      EmojiIcon(icon, size: 22)
         .foregroundStyle(palette.primary(600))
         .frame(width: 44, height: 44)
         .background(palette.primary(50), in: Circle())

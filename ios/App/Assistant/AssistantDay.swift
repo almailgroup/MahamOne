@@ -134,10 +134,20 @@ enum AssistantDay {
 
   // MARK: Words
 
-  static func greeting(_ model: AppModel, now: Date = Date()) -> String {
+  /// The time of day beside the greeting (never in its words: they are read aloud).
+  static func sky(now: Date = Date()) -> String {
+    let hour = kuwaitHour(now)
+    return hour < 12 ? "🌅" : hour < 17 ? "☀️" : "🌙"
+  }
+
+  private static func kuwaitHour(_ now: Date) -> Int {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = MahamDates.kuwait
-    let hour = calendar.component(.hour, from: now)
+    return calendar.component(.hour, from: now)
+  }
+
+  static func greeting(_ model: AppModel, now: Date = Date()) -> String {
+    let hour = kuwaitHour(now)
     let hello = hour < 12 ? t("Good morning") : hour < 17 ? t("Good afternoon") : t("Good evening")
     let first = model.session?.user.fullName?.split(separator: " ").first.map(String.init) ?? ""
     return first.isEmpty ? hello : t("{greeting}, {name}", ["greeting": hello, "name": first])
@@ -235,7 +245,7 @@ enum AssistantDay {
         case .cheques:
           step = AssistantStep(
             id: alert.key, title: alert.title, detail: joined(alert.amount, alert.status), button: AssistantVerb.open,
-            icon: .walletCards, tint: alert.red ? .red : .amber, act: .route(alert.route))
+            icon: .banknote, tint: alert.red ? .red : .amber, act: .route(alert.route))
         case .documents, .deadlines:
           // Many papers or deadlines are one step: their list. Those put off stay out of it, so it
           // neither comes back when one of them is renewed nor hides one that comes up after.
@@ -309,7 +319,7 @@ enum AssistantDay {
       if status == "paid" { return nil }
       return AssistantStep(
         id: "payrun:\(run.rid)", title: t("The pay run for {month} is not paid yet", ["month": name]),
-        detail: t(PePayroll.runStatus(status).label), button: AssistantVerb.open, icon: .walletCards, tint: .amber,
+        detail: t(PePayroll.runStatus(status).label), button: AssistantVerb.open, icon: .banknote, tint: .amber,
         act: .route(.payRun(id: run.rid)))
     }
     // Only where payroll is run here: a company that keeps its employees for their papers alone is not asked
@@ -321,7 +331,7 @@ enum AssistantDay {
     guard runs.contains(where: { $0.str("period") >= since }), open.contains(month), staffed else { return nil }
     return AssistantStep(
       id: "payrun:\(month)", title: t("Prepare the pay run for {month}", ["month": name]), detail: t("Payroll"),
-      button: AssistantVerb.open, icon: .walletCards, tint: .amber, act: .path("/payroll"))
+      button: AssistantVerb.open, icon: .banknote, tint: .amber, act: .path("/payroll"))
   }
 
   /// Hired by the end of the month and not gone before it began.

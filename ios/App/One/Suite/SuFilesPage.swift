@@ -479,7 +479,7 @@ private struct SuFileRow: View {
   private var icon: some View {
     let shape = RoundedRectangle(cornerRadius: WebRadius.sm, style: .continuous)
     let pdf = file.format == .pdf
-    return IconView(symbol, size: 16)
+    return EmojiIcon(symbol, size: 18)
       .foregroundStyle(pdf ? palette[.red(600)] : palette.slate(500))
       .frame(width: 36, height: 36)
       .background(pdf ? palette[.red(50)] : palette.slate(100), in: shape)
