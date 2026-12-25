@@ -31,6 +31,11 @@
       // The first screen settles; `-MahamTourWait 12` leaves the sampler time to be on as well.
       _ = await StallMeter.measure(seconds: max(3, UserDefaults.standard.double(forKey: "MahamTourWait")))
       for (name, step) in steps {
+        // A finger comes down a moment before what it taps happens; a sync comes by itself.
+        if !name.hasSuffix("change") {
+          GlowPause.hold()
+          try? await Task.sleep(for: .milliseconds(90))
+        }
         let figures = await StallMeter.measure(seconds: 1.6) { step() }
         say(name, figures)
       }
