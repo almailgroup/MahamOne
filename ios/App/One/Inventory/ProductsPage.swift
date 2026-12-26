@@ -75,6 +75,7 @@ struct InvProductsPage: View {
       if inventory.products.isEmpty {
         emptyCard(one)
       } else {
+        if !selecting { SwipeHint() }
         listCard(inventory, format: format)
       }
     }
@@ -144,8 +145,6 @@ struct InvProductsPage: View {
     } rows: {
       if selecting {
         selectionBar(picked)
-      } else if !visible.isEmpty {
-        SwipeHint()
       }
       if visible.isEmpty {
         InvNothingMatches()

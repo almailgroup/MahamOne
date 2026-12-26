@@ -375,7 +375,9 @@ extension RowAction {
 
 /// The first time a list with swipes is opened: what they are, until put away or used.
 struct SwipeHint: View {
-  @AppStorage("hint.swipe") private var seen = false
+  /// Read as the page opens: used while it is on screen, it stays till the page is left, so the
+  /// rows don't move under the finger.
+  @State private var seen = UserDefaults.standard.bool(forKey: Self.key)
   @Environment(\.palette) private var palette
 
   var body: some View {
@@ -388,15 +390,19 @@ struct SwipeHint: View {
           .frame(maxWidth: .infinity, alignment: .leading)
           .fixedSize(horizontal: false, vertical: true)
         WebButton(t("Got it"), variant: .subtle, size: .sm) {
+          Self.used()
           withAnimation(WebMotion.fade) { seen = true }
         }
       }
       .padding(.horizontal, 16)
       .padding(.vertical, 8)
       .background(palette.surface, in: RoundedRectangle(cornerRadius: NativeMetrics.radius, style: .continuous))
+      .padding(.bottom, 12)
     }
   }
 
+  private static let key = "hint.swipe"
+
   /// Used once, they need no telling.
-  static func used() { UserDefaults.standard.set(true, forKey: "hint.swipe") }
+  static func used() { UserDefaults.standard.set(true, forKey: key) }
 }
