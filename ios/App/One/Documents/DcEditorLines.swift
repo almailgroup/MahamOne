@@ -312,7 +312,8 @@ struct DcLineCard: View {
       if !context.products.isEmpty {
         Combobox(
           selection: productBinding, options: context.products, placeholder: t("Products & services"),
-          searchPlaceholder: t("Item name or search products…"))
+          searchPlaceholder: t("Item name or search products…"),
+          recent: { RecentChoices.products(model.one, purchase: context.type.isPurchase) })
       }
       stockHint(use: context.type == .credit ? "receive" : "sell")
       if context.showArabic {
@@ -353,7 +354,7 @@ struct DcLineCard: View {
           // Stock items always post to inventory: their category is shown and can't be changed.
           Combobox(
             selection: accountBinding, options: context.categories, placeholder: t("Choose a category…"),
-            searchPlaceholder: t("Search accounts…"))
+            searchPlaceholder: t("Search accounts…"), recent: { RecentChoices.categories(model.one) })
           .disabled(isStock(line.str("productId")))
         }
         WebButton(icon: .trash2, label: t("Remove line {number}", ["number": String(index + 1)])) { onRemove() }
@@ -364,7 +365,8 @@ struct DcLineCard: View {
       if !context.products.isEmpty {
         Combobox(
           selection: productBinding, options: context.products, placeholder: t("Products & services"),
-          searchPlaceholder: t("Item name or search products…"))
+          searchPlaceholder: t("Item name or search products…"),
+          recent: { RecentChoices.products(model.one, purchase: context.type.isPurchase) })
       }
       if context.showArabic {
         DcTextField(text: $line.dcString("nameAr"), placeholder: t("Name in Arabic (optional)"))
@@ -412,6 +414,7 @@ struct DcLineCard: View {
               Picker(t("Warehouse"), selection: Binding(
                 get: { warehouse ?? "" },
                 set: { chosen in
+                  Haptics.play(.selection)
                   line.set("warehouseId", chosen == stock.defaultWarehouse?.rid ? .null : .string(chosen))
                 })
               ) {
@@ -479,9 +482,15 @@ struct DcLineCard: View {
     DropdownMenu(name: t("Line {number} actions", ["number": String(index + 1)])) {
       IconView(.moreHorizontal, size: 16).foregroundStyle(palette.slate(600))
     } items: {
-      DropdownItem(t("Move up"), icon: .arrowUp) { onMove(-1) }
+      DropdownItem(t("Move up"), icon: .arrowUp) {
+        Haptics.play(.drop)
+        onMove(-1)
+      }
         .disabled(index == 0)
-      DropdownItem(t("Move down"), icon: .arrowDown) { onMove(1) }
+      DropdownItem(t("Move down"), icon: .arrowDown) {
+        Haptics.play(.drop)
+        onMove(1)
+      }
         .disabled(index >= count - 1)
       DropdownItem(t("Duplicate"), icon: .copy) { onDuplicate() }
       DropdownItem(t("Insert heading above"), icon: .heading) { onHeading() }

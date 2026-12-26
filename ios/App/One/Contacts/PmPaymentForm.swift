@@ -564,7 +564,8 @@ struct PmPaymentMainCard: View {
         Field(copy.party) {
           Combobox(
             selection: partyBinding, options: PmUI.parties(one, out: side == "out", chosen: payment.str("clientId")),
-            placeholder: copy.who, searchPlaceholder: copy.searchParties)
+            placeholder: copy.who, searchPlaceholder: copy.searchParties,
+            recent: { RecentChoices.contacts(model.one, purchase: side == "out") })
           .disabled(settled)
         }
         Field(copy.amount) {

@@ -167,7 +167,10 @@ struct TasksTeamPage: View {
         tt("team.role"),
         selection: Binding(
           get: { profile.role },
-          set: { role in Task { await setRole(profile, role) } })
+          set: { role in
+            Haptics.play(.selection)
+            Task { await setRole(profile, role) }
+          })
       ) {
         ForEach([TasksRole.admin, .manager, .member], id: \.self) { role in
           Text(tt("role.\(role.rawValue)")).tag(role)

@@ -415,7 +415,8 @@ struct DcHeaderCard: View {
             options: DcOptions.contacts(one, purchase: type.isPurchase, chosen: doc.str("clientId")),
             placeholder: type.isPurchase ? t("Choose a vendor…") : t("Choose a client…"),
             searchPlaceholder: type.isPurchase ? t("Search vendors…") : t("Search clients…"),
-            createLabel: type.isPurchase ? t("New vendor") : t("New client"), onCreate: onNewContact)
+            createLabel: type.isPurchase ? t("New vendor") : t("New client"), onCreate: onNewContact,
+            recent: { RecentChoices.contacts(model.one, purchase: type.isPurchase) })
         }
         if type.isPurchase {
           Field(referenceLabel, optional: true) {

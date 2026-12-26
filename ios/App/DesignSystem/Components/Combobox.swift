@@ -29,6 +29,8 @@ struct Combobox: View {
   var emptyText: String?
   var createLabel: String?
   var onCreate: ((String) -> Void)?
+  /// The ones chosen lately, shown first until something is typed; asked for as the panel opens.
+  var recent: (() -> [String])?
   @State private var open = false
   @State private var width: CGFloat = 256
   @Environment(\.palette) private var palette
@@ -36,7 +38,7 @@ struct Combobox: View {
   init(
     selection: Binding<String?>, options: [ComboOption], placeholder: String? = nil,
     searchPlaceholder: String? = nil, emptyText: String? = nil, createLabel: String? = nil,
-    onCreate: ((String) -> Void)? = nil
+    onCreate: ((String) -> Void)? = nil, recent: (() -> [String])? = nil
   ) {
     _selection = selection
     self.options = options
@@ -45,6 +47,7 @@ struct Combobox: View {
     self.emptyText = emptyText
     self.createLabel = createLabel
     self.onCreate = onCreate
+    self.recent = recent
   }
 
   private var selected: ComboOption? {
@@ -73,7 +76,7 @@ struct Combobox: View {
     .anchoredPanel(isPresented: $open, alignment: .start, width: max(256, width)) {
       ComboPanel(
         selection: $selection, options: options, searchPlaceholder: searchPlaceholder,
-        emptyText: emptyText, createLabel: createLabel, onCreate: onCreate)
+        emptyText: emptyText, createLabel: createLabel, onCreate: onCreate, recent: recent)
     }
   }
 }
@@ -85,7 +88,9 @@ private struct ComboPanel: View {
   let emptyText: String?
   let createLabel: String?
   let onCreate: ((String) -> Void)?
+  let recent: (() -> [String])?
   @State private var query = ""
+  @State private var lately: [ComboOption] = []
   @FocusState private var focused: Bool
   @Environment(\.palette) private var palette
   @Environment(\.dismissPanel) private var dismissPanel
@@ -129,32 +134,12 @@ private struct ComboPanel: View {
               .frame(maxWidth: .infinity)
               .padding(.vertical, 24)
           }
-          ForEach(filtered) { option in
-            Button {
-              Haptics.play(.selection)
-              selection = option.value
-              dismissPanel()
-            } label: {
-              HStack(spacing: 8) {
-                IconView(.check, size: 16)
-                  .foregroundStyle(palette.primary(600))
-                  .opacity(option.value == selection ? 1 : 0)
-                VStack(alignment: .leading, spacing: 0) {
-                  Text(option.label).font(.web(14)).foregroundStyle(palette.slate(900)).lineLimit(1)
-                  if let detail = option.detail {
-                    Text(detail).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
-                  }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-              }
-              .padding(.horizontal, 10)
-              .padding(.vertical, 8)
-              .frame(minHeight: 44)
-              .contentShape(Rectangle())
-            }
-            .buttonStyle(PressedFill(radius: WebRadius.sm))
-            .accessibilityAddTraits(option.value == selection ? .isSelected : [])
+          if showsLately {
+            heading(t("Recent"))
+            ForEach(lately) { row($0) }
+            heading(t("All"))
           }
+          ForEach(filtered) { row($0) }
           if let onCreate {
             Button {
               Haptics.play(.tap)
@@ -185,6 +170,53 @@ private struct ComboPanel: View {
     .border(palette.slate(200), in: shape)
     .boxShadow(WebShadow.lg, in: shape)
     .task { focused = true }
+    .onAppear {
+      // A short list is quicker read than two.
+      guard options.count > 6, let recent else { return }
+      lately = recent().compactMap { id in options.first { $0.value == id } }
+    }
+  }
+
+  private var showsLately: Bool {
+    !lately.isEmpty && query.trimmingCharacters(in: .whitespaces).isEmpty
+  }
+
+  private func heading(_ text: String) -> some View {
+    Text(text)
+      .font(.web(12, .semibold))
+      .foregroundStyle(palette.slate(500))
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, 10)
+      .padding(.top, 8)
+      .padding(.bottom, 2)
+      .accessibilityAddTraits(.isHeader)
+  }
+
+  private func row(_ option: ComboOption) -> some View {
+    Button {
+      Haptics.play(.selection)
+      selection = option.value
+      dismissPanel()
+    } label: {
+      HStack(spacing: 8) {
+        IconView(.check, size: 16)
+          .foregroundStyle(palette.primary(600))
+          .opacity(option.value == selection ? 1 : 0)
+        VStack(alignment: .leading, spacing: 0) {
+          Text(option.label).font(.web(14)).foregroundStyle(palette.slate(900)).lineLimit(1)
+          if let detail = option.detail {
+            Text(detail).font(.web(12)).foregroundStyle(palette.slate(500)).lineLimit(1)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.horizontal, 10)
+      .padding(.vertical, 8)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(PressedFill(radius: WebRadius.sm))
+    .accessibilityAddTraits(option.value == selection ? .isSelected : [])
   }
 
   private var createText: String {
@@ -194,7 +226,7 @@ private struct ComboPanel: View {
   }
 
   private func chooseFirst() {
-    if let first = filtered.first {
+    if let first = showsLately ? lately.first : filtered.first {
       Haptics.play(.selection)
       selection = first.value
       dismissPanel()

@@ -131,7 +131,7 @@ struct TaskEditorView: View {
 
   private var projectSection: some View {
     Section {
-      Picker(selection: $draft.projectId) {
+      Picker(selection: $draft.projectId.felt()) {
         Text("None").tag(String?.none)
         ForEach(projectChoices) { project in
           Text(project.name).tag(Optional(project.id))
@@ -221,7 +221,7 @@ struct TaskEditorView: View {
 
   private var repeatSection: some View {
     Section {
-      Picker(selection: $draft.repeatEvery) {
+      Picker(selection: $draft.repeatEvery.felt()) {
         Text("Does not repeat").tag(RepeatUnit?.none)
         Text("Daily").tag(RepeatUnit?.some(.day))
         Text("Weekly").tag(RepeatUnit?.some(.week))

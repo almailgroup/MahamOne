@@ -367,7 +367,8 @@ struct PmExpenseFields: View {
     Field(t("Category")) {
       Combobox(
         selection: categoryBinding, options: DcOptions.categories(model.one, keep: [draft.str("accountId")]),
-        placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"))
+        placeholder: t("Choose a category…"), searchPlaceholder: t("Search accounts…"),
+        recent: { RecentChoices.categories(model.one) })
     }
   }
 
@@ -422,7 +423,8 @@ struct PmExpenseFields: View {
         selection: vendorBinding, options: PmUI.parties(one, out: true, chosen: draft.str("vendorId")),
         placeholder: t("Who was paid?"), searchPlaceholder: t("Search vendors…"),
         createLabel: DcWrite.contacts ? t("New vendor") : nil,
-        onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil)
+        onCreate: DcWrite.contacts ? { name in newContact = DcNewContact(name: name, kind: .vendor) } : nil,
+        recent: { RecentChoices.contacts(model.one, purchase: true) })
     }
     if draft.text("vendorId") == nil {
       Field(t("Paid to"), optional: true) {
