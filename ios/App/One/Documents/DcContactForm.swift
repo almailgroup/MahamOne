@@ -273,7 +273,7 @@ struct DcContactFields: View {
   @Binding var contact: JSONValue
   let nameError: String?
   let compact: Bool
-  /// A new contact's form opens with the name typed in (the web's `autoFocus`).
+  /// A new contact: the form opens with the name typed in (the web's `autoFocus`), the rest folded.
   var autoFocus = false
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
@@ -295,26 +295,31 @@ struct DcContactFields: View {
       ) {
         DcNameInput(text: $contact.dcString("name"), autoFocus: autoFocus)
       }
-      Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
-        TextInput(text: $contact.dcString("nameAr"))
-          .environment(\.layoutDirection, .rightToLeft)
-      }
-      people
-      DcAddressFields(title: customer ? t("Billing address") : t("Address"), address: $contact.dcObject("address"))
-      if customer { shipping }
-      Field(DcContacts.taxIdLabel(company), optional: true) {
-        TextInput(text: $contact.dcString("taxId"))
-      }
-      Field(
-        t("Civil ID"), hint: t("For individual customers and cheque drawers."), error: civilIdError, optional: true
-      ) {
-        DcTextField(text: civilIdBinding, keyboard: .numberPad, leftToRight: true)
-      }
       Field(t("Phone (main)"), optional: true) {
         DcTextField(text: $contact.dcString("phone"), keyboard: .phonePad, leftToRight: true)
       }
-      if !compact {
-        more(company: company, customer: customer, vendor: vendor)
+      people
+      MoreFields(
+        compact ? t("Arabic name, address, tax and Civil ID") : t("Arabic name, address, currency, payment terms and more"),
+        folds: autoFocus, needs: civilIdError != nil
+      ) {
+        Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
+          TextInput(text: $contact.dcString("nameAr"))
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+        DcAddressFields(title: customer ? t("Billing address") : t("Address"), address: $contact.dcObject("address"))
+        if customer { shipping }
+        Field(DcContacts.taxIdLabel(company), optional: true) {
+          TextInput(text: $contact.dcString("taxId"))
+        }
+        Field(
+          t("Civil ID"), hint: t("For individual customers and cheque drawers."), error: civilIdError, optional: true
+        ) {
+          DcTextField(text: civilIdBinding, keyboard: .numberPad, leftToRight: true)
+        }
+        if !compact {
+          more(company: company, customer: customer, vendor: vendor)
+        }
       }
     }
   }

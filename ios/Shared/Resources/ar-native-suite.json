@@ -99,5 +99,20 @@
   "Moving around": "التنقل",
   "Holding and dragging": "الضغط والسحب",
   "The assistant": "المساعد",
-  "Haptics": "الاهتزازات اللمسية"
+  "Haptics": "الاهتزازات اللمسية",
+  "Arabic name, address, currency, payment terms and more": "الاسم بالعربية والعنوان والعملة وشروط الدفع والمزيد",
+  "Arabic name, address, tax and Civil ID": "الاسم بالعربية والعنوان والضريبة والرقم المدني",
+  "Arabic name, number, date of birth and email": "الاسم بالعربية والرقم وتاريخ الميلاد والبريد الإلكتروني",
+  "Civil ID, passport, residency, bank and files": "البطاقة المدنية والجواز والإقامة والبنك والملفات",
+  "Code, description, unit, reorder level, taxes and more": "الرمز والوصف والوحدة وحد إعادة الطلب والضرائب والمزيد",
+  "Code, description, unit, taxes and more": "الرمز والوصف والوحدة والضرائب والمزيد",
+  "Currency, fee, reference and notes": "العملة والرسوم والمرجع والملاحظات",
+  "Currency, reference and notes": "العملة والمرجع والملاحظات",
+  "Number and reference": "الرقم والمرجع",
+  "Number, reference and currency": "الرقم والمرجع والعملة",
+  "Number, reference, delivery and currency": "الرقم والمرجع والتسليم والعملة",
+  "Probation, contract and annual leave": "فترة التجربة والعقد والإجازة السنوية",
+  "Template and colour": "القالب واللون",
+  "Terms and private notes": "الشروط والملاحظات الخاصة",
+  "Terms, footer and private notes": "الشروط والتذييل والملاحظات الخاصة"
 }

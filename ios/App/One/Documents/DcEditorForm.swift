@@ -236,9 +236,9 @@ struct DcEditorForm: View {
         if type.isPurchase {
           DcPurchaseFilesCard(type: type, ownerId: doc.rid, files: $files)
         }
-        DcNotesCard(type: type, doc: $doc)
+        DcNotesCard(type: type, isNew: isNew, doc: $doc)
         if !type.isPurchase {
-          DcDesignCard(type: type, doc: $doc)
+          DcDesignCard(type: type, isNew: isNew, doc: $doc)
         }
       }
     }
@@ -321,6 +321,7 @@ struct DcPurchaseFilesCard: View {
 
 struct DcDesignCard: View {
   let type: DocType
+  var isNew = false
   @Binding var doc: JSONValue
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
@@ -336,37 +337,39 @@ struct DcDesignCard: View {
     let accent = doc.text("accentColor") ?? typeAccent
     Card {
       CardBody {
-        Field(t("Template")) {
-          Select(
-            selection: Binding(
-              get: { doc.text("templateId") ?? "" },
-              set: { doc.set("templateId", $0.isEmpty ? .null : .string($0)) }),
-            options: [SelectOption("", t("Default ({name})", ["name": t(defaultName)]))]
-              + SuTemplate.all.map { SelectOption($0.id, t($0.name)) })
-        }
-        Field(t("Colour of this document")) {
-          HStack(spacing: 8) {
-            ColorPicker(
+        // The web's live preview beside the editor: on a phone, the document as it stands, on demand.
+        WebButton(t("Preview"), icon: .eye, variant: .outline, loading: previewing) { Task { await preview() } }
+        MoreFields(t("Template and colour"), folds: isNew) {
+          Field(t("Template")) {
+            Select(
               selection: Binding(
-                get: { Color(uiColor: SwImages.color(accent) ?? .systemIndigo) },
-                set: { doc.set("accentColor", .string(SwImages.hex(UIColor($0)))) }),
-              supportsOpacity: false
-            ) {
-              Text(accent.uppercased())
-                .font(.web(14))
-                .foregroundStyle(palette.slate(700))
-                .environment(\.layoutDirection, .leftToRight)
-            }
-            .modifier(SwColourAccessibility(hex: accent))
-            if doc.text("accentColor") != nil {
-              WebButton(
-                icon: .rotateCcw, label: t("Use the default colour"), variant: .ghost, size: .iconSmall
-              ) { doc.set("accentColor", nil) }
+                get: { doc.text("templateId") ?? "" },
+                set: { doc.set("templateId", $0.isEmpty ? .null : .string($0)) }),
+              options: [SelectOption("", t("Default ({name})", ["name": t(defaultName)]))]
+                + SuTemplate.all.map { SelectOption($0.id, t($0.name)) })
+          }
+          Field(t("Colour of this document")) {
+            HStack(spacing: 8) {
+              ColorPicker(
+                selection: Binding(
+                  get: { Color(uiColor: SwImages.color(accent) ?? .systemIndigo) },
+                  set: { doc.set("accentColor", .string(SwImages.hex(UIColor($0)))) }),
+                supportsOpacity: false
+              ) {
+                Text(accent.uppercased())
+                  .font(.web(14))
+                  .foregroundStyle(palette.slate(700))
+                  .environment(\.layoutDirection, .leftToRight)
+              }
+              .modifier(SwColourAccessibility(hex: accent))
+              if doc.text("accentColor") != nil {
+                WebButton(
+                  icon: .rotateCcw, label: t("Use the default colour"), variant: .ghost, size: .iconSmall
+                ) { doc.set("accentColor", nil) }
+              }
             }
           }
         }
-        // The web's live preview beside the editor: on a phone, the document as it stands, on demand.
-        WebButton(t("Preview"), icon: .eye, variant: .outline, loading: previewing) { Task { await preview() } }
       }
     }
   }
@@ -419,28 +422,14 @@ struct DcHeaderCard: View {
             DcTextField(text: $doc.dcString("vendorReference"), placeholder: t("As printed on their document"))
           }
         }
-        Field(t(type.numberLabel), hint: numberFieldHint(unnumbered), error: errors["number"]) {
-          TextInput(text: numberBinding, placeholder: unnumbered ? "" : numberHint)
-        }
-        if type != .purchaseOrder {
-          Field(t("PO / reference"), optional: true) {
-            DcTextField(text: $doc.dcString("poNumber"))
-          }
-        }
         Field(dateLabel) {
           DateField(value: issueDateBinding, required: true)
         }
         if type.dated {
           dueField
         }
-        if type == .purchaseOrder || (!type.isPurchase && type != .credit) {
-          Field(t("Delivery date"), optional: type != .deliveryNote) {
-            DateField(value: $doc.dcDate("deliveryDate"))
-          }
-          Field(type == .deliveryNote || type == .purchaseOrder ? t("Deliver to") : t("Delivery place"), optional: true) {
-            DcTextField(text: $doc.dcString("deliveryPlace"), placeholder: t("Site, warehouse or address"))
-          }
-        }
+        // Where and when it goes is what these two are about.
+        if delivers { delivery }
         if type == .deliveryNote && doc.str("status") == "delivered" {
           Field(t("Received by")) {
             DcTextField(text: $doc.dcString("receiverName"))
@@ -449,21 +438,52 @@ struct DcHeaderCard: View {
             DcTextField(text: $doc.dcString("receiverCivilId"), keyboard: .numberPad, leftToRight: true)
           }
         }
-        if type.priced {
-          Field(
-            t("Currency"),
-            hint: paid != 0 ? t("Payments or credits are recorded on it, so its currency stays.") : nil
-          ) {
-            Select(selection: $doc.dcString("currency"), options: DcOptions.currencies())
-              .disabled(paid != 0)
+        MoreFields(
+          moreAbout, folds: isNew,
+          needs: errors["number"] != nil || !doc.str("number").isEmpty || doc.str("currency") != companyCurrency
+        ) {
+          Field(t(type.numberLabel), hint: numberFieldHint(unnumbered), error: errors["number"]) {
+            TextInput(text: numberBinding, placeholder: unnumbered ? "" : numberHint)
           }
-        }
-        if doc.str("currency") != companyCurrency && showsRate {
-          Field(t("Exchange rate"), hint: rateHint(companyCurrency)) {
-            DcAmountField(value: $doc.dcDouble("exchangeRate"), allowNegative: false)
+          if type != .purchaseOrder {
+            Field(t("PO / reference"), optional: true) {
+              DcTextField(text: $doc.dcString("poNumber"))
+            }
+          }
+          if !delivers, !type.isPurchase, type != .credit { delivery }
+          if type.priced {
+            Field(
+              t("Currency"),
+              hint: paid != 0 ? t("Payments or credits are recorded on it, so its currency stays.") : nil
+            ) {
+              Select(selection: $doc.dcString("currency"), options: DcOptions.currencies())
+                .disabled(paid != 0)
+            }
+          }
+          if doc.str("currency") != companyCurrency && showsRate {
+            Field(t("Exchange rate"), hint: rateHint(companyCurrency)) {
+              DcAmountField(value: $doc.dcDouble("exchangeRate"), allowNegative: false)
+            }
           }
         }
       }
+    }
+  }
+
+  /// A delivery note and a purchase order are about a delivery; the others may mention one.
+  private var delivers: Bool { type == .deliveryNote || type == .purchaseOrder }
+
+  private var moreAbout: String {
+    if type == .deliveryNote { return t("Number and reference") }
+    return delivers || type.isPurchase || type == .credit ? t("Number, reference and currency") : t("Number, reference, delivery and currency")
+  }
+
+  @ViewBuilder private var delivery: some View {
+    Field(t("Delivery date"), optional: type != .deliveryNote) {
+      DateField(value: $doc.dcDate("deliveryDate"))
+    }
+    Field(delivers ? t("Deliver to") : t("Delivery place"), optional: true) {
+      DcTextField(text: $doc.dcString("deliveryPlace"), placeholder: t("Site, warehouse or address"))
     }
   }
 
@@ -585,6 +605,7 @@ struct DcHeaderCard: View {
 
 struct DcNotesCard: View {
   let type: DocType
+  var isNew = false
   @Binding var doc: JSONValue
 
   var body: some View {
@@ -604,16 +625,20 @@ struct DcNotesCard: View {
           Field(t("Notes"), hint: t("Shown on the document.")) {
             DcTextArea(text: $doc.dcString("notes"), lines: 3)
           }
-          Field(t("Terms & conditions")) {
-            DcTextArea(text: $doc.dcString("terms"), lines: 3)
-          }
-          if type != .purchaseOrder {
-            Field(t("Footer")) {
-              DcTextField(text: $doc.dcString("footer"))
+          MoreFields(
+            type == .purchaseOrder ? t("Terms and private notes") : t("Terms, footer and private notes"), folds: isNew
+          ) {
+            Field(t("Terms & conditions")) {
+              DcTextArea(text: $doc.dcString("terms"), lines: 3)
             }
-          }
-          Field(t("Private notes"), hint: t("Only visible to you, never printed.")) {
-            DcTextArea(text: $doc.dcString("privateNotes"), lines: 2)
+            if type != .purchaseOrder {
+              Field(t("Footer")) {
+                DcTextField(text: $doc.dcString("footer"))
+              }
+            }
+            Field(t("Private notes"), hint: t("Only visible to you, never printed.")) {
+              DcTextArea(text: $doc.dcString("privateNotes"), lines: 2)
+            }
           }
         }
       }

@@ -144,29 +144,43 @@ struct IwItemFields: View {
     let one = model.one
     let inventory = InvInventoryCache.inventory(one)
     VStack(alignment: .leading, spacing: 16) {
+      Field(t("Name"), error: draft.error) {
+        TextInput(text: nameBinding)
+      }
+      sellingPrice
       kindPicker(inventory)
-      nameAndCode(one)
-      Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
-        TextInput(text: IwItemBind.text($draft, "nameAr"))
-          .environment(\.layoutDirection, .rightToLeft)
+      costPrice
+      if draft.isNew, draft.kind == "stock" {
+        openingStock(inventory)
       }
-      Field(t("Description"), hint: t("Copied onto invoice lines."), optional: true) {
-        IwTextArea(text: IwItemBind.text($draft, "description"))
+      MoreFields(
+        draft.kind == "stock"
+          ? t("Code, description, unit, reorder level, taxes and more") : t("Code, description, unit, taxes and more"),
+        folds: draft.isNew
+      ) {
+        code(one)
+        Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
+          TextInput(text: IwItemBind.text($draft, "nameAr"))
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+        Field(t("Description"), hint: t("Copied onto invoice lines."), optional: true) {
+          IwTextArea(text: IwItemBind.text($draft, "description"))
+        }
+        Field(t("Arabic description"), hint: t("Used instead of the description on Arabic documents."), optional: true) {
+          IwTextArea(text: IwItemBind.text($draft, "descriptionAr"))
+            .environment(\.layoutDirection, .rightToLeft)
+        }
+        // An item already saved has its pictures in its dialog (InvItemPictures).
+        if draft.isNew && one.company?["items"]?["images"]?.bool == true {
+          InvNewItemPictures(pictures: $draft.pictures, reading: $draft.readingPictures)
+        }
+        unit(one)
+        if draft.kind == "stock" {
+          stockSection(one)
+        }
+        incomeAccount(one)
+        taxes(one)
       }
-      Field(t("Arabic description"), hint: t("Used instead of the description on Arabic documents."), optional: true) {
-        IwTextArea(text: IwItemBind.text($draft, "descriptionAr"))
-          .environment(\.layoutDirection, .rightToLeft)
-      }
-      // An item already saved has its pictures in its dialog (InvItemPictures).
-      if draft.isNew && one.company?["items"]?["images"]?.bool == true {
-        InvNewItemPictures(pictures: $draft.pictures, reading: $draft.readingPictures)
-      }
-      prices(one)
-      if draft.kind == "stock" {
-        stockSection(one, inventory: inventory)
-      }
-      incomeAccount(one)
-      taxes(one)
     }
   }
 
@@ -204,8 +218,10 @@ struct IwItemFields: View {
           .padding(.top, 2)
         VStack(alignment: .leading, spacing: 2) {
           Text(t(option.label)).font(.web(14, .medium)).foregroundStyle(palette.slate(900))
-          Text(t(option.hint)).font(.web(12)).foregroundStyle(palette.slate(500))
-            .multilineTextAlignment(.leading)
+          if on || !draft.isNew {
+            Text(t(option.hint)).font(.web(12)).foregroundStyle(palette.slate(500))
+              .multilineTextAlignment(.leading)
+          }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
       }
@@ -223,16 +239,13 @@ struct IwItemFields: View {
   // MARK: Name and code
 
   @ViewBuilder
-  private func nameAndCode(_ one: OneData) -> some View {
+  private func code(_ one: OneData) -> some View {
     let company = one.company ?? .null
     let autoCode = draft.isNew && SyncJSON.truthy(company["items"]?["autoSku"])
     let sku = draft.product.str("sku").trimmingCharacters(in: .whitespacesAndNewlines)
     let before = draft.original.str("sku").trimmingCharacters(in: .whitespacesAndNewlines)
     let next = autoCode
       ? InventoryWrites.suggestItemCode(company, products: one.records(.products), today: ISODates.today()) : ""
-    Field(t("Name"), error: draft.error) {
-      TextInput(text: nameBinding)
-    }
     Field(
       t("SKU / code"), hint: autoCode && sku.isEmpty ? t("Left blank, the item gets the next code.") : nil,
       optional: true
@@ -267,12 +280,15 @@ struct IwItemFields: View {
 
   // MARK: Prices and unit
 
-  @ViewBuilder
-  private func prices(_ one: OneData) -> some View {
-    let kind = draft.kind
+  private var sellingPrice: some View {
     Field(t("Selling price"), hint: t("Up to 6 decimals, e.g. 0.537 per piece.")) {
       IwNumberField(value: IwItemBind.number($draft, "unitPrice"))
     }
+  }
+
+  @ViewBuilder
+  private var costPrice: some View {
+    let kind = draft.kind
     if kind != "service" {
       Field(
         t("Cost price"),
@@ -281,6 +297,9 @@ struct IwItemFields: View {
         IwNumberField(value: IwItemBind.number($draft, "costPrice"), allowNegative: false)
       }
     }
+  }
+
+  private func unit(_ one: OneData) -> some View {
     Field(t("Unit"), optional: true) {
       if SyncJSON.truthy(one.company?["items"]?["units"]) {
         IwUnitPicker(draft: $draft, company: one.company)
@@ -303,7 +322,7 @@ struct IwItemFields: View {
   // MARK: Stock
 
   @ViewBuilder
-  private func stockSection(_ one: OneData, inventory: InvInventory) -> some View {
+  private func stockSection(_ one: OneData) -> some View {
     VStack(alignment: .leading, spacing: 16) {
       Field(t("Reorder level"), hint: t("Shown as low stock at or below this quantity."), optional: true) {
         IwNumberField(value: reorderLevel, blankZero: true, allowNegative: false)
@@ -321,9 +340,6 @@ struct IwItemFields: View {
       Field(t("HS code"), hint: t("Customs tariff code."), optional: true) {
         TextInput(text: IwItemBind.text($draft, "hsCode"))
           .environment(\.layoutDirection, .leftToRight)
-      }
-      if draft.isNew {
-        openingStock(inventory)
       }
     }
     .padding(16)

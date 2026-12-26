@@ -153,14 +153,15 @@ struct PmPaymentFormPage: View {
         breadcrumb: copy.title, onBreadcrumb: { cancel() })
       PmPaymentMainCard(
         payment: binding(current), copy: copy, side: side, settled: settled, cashConfirmed: $cashConfirmed,
-        credits: credits(current), before: original, onParty: { pickParty($0) }, onMethod: { changeMethod($0) })
+        credits: credits(current), before: original, onParty: { pickParty($0) }, onMethod: { changeMethod($0) },
+        isNew: id == nil)
       if current.str("method") == "cheque" {
         PmPaymentChequeCard(
           payment: binding(current), side: side, before: original, settled: settled, waits: waits, isNew: id == nil)
       }
-      filesCard(current)
       AfterOpening {
         PmAllocationsCard(payment: binding(current), copy: copy, open: open) { autoApply(open) }
+        filesCard(current)
       }
     }
     .stickyActions {
@@ -546,6 +547,7 @@ struct PmPaymentMainCard: View {
   let before: JSONValue?
   let onParty: (String) -> Void
   let onMethod: (String) -> Void
+  var isNew = false
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -568,9 +570,6 @@ struct PmPaymentMainCard: View {
         Field(copy.amount) {
           DcAmountField(value: $payment.dcDouble("amount"), allowNegative: false).disabled(settled)
         }
-        Field(t("Currency")) {
-          Select(selection: currencyBinding, options: DcOptions.currencies())
-        }
         Field(t("Date")) {
           DateField(value: dateBinding)
         }
@@ -579,16 +578,6 @@ struct PmPaymentMainCard: View {
             Text(t("Cheque")).font(.web(16)).frame(maxWidth: .infinity, alignment: .leading)
           } else {
             Select(selection: methodBinding, options: PmUI.methods(company, direction: side, current: method))
-          }
-        }
-        if !PmMethods.providersFor(method).isEmpty {
-          Field(t("Provider"), optional: true) {
-            Select(selection: providerBinding, options: PmUI.providers(method))
-          }
-        }
-        if PmMethods.takesFee(method, side) {
-          Field(t("Fee"), hint: feeHint(format: format), optional: true) {
-            DcAmountField(value: $payment.dcDouble("fee"), allowNegative: false)
           }
         }
         if !credit && !cheque {
@@ -608,11 +597,29 @@ struct PmPaymentMainCard: View {
             Select(selection: creditBinding, options: creditOptions(format: format))
           }
         }
-        Field(t("Reference"), optional: true) {
-          DcTextField(text: $payment.dcString("reference"), placeholder: t("Transaction ID or KNET reference"))
-        }
-        Field(t("Notes"), optional: true) {
-          DcTextArea(text: $payment.dcString("notes"), lines: 2)
+        MoreFields(
+          PmMethods.takesFee(method, side) ? t("Currency, fee, reference and notes") : t("Currency, reference and notes"),
+          folds: isNew, needs: currency != companyCurrency
+        ) {
+          Field(t("Currency")) {
+            Select(selection: currencyBinding, options: DcOptions.currencies())
+          }
+          if !PmMethods.providersFor(method).isEmpty {
+            Field(t("Provider"), optional: true) {
+              Select(selection: providerBinding, options: PmUI.providers(method))
+            }
+          }
+          if PmMethods.takesFee(method, side) {
+            Field(t("Fee"), hint: feeHint(format: format), optional: true) {
+              DcAmountField(value: $payment.dcDouble("fee"), allowNegative: false)
+            }
+          }
+          Field(t("Reference"), optional: true) {
+            DcTextField(text: $payment.dcString("reference"), placeholder: t("Transaction ID or KNET reference"))
+          }
+          Field(t("Notes"), optional: true) {
+            DcTextArea(text: $payment.dcString("notes"), lines: 2)
+          }
         }
         PmCashNotice(
           company: company, check: PmPaymentMainCard.cashCheck(company, payment, side: side),

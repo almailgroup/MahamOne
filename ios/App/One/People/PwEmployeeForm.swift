@@ -40,8 +40,7 @@ struct PwEmployeeFormPage: View {
         PeNotFound(message: t("This employee could not be found."), back: t("Back to employees"))
       } else if loaded {
         PageHeader(title, breadcrumb: t("Employees"), onBreadcrumb: { leave() })
-        PwEmployeeSections(draft: $draft, errors: errors, saved: saved)
-        personnelFile
+        PwEmployeeSections(draft: $draft, errors: errors, saved: saved, isNew: id == nil) { personnelFile }
       } else {
         Card { DataLoadingRow() }
       }
@@ -76,7 +75,6 @@ struct PwEmployeeFormPage: View {
           onRemoveStored: { id in files.removed.append(id) })
       }
     }
-    .padding(.top, 16)
   }
 
   /// Back, asking first when something was changed.
@@ -215,22 +213,38 @@ struct PwOwnDays: Equatable {
   let from: String?
 }
 
-private struct PwEmployeeSections: View {
+/// A new employee on an iPhone: who they are, their job and their pay; their papers, bank and files
+/// under one tap, or later on their page.
+private struct PwEmployeeSections<Files: View>: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
   let saved: PwOwnDays?
+  let isNew: Bool
+  @ViewBuilder let files: () -> Files
 
   var body: some View {
     VStack(alignment: .leading, spacing: 24) {
-      PwPersonalCard(draft: $draft, errors: errors)
+      PwPersonalCard(draft: $draft, errors: errors, isNew: isNew)
+      PwJobCard(draft: $draft, errors: errors, saved: saved, isNew: isNew)
+      PwPayCard(draft: $draft, errors: errors)
+      MoreFields(
+        t("Civil ID, passport, residency, bank and files"), folds: isNew,
+        needs: ["iban", "leavingDate", "leavingReason"].contains { errors[$0] != nil }, spacing: 24
+      ) {
+        rest
+      }
+    }
+    .padding(.bottom, 24)
+  }
+
+  private var rest: some View {
+    VStack(alignment: .leading, spacing: 24) {
       PwPapersCard(draft: $draft)
       if PwEmployeeOptions.isStateless(draft) {
         PwReviewCard(draft: $draft)
       } else if draft.text("category") == "expat" || draft.text("category") == "domestic" {
         PwResidencyCard(draft: $draft)
       }
-      PwJobCard(draft: $draft, errors: errors, saved: saved)
-      PwPayCard(draft: $draft, errors: errors)
       PwBankCard(draft: $draft, errors: errors)
       PwStatusCard(draft: $draft, errors: errors)
       Card {
@@ -243,8 +257,8 @@ private struct PwEmployeeSections: View {
           }
         }
       }
+      files()
     }
-    .padding(.bottom, 24)
   }
 }
 
@@ -289,6 +303,7 @@ private enum PwEmployeeOptions {
 private struct PwPersonalCard: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
+  let isNew: Bool
 
   var body: some View {
     Card {
@@ -296,10 +311,6 @@ private struct PwPersonalCard: View {
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
           Field(t("Name (English)"), error: errors["name"]) { TextInput(text: $draft.text("name")) }
-          Field(t("Name (Arabic)"), optional: true) { TextInput(text: $draft.text("nameAr")) }
-          Field(t("Employee number"), hint: t("Left empty, the next number is given."), error: errors["number"]) {
-            TextInput(text: $draft.text("number"), placeholder: t("Automatic"))
-          }
           Field(t("Nationality")) {
             Combobox(
               selection: nationality, options: PwEmployeeOptions.countries(), placeholder: t("Select a country"),
@@ -310,16 +321,28 @@ private struct PwPersonalCard: View {
               selection: category,
               options: PwEmployeeOptions.categories.map { SelectOption($0, PePeople.categoryLabel($0)) })
           }
-          Field(t("Date of birth"), optional: true) { DateField(value: $draft.day("birthDate"), max: PeDates.today) }
-          Field(t("Gender"), optional: true) {
-            Select(
-              selection: $draft.text("gender"),
-              options: [SelectOption("", t("Not set")), SelectOption("male", t("Male")), SelectOption("female", t("Female"))])
-          }
           PwWarnField(t("Mobile"), warning: phoneWarning, optional: true) {
             TextInput(text: $draft.text("phone"), placeholder: "+965 5000 0000", keyboard: .phonePad)
           }
-          Field(t("Email"), optional: true) { TextInput(text: $draft.text("email"), keyboard: .emailAddress) }
+          MoreFields(
+            t("Arabic name, number, date of birth and email"), folds: isNew, needs: errors["number"] != nil
+          ) {
+            Field(t("Name (Arabic)"), optional: true) { TextInput(text: $draft.text("nameAr")) }
+            Field(t("Employee number"), hint: t("Left empty, the next number is given."), error: errors["number"]) {
+              TextInput(text: $draft.text("number"), placeholder: t("Automatic"))
+            }
+            Field(t("Date of birth"), optional: true) {
+              DateField(value: $draft.day("birthDate"), max: PeDates.today)
+            }
+            Field(t("Gender"), optional: true) {
+              Select(
+                selection: $draft.text("gender"),
+                options: [
+                  SelectOption("", t("Not set")), SelectOption("male", t("Male")), SelectOption("female", t("Female")),
+                ])
+            }
+            Field(t("Email"), optional: true) { TextInput(text: $draft.text("email"), keyboard: .emailAddress) }
+          }
         }
       }
     }
@@ -443,6 +466,7 @@ private struct PwJobCard: View {
   @Binding var draft: PwDraft
   let errors: [String: String]
   let saved: PwOwnDays?
+  let isNew: Bool
   @Environment(AppModel.self) private var model
 
   var body: some View {
@@ -454,54 +478,59 @@ private struct PwJobCard: View {
       CardBody {
         VStack(alignment: .leading, spacing: 16) {
           Field(t("Job title (English)"), optional: true) { TextInput(text: $draft.text("jobTitle")) }
-          Field(t("Job title (Arabic)"), optional: true) { TextInput(text: $draft.text("jobTitleAr")) }
           Field(t("Department"), optional: true) {
             PwDepartmentField(department: $draft.text("department"))
           }
-          if one.pePeopleSettings.drivingLicences {
-            Field(t("Drives for work"), hint: drivesHint) {
-              Select(
-                selection: drives,
-                options: [
-                  SelectOption("auto", t("Automatic (from the job title)")), SelectOption("yes", t("Yes")),
-                  SelectOption("no", t("No")),
-                ])
-            }
-          }
           Field(t("Hire date")) { DateField(value: $draft.day("hireDate")) }
-          PwWarnField(t("Probation ends"), hint: probationHint, warning: probationWarning, optional: true) {
-            DateField(value: $draft.day("probationEnd"), min: draft.fields["hireDate"]?.string)
-          }
-          Field(t("Contract")) {
-            Select(
-              selection: $draft.text("contractType"),
-              options: [SelectOption("unlimited", t("Unlimited")), SelectOption("fixed", t("Fixed term"))])
-          }
-          if draft.text("contractType") == "fixed" {
-            PwWarnField(t("Contract ends"), warning: contractWarning, error: errors["contractEnd"]) {
-              DateField(value: $draft.day("contractEnd"))
+          MoreFields(
+            t("Probation, contract and annual leave"), folds: isNew,
+            needs: errors["contractEnd"] != nil || errors["annualLeaveDays"] != nil
+          ) {
+            Field(t("Job title (Arabic)"), optional: true) { TextInput(text: $draft.text("jobTitleAr")) }
+            if one.pePeopleSettings.drivingLicences {
+              Field(t("Drives for work"), hint: drivesHint) {
+                Select(
+                  selection: drives,
+                  options: [
+                    SelectOption("auto", t("Automatic (from the job title)")), SelectOption("yes", t("Yes")),
+                    SelectOption("no", t("No")),
+                  ])
+              }
             }
-          }
-          if one.pePayrollSettings.raw?["leavePolicy"]?.object != nil || ownDays || (saved?.days ?? 0) > 0 {
-            PwWarnField(
-              t("Annual leave days"),
-              hint: t(
-                "Days a year in their contract, in place of the company’s {days}.",
-                ["days": one.format.quantity(companyDays)]),
-              warning: backdated && !ownDays ? backdatedText : nil, error: errors["annualLeaveDays"], optional: true
-            ) {
-              PwOptionalNumberField(value: ownDaysBinding, placeholder: one.format.quantity(companyDays))
+            PwWarnField(t("Probation ends"), hint: probationHint, warning: probationWarning, optional: true) {
+              DateField(value: $draft.day("probationEnd"), min: draft.fields["hireDate"]?.string)
             }
-          }
-          if ownDays {
-            PwWarnField(
-              t("Annual leave days from"),
-              hint: t(
-                "Their balance is counted at these days from this date, at the company’s before it. Leave it empty to count them from the hire date or opening balance."
-              ),
-              warning: backdated ? backdatedText : nil, optional: true
-            ) {
-              DateField(value: $draft.day("annualLeaveDaysFrom"))
+            Field(t("Contract")) {
+              Select(
+                selection: $draft.text("contractType"),
+                options: [SelectOption("unlimited", t("Unlimited")), SelectOption("fixed", t("Fixed term"))])
+            }
+            if draft.text("contractType") == "fixed" {
+              PwWarnField(t("Contract ends"), warning: contractWarning, error: errors["contractEnd"]) {
+                DateField(value: $draft.day("contractEnd"))
+              }
+            }
+            if one.pePayrollSettings.raw?["leavePolicy"]?.object != nil || ownDays || (saved?.days ?? 0) > 0 {
+              PwWarnField(
+                t("Annual leave days"),
+                hint: t(
+                  "Days a year in their contract, in place of the company’s {days}.",
+                  ["days": one.format.quantity(companyDays)]),
+                warning: backdated && !ownDays ? backdatedText : nil, error: errors["annualLeaveDays"], optional: true
+              ) {
+                PwOptionalNumberField(value: ownDaysBinding, placeholder: one.format.quantity(companyDays))
+              }
+            }
+            if ownDays {
+              PwWarnField(
+                t("Annual leave days from"),
+                hint: t(
+                  "Their balance is counted at these days from this date, at the company’s before it. Leave it empty to count them from the hire date or opening balance."
+                ),
+                warning: backdated ? backdatedText : nil, optional: true
+              ) {
+                DateField(value: $draft.day("annualLeaveDaysFrom"))
+              }
             }
           }
         }
