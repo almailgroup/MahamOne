@@ -69,14 +69,41 @@ struct CtPaymentListPage: View {
       newLabel: recordLabel, onNew: record,
       emptyIcon: .creditCard, emptyTitle: t("No payments yet"), emptyDescription: copy.empty,
       noMatch: t("No payments match."),
-      export: { visible in csv(visible.map(\.raw), numbers: numbers) }
+      export: { visible in csv(visible.map(\.raw), numbers: numbers) },
+      swipes: true
     ) { record in
       CtPaymentRow(
         payment: record.raw, format: format, direction: direction, numbers: numbers,
-        files: withFiles.contains(record.id))
+        files: withFiles.contains(record.id)
+      )
+      .rowActions { actions(record.raw) }
     } footer: { visible in
       CtPaymentFooter(payments: visible.map(\.raw), format: format, label: copy.total)
     }
+  }
+
+  /// Its voucher; the client (or vendor); a change.
+  private func actions(_ payment: JSONValue) -> RowActions {
+    var actions = RowActions()
+    actions.main = RowAction(label: t("Print voucher"), icon: .printer, tint: .blue) {
+      CtVoucher.open(CtVoucher.payment(payment, one: model.one), model)
+    }
+    if PmUI.payments, PmUI.edits(model), !payment.flag("voided") {
+      actions.others = [
+        RowAction(label: t("Edit"), icon: .pencil, tint: .gray) {
+          router.push(.editPayment(direction, id: payment.rid))
+        }
+      ]
+    }
+    if let id = payment.text("clientId"), model.one.record(.clients, id) != nil {
+      let copy = CtPaymentCopy(direction: direction)
+      actions.more = [
+        RowAction(label: copy.openParty, icon: direction == .made ? .truck : .userRound) {
+          router.push(.contact(copy.contactKind, id: id))
+        }
+      ]
+    }
+    return actions
   }
 
   /// "Record payment", once payments can be saved here.
@@ -759,6 +786,19 @@ struct CtPaymentChequeApprovals: View {
 /// The web's vouchers (`src/apps/books/pages/payments/voucher.tsx`): what they are made from.
 @MainActor
 enum CtVoucher {
+  /// A voucher in the iPhone's viewer, to print or share.
+  @MainActor
+  static func open(_ input: JSONValue, _ model: AppModel) {
+    Task { @MainActor in
+      do {
+        let made = try await PDFRenderer.shared.voucher(input)
+        FileViewer.show(try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "voucher"))
+      } catch {
+        model.toast = Toast(kind: .error, message: DcPdf.message(error))
+      }
+    }
+  }
+
   /// A payment's voucher: its party and the documents it paid.
   static func payment(_ payment: JSONValue, one: OneData) -> JSONValue {
     let docs = payment.list("documentIds").compactMap { $0.string.flatMap { one.record(.documents, $0) } }

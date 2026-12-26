@@ -84,6 +84,7 @@ struct CtExpensesPage: View {
   @State private var openId = ""
   @State private var showing = false
   @State private var editing: Rec?
+  @State private var confirm: DcConfirm?
 
   init() {}
 
@@ -122,11 +123,13 @@ struct CtExpensesPage: View {
       emptyIcon: .wallet, emptyTitle: t("No expenses yet"),
       emptyDescription: t("Snap a receipt and record what you spent; it goes straight into your books."),
       noMatch: t("No expenses match."),
-      export: { visible in csv(visible.map(\.raw)) }
+      export: { visible in csv(visible.map(\.raw)) },
+      swipes: true
     ) { record in
       CtExpenseRow(expense: record.raw, format: format, receipt: withFiles.contains(record.id)) {
         openExpense(record.id)
       }
+      .rowActions { actions(record.raw) }
     } footer: { visible in
       CtExpenseFooter(expenses: visible.map(\.raw), format: format)
     }
@@ -147,6 +150,7 @@ struct CtExpensesPage: View {
       }
       WebButton(t("Close"), variant: .outline) { showing = false }
     }
+    .dcConfirm($confirm)
     .sheet(item: $editing) { record in
       Group {
         PmExpenseSheet(expense: model.one.record(.expenses, record.id) ?? record.raw)
@@ -156,6 +160,26 @@ struct CtExpensesPage: View {
       }
       .ownPage()
     }
+  }
+
+  /// A change, its voucher; deleted from the menu only, which asks first.
+  private func actions(_ expense: JSONValue) -> RowActions {
+    var actions = RowActions()
+    let voucher = RowAction(label: t("Print voucher"), icon: .printer, tint: .gray) {
+      CtVoucher.open(CtVoucher.expense(expense, one: model.one), model)
+    }
+    guard writable else {
+      actions.others = [voucher]
+      return actions
+    }
+    actions.main = RowAction(label: t("Edit"), icon: .pencil, tint: .blue) { editing = Rec(expense) }
+    actions.others = [voucher]
+    actions.more = [
+      RowAction(label: t("Delete"), icon: .trash2, danger: true) {
+        confirm = PmExpenseSaving.confirmDelete(model, expense) {}
+      }
+    ]
+    return actions
   }
 
   /// Expenses can be recorded and changed here.

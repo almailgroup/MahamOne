@@ -221,7 +221,9 @@ struct CtChequesPage: View {
     var actions = RowActions()
     if let first = steps.first, !first.danger { actions.main = steps.removeFirst() }
     actions.others = [
-      RowAction(label: t("Print voucher"), icon: .printer, tint: .gray) { openVoucher(payment) }
+      RowAction(label: t("Print voucher"), icon: .printer, tint: .gray) {
+        CtVoucher.open(CtVoucher.payment(payment, one: model.one), model)
+      }
     ]
     actions.more = steps
     if PmChequePrintPage.printable(payment, model: model) {
@@ -229,20 +231,6 @@ struct CtChequesPage: View {
         RowAction(label: t("Print cheque"), icon: .printer) { router.push(.chequePrint(id: payment.rid)) })
     }
     return actions
-  }
-
-  /// The payment's voucher in the iPhone's viewer, where it can be printed (the payment page's Voucher).
-  private func openVoucher(_ payment: JSONValue) {
-    let model = self.model
-    let input = CtVoucher.payment(payment, one: model.one)
-    Task { @MainActor in
-      do {
-        let made = try await PDFRenderer.shared.voucher(input)
-        FileViewer.show(try AppFiles.write(made.data, name: made.name, type: "application/pdf", key: "voucher"))
-      } catch {
-        model.toast = Toast(kind: .error, message: DcPdf.message(error))
-      }
-    }
   }
 
   // MARK: Waiting for confirmation
