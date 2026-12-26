@@ -180,7 +180,6 @@ struct TasksProfilePage: View {
         try await repo.setOwnAvatar("", userId: me.id)
         model.confirm(tt("avatar.removed"), haptic: .delete)
       }
-      Haptics.play(.success)
       await model.tasks.refresh()
     } catch {
       model.show(error)

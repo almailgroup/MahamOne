@@ -105,6 +105,10 @@ enum Haptics {
   /// Counts what has played: a button plays its own tap only when its action played nothing (`Button`).
   private(set) static var played = 0
 
+  /// When a button was last tapped (`Button`).
+  static var pressedAt: TimeInterval = 0
+  static var justPressed: Bool { ProcessInfo.processInfo.systemUptime - pressedAt < 1 }
+
   private static let key = "haptics.level"
 
   /// Taps closer together than this are felt as one (a button whose action

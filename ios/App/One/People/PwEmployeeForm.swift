@@ -229,7 +229,7 @@ private struct PwEmployeeSections<Files: View>: View {
       PwPayCard(draft: $draft, errors: errors)
       MoreFields(
         t("Civil ID, passport, residency, bank and files"), folds: isNew,
-        needs: ["iban", "leavingDate", "leavingReason"].contains { errors[$0] != nil }, spacing: 24
+        wrong: ["iban", "leavingDate", "leavingReason"].contains { errors[$0] != nil }, spacing: 24
       ) {
         rest
       }
@@ -325,7 +325,7 @@ private struct PwPersonalCard: View {
             TextInput(text: $draft.text("phone"), placeholder: "+965 5000 0000", keyboard: .phonePad)
           }
           MoreFields(
-            t("Arabic name, number, date of birth and email"), folds: isNew, needs: errors["number"] != nil
+            t("Arabic name, number, date of birth and email"), folds: isNew, wrong: errors["number"] != nil
           ) {
             Field(t("Name (Arabic)"), optional: true) { TextInput(text: $draft.text("nameAr")) }
             Field(t("Employee number"), hint: t("Left empty, the next number is given."), error: errors["number"]) {
@@ -484,7 +484,7 @@ private struct PwJobCard: View {
           Field(t("Hire date")) { DateField(value: $draft.day("hireDate")) }
           MoreFields(
             t("Probation, contract and annual leave"), folds: isNew,
-            needs: errors["contractEnd"] != nil || errors["annualLeaveDays"] != nil
+            wrong: errors["contractEnd"] != nil || errors["annualLeaveDays"] != nil
           ) {
             Field(t("Job title (Arabic)"), optional: true) { TextInput(text: $draft.text("jobTitleAr")) }
             if one.pePeopleSettings.drivingLicences {

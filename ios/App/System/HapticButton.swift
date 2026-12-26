@@ -18,6 +18,7 @@ struct Button<Face: View>: View {
   var body: some View {
     SwiftUI.Button(role: role) {
       let before = Haptics.played
+      Haptics.pressedAt = ProcessInfo.processInfo.systemUptime
       action()
       if Haptics.played == before { Haptics.play(role == .destructive ? .warning : .tap) }
     } label: {

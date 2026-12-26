@@ -441,7 +441,7 @@ struct DcHeaderCard: View {
         }
         MoreFields(
           moreAbout, folds: isNew,
-          needs: errors["number"] != nil || !doc.str("number").isEmpty || doc.str("currency") != companyCurrency
+          needs: !doc.str("number").isEmpty || doc.str("currency") != companyCurrency, wrong: errors["number"] != nil
         ) {
           Field(t(type.numberLabel), hint: numberFieldHint(unnumbered), error: errors["number"]) {
             TextInput(text: numberBinding, placeholder: unnumbered ? "" : numberHint)

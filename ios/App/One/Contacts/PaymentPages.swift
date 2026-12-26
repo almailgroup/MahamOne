@@ -85,8 +85,11 @@ struct CtPaymentListPage: View {
   /// Its voucher; the client (or vendor); a change.
   private func actions(_ payment: JSONValue) -> RowActions {
     var actions = RowActions()
-    actions.main = RowAction(label: t("Print voucher"), icon: .printer, tint: .blue) {
-      CtVoucher.open(CtVoucher.payment(payment, one: model.one), model)
+    // A credit note applied is no money received: it has no voucher, as on its page.
+    if payment.str("method") != "credit_note" {
+      actions.main = RowAction(label: t("Print voucher"), icon: .printer, tint: .blue) {
+        CtVoucher.open(CtVoucher.payment(payment, one: model.one), model)
+      }
     }
     if PmUI.payments, PmUI.edits(model), !payment.flag("voided") {
       actions.others = [

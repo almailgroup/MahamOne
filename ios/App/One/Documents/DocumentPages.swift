@@ -252,8 +252,10 @@ struct DocumentListPage: View {
   let type: DocType
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
-  /// The document a row's action is for: its payment and its message open over the list.
-  @State private var chosen: String?
+  /// The documents a row's payment and a row's message are for, apart: a message takes a moment to
+  /// be made ready, and another row's payment opened meanwhile must not change what is sent.
+  @State private var paying: String?
+  @State private var sending: String?
   @State private var paymentState = PmDocumentPaymentState()
   @State private var sendState = DcSendState()
 
@@ -300,11 +302,11 @@ struct DocumentListPage: View {
     } footer: { visible in
       DocumentListFooter(docs: visible.map(\.raw), type: type, format: format, today: today)
     }
-    .modifier(PmDocumentPaymentDialogs(doc: chosenDocument, state: paymentState))
-    .modifier(DcSendSheets(type: type, doc: chosenDocument, state: sendState))
+    .modifier(PmDocumentPaymentDialogs(doc: document(paying), state: paymentState))
+    .modifier(DcSendSheets(type: type, doc: document(sending), state: sendState))
   }
 
-  private var chosenDocument: JSONValue? { chosen.flatMap { model.one.record(.documents, $0) } }
+  private func document(_ id: String?) -> JSONValue? { id.flatMap { model.one.record(.documents, $0) } }
 
   /// What a row does without opening it, by where its document stands: a payment, a reminder, its
   /// message, its editor. The page has the rest.
@@ -319,7 +321,7 @@ struct DocumentListPage: View {
     }
     if owed, PmUI.payments, PmUI.edits(model) {
       actions.main = RowAction(label: t("Record payment"), icon: .creditCard, tint: .green) {
-        chosen = doc.rid
+        paying = doc.rid
         paymentState.startRecording(doc)
       }
     } else if edits, status == "draft" {
@@ -351,7 +353,9 @@ struct DocumentListPage: View {
   }
 
   private func send(_ mode: DcSendState.Mode, _ doc: JSONValue) {
-    chosen = doc.rid
+    // One message at a time: the one being made ready is this document's.
+    guard !sendState.loading, sendState.mode == nil else { return }
+    sending = doc.rid
     DcSend.open(mode, type: type, doc: doc, state: sendState, model: model, router: router)
   }
 

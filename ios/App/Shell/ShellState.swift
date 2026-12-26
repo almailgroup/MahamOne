@@ -13,11 +13,7 @@ enum ShellTab: String, CaseIterable, Hashable, Sendable {
 @Observable
 final class ShellPages {
   var routes: [Route] = [] {
-    didSet {
-      GlowPause.hold()
-      // The back button and the swipe back; a page left by a button of its own has been felt.
-      if routes.count < oldValue.count, !routes.isEmpty || oldValue.count == 1 { Haptics.play(.back) }
-    }
+    didSet { GlowPause.hold() }
   }
 }
 
@@ -76,7 +72,13 @@ final class ShellRouter {
 
   /// The pages of one tab, for its `NavigationStack`.
   func pages(_ tab: ShellTab) -> Binding<[Route]> {
-    Binding(get: { self.stacks[tab]?.routes ?? [] }, set: { self.stacks[tab]?.routes = $0 })
+    Binding(
+      get: { self.stacks[tab]?.routes ?? [] },
+      set: { routes in
+        // The back button and the swipe back; a page left by a button of its own has been felt.
+        if routes.count < self.stacks[tab]?.routes.count ?? 0 { Haptics.play(.back) }
+        self.stacks[tab]?.routes = routes
+      })
   }
 
   /// How often the Tasks tab was tapped while on screen: its pages are its own (`TasksRouter`).

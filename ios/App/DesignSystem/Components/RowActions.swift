@@ -44,6 +44,8 @@ extension View {
 enum OpenRow {
   private static var id: UUID?
   private static var shut: (() -> Void)?
+  /// The row under the finger: it is not closed from under it.
+  static var dragged: UUID?
 
   static func opened(_ row: UUID, shut: @escaping () -> Void) {
     if id != row { close() }
@@ -59,6 +61,7 @@ enum OpenRow {
   }
 
   static func close() {
+    guard id == nil || id != dragged else { return }
     let shut = shut
     id = nil
     self.shut = nil
@@ -114,7 +117,13 @@ private struct RowActionsModifier: ViewModifier {
           onEnded: { velocity in release(velocity.map { $0 * sign }) }))
       .onDisappear {
         Haptics.pullEnded()
+        if OpenRow.dragged == id { OpenRow.dragged = nil }
         OpenRow.closed(id)
+        // Closed when the page is back, with what the record allows then.
+        rest = 0
+        slide = 0
+        full = false
+        shown = nil
       }
   }
 
@@ -144,8 +153,7 @@ private struct RowActionsModifier: ViewModifier {
   private func button(_ action: RowAction, width: CGFloat) -> some View {
     Button {
       settle(0)
-      Haptics.play(.press)
-      action.run()
+      run(action)
     } label: {
       VStack(spacing: 4) {
         IconView(action.icon, size: 20)
@@ -167,6 +175,17 @@ private struct RowActionsModifier: ViewModifier {
     .buttonStyle(.plain)
     .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: full)
     .accessibilityHidden(true)
+  }
+
+  /// Asked again as it is done: the record may have changed (paid by a colleague, say) since the
+  /// row was opened, and what it no longer allows is not done.
+  private func run(_ action: RowAction) {
+    guard let now = actions().all.first(where: { $0.id == action.id }) else {
+      Haptics.play(.limit)
+      return
+    }
+    Haptics.play(.press)
+    now.run()
   }
 
   // MARK: The finger
@@ -199,6 +218,7 @@ private struct RowActionsModifier: ViewModifier {
   private func line(_ side: CGFloat) -> CGFloat { max(room(side) + 56, width * 0.56) }
 
   private func follow(_ moved: CGFloat) {
+    OpenRow.dragged = id
     let wanted = rest + moved
     let room = room(wanted)
     guard room > 0 else {
@@ -228,6 +248,7 @@ private struct RowActionsModifier: ViewModifier {
   /// Let go (nil: taken away by the system).
   private func release(_ velocity: CGFloat?) {
     Haptics.pullEnded()
+    if OpenRow.dragged == id { OpenRow.dragged = nil }
     guard let velocity, let shown, room(slide) > 0 else {
       settle(velocity == nil ? rest : 0)
       return
@@ -236,7 +257,7 @@ private struct RowActionsModifier: ViewModifier {
     if full {
       let action = slide > 0 ? shown.main : shown.others.first
       settle(0)
-      action?.run()
+      if let action { run(action) }
       return
     }
     let side: CGFloat = slide > 0 ? 1 : -1

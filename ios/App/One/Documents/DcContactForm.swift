@@ -301,7 +301,7 @@ struct DcContactFields: View {
       people
       MoreFields(
         compact ? t("Arabic name, address, tax and Civil ID") : t("Arabic name, address, currency, payment terms and more"),
-        folds: autoFocus, needs: civilIdError != nil
+        folds: autoFocus, wrong: civilIdError != nil
       ) {
         Field(t("Arabic name"), hint: t("Printed on Arabic and bilingual documents."), optional: true) {
           TextInput(text: $contact.dcString("nameAr"))

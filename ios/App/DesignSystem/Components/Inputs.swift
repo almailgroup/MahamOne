@@ -106,8 +106,9 @@ struct Field<Content: View>: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-    // Refused: felt, as well as said in red.
-    .haptic(.error, trigger: error) { old, new in old == nil && new != nil }
+    // Refused: felt, as well as said in red. Only from a button (Save): a number still being typed
+    // is not a mistake yet.
+    .haptic(.error, trigger: error) { old, new in old == nil && new != nil && Haptics.justPressed }
   }
 }
 

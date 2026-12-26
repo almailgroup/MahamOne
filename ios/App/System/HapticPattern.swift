@@ -201,7 +201,8 @@ final class HapticEngine {
           CHHapticDynamicParameter(parameterID: .hapticSharpnessControl, value: amount * 0.5, relativeTime: 0),
         ], atTime: CHHapticTimeImmediate)
     } catch {
-      held = nil
+      // Asleep without saying so: started again at the next move.
+      lost()
     }
   }
 
