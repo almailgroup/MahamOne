@@ -419,8 +419,15 @@ for entry in "${CASES[@]}"; do
       xcrun simctl spawn "$UDID" log show --last 30s --style compact --predicate 'process == "MahamOne" AND eventMessage BEGINSWITH "MahamFocus:"' 2>/dev/null \
         | grep -o "MahamFocus: .*" || echo "  MahamFocus said nothing."
     fi
+    # Still on the launch screen (the logo and a spinner, next to no text): seen in a few cases.
+    stuck=
+    if [ "$result" != failed ] && [ -n "$AXE" ] && [[ " $args " == *" -MahamPreview 1 "* ]]; then
+      labels=$("$AXE" describe-ui --udid "$UDID" 2>/dev/null | grep -o '"AXLabel" *: *"[^"]\+"' | sort -u)
+      [ -n "$labels" ] && [ "$(echo "$labels" | wc -l)" -lt 6 ] && grep -q '"Maham One"' <<< "$labels" && stuck=1
+    fi
     # A picture this small is an empty screen: what the app was doing then, and a second look 10 seconds later.
-    if [ "$result" != failed ] && [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; then
+    if [ "$result" != failed ] && { [ -n "$stuck" ] || [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; }; then
+      [ -n "$stuck" ] && echo "  Still on the launch screen."
       echo "  The screen is empty: the app's stacks are in $name.sample.txt."
       sample "${launched##* }" 3 -file "$OUT/$name.sample.txt" > /dev/null 2>&1 || echo "  The app (${launched##* }) couldn't be sampled."
       sleep 10
