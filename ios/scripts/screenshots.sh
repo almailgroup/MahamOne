@@ -419,12 +419,10 @@ for entry in "${CASES[@]}"; do
       xcrun simctl spawn "$UDID" log show --last 30s --style compact --predicate 'process == "MahamOne" AND eventMessage BEGINSWITH "MahamFocus:"' 2>/dev/null \
         | grep -o "MahamFocus: .*" || echo "  MahamFocus said nothing."
     fi
-    # Still on the launch screen (the logo and a spinner, next to no text): seen in a few cases.
+    # Still on the launch screen: its soft colours make a picture of 3 MB, five times any page's.
     stuck=
-    if [ "$result" != failed ] && [ -n "$AXE" ] && [[ " $args " == *" -MahamPreview 1 "* ]]; then
-      labels=$("$AXE" describe-ui --udid "$UDID" 2>/dev/null | grep -o '"AXLabel" *: *"[^"]\+"' | sort -u)
-      [ -n "$labels" ] && [ "$(echo "$labels" | wc -l)" -lt 6 ] && grep -q '"Maham One"' <<< "$labels" && stuck=1
-    fi
+    if [ "$result" != failed ] && [[ " $args " == *" -MahamPreview 1 "* ]] \
+      && [ "$(stat -f %z "$OUT/$name.png")" -gt 2500000 ]; then stuck=1; fi
     # A picture this small is an empty screen: what the app was doing then, and a second look 10 seconds later.
     if [ "$result" != failed ] && { [ -n "$stuck" ] || [ "$(stat -f %z "$OUT/$name.png")" -lt 120000 ]; }; then
       [ -n "$stuck" ] && echo "  Still on the launch screen."
