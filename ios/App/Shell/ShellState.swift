@@ -55,6 +55,8 @@ final class ShellRouter {
   @ObservationIgnored var showsPeople: @MainActor () -> Bool = { OwnerLimits.opensPeople(AppModel.shared) }
 
   #if DEBUG
+    private static var askedPreview = false
+
     init() {
       // Preview mode (App/Preview): opens on the page the launch asks for.
       if PreviewMode.isOn, PreviewMode.options.department == .one {
@@ -63,8 +65,13 @@ final class ShellRouter {
           self.tab = tab
         } else {
           place(Route(path: address))
-          // A list's query too (`/cheques?filter=week`), as a link's.
-          ListChipRequest.shared.ask(address)
+          // A list's query too (`/cheques?filter=week`), as a link's. Once: SwiftUI makes this object
+          // anew each time it draws the root view (keeping the first), and a request made while it
+          // draws has it draw again, without end.
+          if !Self.askedPreview {
+            Self.askedPreview = true
+            ListChipRequest.shared.ask(address)
+          }
         }
       }
     }
