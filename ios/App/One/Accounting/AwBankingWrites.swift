@@ -164,7 +164,7 @@ private struct AwTransferDialog: ViewModifier {
       }
       saving = false
       guard saved != nil else { return }
-      model.confirm(t("Transfer recorded"))
+      model.confirm(t("Transfer recorded"), haptic: .money)
       isPresented = false
     }
   }

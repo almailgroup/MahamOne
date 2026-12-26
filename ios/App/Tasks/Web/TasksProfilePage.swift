@@ -178,7 +178,7 @@ struct TasksProfilePage: View {
         model.confirm(tt("avatar.updated"))
       } else {
         try await repo.setOwnAvatar("", userId: me.id)
-        model.confirm(tt("avatar.removed"))
+        model.confirm(tt("avatar.removed"), haptic: .delete)
       }
       Haptics.play(.success)
       await model.tasks.refresh()
@@ -305,6 +305,7 @@ struct TasksProfilePage: View {
                 .foregroundStyle(palette.slate(900))
             }
           }
+          .stepHaptic(binding.wrappedValue.dueSoonLeadHours)
           Text(tt("remind.officeHours")).font(.web(12)).foregroundStyle(palette.slate(500))
           WebButton(tt("remind.save"), loading: savingPrefs) { Task { await savePrefs(me) } }
         }

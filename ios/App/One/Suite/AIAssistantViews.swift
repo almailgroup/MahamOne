@@ -186,6 +186,7 @@ private struct AssistantMorning: ViewModifier {
       // Seen only once it was shown: until then the day is still to come.
       guard free else { return }
       UserDefaults.standard.set(today, forKey: key)
+      Haptics.play(.knock)
       model.ai.openReport()
     }
   }

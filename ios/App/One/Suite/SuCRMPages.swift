@@ -457,6 +457,7 @@ private struct SuProspectList: View {
 private struct SuProspectRow: View {
   let prospect: SuProspect
   let format: CompanyFormat
+  @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
   @Environment(\.palette) private var palette
 
@@ -471,6 +472,18 @@ private struct SuProspectRow: View {
       }
     } action: {
       router.push(.contact(.customer, id: prospect.client.rid))
+    }
+    .rowActions {
+      var actions = RowActions()
+      if DcWrite.documents, DcWrite.edits(model) {
+        actions.main = RowAction(label: t("New quote"), icon: .plus) {
+          NewIntent.start(client: prospect.client.rid)
+          router.push(.newSalesDocument(.quote))
+        }
+      }
+      let phone = prospect.client.text("phone")
+      actions.others = [RowAction.call(phone), RowAction.whatsapp(phone)].compactMap { $0 }
+      return actions
     }
   }
 

@@ -231,6 +231,8 @@ struct RecordListPage<Row: View, Footer: View>: View {
   var export: (([Rec]) -> CsvExport)?
   /// Another button in the header, before Export CSV (the quotes' Quote design).
   var extra: RecordListAction?
+  /// Its rows have actions of their own (`rowActions`): told once.
+  var swipes = false
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -248,10 +250,11 @@ struct RecordListPage<Row: View, Footer: View>: View {
     chipFilter: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil,
-    export: (([Rec]) -> CsvExport)? = nil, extra: RecordListAction? = nil,
+    export: (([Rec]) -> CsvExport)? = nil, extra: RecordListAction? = nil, swipes: Bool = false,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
     self.extra = extra
+    self.swipes = swipes
     self.title = title
     self.description = description
     self.records = records
@@ -294,6 +297,7 @@ struct RecordListPage<Row: View, Footer: View>: View {
           }
         }
       } else {
+        if swipes { SwipeHint() }
         ListCard {
           if !chips.isEmpty {
             Segmented(

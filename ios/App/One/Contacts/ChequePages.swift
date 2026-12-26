@@ -173,7 +173,7 @@ struct CtChequesPage: View {
           let waitingOn = self.waitingOn
           ForEach(rows.prefix(shown).map(Rec.init)) { record in
             CtChequeRow(payment: record.raw, outgoing: outgoing, today: today, waiting: waitingOn.contains(record.id))
-              .contextMenu { rowMenu(record.raw) }
+              .rowActions { actions(record.raw) }
           }
           if rows.count > shown {
             ListShowMore(remaining: rows.count - shown) { shown += 50 }
@@ -206,22 +206,29 @@ struct CtChequesPage: View {
 
   /// `ChequeActionsMenu`: the cheque's actions where the person may change it, then its payment,
   /// Print cheque (when it can be printed) and Print voucher, opened as the payment's page opens them.
-  @ViewBuilder private func rowMenu(_ payment: JSONValue) -> some View {
-    let actions = PmUI.edits(model) && PmUI.cheques ? PmChequeAction.available(payment) : []
-    ForEach(actions) { action in
-      Button(action.label, role: action == .returned || action == .cancel ? .destructive : nil) {
+  /// Swiped: the next step of its life (Deposit at bank, Mark cleared).
+  private func actions(_ payment: JSONValue) -> RowActions {
+    let known = PmUI.edits(model) && PmUI.cheques ? PmChequeAction.available(payment) : []
+    var steps = known.map { action in
+      RowAction(
+        label: action.label, icon: action.icon, tint: action == .clear ? .green : .blue,
+        danger: action == .returned || action == .cancel
+      ) {
         rowPayment = payment
         rowActions.prepare(action, payment: payment)
       }
     }
-    if !actions.isEmpty { Divider() }
-    Button(t("Open payment {number}", ["number": payment.str("number")])) {
-      router.push(.payment(payment.str("direction") == "out" ? .made : .received, id: payment.rid))
-    }
+    var actions = RowActions()
+    if let first = steps.first, !first.danger { actions.main = steps.removeFirst() }
+    actions.others = [
+      RowAction(label: t("Print voucher"), icon: .printer, tint: .gray) { openVoucher(payment) }
+    ]
+    actions.more = steps
     if PmChequePrintPage.printable(payment, model: model) {
-      Button(t("Print cheque")) { router.push(.chequePrint(id: payment.rid)) }
+      actions.more.append(
+        RowAction(label: t("Print cheque"), icon: .printer) { router.push(.chequePrint(id: payment.rid)) })
     }
-    Button(t("Print voucher")) { openVoucher(payment) }
+    return actions
   }
 
   /// The payment's voucher in the iPhone's viewer, where it can be printed (the payment page's Voucher).

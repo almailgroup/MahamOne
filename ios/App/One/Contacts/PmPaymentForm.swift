@@ -469,7 +469,7 @@ struct PmPaymentFormPage: View {
       let saved = try await one.write { ctx in try PmPayments.savePayment(ctx, input, link: link, tr: tr) }
       // The payment is saved even when its files can't be: say so.
       if await commitFiles(input.rid) {
-        model.confirm(t("Payment {number} saved", ["number": saved.str("number")]))
+        model.confirm(t("Payment {number} saved", ["number": saved.str("number")]), haptic: .money)
       } else {
         model.toast = Toast(
           kind: .error,
@@ -509,7 +509,7 @@ struct PmPaymentFormPage: View {
       }
       // Its scans go with the request.
       _ = await commitFiles(payment?.rid ?? "")
-      model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
+      model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."), haptic: .send)
       asking = nil
       original = payment
       if let id {

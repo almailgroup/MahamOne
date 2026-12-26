@@ -71,6 +71,9 @@ struct WebPage<Content: View>: View {
       .defaultScrollAnchor(PreviewMode.isOn ? PreviewMode.options.scroll.map { UnitPoint(x: 0.5, y: $0) } : nil)
     #endif
     .modifier(PullToRefresh(action: refresh))
+    .onScrollPhaseChange { _, phase in
+      if phase == .interacting { OpenRow.close() }
+    }
     .background { PageBackdrop() }
     .task {
       guard !settled else { return }
@@ -118,7 +121,7 @@ extension WebPage {
   }
 }
 
-/// Pull to refresh, when the page can reload: the refresh haptic as it starts.
+/// Pull to refresh, when the page can reload: felt as it starts, and as the new figures land.
 private struct PullToRefresh: ViewModifier {
   let action: (@Sendable () async -> Void)?
 
@@ -127,6 +130,7 @@ private struct PullToRefresh: ViewModifier {
       content.refreshable {
         await Haptics.refresh()
         await action()
+        await MainActor.run { Haptics.play(.refreshed) }
       }
     } else {
       content

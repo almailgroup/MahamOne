@@ -1384,11 +1384,13 @@ struct TasksListPage: View {
           }
           .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, let task = tasks.first(where: { $0.id == id }) else { return false }
+            Haptics.play(.drop)
             Task { await drop(task, on: status, among: rows) }
             return true
           } isTargeted: { over in
             if over {
               dropTarget = status
+              Haptics.play(.align)
             } else if dropTarget == status {
               dropTarget = nil
             }
@@ -1492,7 +1494,7 @@ struct TasksListPage: View {
         guard let repo = model.tasks.repository else { return }
         do {
           try await repo.deleteProject(project.id)
-          model.confirm(tt("project.deleted"))
+          model.confirm(tt("project.deleted"), haptic: .delete)
           await model.tasks.refresh()
           router.go(.home)
         } catch {

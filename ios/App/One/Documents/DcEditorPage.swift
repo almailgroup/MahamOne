@@ -323,7 +323,7 @@ struct DcEditorPage: View {
           ctx, kind: kind, subject: request.subject, proposal: request.proposal, reason: why, byName: ctx.userName,
           link: link)
       }
-      model.confirm(t("Sent for approval"))
+      model.confirm(t("Sent for approval"), haptic: .send)
       asking = nil
       original = doc
       // `navigate(document)`: the document's page (in the form's place when opened from the + menu).

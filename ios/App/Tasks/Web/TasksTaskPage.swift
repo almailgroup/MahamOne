@@ -303,6 +303,7 @@ struct TasksTaskPage: View {
                 .font(.web(14, .medium, tabular: true))
                 .foregroundStyle(palette.slate(900))
             }
+            .stepHaptic(draft.repeatInterval)
           }
           Text(tt("task.repeatHint")).font(.web(12)).foregroundStyle(palette.slate(500))
         }

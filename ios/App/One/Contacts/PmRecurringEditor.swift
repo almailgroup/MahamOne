@@ -622,7 +622,7 @@ struct PmRecurringMenu: View {
       Task { @MainActor in
         do {
           try await model.one.write { ctx in PmRecurring.deleteProfile(ctx, id: id) }
-          model.confirm(t("Deleted"))
+          model.confirm(t("Deleted"), haptic: .delete)
           // From its page: the list (the list's own row stays where it is).
           if !inList { router.leave(to: .recurring) }
         } catch {

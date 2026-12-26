@@ -246,7 +246,7 @@ struct TasksMembersSheet: View {
     do {
       try await repo.removeProjectMember(projectId, userId: person.id)
       members.removeAll { $0.id == person.id }
-      model.confirm(tt("members.removed", ["name": person.displayName]))
+      model.confirm(tt("members.removed", ["name": person.displayName]), haptic: .delete)
     } catch {
       model.show(error)
     }

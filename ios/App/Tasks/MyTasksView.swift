@@ -52,6 +52,7 @@ struct MyTasksView: View {
     .refreshable {
       await Haptics.refresh()
       await model.tasks.refresh()
+      Haptics.play(.refreshed)
     }
     .animation(.smooth, value: model.tasks.myTasks)
   }

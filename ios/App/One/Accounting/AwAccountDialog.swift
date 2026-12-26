@@ -300,7 +300,7 @@ private struct AwAccountDialog: ViewModifier {
       let deleted = await AwSave.perform(model, failed: { error = $0 }) { ctx, _ in try AwAccounts.delete(ctx, id: id) }
       saving = false
       if deleted {
-        model.confirm(t("Account deleted"))
+        model.confirm(t("Account deleted"), haptic: .delete)
         account = nil
       }
     }

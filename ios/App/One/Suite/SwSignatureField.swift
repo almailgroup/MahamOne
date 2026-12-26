@@ -267,7 +267,7 @@ private struct SwSignaturePad: View {
           WebButton(t("Clear"), icon: .eraser, variant: .ghost) { strokes = [] }
           Spacer(minLength: 0)
           WebButton(t("Cancel"), variant: .outline) { onDone(nil) }
-          WebButton(t("Use this signature")) { onDone(export()) }
+          WebButton(t("Use this signature"), haptic: .drawn) { onDone(export()) }
             .disabled(strokes.isEmpty)
         }
         Spacer(minLength: 0)
@@ -290,6 +290,7 @@ private struct SwSignaturePad: View {
                 strokes[strokes.count - 1].append(value.location)
               } else {
                 drawingStroke = true
+                Haptics.play(.tick)
                 strokes.append([value.location])
               }
             }

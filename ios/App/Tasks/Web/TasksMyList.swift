@@ -753,7 +753,7 @@ struct TasksShareNoteSheet: View {
       try await repo.unshareNote(noteId: note.id, userId: profile.id)
       shared.removeAll { $0.id == profile.id }
       changed()
-      model.confirm(tt("share.removed", ["name": profile.displayName]))
+      model.confirm(tt("share.removed", ["name": profile.displayName]), haptic: .delete)
     } catch {
       model.show(error)
     }

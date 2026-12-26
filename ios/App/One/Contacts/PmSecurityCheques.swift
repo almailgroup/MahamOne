@@ -286,13 +286,13 @@ struct PmSecurityActionList: View {
         let tr = PmUI.words
         do {
           try await model.one.write { ctx in try PmCheques.deleteSecurity(ctx, id: id, link: link) }
-          model.confirm(t("Security cheque {number} deleted", ["number": number]))
+          model.confirm(t("Security cheque {number} deleted", ["number": number]), haptic: .delete)
         } catch let wait as PmChequeConfirmationRequired {
           do {
             try await model.one.write { ctx in
               try PmChequeApprovals.requestConfirmation(ctx, wait.ask, byName: ctx.userName, link: link, tr: tr)
             }
-            model.confirm(t("Sent for confirmation"))
+            model.confirm(t("Sent for confirmation"), haptic: .send)
           } catch {
             PmUI.fail(model, error)
           }

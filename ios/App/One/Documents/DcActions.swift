@@ -218,7 +218,7 @@ struct DcActionRunner {
         let id = doc.rid
         let link = self.link
         try await one.write { ctx in try DcDocuments.deleteDocument(ctx, id: id, link: link) }
-        model.confirm(t("{document} deleted", ["document": t(type.singular)]))
+        model.confirm(t("{document} deleted", ["document": t(type.singular)]), haptic: .delete)
         router.leave(to: DcWrite.listRoute(type))
       }
     }
@@ -304,7 +304,7 @@ struct DcActionRunner {
           try DcApprovals.requestApproval(
             ctx, kind: kind, subject: subject, reason: reason, byName: ctx.userName, link: link)
         }
-        model.confirm(t("Sent for approval"))
+        model.confirm(t("Sent for approval"), haptic: .send)
       })
   }
 

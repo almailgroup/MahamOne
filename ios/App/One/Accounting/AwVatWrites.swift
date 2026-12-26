@@ -190,7 +190,7 @@ private struct AwVatPaymentDialog: ViewModifier {
       }
       saving = false
       guard saved != nil else { return }
-      model.confirm(pay ? t("VAT payment recorded") : t("VAT refund recorded"))
+      model.confirm(pay ? t("VAT payment recorded") : t("VAT refund recorded"), haptic: .money)
       record = nil
     }
   }

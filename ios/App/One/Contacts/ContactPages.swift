@@ -132,10 +132,35 @@ struct CtContactListPage: View {
       emptyIcon: copy.icon, emptyTitle: copy.emptyTitle, emptyDescription: copy.empty, noMatch: copy.noMatch,
       export: { visible in csv(visible.map(\.raw), stats: self.stats(format: format), format: format) },
       // Every contact at once, as the web's list (no "Show more").
-      paged: false
+      paged: false, swipes: true
     ) { record in
       CtContactRow(contact: record.raw, kind: kind, stats: stats[record.id] ?? CtContactStats(), format: format)
+        .rowActions { actions(record.raw) }
     }
+  }
+
+  /// A new invoice (or bill) for them; ring them or write to them; what they paid.
+  private func actions(_ contact: JSONValue) -> RowActions {
+    let vendor = kind == .vendor
+    var actions = RowActions()
+    if DcWrite.documents, DcWrite.edits(model), !contact.flag("archived") {
+      let type: DocType = vendor ? .bill : .invoice
+      actions.main = RowAction(label: t(type.newLabel), icon: .plus) {
+        NewIntent.start(client: contact.rid)
+        router.push(type.newRoute)
+      }
+    }
+    let person = contact.list("contacts").first { $0.text("phone") != nil }
+    let phone = contact.text("phone") ?? person?.text("phone")
+    actions.others = [RowAction.call(phone), RowAction.whatsapp(phone)].compactMap { $0 }
+    if PmUI.payments, PmUI.edits(model), !contact.flag("archived") {
+      actions.more.append(
+        RowAction(label: t("Record payment"), icon: .creditCard) {
+          NewIntent.start(client: contact.rid)
+          router.push(.newPayment(vendor ? .made : .received))
+        })
+    }
+    return actions
   }
 
   /// `exportCsv`: the contacts shown, with what they were invoiced (or billed) and still owe.

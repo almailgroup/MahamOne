@@ -157,7 +157,7 @@ struct PmPaymentActions: View {
         let link = model.one.writeLink
         do {
           try await model.one.write { ctx in try PmPayments.deletePayment(ctx, id: id, link: link) }
-          model.confirm(t("Payment deleted"))
+          model.confirm(t("Payment deleted"), haptic: .delete)
           router.leave(to: .payments(out ? .made : .received))
         } catch let wait as PmChequeConfirmationRequired {
           state.note = ""
@@ -336,7 +336,7 @@ struct PmChequeDialogs: ViewModifier {
           try await model.one.write { ctx in
             try PmChequeApprovals.requestConfirmation(ctx, wait.ask, byName: ctx.userName, link: link, tr: tr)
           }
-          model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
+          model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."), haptic: .send)
           state.action = nil
         } catch {
           PmUI.fail(model, error)
@@ -359,7 +359,7 @@ struct PmChequeDialogs: ViewModifier {
         try await model.one.write { ctx in
           try PmChequeApprovals.requestConfirmation(ctx, ask, reason: note, byName: ctx.userName, link: link, tr: tr)
         }
-        model.confirm(t("Sent for confirmation"))
+        model.confirm(t("Sent for confirmation"), haptic: .send)
         state.asking = nil
       } catch {
         PmUI.fail(model, error)

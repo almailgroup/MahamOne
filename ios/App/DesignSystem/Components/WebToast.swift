@@ -42,7 +42,7 @@ private struct WebToastModifier: ViewModifier {
       .animation(.timingCurve(0.16, 1, 0.3, 1, duration: 0.4), value: toast?.id)
       .onChange(of: toast?.id) { _, id in
         guard id != nil, let shown = toast else { return }
-        Haptics.play(shown.kind == .error ? .error : .success)
+        Haptics.play(shown.kind == .error ? .error : shown.haptic)
         UIAccessibility.post(notification: .announcement, argument: shown.message)
       }
   }

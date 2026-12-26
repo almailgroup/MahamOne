@@ -41,6 +41,8 @@ enum SuSettings {
     SuSettingsItem(path: "import", label: "Import data", icon: .fileUp),
     SuSettingsItem(path: "data", label: "Backup & data", icon: .database),
     SuSettingsItem(path: "appearance", label: "Appearance", icon: .palette),
+    // The app's own: the website has none.
+    SuSettingsItem(path: "haptics", label: "Haptics", icon: .smartphone),
   ]
 
   /// The section asked for; any other opens the company profile, as on the web.
@@ -96,7 +98,7 @@ extension SuSettings {
     ("Company", ["company", "companies", "team", "approvals", "links"]),
     ("Documents", ["documents", "numbering", "labels", "emails", "payments", "items", "taxes"]),
     ("Accounts and data", ["accounting", "import", "data", "compliance"]),
-    ("You", ["account", "alerts", "ai", "cloud", "appearance"]),
+    ("You", ["account", "alerts", "ai", "cloud", "appearance", "haptics"]),
   ]
 
   static func item(_ path: String) -> SuSettingsItem {
@@ -111,6 +113,7 @@ extension SuSettings {
     case "approvals", "data", "cloud": .teal
     case "links", "numbering", "accounting": .blue
     case "labels", "ai", "appearance": .violet
+    case "haptics": .teal
     case "emails", "taxes": .amber
     case "alerts", "compliance": .red
     default: .gray
@@ -164,6 +167,8 @@ private struct SuSettingsSectionView: View {
         SuAccountSettings()
       case "appearance":
         SuAppearanceSettings()
+      case "haptics":
+        SuHapticsSettings()
       case "cloud":
         SuCloudSettings()
       case "team" where model.one.company != nil:

@@ -41,6 +41,8 @@ struct CtListPage<Row: View, Footer: View>: View {
   var export: (([Rec]) -> CsvExport)?
   /// "Show more" after every 50 rows; off, every row at once.
   var paged: Bool
+  /// Its rows have actions of their own (`rowActions`): told once.
+  var swipes: Bool
   let row: (Rec) -> Row
   let footer: ([Rec]) -> Footer
 
@@ -58,7 +60,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
-    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true,
+    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true, swipes: Bool = false,
     @ViewBuilder row: @escaping (Rec) -> Row, @ViewBuilder footer: @escaping ([Rec]) -> Footer
   ) {
     self.title = title
@@ -76,6 +78,7 @@ struct CtListPage<Row: View, Footer: View>: View {
     self.noMatch = noMatch
     self.export = export
     self.paged = paged
+    self.swipes = swipes
     self.row = row
     self.footer = footer
     _selection = State(initialValue: initial)
@@ -123,6 +126,7 @@ struct CtListPage<Row: View, Footer: View>: View {
       }
     } else {
       let visible = filtered
+      if swipes { SwipeHint() }
       ListCard {
         filterView
         TextInput(text: $query, placeholder: searchPlaceholder, leadingIcon: .search)
@@ -179,14 +183,14 @@ extension CtListPage where Footer == EmptyView {
     matches: ((Rec, String) -> Bool)? = nil, searchPlaceholder: String = t("Search"),
     searchText: ((Rec) -> String)? = nil, newLabel: String? = nil, onNew: (() -> Void)? = nil,
     emptyIcon: Icon = .inbox, emptyTitle: String, emptyDescription: String? = nil, noMatch: String,
-    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true,
+    export: (([Rec]) -> CsvExport)? = nil, paged: Bool = true, swipes: Bool = false,
     @ViewBuilder row: @escaping (Rec) -> Row
   ) {
     self.init(
       title: title, description: description, records: records, filter: filter, initial: initial,
       matches: matches, searchPlaceholder: searchPlaceholder, searchText: searchText, newLabel: newLabel,
       onNew: onNew, emptyIcon: emptyIcon, emptyTitle: emptyTitle, emptyDescription: emptyDescription,
-      noMatch: noMatch, export: export, paged: paged, row: row, footer: { _ in EmptyView() })
+      noMatch: noMatch, export: export, paged: paged, swipes: swipes, row: row, footer: { _ in EmptyView() })
   }
 }
 

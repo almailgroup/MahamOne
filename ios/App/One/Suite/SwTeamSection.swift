@@ -398,7 +398,7 @@ struct SwTeamSection: View {
         do {
           try await api.deleteCompany(company: company, files: files)
           await model.forgetCompany(company)
-          model.confirm(t("{name} deleted", ["name": deleted]))
+          model.confirm(t("{name} deleted", ["name": deleted]), haptic: .delete)
           router.push(.home)
         } catch {
           model.toast = Toast(kind: .error, message: SwTeamWords.message(error))

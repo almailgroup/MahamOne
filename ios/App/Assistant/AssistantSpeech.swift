@@ -345,7 +345,7 @@ final class AssistantVoice {
         }
         self.listener = listener
         ready = true
-        if onDevice { Haptics.play(.open) }
+        if onDevice { Haptics.play(.start) }
         closing = false
         capped = false
         var ending = finishing(after: Self.patience)
@@ -389,7 +389,7 @@ final class AssistantVoice {
         } else {
           listening = false
           ready = false
-          Haptics.play(.tap)
+          Haptics.play(.stop)
           heard(said, capped || cut)
         }
         return

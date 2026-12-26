@@ -92,13 +92,13 @@ struct TaskEditorView: View {
 
   private var detailsSection: some View {
     Section {
-      Picker("Status", selection: $draft.status) {
+      Picker("Status", selection: $draft.status.felt()) {
         ForEach(TaskStatus.allCases) { status in
           Label(status.label, systemImage: status.symbol)
             .tag(status)
         }
       }
-      Picker("Priority", selection: $draft.priority) {
+      Picker("Priority", selection: $draft.priority.felt()) {
         ForEach(TaskPriority.allCases) { priority in
           Text(priority.label)
             .tag(priority)
@@ -234,6 +234,7 @@ struct TaskEditorView: View {
         Stepper(value: $draft.repeatInterval, in: 1...365) {
           TaskRepeatText(unit: unit, interval: draft.repeatInterval)
         }
+        .stepHaptic(draft.repeatInterval)
       }
     } footer: {
       if draft.repeatEvery != nil {

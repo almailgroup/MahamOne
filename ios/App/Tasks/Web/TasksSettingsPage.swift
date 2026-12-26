@@ -229,7 +229,7 @@ struct TasksSettingsPage: View {
     defer { holidayBusy = false }
     do {
       try await repo.removeHoliday(from: run.from, to: run.to)
-      model.confirm(tt("holiday.removed"))
+      model.confirm(tt("holiday.removed"), haptic: .delete)
       await reloadHolidays()
     } catch {
       model.show(error)
@@ -292,7 +292,7 @@ struct TasksSettingsPage: View {
           try await repo.deleteLabel(label.id)
           labels.removeAll { $0.id == label.id }
           model.tasks.labelsChanged(labels)
-          model.confirm(tt("label.removed", ["name": label.name]))
+          model.confirm(tt("label.removed", ["name": label.name]), haptic: .delete)
         } catch {
           model.show(error)
         }
@@ -431,6 +431,7 @@ private struct TasksTemplateSheet: View {
           Stepper(value: $days, in: 0...365) {
             Text("\(days) \(tt("template.workingDays"))").font(.web(14, tabular: true))
           }
+          .stepHaptic(days)
         }
         if let problem { AwFormError(text: problem) }
         Spacer(minLength: 0)

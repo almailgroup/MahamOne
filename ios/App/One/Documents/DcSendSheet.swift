@@ -433,6 +433,7 @@ struct DcSendSheets: ViewModifier {
     let marking = state.markAsSent && doc.str("status") == "draft"
     let reminder = self.reminder
     state.mode = nil
+    Haptics.play(.send)
     // The assistant doesn't ask for this client's reminder again for a few days.
     if reminder { AssistantLater.shared.reminded(doc.str("clientId")) }
     // A quote that went out again is not asked for again for a week.

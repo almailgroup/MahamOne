@@ -28,7 +28,11 @@ struct TasksBellSheet: View {
         .padding(.vertical, 8)
       }
       .background(palette.surface.ignoresSafeArea())
-      .refreshable { await model.tasks.refresh() }
+      .refreshable {
+        await Haptics.refresh()
+        await model.tasks.refresh()
+        Haptics.play(.refreshed)
+      }
       .navigationTitle(tt("bell.label"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {

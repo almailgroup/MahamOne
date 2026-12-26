@@ -252,6 +252,10 @@ struct DocumentListPage: View {
   let type: DocType
   @Environment(AppModel.self) private var model
   @Environment(ShellRouter.self) private var router
+  /// The document a row's action is for: its payment and its message open over the list.
+  @State private var chosen: String?
+  @State private var paymentState = PmDocumentPaymentState()
+  @State private var sendState = DcSendState()
 
   var body: some View {
     let one = model.one
@@ -288,12 +292,67 @@ struct DocumentListPage: View {
         ? RecordListAction(label: t("Quote design"), icon: .palette) {
           SuTemplatesPage.opening = "quote"
           router.push(.templates)
-        } : nil
+        } : nil,
+      swipes: true
     ) { record in
       DocumentRow(doc: record.raw, type: type, format: format, waiting: waiting.contains(record.id))
+        .rowActions { actions(record.raw) }
     } footer: { visible in
       DocumentListFooter(docs: visible.map(\.raw), type: type, format: format, today: today)
     }
+    .modifier(PmDocumentPaymentDialogs(doc: chosenDocument, state: paymentState))
+    .modifier(DcSendSheets(type: type, doc: chosenDocument, state: sendState))
+  }
+
+  private var chosenDocument: JSONValue? { chosen.flatMap { model.one.record(.documents, $0) } }
+
+  /// What a row does without opening it, by where its document stands: a payment, a reminder, its
+  /// message, its editor. The page has the rest.
+  private func actions(_ doc: JSONValue) -> RowActions {
+    let edits = DcWrite.documents && DcWrite.edits(model)
+    let status = doc.str("status")
+    let issued = status == "sent" || status == "partial"
+    let owed = (type == .invoice || type == .bill) && issued && (doc.obj("totals")?.num("balance") ?? 0) > 0
+    var actions = RowActions()
+    let edit = RowAction(label: t("Edit"), icon: .pencil, tint: .gray) {
+      router.push(DcWrite.editRoute(type, id: doc.rid))
+    }
+    if owed, PmUI.payments, PmUI.edits(model) {
+      actions.main = RowAction(label: t("Record payment"), icon: .creditCard, tint: .green) {
+        chosen = doc.rid
+        paymentState.startRecording(doc)
+      }
+    } else if edits, status == "draft" {
+      actions.main = RowAction(label: t("Edit"), icon: .pencil, tint: .blue, run: edit.run)
+    }
+    if owed, type == .invoice {
+      actions.others.append(
+        RowAction(label: t("Send reminder"), icon: .bellRing, tint: .amber) { send(.email(reminder: true), doc) })
+    }
+    // A draft may take its number as it goes out: only from the menu, never by a swipe too far.
+    let whatsapp = RowAction(label: t("WhatsApp"), icon: .messageCircle, tint: .green) { send(.whatsapp, doc) }
+    if DcSend.whatsapp.contains(type), status != "void" {
+      if status == "draft" { actions.more.append(whatsapp) } else { actions.others.append(whatsapp) }
+    }
+    if DcSend.emailed.contains(type), status != "void" {
+      let email = RowAction(label: t("Send by email"), icon: .send, tint: .blue) { send(.email(reminder: false), doc) }
+      if status == "draft" || owed { actions.more.append(email) } else { actions.others.insert(email, at: 0) }
+    }
+    if edits, status != "draft", status != "void", status != "cancelled" {
+      if type.isPurchase { actions.others.append(edit) } else { actions.more.append(edit) }
+    }
+    if let id = doc.text("clientId"), model.one.record(.clients, id) != nil {
+      actions.more.append(
+        RowAction(
+          label: type.isPurchase ? t("Open vendor") : t("Open client"), icon: type.isPurchase ? .truck : .userRound
+        ) { router.push(.contact(type.isPurchase ? .vendor : .customer, id: id)) })
+    }
+    return actions
+  }
+
+  private func send(_ mode: DcSendState.Mode, _ doc: JSONValue) {
+    chosen = doc.rid
+    DcSend.open(mode, type: type, doc: doc, state: sendState, model: model, router: router)
   }
 
   /// `exportCsv`: the documents shown, as the web exports them.

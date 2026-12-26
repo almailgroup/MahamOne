@@ -898,7 +898,7 @@ struct TasksThreadPage: View {
     do {
       try await repo.deleteDirectMessage(id: message.id)
       messages.removeAll { $0.id == message.id }
-      model.confirm(tt("dm.deleted"))
+      model.confirm(tt("dm.deleted"), haptic: .delete)
     } catch {
       model.show(error)
     }

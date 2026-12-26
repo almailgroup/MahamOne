@@ -225,7 +225,7 @@ struct PmDocumentPaymentDialogs: ViewModifier {
         }
         // Then its files, as the web's `attachments.commit` saves them.
         if await DcDraftFiles.commit(model, files, ownerId: paymentId) {
-          model.confirm(t("Payment of {amount} recorded", ["amount": amount]))
+          model.confirm(t("Payment of {amount} recorded", ["amount": amount]), haptic: .money)
         } else {
           model.toast = Toast(
             kind: .error,
@@ -242,7 +242,7 @@ struct PmDocumentPaymentDialogs: ViewModifier {
             try PmChequeApprovals.requestConfirmation(ctx, wait.ask, byName: ctx.userName, link: link, tr: tr)
           }
           _ = await DcDraftFiles.commit(model, files, ownerId: paymentId)
-          model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."))
+          model.confirm(t("Sent for confirmation. The cheque is recorded once an approver confirms it."), haptic: .send)
           state.files = []
           state.recording = false
         } catch {
@@ -283,7 +283,7 @@ struct PmDocumentPaymentDialogs: ViewModifier {
         try await model.one.write { ctx in
           try PmPayments.savePayment(ctx, PmPayments.createPayment(ctx, companyId: companyId, patch), link: link, tr: tr)
         }
-        model.confirm(done)
+        model.confirm(done, haptic: .money)
         state.applying = false
       } catch {
         PmUI.fail(model, error)
@@ -662,7 +662,7 @@ struct PmPaymentLinkCard: View {
       Task { @MainActor in
         do {
           try await model.one.write { ctx in try PmPayments.setPaymentLink(ctx, documentId: id) }
-          model.confirm(t("Payment link removed"))
+          model.confirm(t("Payment link removed"), haptic: .delete)
         } catch {
           PmUI.fail(model, error)
         }

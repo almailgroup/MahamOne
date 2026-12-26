@@ -18,6 +18,8 @@ struct Toast: Identifiable, Equatable {
   let message: String
   /// A button on the toast (Undo), which then stays ten seconds.
   var action: ToastAction?
+  /// What it feels like: saved, unless it says more (deleted, sent, money recorded).
+  var haptic: Haptic = .success
 
   static func == (a: Toast, b: Toast) -> Bool { a.id == b.id }
 }
@@ -360,6 +362,7 @@ final class AppModel {
 
   func unlock() async {
     if await Biometrics.authenticate(reason: String(localized: "Unlock Maham One")) {
+      Haptics.play(.unlock)
       phase = .ready
       await refreshAll()
     }
@@ -516,8 +519,8 @@ final class AppModel {
     }
   }
 
-  func confirm(_ message: String, action: ToastAction? = nil) {
-    toast = Toast(kind: .success, message: message, action: action)
+  func confirm(_ message: String, haptic: Haptic = .success, action: ToastAction? = nil) {
+    toast = Toast(kind: .success, message: message, action: action, haptic: haptic)
   }
 }
 

@@ -171,6 +171,7 @@ private struct PeEmployeesView: View {
                     router.push(.employee(id: e.id))
                   }
                 }
+                .rowActions { selecting == nil ? actions(e) : RowActions() }
               }
               if shown.count > shownCount {
                 ListShowMore(remaining: shown.count - shownCount) { shownCount += 50 }
@@ -196,6 +197,28 @@ private struct PeEmployeesView: View {
       }
       .ownPage()
     }
+  }
+
+  /// Leave, a letter; ring them or write to them.
+  private func actions(_ employee: PeEmployee) -> RowActions {
+    var actions = RowActions()
+    if employee.isCurrent, PwKinds.can(PwKinds.leave) {
+      actions.main = RowAction(label: t("Record leave"), icon: .calendarDays, tint: .teal) {
+        router.openHere(path: "/payroll/leave") {
+          PwSaidRequest.shared.ask(AssistantDraft(kind: "leave"), employee: employee.id)
+        }
+      }
+    }
+    actions.others = [RowAction.call(employee.phone), RowAction.whatsapp(employee.phone)].compactMap { $0 }
+    if employee.isCurrent, PwKinds.can(PwKinds.loan) {
+      actions.more.append(
+        RowAction(label: t("New loan or advance"), icon: .handCoins) {
+          router.openHere(path: "/payroll/loans") {
+            PwSaidRequest.shared.ask(AssistantDraft(kind: "loan"), employee: employee.id)
+          }
+        })
+    }
+    return actions
   }
 
   /// Select, then a department for those ticked (`AssignDepartmentDialog`).
@@ -2136,7 +2159,7 @@ struct PePhotoEditor: View {
       Task { @MainActor in
         do {
           try await model.one.write { ctx in PwEmployees.removePhoto(ctx, employeeId: id) }
-          model.confirm(t("Photo removed"))
+          model.confirm(t("Photo removed"), haptic: .delete)
         } catch {
           DcWrite.fail(model, error)
         }

@@ -627,10 +627,10 @@ struct SuCloudSettings: View {
       do {
         if ask.confirmation {
           try await model.one.sendParkedForConfirmation(ask.entry, reason: text)
-          model.confirm(t("Sent for confirmation"))
+          model.confirm(t("Sent for confirmation"), haptic: .send)
         } else {
           try await model.one.sendParkedForApproval(ask.entry, reason: text)
-          model.confirm(t("Sent for approval"))
+          model.confirm(t("Sent for approval"), haptic: .send)
         }
         asking = nil
         reason = ""

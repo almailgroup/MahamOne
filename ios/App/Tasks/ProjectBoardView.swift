@@ -73,6 +73,7 @@ private struct TaskBoardScreen: View {
     .refreshable {
       await Haptics.refresh()
       await load()
+      Haptics.play(.refreshed)
     }
     .onChange(of: model.tasks.myTasks) { _, mine in merge(mine) }
     .sheet(isPresented: $showingNewTask) {
@@ -114,11 +115,13 @@ private struct TaskBoardScreen: View {
             .dropDestination(
               for: String.self,
               action: { (ids: [String], _: CGPoint) -> Bool in
-                drop(ids, on: status)
+                Haptics.play(.drop)
+                return drop(ids, on: status)
               },
               isTargeted: { (inside: Bool) in
                 if inside {
                   targeted = status
+                  Haptics.play(.align)
                 } else if targeted == status {
                   targeted = nil
                 }

@@ -66,7 +66,7 @@ enum PmExpenseSaving {
       model.confirm(
         isNew
           ? t("Expense {number} recorded", ["number": saved.str("number")])
-          : t("Expense {number} saved", ["number": saved.str("number")]))
+          : t("Expense {number} saved", ["number": saved.str("number")]), haptic: isNew ? .money : .success)
       return true
     } catch {
       PmUI.fail(model, error)
@@ -84,7 +84,7 @@ enum PmExpenseSaving {
       Task { @MainActor in
         do {
           try await model.one.write { ctx in try PmExpenses.deleteExpense(ctx, id: id) }
-          model.confirm(t("Expense deleted"))
+          model.confirm(t("Expense deleted"), haptic: .delete)
           done()
         } catch {
           PmUI.fail(model, error)

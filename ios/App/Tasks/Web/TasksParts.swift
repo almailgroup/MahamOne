@@ -837,11 +837,13 @@ struct TasksSectionCard: View {
             .dropDestination(for: String.self) { ids, _ in
               over = nil
               guard let id = ids.first, id != task.id, let onDropOnto else { return false }
+              Haptics.play(.drop)
               onDropOnto(id, task)
               return true
             } isTargeted: { on in
               if on {
                 over = task.id
+                Haptics.play(.align)
               } else if over == task.id {
                 over = nil
               }

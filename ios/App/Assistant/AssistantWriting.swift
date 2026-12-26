@@ -49,6 +49,7 @@ struct AnswerWriter<Content: View>: View {
     guard var now = pace else { return }
     let clock = ContinuousClock()
     var last = clock.now
+    var felt = clock.now
     while !now.isDone(count: known.count, ended: known.ended) {
       try? await Task.sleep(for: .milliseconds(24))
       if Task.isCancelled { return }
@@ -58,6 +59,11 @@ struct AnswerWriter<Content: View>: View {
       now.advance(
         by: Double(passed.seconds) + Double(passed.attoseconds) / 1e18, count: known.count, ended: known.ended)
       pace = now
+      // A faint grain under the fingers while the words come.
+      if felt.duration(to: time) > .milliseconds(95) {
+        felt = time
+        Haptics.play(.write)
+      }
     }
   }
 }
@@ -154,5 +160,13 @@ struct AssistantWritingDots: View {
     .accessibilityElement()
     .accessibilityLabel(Text(t("Writing the answer…")))
     .onAppear { withAnimation(.easeOut(duration: 0.2).delay(after)) { isShown = true } }
+    // A slow heartbeat while it thinks; an answer that comes at once has none.
+    .task {
+      try? await Task.sleep(for: .milliseconds(700))
+      while !Task.isCancelled {
+        Haptics.play(.think)
+        try? await Task.sleep(for: .milliseconds(1100))
+      }
+    }
   }
 }

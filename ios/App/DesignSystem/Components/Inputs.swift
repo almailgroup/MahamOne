@@ -106,6 +106,8 @@ struct Field<Content: View>: View {
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+    // Refused: felt, as well as said in red.
+    .haptic(.error, trigger: error) { old, new in old == nil && new != nil }
   }
 }
 
@@ -365,7 +367,7 @@ struct Switch: View {
     .contentShape(Rectangle())
     .onTapGesture {
       guard isEnabled else { return }
-      Haptics.play(.toggle)
+      Haptics.play(isOn ? .off : .on)
       // A date still being typed is used first, as the web's click leaves the field
       // (a deposit's due date takes the issue date as typed).
       DateFieldTyping.use()

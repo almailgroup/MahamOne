@@ -13,7 +13,11 @@ enum ShellTab: String, CaseIterable, Hashable, Sendable {
 @Observable
 final class ShellPages {
   var routes: [Route] = [] {
-    didSet { GlowPause.hold() }
+    didSet {
+      GlowPause.hold()
+      // The back button and the swipe back; a page left by a button of its own has been felt.
+      if routes.count < oldValue.count, !routes.isEmpty || oldValue.count == 1 { Haptics.play(.back) }
+    }
   }
 }
 

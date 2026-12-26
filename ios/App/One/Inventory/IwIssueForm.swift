@@ -267,7 +267,7 @@ struct IwIssueFormPage: View {
         model.confirm(t("{number} issued", ["number": issue.str("number")]))
         router.leaveForm(for: .stockIssue(id: issue.rid))
       } else if let request = made.request {
-        model.confirm(t("Sent for approval. The stock leaves the warehouse once it is confirmed."))
+        model.confirm(t("Sent for approval. The stock leaves the warehouse once it is confirmed."), haptic: .send)
         router.leaveForm(for: .stockIssue(id: request.str("subjectId")))
       }
     }
