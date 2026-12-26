@@ -103,6 +103,8 @@ struct AIAssistantHost: ViewModifier {
             .accessibilityHidden(true)
         }
       }
+      // Swept down too, not only by its button.
+      .haptic(.close, trigger: ai.isOpen) { was, now in was && !now }
       .sheet(isPresented: $ai.isOpen, onDismiss: { ai.closed() }) {
         AIAssistantPanel(path: router.currentPath)
           .environment(model)
