@@ -25,6 +25,8 @@ struct InvProductsPage: View {
   @State private var shown = 50
   @State private var opened: String?
   @State private var showing = false
+  /// Items are ticked only once Select is chosen in "⋯": the list is plain rows until then.
+  @State private var selecting = false
   @State private var selected: Set<String> = []
   @State private var printing = false
 
@@ -52,6 +54,9 @@ struct InvProductsPage: View {
             DropdownItem(t("Print labels"), icon: .qrCode) { router.push(.itemLabels(ids: [])) }
           }
           .disabled(printing)
+          if !visible.isEmpty, !selecting {
+            WebButton(t("Select"), icon: .listChecks, variant: .outline) { selecting = true }
+          }
           if !visible.isEmpty {
             WebButton(t("Export CSV"), icon: .download, variant: .outline) {
               CsvExport.share(csv(visible, inventory: inventory))
@@ -137,25 +142,34 @@ struct InvProductsPage: View {
       TextInput(text: $query, placeholder: t("Search…"), leadingIcon: .search)
         .accessibilityLabel(Text(t("Search products")))
     } rows: {
-      if !picked.isEmpty {
+      if selecting {
         selectionBar(picked)
+      } else if !visible.isEmpty {
+        SwipeHint()
       }
       if visible.isEmpty {
         InvNothingMatches()
       } else {
-        selectAllRow(visible, picked: picked)
+        if selecting { selectAllRow(visible, picked: picked) }
         ForEach(visible.prefix(shown).map(Rec.init)) { record in
           HStack(spacing: 0) {
-            InvSelectBox(
-              checked: selected.contains(record.id), label: t("Select {name}", ["name": InvText.name(record.raw)])
-            ) { toggle(record.id) }
+            if selecting {
+              InvSelectBox(
+                checked: selected.contains(record.id), label: t("Select {name}", ["name": InvText.name(record.raw)])
+              ) { toggle(record.id) }
+            }
             InvProductRow(
               product: record.raw, inventory: inventory, format: format, sameSku: shared.contains(record.id)
             ) {
-              opened = record.id
-              showing = true
+              if selecting {
+                toggle(record.id)
+              } else {
+                opened = record.id
+                showing = true
+              }
             }
           }
+          .rowActions { selecting ? RowActions() : actions(record.raw) }
         }
         if visible.count > shown {
           ListShowMore(remaining: visible.count - shown) { shown += 50 }
@@ -166,7 +180,24 @@ struct InvProductsPage: View {
 
   // MARK: Selection and printing
 
-  /// "{count} selected", with Print labels and Clear selection.
+  /// An adjustment of its stock; its label.
+  private func actions(_ item: JSONValue) -> RowActions {
+    var actions = RowActions()
+    if InvKind(item) == .stock, !item.flag("archived"), IwGate.entries, IwGate.edits(model) {
+      actions.main = RowAction(label: t("Adjust stock"), icon: .slidersHorizontal, tint: .blue) {
+        IwIntent.entry(kind: "adjustment", item: item.rid)
+        router.push(.newStockAdjustment)
+      }
+    }
+    if !item.str("sku").trimmingCharacters(in: .whitespaces).isEmpty {
+      actions.others = [
+        RowAction(label: t("Print label"), icon: .printer, tint: .gray) { router.push(.itemLabels(ids: [item.rid])) }
+      ]
+    }
+    return actions
+  }
+
+  /// "{count} selected", with Print labels and Cancel.
   private func selectionBar(_ picked: [String]) -> some View {
     HStack(spacing: 8) {
       Text(tp(picked.count, "{count} selected", "{count} selected"))
@@ -174,7 +205,11 @@ struct InvProductsPage: View {
         .foregroundStyle(palette.slate(700))
         .frame(maxWidth: .infinity, alignment: .leading)
       WebButton(t("Print labels"), icon: .qrCode, size: .sm) { router.push(.itemLabels(ids: picked)) }
-      WebButton(t("Clear selection"), icon: .x, variant: .ghost, size: .sm) { selected = [] }
+        .disabled(picked.isEmpty)
+      WebButton(t("Cancel"), variant: .outline, size: .sm) {
+        selecting = false
+        selected = []
+      }
     }
     .padding(.horizontal, 16)
     .padding(.vertical, 8)
