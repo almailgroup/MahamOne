@@ -490,8 +490,22 @@ offboarding a user never cascades away their projects, tasks or comment threads.
 
 ## Removing somebody
 
-Take them out of Maham Tasks, not out of Maham One: their account is Maham
-One's too. In Maham One's project, **SQL Editor**:
+In Maham One, **Settings → Team**, turn off **Also in Maham Tasks** beside
+them. They are locked out at once: the database shows them nothing, no
+reminder or notification goes to them, and their devices and Telegram chat are
+disconnected. Everything they did stays, and turning it on again (or adding
+their email here, in Team) gives it back. They no longer show in the team, the
+pickers or the chat's roster; tasks assigned to them keep their name, so give
+those to somebody else.
+
+The switch shows to a Maham Tasks **admin** who is the owner or an admin of the
+company there, and asks for the code of their two-step sign-in. It comes with
+`../supabase/migrations/20261229000000_tasks_access_switch.sql`; until that has
+run in the SQL Editor, Maham One doesn't show it.
+
+To delete them from Maham Tasks for good instead, which takes their private
+chats and their messages in the team chat away for everybody: in Maham One's
+project, **SQL Editor**:
 
 ```sql
 delete from tasks.profiles where lower(email) = lower('them@example.com');

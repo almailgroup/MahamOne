@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { startDatabase, TASKS_MIGRATION, type Harness } from './sql-harness';
+import {
+  startDatabase,
+  TASKS_ACCESS_MIGRATION,
+  TASKS_MIGRATION,
+  type Harness,
+} from './sql-harness';
 
 /**
  * Maham Tasks on Maham One's database (20261212000000_maham_tasks.sql): in
@@ -393,4 +398,262 @@ describe('its server, without a master key', () => {
       expect(body).not.toMatch(/public\.|almailbooks\./);
     }
   });
+});
+
+describe('the switch on Maham One’s Team page', () => {
+  type Access = { state: string; people?: { id: string; email: string }[]; invites?: string[] };
+  const access = async (db: Harness, who: string, secondStep = true) => {
+    const [row] = await signedIn(
+      db,
+      who,
+      (q) => q<{ a: Access }>(`select tasks.team_access() as a`),
+      secondStep,
+    );
+    return row.a;
+  };
+  const turn = async (
+    by: string,
+    on: boolean,
+    address: string,
+    user: string | null = null,
+    secondStep = true,
+    db = h,
+  ) => {
+    const [row] = await signedIn(
+      db,
+      by,
+      (q) =>
+        q<{ r: { status: string } }>(`select tasks.set_teammate($1, $2, $3, 'Made-up Name') as r`, [
+          on,
+          address,
+          user,
+        ]),
+      secondStep,
+    );
+    return row.r.status;
+  };
+  const see = (who: string, table: string) =>
+    signedIn(h, who, async (q) => {
+      const [row] = await q<{ n: number }>(`select count(*)::int as n from tasks.${table}`);
+      return row.n;
+    });
+
+  it('stands at the end of the whole script too, so running that again undoes nothing', () => {
+    const whole = readFileSync(TASKS_MIGRATION, 'utf8');
+    expect(whole.endsWith(readFileSync(TASKS_ACCESS_MIGRATION, 'utf8'))).toBe(true);
+  });
+
+  it('runs on a database that has the script of before, and leaves the same functions', async () => {
+    const added = readFileSync(TASKS_ACCESS_MIGRATION, 'utf8');
+    const before = readFileSync(TASKS_MIGRATION, 'utf8').slice(0, -added.length);
+    expect(before).not.toContain('access_off_at');
+    const db = await startDatabase();
+    await db.db.exec(before);
+    const owner = await db.user('owner@example.com');
+    await db.admin(`select tasks.add_first_admin('owner@example.com')`);
+    await db.db.exec(added);
+    await db.db.exec(added);
+    expect(await roleOf(db, owner)).toBe('admin');
+    expect((await access(db, owner)).state).toBe('ready');
+    const functions = (of: Harness) =>
+      of.admin(
+        `select p.oid::regprocedure::text as sig, md5(pg_get_functiondef(p.oid)) as body,
+                has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as signed_in
+           from pg_proc p where p.pronamespace = 'tasks'::regnamespace and p.prokind = 'f'
+          order by 1`,
+      );
+    expect(await functions(db)).toEqual(await functions(h));
+  }, 120_000);
+
+  it('is for Maham Tasks admins with the second step; owning a company gives nothing', async () => {
+    const boss = await admin();
+    const someone = await member(boss);
+    const owner = await h.user(email('company-owner'));
+    await h.rpc(owner, 'create_company', { p_id: `made-up-${seq}`, p_name: 'Made-up Company' });
+    expect(await access(h, owner)).toEqual({ state: 'none' });
+    expect(await access(h, someone)).toEqual({ state: 'none' });
+    await expect(h.rpc(null, 'tasks.team_access', {})).rejects.toThrow();
+    for (const who of [owner, someone]) {
+      await expect(turn(who, true, email('x'))).rejects.toThrow(/Only a Maham Tasks admin/);
+      await expect(turn(who, false, '', boss)).rejects.toThrow(/Only a Maham Tasks admin/);
+    }
+    // The password alone: told what is missing, and refused.
+    expect(await access(h, boss, false)).toMatchObject({ state: 'setup', invites: [] });
+    await expect(turn(boss, false, '', someone, false)).rejects.toThrow(/two-step/);
+    await h.admin(`insert into auth.mfa_factors (user_id) values ($1)`, [boss]);
+    expect(await access(h, boss, false)).toMatchObject({ state: 'code', invites: [] });
+    await expect(turn(boss, false, '', someone, false)).rejects.toThrow();
+    const ready = await access(h, boss);
+    expect(ready.state).toBe('ready');
+    expect(ready.people!.map((p) => p.id)).toEqual(expect.arrayContaining([boss, someone]));
+  });
+
+  it('on invites, and the person is in once they sign in; off takes the invite back', async () => {
+    const boss = await admin();
+    const address = email('Switched');
+    const id = await h.user(address);
+    expect(await turn(boss, true, address, id)).toBe('invited');
+    expect((await access(h, boss)).invites).toContain(address.toLowerCase());
+    expect(await turn(boss, false, address, id)).toBe('off');
+    expect((await access(h, boss)).invites).not.toContain(address.toLowerCase());
+    expect(await joins(h, id)).toBe(false);
+    expect(await turn(boss, true, address, id)).toBe('invited');
+    expect(await joins(h, id)).toBe(true);
+    expect(await turn(boss, true, address, id)).toBe('in');
+    expect(await roleOf(h, id)).toBe('member');
+
+    // An invite made in Maham Tasks keeps the role it was made with.
+    const manager = email('as-manager');
+    const second = await h.user(manager);
+    await invite(h, boss, manager, 'manager');
+    expect(await turn(boss, true, manager, second)).toBe('invited');
+    expect(await joins(h, second)).toBe(true);
+    expect(await roleOf(h, second)).toBe('manager');
+  });
+
+  it('off locks them out at once and keeps everything; on gives it all back', async () => {
+    const boss = await admin();
+    const address = email('locked');
+    const id = await h.user(address);
+    await invite(h, boss, address, 'manager');
+    expect(await joins(h, id)).toBe(true);
+    const [{ id: task }] = await h.admin<{ id: string }>(
+      `insert into tasks.tasks (title, created_by) values ('Made-up Task', $1) returning id`,
+      [id],
+    );
+    await h.admin(`insert into tasks.task_assignments (task_id, user_id) values ($1, $2)`, [
+      task,
+      id,
+    ]);
+    await h.admin(
+      `insert into tasks.team_messages (author_id, body) values ($1, 'hello'), ($2, 'hi')`,
+      [id, boss],
+    );
+    const [{ c: chat }] = await signedIn(h, boss, (q) =>
+      q<{ c: string }>(`select tasks.start_direct_conversation($1) as c`, [id]),
+    );
+    await h.admin(
+      `insert into tasks.direct_messages (conversation_id, author_id, body)
+       values ($1, $2, 'theirs'), ($1, $3, 'mine')`,
+      [chat, id, boss],
+    );
+    await h.admin(
+      `update tasks.notification_preferences
+          set telegram_chat_id = '42-${seq}', telegram_enabled = true where user_id = $1`,
+      [id],
+    );
+    await h.admin(
+      `insert into tasks.reminder_queue (user_id, channel, kind, recipient, body, status, dedupe_key)
+       values ($1, 'email', 'summary', 'x', 'z', 'pending', $2)`,
+      [id, `locked-${seq}`],
+    );
+    const kept = () =>
+      h.admin(
+        `select (select count(*)::int from tasks.task_assignments where user_id = $1) as assigned,
+                (select count(*)::int from tasks.team_messages where author_id = $1) as said,
+                (select count(*)::int from tasks.direct_messages where conversation_id = $2) as chat`,
+        [id, chat],
+      );
+    const before = await kept();
+    expect(before).toEqual([{ assigned: 1, said: 1, chat: 2 }]);
+
+    expect(await turn(boss, false, address, id)).toBe('off');
+    expect(await kept()).toEqual(before);
+    for (const table of ['profiles', 'tasks', 'team_messages', 'direct_messages', 'labels']) {
+      expect(await see(id, table)).toBe(0);
+    }
+    expect(await joins(h, id)).toBe(false);
+    expect(await access(h, id)).toEqual({ state: 'none' });
+    // Not through a function that runs as its owner either.
+    const [{ gone }] = await signedIn(h, id, (q) =>
+      q<{ gone: boolean }>(`select tasks.trash_task($1) as gone`, [task]),
+    );
+    expect(gone).toBe(false);
+    const other = await member(boss);
+    for (const [from, to] of [
+      [id, other],
+      [other, id],
+    ]) {
+      await expect(
+        signedIn(h, from, (q) => q(`select tasks.start_direct_conversation($1)`, [to])),
+      ).rejects.toThrow(/not on the team/);
+    }
+    // Nor by letting themselves back in.
+    await signedIn(h, id, (q) =>
+      q(`update tasks.profiles set access_off_at = null where id = $1`, [id]),
+    );
+    expect(await joins(h, id)).toBe(false);
+    // Nothing reaches them.
+    const waiting = () =>
+      h.admin(
+        `select (select count(*)::int from tasks.reminder_queue
+                  where user_id = $1 and status = 'pending') as reminders,
+                (select telegram_chat_id from tasks.notification_preferences where user_id = $1) as chat`,
+        [id],
+      );
+    expect(await waiting()).toEqual([{ reminders: 0, chat: null }]);
+    await h.admin(
+      `insert into tasks.reminder_queue (user_id, channel, kind, recipient, body, status, dedupe_key)
+       values ($1, 'email', 'summary', 'x', 'z', 'pending', $2)`,
+      [id, `locked-again-${seq}`],
+    );
+    await h.admin(
+      `insert into tasks.notifications (user_id, type, title) values ($1, 'assigned', 'x')`,
+      [id],
+    );
+    expect(await waiting()).toEqual([{ reminders: 0, chat: null }]);
+
+    // The same again changes nothing; on gives it back, in the role they had.
+    expect(await turn(boss, false, address, id)).toBe('off');
+    expect(await turn(boss, true, address, id)).toBe('in');
+    expect(await roleOf(h, id)).toBe('manager');
+    expect(await kept()).toEqual(before);
+    expect(await joins(h, id)).toBe(true);
+    expect(await see(id, 'team_messages')).toBeGreaterThan(1);
+  });
+
+  it('is let back in from Maham Tasks’ own Team page as well, in the role chosen there', async () => {
+    const boss = await admin();
+    const address = email('back');
+    const id = await h.user(address);
+    await invite(h, boss, address, 'admin');
+    expect(await joins(h, id)).toBe(true);
+    expect(await turn(boss, false, address, id)).toBe('off');
+    expect(await invite(h, boss, address, 'member')).toBe('invited');
+    expect(await joins(h, id)).toBe(true);
+    expect(await roleOf(h, id)).toBe('member');
+  });
+
+  it('can’t lock out the person turning it, or be set by an update', async () => {
+    const boss = await admin();
+    const someone = await member(boss);
+    await expect(turn(boss, false, '', boss)).rejects.toThrow(/your own access/);
+    for (const who of [boss, someone]) {
+      await expect(
+        signedIn(h, who, (q) =>
+          q(`update tasks.profiles set access_off_at = now() where id = $1`, [someone]),
+        ),
+      ).rejects.toThrow(/Team page/);
+    }
+    // An ordinary change to a profile still goes through.
+    await signedIn(h, someone, (q) =>
+      q(`update tasks.profiles set full_name = 'New Name' where id = $1`, [someone]),
+    );
+  });
+
+  it('doesn’t count an admin who is off as one left', async () => {
+    const db = await startDatabase(1, undefined, { tasks: true });
+    const owner = await db.user('owner@example.com');
+    await db.admin(`select tasks.add_first_admin('owner@example.com')`);
+    const second = await db.user('second@example.com');
+    await invite(db, owner, 'second@example.com', 'admin');
+    expect(await joins(db, second)).toBe(true);
+    expect(await turn(owner, false, '', second, true, db)).toBe('off');
+    await expect(
+      signedIn(db, owner, (q) =>
+        q(`update tasks.profiles set role = 'member' where id = $1`, [owner]),
+      ),
+    ).rejects.toThrow(/last admin/);
+  }, 120_000);
 });

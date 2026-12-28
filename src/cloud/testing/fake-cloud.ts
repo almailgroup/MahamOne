@@ -762,6 +762,18 @@ export class FakeCloud {
       revokeInvite: async () => {
         guard('revokeInvite');
       },
+      tasksAccess: async () => {
+        guard('tasksAccess');
+        return null;
+      },
+      setTasksAccess: async () => {
+        guard('setTasksAccess');
+        throw fail('permission');
+      },
+      confirmSecondStep: async () => {
+        guard('confirmSecondStep');
+        return false;
+      },
       inviteDetails: async () => {
         guard('inviteDetails');
         return null;

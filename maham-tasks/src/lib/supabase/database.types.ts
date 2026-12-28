@@ -74,6 +74,8 @@ export type Database = {
           role: UserRole;
           /** Job position, assigned by an admin. */
           job_title: string | null;
+          /** When an admin turned their access off, or null. Missing before that script ran. */
+          access_off_at?: string | null;
           created_at: string;
           updated_at: string;
         };

@@ -997,6 +997,12 @@ its own). The owner's steps are in [`docs/maham-tasks.md`](../docs/maham-tasks.m
   `tasks.new_server_secret()`, kept here only as a SHA-256 digest), which opens
   the `tasks.srv_*` functions; each checks it and touches Maham Tasks' tables
   only.
+- `20261229000000_tasks_access_switch.sql`: the switch "Also in Maham Tasks" on
+  Maham One's Team page (`tasks.team_access`, `tasks.set_teammate`), for a Maham
+  Tasks admin signed in with two steps. Off sets `tasks.profiles.access_off_at`:
+  locked out by `tasks.is_member()` and sent nothing, with everything kept. Run
+  it once after the file above; its text is also at the end of that file, for a
+  database that starts from it. Until it has run, the switch doesn't show.
 - Tests: `src/cloud/maham-tasks-sql.test.ts` (after every Maham One file,
   each twice: Maham One's functions, rules and triggers unchanged, the health
   check the same, no profile from signing up, invites and joining, two-step

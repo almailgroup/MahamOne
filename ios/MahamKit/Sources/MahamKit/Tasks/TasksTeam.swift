@@ -45,7 +45,90 @@ public enum TasksNewMember {
   }
 }
 
+/// What Maham One's Team page can do about Maham Tasks (`team_access`), for one
+/// of its admins: nobody else has a say in who is in it, whatever their role
+/// in the company.
+public struct TasksAccess: Sendable, Equatable {
+  public enum State: String, Sendable {
+    /// Two-step sign-in has to be turned on first.
+    case setup
+    /// It is on, but this session was the password alone.
+    case code
+    case ready
+  }
+  public enum Place: Sendable { case inside, invited, outside }
+
+  public let state: State
+  /// Who is in, by id, with their email in small letters.
+  public let people: [String: String]
+  /// Emails invited and not joined yet; known only when ready.
+  public let invites: Set<String>
+
+  public init(state: State, people: [String: String], invites: Set<String>) {
+    self.state = state
+    self.people = people
+    self.invites = invites
+  }
+
+  /// Where somebody stands: a member of the company by their id, an address invited to it by email.
+  public func place(userId: String?, email: String) -> Place {
+    let address = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if let userId {
+      if people[userId] != nil { return .inside }
+    } else if people.values.contains(address) {
+      return .inside
+    }
+    return invites.contains(address) ? .invited : .outside
+  }
+}
+
 extension TasksRepository {
+  /// nil for anyone but a Maham Tasks admin, and before the database has the switch.
+  public func teamAccess() async throws -> TasksAccess? {
+    struct Person: Decodable {
+      let id: String
+      let email: String
+    }
+    struct Answer: Decodable {
+      let state: String
+      let people: [Person]?
+      let invites: [String]?
+    }
+    let answer: Answer
+    do {
+      answer = try await db.rpc("team_access", schema: .tasks, NoParams())
+    } catch MahamError.server(let status, let code, _)
+      where status == 404 || code == "PGRST202" || code == "PGRST106"
+    {
+      return nil
+    }
+    guard let state = TasksAccess.State(rawValue: answer.state) else { return nil }
+    return TasksAccess(
+      state: state,
+      people: Dictionary((answer.people ?? []).map { ($0.id, $0.email) }, uniquingKeysWith: { first, _ in first }),
+      invites: Set(answer.invites ?? []))
+  }
+
+  /// `set_teammate`: lets somebody into Maham Tasks, or locks them out with their work kept.
+  @discardableResult
+  public func setAccess(_ on: Bool, userId: String?, email: String, name: String?) async throws -> TasksAccess.Place {
+    struct Params: Encodable {
+      let p_on: Bool
+      let p_email: String
+      let p_user: String?
+      let p_full_name: String?
+    }
+    struct Answer: Decodable { let status: String }
+    let answer: Answer = try await db.rpc(
+      "set_teammate", schema: .tasks,
+      Params(p_on: on, p_email: email, p_user: userId, p_full_name: (name ?? "").isEmpty ? nil : name))
+    switch answer.status {
+    case "in": return .inside
+    case "invited": return .invited
+    default: return .outside
+    }
+  }
+
   /// Open invites, the oldest first.
   public func invites(now: Date = Date()) async throws -> [TasksInvite] {
     try await db.select(

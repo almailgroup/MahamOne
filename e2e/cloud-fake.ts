@@ -649,6 +649,52 @@ export class FakeSupabase {
     await page.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => this.socket(ws));
   }
 
+  /**
+   * Maham Tasks, in the same project: its admins (by user id), who is in it,
+   * who is locked out, and the emails invited. `code` is the authenticator
+   * app's code of an admin who has two-step sign-in.
+   */
+  tasks = {
+    admins: new Set<string>(),
+    people: new Set<string>(),
+    invites: new Set<string>(),
+    code: '',
+  };
+  /** Sessions made with the code (aal2). */
+  private secondStep = new Set<string>();
+
+  private tasksRpc(
+    fn: string,
+    b: Record<string, unknown>,
+    me: FakeUser,
+    token: string,
+  ): { status: number; body: unknown } {
+    const admin = this.tasks.admins.has(me.id);
+    const stepped = this.secondStep.has(token);
+    if (fn === 'team_access') {
+      if (!admin) return { status: 200, body: { state: 'none' } };
+      const state = stepped ? 'ready' : this.tasks.code ? 'code' : 'setup';
+      const people = [...this.users.values()]
+        .filter((u) => this.tasks.people.has(u.id) || this.tasks.admins.has(u.id))
+        .map((u) => ({ id: u.id, email: u.email }));
+      return {
+        status: 200,
+        body: { state, people, invites: stepped ? [...this.tasks.invites] : [] },
+      };
+    }
+    if (fn !== 'set_teammate') return { status: 404, body: { code: 'PGRST202', message: fn } };
+    if (!admin || !stepped) return { status: 403, body: { code: '42501', message: 'refused' } };
+    const email = String(b.p_email).toLowerCase();
+    if (!b.p_on) {
+      this.tasks.people.delete(String(b.p_user));
+      this.tasks.invites.delete(email);
+      return { status: 200, body: { status: 'off' } };
+    }
+    if (this.tasks.people.has(String(b.p_user))) return { status: 200, body: { status: 'in' } };
+    this.tasks.invites.add(email);
+    return { status: 200, body: { status: 'invited' } };
+  }
+
   private userJson(user: FakeUser) {
     const now = new Date().toISOString();
     return {
@@ -663,6 +709,10 @@ export class FakeSupabase {
       app_metadata: { provider: 'email', providers: ['email'] },
       user_metadata: { full_name: user.fullName, language: user.language },
       identities: [],
+      factors:
+        this.tasks.code && this.tasks.admins.has(user.id)
+          ? [{ id: 'made-up-factor', factor_type: 'totp', status: 'verified' }]
+          : [],
       created_at: now,
       updated_at: now,
     };
@@ -679,6 +729,8 @@ export class FakeSupabase {
         aud: 'authenticated',
         iat: now,
         exp: now + 3600,
+        // Each its own, as Supabase's are.
+        session_id: `session-${this.tokens.size}`,
       }),
       'signature',
     ].join('.');
@@ -758,7 +810,29 @@ export class FakeSupabase {
       }
       return json(200, this.userJson(me));
     }
+    if (me && url.pathname === '/auth/v1/factors/made-up-factor/challenge') {
+      return json(200, { id: 'made-up-challenge', type: 'totp', expires_at: 2e9 });
+    }
+    if (me && url.pathname === '/auth/v1/factors/made-up-factor/verify') {
+      if (b.code !== this.tasks.code) {
+        return json(422, {
+          code: 422,
+          error_code: 'mfa_verification_failed',
+          msg: 'Invalid TOTP code entered',
+        });
+      }
+      const session = this.session(me);
+      this.secondStep.add(session.access_token);
+      return json(200, session);
+    }
     if (url.pathname.startsWith('/auth/v1/')) return json(200, {});
+
+    // Maham Tasks' own part of the database.
+    if (me && headers['content-profile'] === 'tasks' && url.pathname.startsWith('/rest/v1/rpc/')) {
+      const token = (headers.authorization ?? '').replace(/^Bearer /i, '');
+      const answer = this.tasksRpc(url.pathname.split('/').pop()!, b, me, token);
+      return json(answer.status, answer.body);
+    }
 
     // Profiles
     if (url.pathname === '/rest/v1/profiles') {

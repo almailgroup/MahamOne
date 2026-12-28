@@ -58,6 +58,12 @@ import { deleteFromCloud, isDemoCompany, notePermissions } from '@/cloud/sync';
 import { Avatar } from '@/features/cloud/account-menu';
 import { FormError } from '@/features/cloud/auth-shell';
 import { unsentWarning } from '@/features/cloud/unsent';
+import {
+  TasksSetupNote,
+  TasksSwitchRow,
+  useTasksSwitch,
+  type TasksSwitch,
+} from '@/features/cloud/tasks-access';
 import { useKeepInCloud } from '@/features/cloud/keep-in-cloud';
 import { AccessGrid } from '@/suite/access-grid';
 import { useApps } from '@/suite/current-app';
@@ -173,6 +179,8 @@ function Team({ companyId, role }: { companyId: string; role: MemberRole }) {
   const owner = isSuperAdmin(role);
   const name = localName(company);
   const apps = useApps();
+  // Whether each is also in Maham Tasks, for one of its admins.
+  const tasks = useTasksSwitch(api, manage);
 
   const [version, setVersion] = useState(0);
   const [now] = useState(() => Date.now());
@@ -318,6 +326,7 @@ function Team({ companyId, role }: { companyId: string; role: MemberRole }) {
                 me={member.userId === user.id}
                 superAdmin={superAdmin}
                 access={accessOf(member.userId)}
+                tasks={tasks}
                 roles={grantable}
                 canEdit={
                   manage &&
@@ -345,18 +354,26 @@ function Team({ companyId, role }: { companyId: string; role: MemberRole }) {
                     confirmLabel: t('Remove'),
                     danger: true,
                   });
-                  if (ok) {
-                    await act(
-                      () => api.removeMember(companyId, member.userId),
-                      t('{name} was removed', { name: member.fullName || member.email }),
-                    );
+                  if (!ok) return;
+                  const removed = await act(
+                    () => api.removeMember(companyId, member.userId),
+                    t('{name} was removed', { name: member.fullName || member.email }),
+                  );
+                  if (removed) {
+                    await tasks?.offerOff({
+                      userId: member.userId,
+                      email: member.email,
+                      name: member.fullName,
+                    });
                   }
                 }}
               />
             ))}
           </ul>
         )}
+        {tasks?.setup ? <TasksSetupNote /> : null}
       </SettingsSection>
+      {tasks?.dialog}
 
       {superAdmin && owner ? (
         <SettingsSection
@@ -401,6 +418,7 @@ function Team({ companyId, role }: { companyId: string; role: MemberRole }) {
         <InviteForm
           companyId={companyId}
           roles={grantable}
+          tasks={tasks}
           ownerOnly={ownerOnly && !owner}
           onCreated={(invite) => {
             setCreated(invite);
@@ -460,7 +478,12 @@ function Team({ companyId, role }: { companyId: string; role: MemberRole }) {
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          void act(() => api.revokeInvite(invite.id), t('Invitation cancelled'))
+                          void act(
+                            () => api.revokeInvite(invite.id),
+                            t('Invitation cancelled'),
+                          ).then((done) =>
+                            done ? tasks?.offerOff({ email: invite.email }) : undefined,
+                          )
                         }
                       >
                         {t('Cancel invitation')}
@@ -589,6 +612,7 @@ function MemberRow({
   me,
   superAdmin,
   access,
+  tasks,
   roles,
   canEdit,
   onPermissions,
@@ -600,6 +624,7 @@ function MemberRow({
   /** The server has the Super Admin's controls. */
   superAdmin: boolean;
   access: MemberAccess | undefined;
+  tasks: TasksSwitch | null;
   /** The roles the reader may give. */
   roles: Exclude<MemberRole, 'owner'>[];
   canEdit: boolean;
@@ -671,6 +696,12 @@ function MemberRow({
             : t(ROLE_LABELS[member.role])}
         </Badge>
       )}
+      {tasks?.ready && !me ? (
+        <TasksSwitchRow
+          tasks={tasks}
+          person={{ userId: member.userId, email: member.email, name: member.fullName }}
+        />
+      ) : null}
     </li>
   );
 }
@@ -678,10 +709,12 @@ function MemberRow({
 function InviteForm({
   companyId,
   roles,
+  tasks,
   ownerOnly,
   onCreated,
 }: {
   companyId: string;
+  tasks: TasksSwitch | null;
   /** The roles the reader may invite as. */
   roles: Exclude<MemberRole, 'owner'>[];
   /** Only the owner invites admins and accountants (the reader isn't the owner). */
@@ -695,6 +728,7 @@ function InviteForm({
   const role = roles.includes(chosen) ? chosen : (roles[0] ?? 'staff');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [alsoTasks, setAlsoTasks] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
@@ -704,7 +738,10 @@ function InviteForm({
     try {
       const invite = await api.createInvite(companyId, email.trim(), role);
       setEmail('');
+      setAlsoTasks(false);
       onCreated(invite);
+      // The company's invitation stands whatever Maham Tasks answers (it says so itself).
+      if (alsoTasks) await tasks?.turn({ email: invite.email }, true);
     } catch (err) {
       setError(cloudErrorMessage(err));
     } finally {
@@ -756,6 +793,14 @@ function InviteForm({
           <p className="text-sm text-slate-500">
             {t('Only the owner invites admins and accountants.')}
           </p>
+        ) : null}
+        {tasks?.ready ? (
+          <Switch
+            checked={alsoTasks}
+            onChange={setAlsoTasks}
+            label={t('Also in Maham Tasks')}
+            description={t('Invites this address there too, as a member.')}
+          />
         ) : null}
         <FormError>{error}</FormError>
         <div className="flex justify-end">

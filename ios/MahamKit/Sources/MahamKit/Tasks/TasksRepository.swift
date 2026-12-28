@@ -61,10 +61,11 @@ public struct TasksRepository: Sendable {
     return rows.first
   }
 
+  /// Everyone in Maham Tasks (`getTeam`), without those whose access is off. Every column is
+  /// asked for, as a database from before the switch has no `access_off_at` to name.
   public func team() async throws -> [TasksProfile] {
-    try await db.select(
-      "profiles", schema: schema,
-      [.select("id,email,full_name,avatar_url,role,job_title,created_at"), .order("full_name")])
+    let people: [TasksProfile] = try await db.select("profiles", schema: schema, [.select("*"), .order("full_name")])
+    return people.filter { $0.accessOffAt == nil }
   }
 
   // MARK: Projects

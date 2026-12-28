@@ -67,6 +67,8 @@ CASES=(
   "item-new-folds-light-en||New item: name, price and type first|$P -MahamRoute /products?new=1 -MahamScheme light -MahamLanguage en"
   "client-new-folds-light-en||New client: name, phone and people first|$P -MahamRoute /clients/new -MahamScheme light -MahamLanguage en"
   "employee-new-folds-light-en||New employee: who, job and pay first|$P -MahamRoute /employees/new -MahamScheme light -MahamLanguage en"
+  "settings-team-light-en||Settings, Team: each member's switch for Maham Tasks|$P -MahamRoute /settings/team -MahamScheme light -MahamLanguage en"
+  "settings-team-dark-ar||Settings, Team, dark, Arabic|$P -MahamRoute /settings/team -MahamScheme dark -MahamLanguage ar"
   "settings-list-light-en||Settings, its sections in groups|$P -MahamRoute /settings -MahamScheme light -MahamLanguage en"
   "create-light-en|@364,84~2|What Today's + makes|$P -MahamRoute / -MahamScheme light -MahamLanguage en"
   "create-invoice-light-en|@364,84~2>New invoice~3|A new invoice opened from Today's +: no tab bar|$P -MahamRoute / -MahamScheme light -MahamLanguage en"

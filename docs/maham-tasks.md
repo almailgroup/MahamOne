@@ -14,6 +14,11 @@ It is part of the Maham One platform:
 - **One account.** Everyone signs in to both apps with the same Maham One
   email and password. Being in Maham Tasks is up to its admins: a Maham One
   account they haven't invited reaches nothing of it.
+- **A switch in Maham One.** A Maham Tasks admin also lets people in, or locks
+  them out with their work kept, from Maham One's **Settings → Team** ("Also in
+  Maham Tasks"), once
+  [`supabase/migrations/20261229000000_tasks_access_switch.sql`](../supabase/migrations/20261229000000_tasks_access_switch.sql)
+  has run in the SQL Editor.
 - **No master key.** Maham Tasks' server (reminders, Telegram, push) holds
   only its own secret, `TASKS_SERVER_SECRET`, which opens its own functions
   and none of Maham One's data. Maham One's secret key is never used.

@@ -75,9 +75,12 @@ public struct TasksProfile: Codable, Identifiable, Hashable, Sendable {
   public var jobTitle: String?
   /// When they joined (the team's list reads it, for a person's "Joined").
   public var createdAt: Date? = nil
+  /// When an admin turned their access off (the switch on Maham One's Team page), or nil.
+  public var accessOffAt: Date? = nil
 
   enum CodingKeys: String, CodingKey {
     case id, email, role
+    case accessOffAt = "access_off_at"
     case fullName = "full_name"
     case avatarURL = "avatar_url"
     case jobTitle = "job_title"

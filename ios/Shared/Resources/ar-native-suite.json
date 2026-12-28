@@ -114,5 +114,8 @@
   "Probation, contract and annual leave": "فترة التجربة والعقد والإجازة السنوية",
   "Template and colour": "القالب واللون",
   "Terms and private notes": "الشروط والملاحظات الخاصة",
-  "Terms, footer and private notes": "الشروط والتذييل والملاحظات الخاصة"
+  "Terms, footer and private notes": "الشروط والتذييل والملاحظات الخاصة",
+  "You can also choose here who is in Maham Tasks, once two-step sign-in is on for your account.": "يمكنك أيضاً أن تختار من هنا من يدخل إلى مهام تاسكس، بعد تفعيل تسجيل الدخول بخطوتين لحسابك.",
+  "To choose here who is in Maham Tasks, sign out and sign in again with your code.": "لتختار من هنا من يدخل إلى مهام تاسكس، سجّل الخروج ثم سجّل الدخول من جديد بالرمز.",
+  "Set up two-step sign-in": "إعداد تسجيل الدخول بخطوتين"
 }

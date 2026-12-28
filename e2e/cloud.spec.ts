@@ -407,3 +407,86 @@ test('with the owner’s switch on, an admin cancels only the invitations of sta
   expect(cloud.invites.find((i) => i.email === 'new-staff@example.com')?.revoked).toBe(true);
   expect(cloud.invites.find((i) => i.email === 'new-accountant@example.com')?.revoked).toBeFalsy();
 });
+
+test('a Maham Tasks admin chooses who is also in Maham Tasks, with their code', async ({
+  page,
+  pageErrors,
+}) => {
+  test.slow();
+  const { companyId } = await companyInTheCloud(page, 'Pearl Coast Trading');
+  const member = cloud.addUser('huda@example.com', 'safe-password-5', 'Huda Test');
+  cloud.companies.get(companyId)!.members.set(member.id, 'staff');
+  const owner = cloud.users.get(OWNER.email)!;
+  const row = page.getByRole('listitem').filter({ hasText: 'huda@example.com' });
+  const also = row.getByRole('switch', { name: /Also in Maham Tasks/ });
+
+  // The owner of a company, but nobody in Maham Tasks: no switch.
+  await page.goto('#/settings/team');
+  await expect(row).toBeVisible();
+  await expect(page.getByText('Also in Maham Tasks')).toHaveCount(0);
+
+  // Its admin, without two-step sign-in: told what is missing.
+  cloud.tasks.admins.add(owner.id);
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Open Maham Tasks' })).toBeVisible();
+  await expect(also).toHaveCount(0);
+
+  // With it: the code once, a wrong one refused.
+  cloud.tasks.code = '246810';
+  await page.reload();
+  await expect(also).toHaveAttribute('aria-checked', 'false');
+  // Not for the reader's own row.
+  await expect(page.getByRole('listitem').getByRole('switch')).toHaveCount(1);
+  await also.click();
+  const dialog = page.getByRole('dialog', { name: 'Enter your code' });
+  await dialog.getByLabel('Code').fill('111111');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog.getByText('That code isn’t right.', { exact: false })).toBeVisible();
+  // The browser logs the refused code; nothing else.
+  const refused = pageErrors.filter((e) => e.includes('status of 422'));
+  expect(refused).toHaveLength(1);
+  pageErrors.splice(pageErrors.indexOf(refused[0]), 1);
+  await dialog.getByLabel('Code').fill('٢٤٦٨١٠');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(also).toHaveAttribute('aria-checked', 'true');
+  await expect(row.getByText('Invited. They join by signing in to Maham Tasks.')).toBeVisible();
+  expect([...cloud.tasks.invites]).toEqual(['huda@example.com']);
+
+  // Joined, then turned off: asked first, not for the code again.
+  cloud.tasks.invites.clear();
+  cloud.tasks.people.add(member.id);
+  await page.reload();
+  await expect(also).toHaveAttribute('aria-checked', 'true');
+  await also.click();
+  const sure = page.getByRole('dialog', { name: 'Turn off Maham Tasks for Huda Test?' });
+  await sure.getByRole('button', { name: 'Cancel' }).click();
+  expect(cloud.tasks.people.has(member.id)).toBe(true);
+  await also.click();
+  await sure.getByRole('button', { name: 'Turn off' }).click();
+  await expect(also).toHaveAttribute('aria-checked', 'false');
+  expect(cloud.tasks.people.has(member.id)).toBe(false);
+
+  // Leaving the company: Maham Tasks is offered too.
+  cloud.tasks.people.add(member.id);
+  await page.reload();
+  await expect(also).toHaveAttribute('aria-checked', 'true');
+  await row.getByRole('button', { name: 'Remove Huda Test' }).click();
+  await page
+    .getByRole('dialog', { name: 'Remove Huda Test?' })
+    .getByRole('button', { name: 'Remove' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Turn off Maham Tasks for Huda Test too?' })
+    .getByRole('button', { name: 'Turn off' })
+    .click();
+  await expect(row).toHaveCount(0);
+  await expect.poll(() => cloud.tasks.people.has(member.id)).toBe(false);
+
+  // Inviting somebody new, to both at once.
+  await page.getByLabel('Email', { exact: true }).fill('new@example.com');
+  await page.getByRole('switch', { name: /Also in Maham Tasks/ }).click();
+  await page.getByRole('button', { name: 'Create invitation link' }).click();
+  await expect(page.getByRole('textbox', { name: 'Invitation link' })).toBeVisible();
+  await expect.poll(() => [...cloud.tasks.invites]).toEqual(['new@example.com']);
+});

@@ -149,7 +149,7 @@ extension TasksRepository {
       let rows: [Row] = try await db.select(
         "project_members", schema: .tasks,
         [.select("user:profiles!project_members_user_id_fkey(*)"), .eq("project_id", projectId)])
-      return TasksProfile.byName(rows.compactMap(\.user))
+      return TasksProfile.byName(rows.compactMap(\.user).filter { $0.accessOffAt == nil })
     } catch MahamError.server, MahamError.permission, MahamError.decoding {
       return TasksProfile.byName(try await membersTheLongWay(projectId))
     }
@@ -162,9 +162,8 @@ extension TasksRepository {
       "project_members", schema: .tasks, [.select("user_id"), .eq("project_id", projectId)])
     let ids = rows.map(\.user_id)
     if ids.isEmpty { return [] }
-    return try await db.select(
-      "profiles", schema: .tasks,
-      [.select("id,email,full_name,avatar_url,role,job_title,created_at"), .in("id", ids)])
+    let people: [TasksProfile] = try await db.select("profiles", schema: .tasks, [.select("*"), .in("id", ids)])
+    return people.filter { $0.accessOffAt == nil }
   }
 
   /// `addProjectMember` (already on it is fine).

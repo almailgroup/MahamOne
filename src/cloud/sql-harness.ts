@@ -38,6 +38,16 @@ export const TASKS_MIGRATION = join(
   '../../supabase/migrations/20261212000000_maham_tasks.sql',
 );
 
+/**
+ * The switch on Maham One's Team page: for a database that has the file above
+ * from before it. The same text is at the end of that file, so it isn't run
+ * here on its own.
+ */
+export const TASKS_ACCESS_MIGRATION = join(
+  __dirname,
+  '../../supabase/migrations/20261229000000_tasks_access_switch.sql',
+);
+
 const SUPABASE_STUB = `
 create role anon nologin;
 create role authenticated nologin;

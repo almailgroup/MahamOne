@@ -24,6 +24,10 @@ struct SwTeamSection: View {
   @State private var transferring = false
   @State private var confirm: AwConfirm?
   @State private var version = 0
+  /// Who is also in Maham Tasks: for one of its admins, once the database has the switch.
+  @State private var tasks: TasksAccess?
+  /// The person whose switch is being turned.
+  @State private var turning: String?
 
   private var role: MemberRole? { SuRole(model).role }
   private var manage: Bool { Roles.canManageTeam(role) }
@@ -42,9 +46,11 @@ struct SwTeamSection: View {
       SwAppLayoutCard()
       SwRoleAccessCard(mine: role, layout: suite.layout)
       if manage {
-        SwInviteForm(roles: grantable, ownerOnly: ownerOnly && !owner) { invite in
+        SwInviteForm(roles: grantable, ownerOnly: ownerOnly && !owner, tasks: tasks?.state == .ready) { invite, also in
           created = invite
           version += 1
+          // The company's invitation stands whatever Maham Tasks answers (it says so itself).
+          if also { Task { await setTasks(true, userId: nil, email: invite.email, name: nil) } }
         }
       }
       if let created {
@@ -54,6 +60,7 @@ struct SwTeamSection: View {
       leaveCard
     }
     .task(id: version) { await load() }
+    .task { await loadTasks() }
     .sheet(item: $editing) { member in
       Group {
         SwMemberPermissionsSheet(
@@ -84,6 +91,12 @@ struct SwTeamSection: View {
   // MARK: Loading and changing
 
   private func load() async {
+    #if DEBUG
+      if PreviewMode.isOn {
+        members = Self.previewMembers
+        return
+      }
+    #endif
     guard let api = model.one.teamAPI, let company = model.one.companyId else { return }
     do {
       let team = try await api.companyTeam(company: company)
@@ -103,6 +116,126 @@ struct SwTeamSection: View {
     }
   }
 
+  // MARK: Maham Tasks
+
+  /// The team is what this page is for: without an answer, only the switch is missing.
+  private func loadTasks() async {
+    #if DEBUG
+      if PreviewMode.isOn {
+        tasks = Self.previewTasks
+        return
+      }
+    #endif
+    guard manage, let repo = model.services?.tasks else { return }
+    tasks = try? await repo.teamAccess()
+  }
+
+  @discardableResult
+  private func setTasks(_ on: Bool, userId: String?, email: String, name: String?) async -> Bool {
+    guard let repo = model.services?.tasks else { return false }
+    let label = (name ?? "").isEmpty ? email : (name ?? "")
+    turning = userId
+    defer { turning = nil }
+    do {
+      switch try await repo.setAccess(on, userId: userId, email: email, name: name) {
+      case .outside: model.confirm(t("{name} is no longer in Maham Tasks", ["name": label]))
+      case .inside: model.confirm(t("{name} is in Maham Tasks", ["name": label]))
+      case .invited:
+        model.confirm(
+          t("{name} is invited. They join by signing in to Maham Tasks with this account.", ["name": label]))
+      }
+      await loadTasks()
+      return true
+    } catch {
+      model.toast = Toast(kind: .error, message: AppModel.words(for: error))
+      await loadTasks()
+      return false
+    }
+  }
+
+  private func askTasksOff(
+    _ title: String, cancel: String = t("Cancel"), userId: String?, email: String, name: String?
+  ) {
+    confirm = AwConfirm(
+      title: title,
+      description: t(
+        "They are locked out of Maham Tasks at once. Their tasks, chats and notes are kept, and come back if you turn it on again."
+      ),
+      confirmLabel: t("Turn off"), cancelLabel: cancel, danger: true
+    ) {
+      Task { await setTasks(false, userId: userId, email: email, name: name) }
+    }
+  }
+
+  /// After somebody leaves the company: whether Maham Tasks goes too.
+  private func offerTasksOff(userId: String?, email: String, name: String?) {
+    guard let tasks, tasks.place(userId: userId, email: email) != .outside else { return }
+    let label = (name ?? "").isEmpty ? email : (name ?? "")
+    guard tasks.state == .ready else {
+      model.toast = Toast(kind: .error, message: t("{name} is still in Maham Tasks.", ["name": label]))
+      return
+    }
+    askTasksOff(
+      t("Turn off Maham Tasks for {name} too?", ["name": label]), cancel: t("Keep them in Maham Tasks"),
+      userId: userId, email: email, name: name)
+  }
+
+  private func tasksSwitch(_ member: TeamMember, _ access: TasksAccess) -> some View {
+    let place = access.place(userId: member.userId, email: member.email)
+    return Switch(
+      t("Also in Maham Tasks"),
+      description: place == .invited ? t("Invited. They join by signing in to Maham Tasks.") : nil,
+      isOn: Binding(
+        get: { place != .outside },
+        set: { on in
+          if !on && place == .inside {
+            askTasksOff(
+              t("Turn off Maham Tasks for {name}?", ["name": member.label]),
+              userId: member.userId, email: member.email, name: member.fullName)
+          } else {
+            Task { await setTasks(on, userId: member.userId, email: member.email, name: member.fullName) }
+          }
+        })
+    )
+    .disabled(turning != nil)
+    .accessibilityHint(Text(member.label))
+  }
+
+  /// A Maham Tasks admin who can't turn the switch yet: what is missing.
+  @ViewBuilder private func tasksNote(_ state: TasksAccess.State) -> some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(
+        state == .setup
+          ? t("You can also choose here who is in Maham Tasks, once two-step sign-in is on for your account.")
+          : t("To choose here who is in Maham Tasks, sign out and sign in again with your code.")
+      )
+      .font(.web(14))
+      .foregroundStyle(palette.slate(500))
+      .fixedSize(horizontal: false, vertical: true)
+      if state == .setup {
+        WebButton(t("Set up two-step sign-in"), icon: .shieldCheck, variant: .outline, size: .sm) {
+          TasksProfilePage.jumpToTwoStep = true
+          suite.tasksLink = "/profile"
+          suite.department = .tasks
+        }
+      }
+    }
+  }
+
+  #if DEBUG
+    /// Preview mode never asks the cloud: a made-up team, for its pictures.
+    private static let previewMembers = [
+      TeamMember(userId: "preview-1", fullName: "Dana Test", email: "dana@example.com", role: .owner, joinedAt: ""),
+      TeamMember(
+        userId: "preview-2", fullName: "Yousef Test", email: "yousef@example.com", role: .accountant, joinedAt: ""),
+      TeamMember(userId: "preview-3", fullName: "Huda Test", email: "huda@example.com", role: .staff, joinedAt: ""),
+      TeamMember(userId: "preview-4", fullName: "Salem Test", email: "salem@example.com", role: .viewer, joinedAt: ""),
+    ]
+    private static let previewTasks = TasksAccess(
+      state: .ready, people: ["preview-1": "dana@example.com", "preview-2": "yousef@example.com"],
+      invites: ["huda@example.com"])
+  #endif
+
   /// `act(work, done)`: the change, its toast, and the team read again.
   @discardableResult
   private func act(_ done: String, _ work: (SupabaseCloudAPI, String) async throws -> Void) async -> Bool {
@@ -116,6 +249,13 @@ struct SwTeamSection: View {
       model.toast = Toast(kind: .error, message: SwTeamWords.message(error))
       return false
     }
+  }
+
+  private func isMe(_ member: TeamMember) -> Bool {
+    #if DEBUG
+      if PreviewMode.isOn { return member.userId == Self.previewMembers[0].userId }
+    #endif
+    return member.userId == userId
   }
 
   private func accessOf(_ id: String) -> MemberAccess? { access.first { $0.userId == id } }
@@ -149,11 +289,12 @@ struct SwTeamSection: View {
       } else {
         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
       }
+      if let tasks, tasks.state != .ready { tasksNote(tasks.state) }
     }
   }
 
   private func memberRow(_ member: TeamMember) -> some View {
-    let me = member.userId == userId
+    let me = isMe(member)
     let memberAccess = accessOf(member.userId)
     let limited = !(memberAccess?.permissions.apps.isEmpty ?? true)
     let approves = member.role != .owner && Roles.isApprover(member.role, memberAccess?.canApprove)
@@ -209,6 +350,9 @@ struct SwTeamSection: View {
         }
         .padding(.leading, 48)
       }
+      if let tasks, tasks.state == .ready, !me {
+        tasksSwitch(member, tasks).padding(.leading, 48)
+      }
     }
     .padding(.vertical, 12)
   }
@@ -220,9 +364,10 @@ struct SwTeamSection: View {
       confirmLabel: t("Remove"), danger: true
     ) {
       Task {
-        await act(t("{name} was removed", ["name": member.label])) { api, company in
+        let removed = await act(t("{name} was removed", ["name": member.label])) { api, company in
           try await api.removeMember(company: company, user: member.userId)
         }
+        if removed { offerTasksOff(userId: member.userId, email: member.email, name: member.fullName) }
       }
     }
   }
@@ -310,7 +455,10 @@ struct SwTeamSection: View {
         if grantable.contains(invite.role) {
           WebButton(t("Cancel invitation"), variant: .ghost, size: .sm) {
             Task {
-              await act(t("Invitation cancelled")) { api, _ in try await api.revokeInvite(id: invite.id) }
+              let cancelled = await act(t("Invitation cancelled")) { api, _ in
+                try await api.revokeInvite(id: invite.id)
+              }
+              if cancelled { offerTasksOff(userId: nil, email: invite.email, name: nil) }
             }
           }
         } else {
@@ -462,13 +610,17 @@ enum SwTeamWords {
 private struct SwInviteForm: View {
   let roles: [MemberRole]
   let ownerOnly: Bool
-  let onCreated: (TeamInvite) -> Void
+  /// The reader may also let them into Maham Tasks.
+  let tasks: Bool
+  /// The invitation, and whether Maham Tasks was asked for too.
+  let onCreated: (TeamInvite, Bool) -> Void
   @Environment(AppModel.self) private var model
   @Environment(\.palette) private var palette
   @State private var email = ""
   @State private var chosen: MemberRole = .accountant
   @State private var busy = false
   @State private var error = ""
+  @State private var alsoTasks = false
 
   /// The owner's rule may arrive after the form: never offer a role they can't give.
   private var role: MemberRole { roles.contains(chosen) ? chosen : (roles.first ?? .staff) }
@@ -494,6 +646,10 @@ private struct SwInviteForm: View {
       if ownerOnly {
         Text(t("Only the owner invites admins and accountants.")).font(.web(14)).foregroundStyle(palette.slate(500))
       }
+      if tasks {
+        Switch(
+          t("Also in Maham Tasks"), description: t("Invites this address there too, as a member."), isOn: $alsoTasks)
+      }
       if !error.isEmpty {
         Text(error).font(.web(14)).foregroundStyle(palette[.red(700)])
       }
@@ -513,13 +669,15 @@ private struct SwInviteForm: View {
     }
     guard let api = model.one.teamAPI, let company = model.one.companyId, !busy else { return }
     let as_ = role
+    let also = tasks && alsoTasks
     busy = true
     Task {
       defer { busy = false }
       do {
         let invite = try await api.createInvite(company: company, email: address, role: as_)
         email = ""
-        onCreated(invite)
+        alsoTasks = false
+        onCreated(invite, also)
       } catch {
         self.error = SwTeamWords.message(error)
       }

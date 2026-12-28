@@ -291,6 +291,14 @@ export const getProject = cache(
   },
 );
 
+/**
+ * Whether a person's access is on (the switch on Maham One's Team page turns
+ * it off and keeps their work). Asked here rather than in the query, so that
+ * a database without the column still answers.
+ */
+const hasAccess = (person: Profile) => !person.access_off_at;
+
+/** Everyone in Maham Tasks: the lists and pickers. Those whose access is off are left out. */
 export const getTeam = cache(async (): Promise<Profile[]> => {
   const supabase = await createClient();
   const result = await supabase
@@ -298,7 +306,7 @@ export const getTeam = cache(async (): Promise<Profile[]> => {
     .select("*")
     .order("full_name", { ascending: true, nullsFirst: false });
 
-  return orFail(result, "the team") ?? [];
+  return (orFail(result, "the team") ?? []).filter(hasAccess);
 });
 
 /** Shape returned by the assignee embed below. */
@@ -732,7 +740,7 @@ export const getProjectMembers = cache(
     return byName(
       ((data ?? []) as unknown as { user: Profile | null }[])
         .map((row) => row.user)
-        .filter((profile): profile is Profile => profile !== null),
+        .filter((profile): profile is Profile => profile !== null && hasAccess(profile)),
     );
   },
 );
@@ -769,7 +777,7 @@ async function membersTheLongWay(projectId: string): Promise<Profile[]> {
     return [];
   }
 
-  return profiles ?? [];
+  return (profiles ?? []).filter(hasAccess);
 }
 
 /**

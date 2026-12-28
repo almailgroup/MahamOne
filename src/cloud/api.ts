@@ -107,6 +107,20 @@ export interface Invite {
   invitedByName: string;
 }
 
+/**
+ * What Settings → Team can do about Maham Tasks (tasks.team_access), for a
+ * Maham Tasks admin: nobody else has a say in who is in it, whatever their
+ * role in this company.
+ */
+export interface TasksAccess {
+  /** setup: turn on two-step sign-in first; code: it is on, but this session was the password alone. */
+  state: 'setup' | 'code' | 'ready';
+  /** Who is in Maham Tasks now. */
+  people: { id: string; email: string }[];
+  /** Emails invited and not joined yet; known only when ready. */
+  invites: string[];
+}
+
 export interface InviteDetails {
   companyId: string;
   companyName: string;
@@ -333,6 +347,15 @@ export interface CloudApi {
   createInvite(companyId: string, email: string, role: MemberRole): Promise<Invite>;
   listInvites(companyId: string): Promise<Invite[]>;
   revokeInvite(inviteId: string): Promise<void>;
+  /** Null for anyone but a Maham Tasks admin, and before the server has the switch. */
+  tasksAccess(): Promise<TasksAccess | null>;
+  /** Lets someone into Maham Tasks, or locks them out with their work kept. */
+  setTasksAccess(
+    on: boolean,
+    person: { userId?: string; email: string; name?: string },
+  ): Promise<'in' | 'invited' | 'off'>;
+  /** The authenticator app's code, for this session. False when it isn't right. */
+  confirmSecondStep(code: string): Promise<boolean>;
   inviteDetails(token: string): Promise<InviteDetails | null>;
   acceptInvite(
     token: string,

@@ -23,6 +23,7 @@ import {
   type RecordKey,
   type StoredFile,
   type IssueRecipientRow,
+  type TasksAccess,
   type TeamMember,
 } from './api';
 
@@ -431,6 +432,42 @@ export function supabaseApi(supabase: SupabaseClient): CloudApi {
 
     async revokeInvite(inviteId) {
       await rpc('revoke_invite', { p_invite: inviteId });
+    },
+
+    async tasksAccess() {
+      // Maham Tasks' own part of the database. A server without it, or from
+      // before the switch, says the function or the schema isn't there.
+      const { data, error, status } = await supabase.schema('tasks').rpc('team_access');
+      if (error) {
+        if (['PGRST202', 'PGRST106'].includes(error.code) || status === 404) return null;
+        throw cloudError({ ...error, name: status === 0 ? 'TypeError' : '' });
+      }
+      const access = (data ?? {}) as Partial<Omit<TasksAccess, 'state'>> & { state?: string };
+      const { state } = access;
+      if (state !== 'setup' && state !== 'code' && state !== 'ready') return null;
+      return { state, people: access.people ?? [], invites: access.invites ?? [] };
+    },
+
+    async setTasksAccess(on, person) {
+      const { data, error, status } = await supabase.schema('tasks').rpc('set_teammate', {
+        p_on: on,
+        p_email: person.email,
+        p_user: person.userId ?? null,
+        p_full_name: person.name || null,
+      });
+      if (error) throw cloudError({ ...error, name: status === 0 ? 'TypeError' : '' });
+      return (data as { status: 'in' | 'invited' | 'off' }).status;
+    },
+
+    async confirmSecondStep(code) {
+      const { data, error } = await supabase.auth.mfa.listFactors();
+      if (error) throw cloudError(error);
+      const factor = data.totp[0];
+      if (!factor) return false;
+      const answer = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
+      if (!answer.error) return true;
+      if (answer.error.code === 'mfa_verification_failed') return false;
+      throw cloudError(answer.error);
     },
 
     async inviteDetails(token) {

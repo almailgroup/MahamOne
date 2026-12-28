@@ -156,10 +156,14 @@ export async function listPeople(): Promise<PersonHit[]> {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, full_name, email, job_title")
+    .select("*")
     .neq("id", user.id)
     .order("full_name");
 
   if (error) return [];
-  return (data ?? []) as PersonHit[];
+  // Not those whose access an admin turned off (every column is read, as a
+  // database from before the switch has no access_off_at to ask for).
+  return (data ?? [])
+    .filter((person) => !person.access_off_at)
+    .map(({ id, full_name, email, job_title }) => ({ id, full_name, email, job_title }));
 }
